@@ -8,7 +8,7 @@ using System.Reflection;
 namespace GameInterface.Services.Modules;
 
 /// <summary>
-/// Loads an optional assembly, such as a coop naval assembly, so a stale, partial or corrupt file reads as unloadable instead of throwing.
+/// Loads an optional assembly, a coop naval assembly or a mod's coop addon, so a stale, partial or corrupt file reads as unloadable instead of throwing.
 /// </summary>
 public interface IOptionalAssemblyLoader
 {
@@ -23,7 +23,7 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
 
     private readonly string assemblyDirectory;
 
-    // Takes the folder the assembly ships in, the coop bin folder for naval.
+    // Takes the folder the assembly ships in, the coop bin folder for naval or a module's bin folder for an addon.
     public OptionalAssemblyLoader(string assemblyDirectory)
     {
         this.assemblyDirectory = assemblyDirectory;

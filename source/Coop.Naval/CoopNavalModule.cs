@@ -5,7 +5,7 @@ using GameInterface.Services.Addons;
 namespace Coop.Naval;
 
 /// <summary>
-/// Registers the War Sails campaign services, scanning this assembly with AddonTypesModule.
+/// Registers the War Sails campaign services, scanning this assembly the same way co-op scans a mod's coop addon.
 /// </summary>
 public class CoopNavalModule : Module
 {

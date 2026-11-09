@@ -13,7 +13,7 @@ namespace GameInterface.Services.Addons;
 
 /// <summary>
 /// Registers one optional assembly's handlers, game abstractions, auto registries, auto syncs and coop commands, and
-/// applies its patch category. Used for optional assemblies such as Coop.Naval.
+/// applies its patch category. Used for each coop addon and for Coop.Naval.
 /// </summary>
 public class AddonTypesModule : Autofac.Module
 {
