@@ -58,6 +58,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Coop.Api.Analyzers", "Coop.
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Coop.Api.Analyzers.Tests", "Coop.Api.Analyzers.Tests\Coop.Api.Analyzers.Tests.csproj", "{A35CFBF1-B945-41F5-BCF5-04975C6CF5BE}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "E2E.TestAddon", "E2E.TestAddon\E2E.TestAddon.csproj", "{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -368,6 +370,18 @@ Global
 		{A35CFBF1-B945-41F5-BCF5-04975C6CF5BE}.Release|Any CPU.Build.0 = Release|x64
 		{A35CFBF1-B945-41F5-BCF5-04975C6CF5BE}.Release|x64.ActiveCfg = Release|x64
 		{A35CFBF1-B945-41F5-BCF5-04975C6CF5BE}.Release|x64.Build.0 = Release|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Debug|Any CPU.Build.0 = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Debug|x64.ActiveCfg = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Debug|x64.Build.0 = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.DebugAutoConnect|Any CPU.ActiveCfg = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.DebugAutoConnect|Any CPU.Build.0 = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.DebugAutoConnect|x64.ActiveCfg = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.DebugAutoConnect|x64.Build.0 = Debug|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Release|Any CPU.ActiveCfg = Release|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Release|Any CPU.Build.0 = Release|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Release|x64.ActiveCfg = Release|x64
+		{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

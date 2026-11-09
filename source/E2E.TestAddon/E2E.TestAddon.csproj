@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A coop addon E2E.Tests loads into every test environment. It lives in its own assembly because co-op scans the
+       whole addon assembly, which for E2E.Tests itself would pick up every test type. -->
+  <PropertyGroup>
+    <ProjectGuid>{6B0D3E52-8C41-4E57-9A3F-2D7C1B9E4A10}</ProjectGuid>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Coop.Api\Coop.Api.csproj" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+  </ItemGroup>
+</Project>
