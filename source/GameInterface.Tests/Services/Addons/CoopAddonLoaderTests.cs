@@ -45,11 +45,21 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(typeName, addon.GetType().FullName);
     }
 
+    // Built against a newer co-op, it may use API this co-op doesn't have.
     [Fact]
-    public void LoadAddons_OtherApiVersion_IsSkipped()
+    public void LoadAddons_NewerApiVersion_IsSkipped()
+    {
+        string module = CreateModule("NewerMod");
+        WriteAddon(module, "NewerMod.CoopAddon.dll", CoopAddon.CurrentApiVersion + 1);
+
+        Assert.Empty(CreateLoader(module).LoadAddons());
+    }
+
+    [Fact]
+    public void LoadAddons_ApiVersionBelowMinimum_IsSkipped()
     {
         string module = CreateModule("OldMod");
-        WriteAddon(module, "OldMod.CoopAddon.dll", CoopAddon.CurrentApiVersion + 1);
+        WriteAddon(module, "OldMod.CoopAddon.dll", CoopAddon.MinimumApiVersion - 1);
 
         Assert.Empty(CreateLoader(module).LoadAddons());
     }

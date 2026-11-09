@@ -6,8 +6,17 @@
 /// </summary>
 public abstract class CoopAddon
 {
-    /// <summary>The addon API version this build of co-op runs. Co-op loads an addon only when its <see cref="ApiVersion"/> matches.</summary>
+    /// <summary>
+    /// The addon API version this build of co-op runs, bumped whenever the API changes. Co-op loads an addon built
+    /// against any version from <see cref="MinimumApiVersion"/> up to this one.
+    /// </summary>
     public const int CurrentApiVersion = 1;
+
+    /// <summary>
+    /// The oldest addon API version this build of co-op still loads. Raised only when a change breaks addons built
+    /// against older versions, so an update that only adds to the API keeps every existing addon loading.
+    /// </summary>
+    public const int MinimumApiVersion = 1;
 
     /// <summary>
     /// Put <c>[HarmonyPatchCategory(CoopAddon.HarmonyPatchCategory)]</c> on the addon's patch classes. Co-op only applies

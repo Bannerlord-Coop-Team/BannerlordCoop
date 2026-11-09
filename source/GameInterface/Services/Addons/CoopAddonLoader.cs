@@ -88,10 +88,11 @@ public class CoopAddonLoader : ICoopAddonLoader
                 continue;
             }
 
-            if (addon.ApiVersion != CoopAddon.CurrentApiVersion)
+            // Newer than co-op means it may use API this co-op doesn't have, older than the minimum means a change broke it
+            if (addon.ApiVersion < CoopAddon.MinimumApiVersion || addon.ApiVersion > CoopAddon.CurrentApiVersion)
             {
-                Logger.Warning("Skipping coop addon {Addon} from {File}: built for addon API {AddonApi}, co-op runs {CoopApi}",
-                    addonType.FullName, file, addon.ApiVersion, CoopAddon.CurrentApiVersion);
+                Logger.Warning("Skipping coop addon {Addon} from {File}: built for addon API {AddonApi}, co-op loads {MinimumApi} to {CoopApi}",
+                    addonType.FullName, file, addon.ApiVersion, CoopAddon.MinimumApiVersion, CoopAddon.CurrentApiVersion);
                 continue;
             }
 
