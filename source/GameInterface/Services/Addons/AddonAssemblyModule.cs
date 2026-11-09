@@ -1,6 +1,9 @@
 ﻿using Autofac;
+using Common.Logging;
 using Coop.Api;
 using GameInterface.Services.Addons.Api;
+using Serilog;
+using System;
 
 namespace GameInterface.Services.Addons;
 
@@ -9,6 +12,8 @@ namespace GameInterface.Services.Addons;
 /// </summary>
 public class AddonAssemblyModule : Module
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<AddonAssemblyModule>();
+
     private readonly ICoopAddonLoader addonLoader;
 
     public AddonAssemblyModule()
@@ -33,11 +38,21 @@ public class AddonAssemblyModule : Module
         CoopServices.SetResolver(type =>
             ContainerProvider.TryGetContainer(out var scope) && scope.TryResolve(type, out var service) ? service : null);
 
-        var registrar = new AutofacAddonRegistrar(builder);
         foreach (var addon in addonLoader.LoadAddons())
         {
-            builder.RegisterModule(new AddonTypesModule(addon.GetType().Assembly, addon.PatchCategory));
-            addon.Register(registrar);
+            var registrar = new AutofacAddonRegistrar();
+            try
+            {
+                addon.Register(registrar);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Skipping coop addon {Addon}, its Register threw", addon.GetType().FullName);
+                continue;
+            }
+
+            builder.RegisterModule(new AddonTypesModule(addon.GetType().Assembly, addon.PatchCategory, skipFailures: true));
+            registrar.ApplyTo(builder);
         }
     }
 }

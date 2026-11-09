@@ -1,9 +1,11 @@
 ﻿using Autofac;
 using Common.Commands;
+using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.AutoSync;
 using GameInterface.Registry.Auto;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,24 +19,26 @@ namespace GameInterface.Services.Addons;
 /// </summary>
 public class AddonTypesModule : Autofac.Module
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
+
     private readonly Assembly assembly;
     private readonly string patchCategory;
+    private readonly bool skipFailures;
 
-    public AddonTypesModule(Assembly assembly, string patchCategory)
+    /// <param name="skipFailures">
+    /// True for a mod's coop addon: a type or patch that fails is logged and skipped instead of stopping co-op.
+    /// </param>
+    public AddonTypesModule(Assembly assembly, string patchCategory, bool skipFailures = false)
     {
         this.assembly = assembly;
         this.patchCategory = patchCategory;
+        this.skipFailures = skipFailures;
     }
 
     protected override void Load(ContainerBuilder builder)
     {
-        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(assembly, patchCategory));
-
-        foreach (var type in GetConcreteTypes<IHandler>())
-        {
-            builder.RegisterType(type).AsSelf().SingleInstance().AutoActivate();
-        }
-
+        // Checked before anything is registered, so a skipped addon leaves nothing half registered
+        var gameAbstractions = new Dictionary<Type, Type>();
         foreach (var type in GetConcreteTypes<IGameAbstraction>())
         {
             var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
@@ -43,28 +47,72 @@ public class AddonTypesModule : Autofac.Module
 
             if (interfaceToRegister == null)
             {
-                throw new InvalidOperationException($"{type} must inherit " +
-                    $"from an interface that inherits from {nameof(IGameAbstraction)}");
+                var message = $"{type} must inherit from an interface that inherits from {nameof(IGameAbstraction)}";
+                if (!skipFailures) throw new InvalidOperationException(message);
+
+                Logger.Error("Skipping coop addon {Assembly}: {Reason}", assembly.GetName().Name, message);
+                return;
             }
 
-            builder.RegisterType(type).As(interfaceToRegister).SingleInstance();
+            gameAbstractions.Add(type, interfaceToRegister);
+        }
+
+        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(assembly, patchCategory, skipFailures));
+
+        // Handlers subscribe, registries join the factory and auto syncs add their members when they're created, so
+        // these are created as the container is built, before AutoSyncPatcher builds
+        var addonActivatedTypes = new List<Type>();
+        void RegisterActivated(Type type, Type service)
+        {
+            var registration = builder.RegisterType(type).As(service).SingleInstance();
+            if (skipFailures) addonActivatedTypes.Add(service);
+            else registration.AutoActivate();
+        }
+
+        foreach (var type in GetConcreteTypes<IHandler>())
+        {
+            RegisterActivated(type, type);
+        }
+
+        foreach (var gameAbstraction in gameAbstractions)
+        {
+            builder.RegisterType(gameAbstraction.Key).As(gameAbstraction.Value).SingleInstance();
         }
 
         // RegistryModule only scans GameInterface, so the assembly's registries are registered here
         foreach (var type in GetConcreteTypes<object>().Where(IsAutoRegistry))
         {
-            builder.RegisterType(type).AsSelf().SingleInstance().AutoActivate();
+            RegisterActivated(type, type);
         }
 
-        // AutoSyncModule only scans GameInterface, and these must activate before AutoSyncPatcher builds
+        // AutoSyncModule only scans GameInterface
         foreach (var type in GetConcreteTypes<IAutoSync>())
         {
-            builder.RegisterType(type).AsSelf().SingleInstance().AutoActivate();
+            RegisterActivated(type, type);
         }
 
         foreach (var type in GetConcreteTypes<ICoopCommand>())
         {
             builder.RegisterType(type).As<ICoopCommand>().InstancePerDependency();
+        }
+
+        if (skipFailures)
+            builder.RegisterBuildCallback(scope => ActivateAddonTypes(scope, addonActivatedTypes));
+    }
+
+    // A constructor that throws, such as an auto sync adding a property without a setter, skips only that type.
+    private void ActivateAddonTypes(ILifetimeScope scope, IEnumerable<Type> types)
+    {
+        foreach (var type in types)
+        {
+            try
+            {
+                scope.Resolve(type);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Coop addon {Assembly} could not create {Type}, so it was skipped", assembly.GetName().Name, type.FullName);
+            }
         }
     }
 

@@ -1,4 +1,7 @@
-﻿using HarmonyLib;
+﻿using Common.Logging;
+using HarmonyLib;
+using Serilog;
+using System;
 using System.Reflection;
 
 namespace GameInterface;
@@ -8,17 +11,37 @@ namespace GameInterface;
 /// </summary>
 public sealed class HarmonyPatchCategoryRegistration
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<HarmonyPatchCategoryRegistration>();
+
     public Assembly Assembly { get; }
     public string Category { get; }
 
-    public HarmonyPatchCategoryRegistration(Assembly assembly, string category)
+    // A mod's coop addon is undone and skipped when a patch fails, so it can't stop co-op's own patches applying.
+    private readonly bool skipOnFailure;
+
+    public HarmonyPatchCategoryRegistration(Assembly assembly, string category, bool skipOnFailure = false)
     {
         Assembly = assembly;
         Category = category;
+        this.skipOnFailure = skipOnFailure;
     }
 
     public void Apply(Harmony harmony)
     {
-        harmony.PatchCategory(Assembly, Category);
+        if (!skipOnFailure)
+        {
+            harmony.PatchCategory(Assembly, Category);
+            return;
+        }
+
+        try
+        {
+            harmony.PatchCategory(Assembly, Category);
+        }
+        catch (Exception e)
+        {
+            harmony.UnpatchCategory(Assembly, Category);
+            Logger.Error(e, "Skipping the patches of {Assembly}, one failed to apply", Assembly.GetName().Name);
+        }
     }
 }
