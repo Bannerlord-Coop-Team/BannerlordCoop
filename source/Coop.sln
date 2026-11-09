@@ -52,6 +52,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VerificationHarness", "Veri
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VerificationHarness.Tests", "VerificationHarness.Tests\VerificationHarness.Tests.csproj", "{C4112DB0-7310-406B-8EDD-F216B4A2ED80}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Coop.Api", "Coop.Api\Coop.Api.csproj", "{545D9CC0-09A4-4018-B669-C44D65F68EFA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -326,6 +328,18 @@ Global
 		{C4112DB0-7310-406B-8EDD-F216B4A2ED80}.Release|Any CPU.Build.0 = Release|Any CPU
 		{C4112DB0-7310-406B-8EDD-F216B4A2ED80}.Release|x64.ActiveCfg = Release|Any CPU
 		{C4112DB0-7310-406B-8EDD-F216B4A2ED80}.Release|x64.Build.0 = Release|Any CPU
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Debug|Any CPU.Build.0 = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Debug|x64.ActiveCfg = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Debug|x64.Build.0 = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.DebugAutoConnect|Any CPU.ActiveCfg = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.DebugAutoConnect|Any CPU.Build.0 = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.DebugAutoConnect|x64.ActiveCfg = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.DebugAutoConnect|x64.Build.0 = Debug|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Release|Any CPU.ActiveCfg = Release|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Release|Any CPU.Build.0 = Release|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Release|x64.ActiveCfg = Release|x64
+		{545D9CC0-09A4-4018-B669-C44D65F68EFA}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

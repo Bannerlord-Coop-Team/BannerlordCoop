@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The contracts coop addons compile against. Keep this free of game and Coop internal references. -->
+  <PropertyGroup>
+    <ProjectGuid>{545D9CC0-09A4-4018-B669-C44D65F68EFA}</ProjectGuid>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Coop.Api</RootNamespace>
+    <AssemblyName>Coop.Api</AssemblyName>
+    <InformationalVersion>$(CoopVersion)</InformationalVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="protobuf-net" Version="3.2.56" />
+  </ItemGroup>
+</Project>

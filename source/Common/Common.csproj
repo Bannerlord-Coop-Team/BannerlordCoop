@@ -46,4 +46,8 @@
     <PackageReference Include="System.Threading.Channels" Version="8.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Coop.Api\Coop.Api.csproj" />
+  </ItemGroup>
+
 </Project>
