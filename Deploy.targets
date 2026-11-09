@@ -70,6 +70,8 @@
     <!-- Evaluate after Build so DLLs created by a clean build are included. -->
     <ItemGroup>
       <DeployDllFiles Include="$(TargetDir)**\*.dll" />
+      <!-- Addon projects reference the deployed Coop.Api.dll, and its summaries only show on hover with this beside it. -->
+      <DeployDllFiles Include="$(TargetDir)Coop.Api.xml" Condition="Exists('$(TargetDir)Coop.Api.xml')" />
       <DeployExecutableFiles Include="$(TargetDir)Coop.CrashReporter.exe"
                              Condition="Exists('$(TargetDir)Coop.CrashReporter.exe')" />
     </ItemGroup>

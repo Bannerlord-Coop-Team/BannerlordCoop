@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The contracts coop addons compile against. Keep this free of game and Coop internal references. -->
+  <!-- The stable surface coop addons compile against. Public API changes are tracked in PublicAPI.*.txt; every change
+       bumps CoopAddon.CurrentApiVersion, and one that breaks older addons also raises CoopAddon.MinimumApiVersion.
+       Keep this free of game and Coop internal references. -->
   <PropertyGroup>
     <ProjectGuid>{545D9CC0-09A4-4018-B669-C44D65F68EFA}</ProjectGuid>
     <TargetFramework>netstandard2.0</TargetFramework>
@@ -10,6 +12,10 @@
     <AssemblyName>Coop.Api</AssemblyName>
     <InformationalVersion>$(CoopVersion)</InformationalVersion>
     <OutputPath>bin\$(Configuration)\</OutputPath>
+    <!-- Coop.Api.xml beside the deployed dll gives addon authors the summaries on hover. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Changing the public API without updating PublicAPI.Unshipped.txt fails the build. -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
@@ -18,5 +24,13 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="protobuf-net" Version="3.2.56" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 </Project>
