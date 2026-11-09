@@ -4,6 +4,7 @@ using Coop.Api;
 using GameInterface.Services.Addons.Api;
 using Serilog;
 using System;
+using System.Collections.Generic;
 
 namespace GameInterface.Services.Addons;
 
@@ -38,6 +39,7 @@ public class AddonAssemblyModule : Module
         CoopServices.SetResolver(type =>
             ContainerProvider.TryGetContainer(out var scope) && scope.TryResolve(type, out var service) ? service : null);
 
+        var registered = new List<string>();
         foreach (var addon in addonLoader.LoadAddons())
         {
             var registrar = new AutofacAddonRegistrar();
@@ -51,8 +53,12 @@ public class AddonAssemblyModule : Module
                 continue;
             }
 
-            builder.RegisterModule(new AddonTypesModule(addon.GetType().Assembly, addon.PatchCategory, skipFailures: true));
+            var assembly = addon.GetType().Assembly;
+            builder.RegisterModule(new AddonTypesModule(assembly, addon.PatchCategory, skipFailures: true));
             registrar.ApplyTo(builder);
+            registered.Add($"{assembly.GetName().Name} {assembly.GetName().Version}");
         }
+
+        builder.RegisterInstance(new LoadedCoopAddons(registered)).As<ILoadedCoopAddons>();
     }
 }
