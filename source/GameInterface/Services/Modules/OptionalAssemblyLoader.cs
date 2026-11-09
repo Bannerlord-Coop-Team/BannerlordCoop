@@ -8,23 +8,23 @@ using System.Reflection;
 namespace GameInterface.Services.Modules;
 
 /// <summary>
-/// Loads a coop naval assembly shipped next to the coop assemblies, so a stale, partial or corrupt file reads as unloadable instead of throwing.
+/// Loads an optional assembly, such as a coop naval assembly, so a stale, partial or corrupt file reads as unloadable instead of throwing.
 /// </summary>
-public interface INavalAssemblyLoader
+public interface IOptionalAssemblyLoader
 {
     /// <summary>Loads <paramref name="file"/> and resolves all of its types; false when the file is missing or fails to load.</summary>
     bool TryLoad(string file, out Assembly assembly);
 }
 
-/// <inheritdoc cref="INavalAssemblyLoader"/>
-public class NavalAssemblyLoader : INavalAssemblyLoader
+/// <inheritdoc cref="IOptionalAssemblyLoader"/>
+public class OptionalAssemblyLoader : IOptionalAssemblyLoader
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<NavalAssemblyLoader>();
+    private static readonly ILogger Logger = LogManager.GetLogger<OptionalAssemblyLoader>();
 
     private readonly string assemblyDirectory;
 
-    // Takes the folder the naval assemblies ship in, the coop bin folder at runtime.
-    public NavalAssemblyLoader(string assemblyDirectory)
+    // Takes the folder the assembly ships in, the coop bin folder for naval.
+    public OptionalAssemblyLoader(string assemblyDirectory)
     {
         this.assemblyDirectory = assemblyDirectory;
     }
