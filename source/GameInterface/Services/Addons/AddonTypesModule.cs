@@ -3,6 +3,7 @@ using Common.Commands;
 using Common.Logging;
 using Common.Messaging;
 using Common.Util;
+using Coop.Api;
 using GameInterface.AutoSync;
 using GameInterface.Registry.Auto;
 using Serilog;
@@ -85,6 +86,17 @@ public class AddonTypesModule : Autofac.Module
             RegisterActivated(type, type);
         }
 
+        // An addon's CoopObjectRegistry<T> runs through an AddonRegistry<T>, the auto registry co-op knows how to use
+        foreach (var type in GetConcreteTypes<object>())
+        {
+            var managedType = GetCoopObjectRegistryType(type);
+            if (managedType == null) continue;
+
+            var addonRegistryType = typeof(AddonRegistry<>).MakeGenericType(managedType);
+            builder.RegisterType(type).As(typeof(CoopObjectRegistry<>).MakeGenericType(managedType)).SingleInstance();
+            RegisterActivated(addonRegistryType, addonRegistryType);
+        }
+
         // AutoSyncModule only scans GameInterface
         foreach (var type in GetConcreteTypes<IAutoSync>())
         {
@@ -114,6 +126,18 @@ public class AddonTypesModule : Autofac.Module
                 Logger.Error(e, "Coop addon {Assembly} could not create {Type}, so it was skipped", assembly.GetName().Name, type.FullName);
             }
         }
+    }
+
+    // The T of the CoopObjectRegistry<T> that type derives from, or null.
+    private static Type GetCoopObjectRegistryType(Type type)
+    {
+        for (var current = type.BaseType; current != null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(CoopObjectRegistry<>))
+                return current.GetGenericArguments()[0];
+        }
+
+        return null;
     }
 
     private static bool IsAutoRegistry(Type type) =>

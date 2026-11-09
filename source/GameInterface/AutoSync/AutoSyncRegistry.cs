@@ -6,7 +6,7 @@ using System.Reflection;
 
 namespace GameInterface.AutoSync;
 
-public class AutoSyncRegistry
+public class AutoSyncRegistry : IAutoSyncRegistry
 {
     public readonly Dictionary<Type, AutoSyncRegistryItem> Registrations = new Dictionary<Type, AutoSyncRegistryItem>();
 
@@ -39,6 +39,10 @@ public class AutoSyncRegistry
 
         if (!AddMember(property.DeclaringType, property, debug, coalesce, false)) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} has already been registered as a synced property");
     }
+
+    void IAutoSyncRegistry.AddField(FieldInfo field, bool debug, bool coalesce) => AddField(field, debug, coalesce);
+
+    bool IAutoSyncRegistry.AddTargetMethod(Type type, MethodInfo method) => AddTargetMethod(type, method);
 
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)
     {

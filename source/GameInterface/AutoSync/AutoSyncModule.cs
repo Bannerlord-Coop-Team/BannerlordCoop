@@ -15,7 +15,7 @@ internal class AutoSyncModule : Module
     {
         builder.RegisterType<AutoSyncPatchCollector>().As<IAutoSyncPatchCollector>().SingleInstance();
 
-        builder.RegisterType<AutoSyncRegistry>().SingleInstance();
+        builder.RegisterType<AutoSyncRegistry>().AsSelf().As<IAutoSyncRegistry>().SingleInstance();
         builder.RegisterType<AutoSyncPatcher>().AsSelf().As<IAutoSyncPatcher>().SingleInstance();
         builder.RegisterType<AutoSyncBuilder>().SingleInstance();
         builder.RegisterType<AutoSyncAssemblyInfoBuilder>().SingleInstance();
