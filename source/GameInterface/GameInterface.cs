@@ -42,14 +42,14 @@ public class GameInterface : IGameInterface
     private readonly IAutoSyncPatchCollector patchCollector;
     private readonly IAutoSyncPatcher autoSyncPatcher;
     private readonly IGameInterfacePatchInstaller patchInstaller;
-    private readonly IEnumerable<HarmonyPatchCategoryRegistration> patchCategories;
+    private readonly IEnumerable<IHarmonyPatchRegistration> patchCategories;
 
     public GameInterface(
         Harmony harmony,
         IAutoSyncPatchCollector patchCollector,
         IAutoSyncPatcher autoSyncPatcher,
         IGameInterfacePatchInstaller patchInstaller,
-        IEnumerable<HarmonyPatchCategoryRegistration> patchCategories)
+        IEnumerable<IHarmonyPatchRegistration> patchCategories)
     {
         this.harmony = harmony;
         this.patchCollector = patchCollector;
@@ -96,7 +96,7 @@ public class GameInterface : IGameInterface
     {
         patchInstaller.Install(harmony);
 
-        foreach (HarmonyPatchCategoryRegistration patchCategory in patchCategories)
+        foreach (IHarmonyPatchRegistration patchCategory in patchCategories)
         {
             patchCategory.Apply(harmony);
         }

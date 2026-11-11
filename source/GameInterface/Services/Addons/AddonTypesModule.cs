@@ -58,7 +58,7 @@ public class AddonTypesModule : Autofac.Module
             gameAbstractions.Add(type, interfaceToRegister);
         }
 
-        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(assembly, patchCategory, skipFailures));
+        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(assembly, patchCategory, skipFailures)).As<IHarmonyPatchRegistration>().AsSelf();
 
         // Handlers subscribe, registries join the factory and auto syncs add their members when they're created, so
         // these are created as the container is built, before AutoSyncPatcher builds
