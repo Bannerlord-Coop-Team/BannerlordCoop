@@ -61,6 +61,12 @@ public class AddonAssemblyModule : Module
             registered.Add($"{assembly.GetName().Name} {assembly.GetName().Version}");
         }
 
+        foreach (var manifest in addonLoader.LoadManifests())
+        {
+            builder.RegisterModule(new AddonManifestModule(manifest));
+            registered.Add($"{manifest.Name} {CoopAddonManifest.FileName}");
+        }
+
         builder.RegisterInstance(new LoadedCoopAddons(registered)).As<ILoadedCoopAddons>();
     }
 }

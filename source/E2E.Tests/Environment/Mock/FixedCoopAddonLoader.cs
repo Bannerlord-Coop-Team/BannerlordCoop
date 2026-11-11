@@ -14,4 +14,6 @@ internal class FixedCoopAddonLoader : ICoopAddonLoader
     }
 
     public IReadOnlyList<CoopAddon> LoadAddons() => addons;
+
+    public IReadOnlyList<CoopAddonManifest> LoadManifests() => Array.Empty<CoopAddonManifest>();
 }

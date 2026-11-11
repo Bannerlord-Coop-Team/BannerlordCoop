@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Xml.Linq;
 using TaleWorlds.ModuleManager;
 
 namespace GameInterface.Services.Addons;
@@ -19,6 +20,9 @@ public interface ICoopAddonLoader
 {
     /// <summary>Loads every addon assembly of the active modules, skipping any that fail to load or target another API version.</summary>
     IReadOnlyList<CoopAddon> LoadAddons();
+
+    /// <summary>Reads the <c>CoopAddon.xml</c> of every active module that has one, skipping any that name something missing or target another API version.</summary>
+    IReadOnlyList<CoopAddonManifest> LoadManifests();
 }
 
 /// <inheritdoc cref="ICoopAddonLoader"/>
@@ -70,6 +74,35 @@ public class CoopAddonLoader : ICoopAddonLoader
         return addons;
     }
 
+    /// <inheritdoc/>
+    public IReadOnlyList<CoopAddonManifest> LoadManifests()
+    {
+        var manifests = new List<CoopAddonManifest>();
+        foreach (string moduleFolder in getActiveModuleFolders())
+        {
+            string file = Path.Combine(moduleFolder, CoopAddonManifest.FileName);
+            if (!File.Exists(file)) continue;
+
+            CoopAddonManifest manifest;
+            try
+            {
+                manifest = CoopAddonManifest.Read(Path.GetFileName(moduleFolder.TrimEnd('/', '\\')), XDocument.Load(file));
+            }
+            catch (Exception e)
+            {
+                Logger.Warning("Skipping {File}: {Reason}", file, e.Message);
+                continue;
+            }
+
+            if (!IsSupportedApiVersion(manifest.ApiVersion, file, manifest.Name)) continue;
+
+            Logger.Information("Loaded coop addon manifest {File}", file);
+            manifests.Add(manifest);
+        }
+
+        return manifests;
+    }
+
     private static IEnumerable<CoopAddon> CreateAddons(Assembly assembly, string file)
     {
         var addonTypes = assembly.GetTypes()
@@ -88,17 +121,21 @@ public class CoopAddonLoader : ICoopAddonLoader
                 continue;
             }
 
-            // Newer than co-op means it may use API this co-op doesn't have, older than the minimum means a change broke it
-            if (addon.ApiVersion < CoopAddon.MinimumApiVersion || addon.ApiVersion > CoopAddon.CurrentApiVersion)
-            {
-                Logger.Warning("Skipping coop addon {Addon} from {File}: built for addon API {AddonApi}, co-op loads {MinimumApi} to {CoopApi}",
-                    addonType.FullName, file, addon.ApiVersion, CoopAddon.MinimumApiVersion, CoopAddon.CurrentApiVersion);
-                continue;
-            }
+            if (!IsSupportedApiVersion(addon.ApiVersion, file, addonType.FullName)) continue;
 
             Logger.Information("Loaded coop addon {Addon} {Version} from {File}",
                 addonType.FullName, assembly.GetName().Version, file);
             yield return addon;
         }
+    }
+
+    // Newer than co-op means it may use API this co-op doesn't have, older than the minimum means a change broke it
+    private static bool IsSupportedApiVersion(int apiVersion, string file, string addon)
+    {
+        if (apiVersion >= CoopAddon.MinimumApiVersion && apiVersion <= CoopAddon.CurrentApiVersion) return true;
+
+        Logger.Warning("Skipping coop addon {Addon} from {File}: built for addon API {AddonApi}, co-op loads {MinimumApi} to {CoopApi}",
+            addon, file, apiVersion, CoopAddon.MinimumApiVersion, CoopAddon.CurrentApiVersion);
+        return false;
     }
 }
