@@ -93,3 +93,13 @@ Coop.Api.ICoopPlayers.IsSenderControllingHero(object sender, string heroId) -> b
 Coop.Api.ICoopPlayers.IsSenderControllingParty(object sender, string mobilePartyId) -> bool
 Coop.Api.ICoopPlayers.TryGetSenderHeroId(object sender, out string heroId) -> bool
 Coop.Api.PlayerJoined
+Coop.Api.CoopLogManager
+Coop.Api.ICoopLogger
+Coop.Api.ICoopLogger.Debug(string messageTemplate, params object[] args) -> void
+Coop.Api.ICoopLogger.Error(System.Exception exception, string messageTemplate, params object[] args) -> void
+Coop.Api.ICoopLogger.Error(string messageTemplate, params object[] args) -> void
+Coop.Api.ICoopLogger.Information(string messageTemplate, params object[] args) -> void
+Coop.Api.ICoopLogger.Warning(System.Exception exception, string messageTemplate, params object[] args) -> void
+Coop.Api.ICoopLogger.Warning(string messageTemplate, params object[] args) -> void
+static Coop.Api.CoopLogManager.GetLogger(System.Type type) -> Coop.Api.ICoopLogger
+static Coop.Api.CoopLogManager.GetLogger<T>() -> Coop.Api.ICoopLogger

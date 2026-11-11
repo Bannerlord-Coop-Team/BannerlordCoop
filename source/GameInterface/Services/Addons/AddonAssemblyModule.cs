@@ -39,6 +39,7 @@ public class AddonAssemblyModule : Module
         // Addon patches are static, so they resolve these through CoopServices from whichever session is active.
         CoopServices.SetResolver(type =>
             ContainerProvider.TryGetContainer(out var scope) && scope.TryResolve(type, out var service) ? service : null);
+        CoopLogManager.SetFactory(type => new CoopLogger(type));
 
         var registered = new List<string>();
         foreach (var addon in addonLoader.LoadAddons())
