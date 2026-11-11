@@ -1,0 +1,41 @@
+﻿using System.Collections.Generic;
+
+namespace Coop.Api;
+
+/// <summary>
+/// Finds which heroes, parties and clans belong to players, and which player sent a message. Heroes are passed by
+/// network id, which <see cref="ICoopObjects"/> converts to and from the game object.
+/// </summary>
+public interface ICoopPlayers
+{
+    /// <summary>The network ids of every player's hero, connected or not.</summary>
+    IReadOnlyCollection<string> HeroIds { get; }
+
+    /// <summary>True when the hero, party or clan belongs to a player instead of the AI.</summary>
+    bool IsPlayerControlled(object obj);
+
+    /// <summary>
+    /// True when the player who owns the hero or party is connected. Only the server tracks connections, so this is
+    /// always false on a client.
+    /// </summary>
+    bool IsConnected(object heroOrParty);
+
+    /// <summary>
+    /// On the server, checks that the client that sent a message controls the hero, so a handler can ignore a request
+    /// made for another player's hero. Pass the message's payload <see cref="Common.Messaging.MessagePayload{T}.Who"/>
+    /// as <paramref name="sender"/>. Logs a warning when it doesn't.
+    /// </summary>
+    bool IsSenderControllingHero(object sender, string heroId);
+
+    /// <summary>
+    /// On the server, checks that the client that sent a message controls the party. Pass the message's payload
+    /// <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>. Logs a warning when it doesn't.
+    /// </summary>
+    bool IsSenderControllingParty(object sender, string mobilePartyId);
+
+    /// <summary>
+    /// On the server, gets the network id of the hero controlled by the client that sent a message. Pass the message's
+    /// payload <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>.
+    /// </summary>
+    bool TryGetSenderHeroId(object sender, out string heroId);
+}

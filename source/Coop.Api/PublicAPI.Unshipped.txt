@@ -85,3 +85,10 @@ virtual Coop.Api.CoopObjectRegistry<T>.OnServerCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnServerDestroyed(T obj, string id) -> void
 GameInterface.Services.IGameAbstraction
 const Coop.Api.CoopAddon.MinimumApiVersion = 1 -> int
+Coop.Api.ICoopPlayers
+Coop.Api.ICoopPlayers.HeroIds.get -> System.Collections.Generic.IReadOnlyCollection<string>
+Coop.Api.ICoopPlayers.IsConnected(object heroOrParty) -> bool
+Coop.Api.ICoopPlayers.IsPlayerControlled(object obj) -> bool
+Coop.Api.ICoopPlayers.IsSenderControllingHero(object sender, string heroId) -> bool
+Coop.Api.ICoopPlayers.IsSenderControllingParty(object sender, string mobilePartyId) -> bool
+Coop.Api.ICoopPlayers.TryGetSenderHeroId(object sender, out string heroId) -> bool
