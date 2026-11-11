@@ -92,3 +92,4 @@ Coop.Api.ICoopPlayers.IsPlayerControlled(object obj) -> bool
 Coop.Api.ICoopPlayers.IsSenderControllingHero(object sender, string heroId) -> bool
 Coop.Api.ICoopPlayers.IsSenderControllingParty(object sender, string mobilePartyId) -> bool
 Coop.Api.ICoopPlayers.TryGetSenderHeroId(object sender, out string heroId) -> bool
+Coop.Api.PlayerJoined
