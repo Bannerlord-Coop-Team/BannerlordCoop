@@ -11,6 +11,7 @@ public class AutoSyncRegistry
     public readonly Dictionary<Type, AutoSyncRegistryItem> Registrations = new Dictionary<Type, AutoSyncRegistryItem>();
 
     public readonly Dictionary<Type, AutoSyncRegistrySerializer> Serializers = new Dictionary<Type, AutoSyncRegistrySerializer>();
+    internal readonly Dictionary<(Type, string), Delegate> ValuePropertyAppliers = new();
     public readonly AutoSyncRegistrySerializer DefaultSerializer = new AutoSyncRegistrySerializer
     {
         Serialize = AccessTools.Method(typeof(RawSerializer), nameof(RawSerializer.Serialize)),
@@ -38,6 +39,17 @@ public class AutoSyncRegistry
         if (property.CanWrite == false) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} does not have a set method");
 
         if (!AddMember(property.DeclaringType, property, debug, coalesce, false)) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} has already been registered as a synced property");
+    }
+
+    internal void AddProperty<TInstance, TValue>(PropertyInfo property, Action<TInstance, TValue> apply) where TValue : struct
+    {
+        AddProperty(property);
+        ValuePropertyAppliers.Add((property.DeclaringType, property.Name), apply);
+    }
+
+    public Action<TInstance, TValue> GetValuePropertyApplier<TInstance, TValue>(string propertyName) where TValue : struct
+    {
+        return (Action<TInstance, TValue>)ValuePropertyAppliers[(typeof(TInstance), propertyName)];
     }
 
     public bool AddTargetMethod(Type type, MethodInfo methodInfo, string patchCategory = null)

@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using GameInterface.Services.Heroes.Handlers;
 using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
@@ -21,7 +22,7 @@ namespace GameInterface.Services.Heroes
             AccessTools.Method(typeof(HeroCreator), nameof(HeroCreator.InitializeHeroFromSettings))
         };
 
-        public HeroSync(AutoSyncRegistry autoSyncBuilder)
+        public HeroSync(AutoSyncRegistry autoSyncBuilder, HeroFieldsHandler heroFieldsHandler)
         {
             foreach (var method in ExternalMethods)
             {
@@ -51,7 +52,7 @@ namespace GameInterface.Services.Heroes
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.DeathMark)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.DeathMarkKillerHero)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.LastKnownClosestSettlement)));
-            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.HitPoints)));
+            autoSyncBuilder.AddProperty<Hero, int>(AccessTools.Property(typeof(Hero), nameof(Hero.HitPoints)), heroFieldsHandler.ApplyHitPoints);
             //autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.DeathDay))); // Set method doesn't seem to be used
             //autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.LastExaminedLogEntryID))); // Unique per player, the lord comment bookmark written from a dialogue condition
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.Clan)));

@@ -4,6 +4,7 @@ using Common.Util;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.ObjectManager;
 using System;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -16,6 +17,7 @@ namespace GameInterface.Services.Heroes.Handlers
     {
         private readonly IMessageBroker messageBroker;
         private readonly IObjectManager objectManager;
+        private readonly ConditionalWeakTable<Hero, StrongBox<int>> pendingHitPoints = new();
 
         public HeroFieldsHandler(IMessageBroker messageBroker, IObjectManager objectManager)
         {
@@ -158,7 +160,26 @@ namespace GameInterface.Services.Heroes.Handlers
                 // OnHeroAdded, not AddHero, because AddHero would give the already registered hero a new id
                 if (!Hero.AllAliveHeroes.Contains(instance) && !Hero.DeadOrDisabledHeroes.Contains(instance))
                     Campaign.Current?.CampaignObjectManager?.OnHeroAdded(instance);
+
+                if (pendingHitPoints.TryGetValue(instance, out var hitPoints))
+                {
+                    using (new AllowedThread())
+                        ApplyHitPoints(instance, hitPoints.Value);
+                }
             });
+        }
+
+        internal void ApplyHitPoints(Hero hero, int hitPoints)
+        {
+            // AutoSync applies on the game thread. The native setter needs the CharacterObject to clamp health.
+            if (hero.CharacterObject == null)
+            {
+                pendingHitPoints.GetOrCreateValue(hero).Value = hitPoints;
+                return;
+            }
+
+            pendingHitPoints.Remove(hero);
+            hero.HitPoints = hitPoints;
         }
 
         private void Handle(MessagePayload<ChangeLastTimeStamp> payload)
