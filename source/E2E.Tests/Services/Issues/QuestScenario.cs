@@ -8,6 +8,7 @@ using GameInterface.Services.Players.Data;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
+using System.Reflection;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
 namespace E2E.Tests.Services.Issues;
@@ -21,50 +22,87 @@ internal sealed class QuestScenario
     public static readonly Type IssueType = typeof(AllowedIssue);
 
     private readonly E2ETestEnvironment testEnvironment;
+    private readonly Func<EnvironmentInstance, Hero, IssueBase>? issueFactory;
 
     public string NotableId { get; }
+    public Player PlayerA { get; }
+    public Player PlayerB { get; }
+    public string OwnerHeroId => PlayerA.HeroId;
+    public string OwnerPartyId => PlayerA.MobilePartyId;
+    public string OtherHeroId => PlayerB.HeroId;
+    public string OtherPartyId => PlayerB.MobilePartyId;
 
     public EnvironmentInstance Server => testEnvironment.Server;
     public EnvironmentInstance ClientA => testEnvironment.Clients.First();
     public EnvironmentInstance ClientB => testEnvironment.Clients.Last();
 
-    public QuestScenario(E2ETestEnvironment testEnvironment)
+    public QuestScenario(E2ETestEnvironment testEnvironment,
+        Func<EnvironmentInstance, Hero, IssueBase>? createIssue = null)
     {
         this.testEnvironment = testEnvironment;
+        issueFactory = createIssue;
 
         NotableId = testEnvironment.CreateRegisteredObject<Hero>();
 
-        RegisterPlayer(ClientA, ControllerA);
-        RegisterPlayer(ClientB, ControllerB);
+        PlayerA = RegisterPlayer(ClientA, ControllerA);
+        PlayerB = RegisterPlayer(ClientB, ControllerB);
 
         foreach (var instance in new[] { Server, ClientA, ClientB })
         {
-            AddIssue(instance);
+            AddIssue(instance, NotableId, IssueId, createIssue);
         }
     }
 
-    public QuestScenario(E2ETestEnvironment testEnvironment, string notableId)
+    public QuestScenario(E2ETestEnvironment testEnvironment, Action<EnvironmentInstance, string> setupIssue)
     {
         this.testEnvironment = testEnvironment;
-        NotableId = notableId;
+        NotableId = testEnvironment.CreateRegisteredObject<Hero>();
+        PlayerA = RegisterPlayer(ClientA, ControllerA);
+        PlayerB = RegisterPlayer(ClientB, ControllerB);
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+            instance.Call(() => setupIssue(instance, NotableId));
     }
 
-    public void Accept(EnvironmentInstance client)
+    // Gives another hero an issue nobody has taken, on every machine
+    public void AddIssue(string heroId, string issueId)
     {
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            AddIssue(instance, heroId, issueId, null);
+        }
+    }
+
+    public QuestScenario(E2ETestEnvironment testEnvironment, Func<Hero, IssueBase> issueFactory)
+        : this(testEnvironment, (_, hero) => issueFactory(hero))
+    {
+    }
+
+    public void Accept(EnvironmentInstance client, IEnumerable<MethodBase>? disabledMethods = null) =>
+        AcceptIssue(client, NotableId, disabledMethods);
+
+    public static void AcceptIssue(EnvironmentInstance client, string notableId, IEnumerable<MethodBase>? disabledMethods = null) =>
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             notable.Issue.StartIssueWithQuest();
-        });
+        }, disabledMethods);
+
+    public string AddIssue()
+    {
+        var notableId = testEnvironment.CreateRegisteredObject<Hero>();
+        foreach (var instance in new[] { Server, ClientA, ClientB }) AddIssue(instance, notableId);
+        return notableId;
     }
 
-    public QuestBase QuestOf(EnvironmentInstance instance)
+    public QuestBase QuestOf(EnvironmentInstance instance) => QuestOf(instance, NotableId);
+
+    public static QuestBase QuestOf(EnvironmentInstance instance, string notableId)
     {
         QuestBase quest = null!;
 
         instance.Call(() =>
         {
-            Assert.True(instance.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             quest = notable.Issue.IssueQuest;
         });
 
@@ -72,7 +110,7 @@ internal sealed class QuestScenario
         return quest;
     }
 
-    public QuestBase AttachQuest(EnvironmentInstance instance)
+    public QuestBase AttachQuest(EnvironmentInstance instance, Func<Hero, QuestBase>? createQuest = null)
     {
         QuestBase quest = null!;
 
@@ -82,7 +120,7 @@ internal sealed class QuestScenario
 
             using (new AllowedThread())
             {
-                quest = new UnstartedQuest("quest_attached", notable);
+                quest = createQuest == null ? new UnstartedQuest("quest_attached", notable) : createQuest(notable);
                 notable.Issue.IssueQuest = quest;
             }
         });
@@ -102,28 +140,58 @@ internal sealed class QuestScenario
         return controllerId;
     }
 
-    private void RegisterPlayer(EnvironmentInstance client, string controllerId)
+    private Player RegisterPlayer(EnvironmentInstance client, string controllerId)
     {
         var heroId = testEnvironment.CreateRegisteredObject<Hero>();
         var partyId = testEnvironment.CreateRegisteredObject<MobileParty>();
 
-        Server.Call(() => Assert.True(Server.Resolve<IPlayerManager>().AddPlayer(new Player(controllerId, heroId, partyId, "", ""))));
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+                using (new AllowedThread()) hero._partyBelongedTo = party;
+            });
+        }
+
+        var player = new Player(controllerId, heroId, partyId, "", "");
+        Server.Call(() => Assert.True(Server.Resolve<IPlayerManager>().AddPlayer(player)));
         testEnvironment.ConnectRegisteredPlayer(client, controllerId);
         client.Resolve<IControllerIdProvider>().SetControllerId(controllerId);
+        return player;
     }
 
-    private void AddIssue(EnvironmentInstance instance)
+    private void AddIssue(EnvironmentInstance instance, string heroId, string issueId,
+        Func<EnvironmentInstance, Hero, IssueBase>? createIssue)
     {
         instance.Call(() =>
         {
-            Assert.True(instance.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
 
             using (new AllowedThread())
             {
-                var issue = new AllowedIssue(notable, null);
-                issue.StringId = IssueId;
+                var issue = createIssue == null ? new AllowedIssue(hero, null) : createIssue(instance, hero);
+                issue.StringId = issueId;
                 issue._issueState = IssueBase.IssueState.Ongoing;
 
+                Campaign.Current.IssueManager._issues.Add(hero, issue);
+                hero.OnIssueCreatedForHero(issue);
+            }
+        });
+    }
+
+    private void AddIssue(EnvironmentInstance instance, string notableId)
+    {
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
+
+            using (new AllowedThread())
+            {
+                var issue = issueFactory?.Invoke(instance, notable) ?? new AllowedIssue(notable, null);
+                issue.StringId = $"issue_scenario_{notableId}";
+                issue._issueState = IssueBase.IssueState.Ongoing;
                 Campaign.Current.IssueManager._issues.Add(notable, issue);
                 notable.OnIssueCreatedForHero(issue);
             }

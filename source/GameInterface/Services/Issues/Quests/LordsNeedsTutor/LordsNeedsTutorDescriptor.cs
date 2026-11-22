@@ -6,7 +6,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 
-internal sealed class LordsNeedsTutorDescriptor : IQuestTypeDescriptor
+internal sealed class LordsNeedsTutorDescriptor : IQuestTypeDescriptor, ISpecializedEndingJournalDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }

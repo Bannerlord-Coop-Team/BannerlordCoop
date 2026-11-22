@@ -34,6 +34,23 @@ namespace GameInterface.Tests
         }
 
         [Fact]
+        public void QuestCategoryPatches_ApplyToCurrentGameAssemblies()
+        {
+            var harmony = new Harmony(nameof(QuestCategoryPatches_ApplyToCurrentGameAssemblies));
+
+            try
+            {
+                harmony.PatchCategory(typeof(GameInterface).Assembly, GameInterface.HARMONY_QUESTS_CATEGORY);
+
+                Assert.NotEmpty(harmony.GetPatchedMethods());
+            }
+            finally
+            {
+                harmony.UnpatchAll(harmony.Id);
+            }
+        }
+
+        [Fact]
         public void PlayerLeaveSiegeEncounterPatch_HooksDontGetInvolved()
         {
             var harmony = new Harmony(nameof(PlayerLeaveSiegeEncounterPatch_HooksDontGetInvolved));
@@ -59,8 +76,10 @@ namespace GameInterface.Tests
             {
                 var patched = harmony.CreateClassProcessor(typeof(PlayerLeaveSettlementPatch)).Patch();
 
-                Assert.Contains(patched, method => method.Name.Contains("game_menu_village_hostile_action_warn_leave_on_consequence"));
                 Assert.Contains(patched, method => method.Name.Contains("village_looted_leave_on_consequence"));
+                // "Forget it" on the hostile action menus returns to the village menu
+                // without finishing the encounter, so it is not a settlement leave.
+                Assert.DoesNotContain(patched, method => method.Name.Contains("game_menu_hostile_action_leave_on_consequence"));
             }
             finally
             {

@@ -1,12 +1,12 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using E2E.Tests.Util;
-using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 using GameInterface.Services.Players;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -22,7 +22,7 @@ namespace E2E.Tests.Services.Issues;
 
 public sealed partial class LordsNeedsTutorTests
 {
-    private QuestScenario CreateAnotherQuest()
+    private string CreateAnotherQuest()
     {
         var secondGiver = environment.CreateRegisteredObject<Hero>();
         var secondPupil = environment.CreateRegisteredObject<Hero>();
@@ -41,15 +41,15 @@ public sealed partial class LordsNeedsTutorTests
                 }
             });
         CreateIssue(secondGiver, secondPupil);
-        return new QuestScenario(environment, secondGiver);
+        return secondGiver;
     }
 
-    private QuestScenario AcceptObserversQuest()
+    private string AcceptObserversQuest()
     {
-        var second = CreateAnotherQuest();
-        second.Accept(Observer);
-        Observer.Call(() => ((Quest)second.QuestOf(Observer)).QuestAcceptedConsequences());
-        return second;
+        var secondGiver = CreateAnotherQuest();
+        QuestScenario.AcceptIssue(Observer, secondGiver);
+        Observer.Call(() => QuestOf(Observer, secondGiver).QuestAcceptedConsequences());
+        return secondGiver;
     }
 
     private void KillPupil() => Kill(pupilId);
@@ -85,7 +85,7 @@ public sealed partial class LordsNeedsTutorTests
     public void GiverDeathCancelsOnlyItsQuestAndReturnsThePupil(bool ownershipLost, bool observerKills)
     {
         Accept();
-        var second = AcceptObserversQuest();
+        var secondGiverId = AcceptObserversQuest();
         // A clan leader's death can make the pupil the new leader, which is the separate leader flow.
         var leaderId = environment.CreateRegisteredObject<Hero>();
         foreach (var instance in Instances)
@@ -123,9 +123,9 @@ public sealed partial class LordsNeedsTutorTests
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
                 if (instance == Owner)
-                    Assert.Null(Get<Hero>(instance, second.NotableId).Issue.IssueQuest);
+                    Assert.Null(Get<Hero>(instance, secondGiverId).Issue.IssueQuest);
                 else
-                    Assert.True(second.QuestOf(instance).IsOngoing);
+                    Assert.True(QuestOf(instance, secondGiverId).IsOngoing);
             });
     }
 
@@ -140,7 +140,7 @@ public sealed partial class LordsNeedsTutorTests
     public void WorldOutcomesAffectOnlyTheirOwner(string trigger, IssueOutcome expected)
     {
         Accept();
-        var second = AcceptObserversQuest();
+        var secondGiverId = AcceptObserversQuest();
         if (trigger == "marriage")
             foreach (var instance in Instances)
                 instance.Call(() =>
@@ -175,7 +175,8 @@ public sealed partial class LordsNeedsTutorTests
                     else CampaignEventDispatcher.Instance.OnPerkReset(owner, DefaultPerks.Charm.NaturalLeader);
                     break;
                 case "succession":
-                    Server.Resolve<IMessageBroker>().Publish(this, new PlayerHeirSelectionCompleted(owner));
+                    Server.Resolve<IIssueCancellationCoordinator>()
+                        .CancelForPlayerDeath(Controller(0), owner, Get<MobileParty>(Server, partyIds[0]));
                     break;
             }
         });
@@ -191,8 +192,8 @@ public sealed partial class LordsNeedsTutorTests
                 else Assert.Same(Get<Hero>(instance, giverId).Clan, pupil.Clan);
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-                Assert.NotNull(Get<Hero>(instance, second.NotableId).Issue);
-                if (instance != Owner) Assert.True(Get<Hero>(instance, second.NotableId).Issue.IssueQuest.IsOngoing);
+                Assert.NotNull(Get<Hero>(instance, secondGiverId).Issue);
+                if (instance != Owner) Assert.True(Get<Hero>(instance, secondGiverId).Issue.IssueQuest.IsOngoing);
             });
     }
 
@@ -203,7 +204,7 @@ public sealed partial class LordsNeedsTutorTests
     public void CoercionOfTheGiversVillageFailsOnlyTheActingOwnersQuest(MapEvent.BattleTypes type, bool related)
     {
         Accept();
-        var second = AcceptObserversQuest();
+        var secondGiverId = AcceptObserversQuest();
         var villageId = environment.CreateRegisteredObject<Village>();
         var boundId = environment.CreateRegisteredObject<Settlement>();
         var townId = environment.CreateRegisteredObject<Town>();
@@ -237,8 +238,8 @@ public sealed partial class LordsNeedsTutorTests
             using (new AllowedThread())
             {
                 map = new MapEvent();
-                map._mapEventType = type;
-                map.MapEventSettlement = villageSettlement;
+                map.SetBattleType(type);
+                map.SetMapEventSettlement(villageSettlement);
             }
             CampaignEventDispatcher.Instance.OnMapEventStarted(map, Get<MobileParty>(Server, partyIds[0]).Party, villageSettlement.Party);
             Assert.Equal(related ? power - 10 : power, giver.Power);
@@ -256,7 +257,7 @@ public sealed partial class LordsNeedsTutorTests
                 Assert.Equal(related ? 0 : 1, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0])));
                 if (related) Assert.Null(pupil.CompanionOf);
-                Assert.True(second.QuestOf(Server).IsOngoing);
+                Assert.True(QuestOf(Server, secondGiverId).IsOngoing);
             });
     }
 
@@ -264,8 +265,8 @@ public sealed partial class LordsNeedsTutorTests
     public void RejoinRequestsAddOnlyTheOwnersPupilOnce()
     {
         Accept();
-        var second = AcceptObserversQuest();
-        Owner.Call(() => ((Quest)scenario.QuestOf(Owner)).FirstConversationEndConsequence());
+        var secondGiverId = AcceptObserversQuest();
+        Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
         Server.Call(() =>
         {
             var pupil = Get<Hero>(Server, pupilId);
@@ -275,7 +276,7 @@ public sealed partial class LordsNeedsTutorTests
         environment.FlushCoalescer();
         Owner.Call(() =>
         {
-            var quest = scenario.QuestOf(Owner);
+            var quest = QuestOf(Owner);
             for (var i = 0; i < 2; i++)
                 Owner.Resolve<IMessageBroker>().Publish(this, new QuestBranchRequested(quest, (byte)LordsNeedsTutorBranch.Rejoin));
         });
@@ -285,7 +286,7 @@ public sealed partial class LordsNeedsTutorTests
             var pupil = Get<Hero>(Server, pupilId);
             Assert.Equal(1, Get<MobileParty>(Server, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
             Assert.Equal(0, Get<MobileParty>(Server, partyIds[1]).MemberRoster.GetTroopCount(pupil.CharacterObject));
-            Assert.True(second.QuestOf(Server).IsOngoing);
+            Assert.True(QuestOf(Server, secondGiverId).IsOngoing);
         });
     }
 

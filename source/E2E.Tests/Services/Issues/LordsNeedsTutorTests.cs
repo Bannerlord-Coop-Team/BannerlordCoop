@@ -40,7 +40,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     private readonly string jewelryId;
     private readonly string[] partyIds;
     private readonly string[] heroIds;
-    private readonly QuestScenario scenario;
     private readonly Dictionary<string, int> originalFocus = new();
     private EnvironmentInstance Server => environment.Server;
     private EnvironmentInstance Owner => environment.Clients.First();
@@ -132,11 +131,12 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             foreach (var skill in Skills.All) originalFocus[skill.StringId] = Get<Hero>(Server, pupilId).HeroDeveloper.GetFocus(skill);
         });
         CreateIssue(giverId, pupilId);
-        scenario = new QuestScenario(environment, giverId);
     }
 
     public void Dispose() => environment.Dispose();
     private static string Controller(int i) => "tutor-player-" + i;
+    private Quest QuestOf(EnvironmentInstance instance, string? issueGiverId = null) =>
+        (Quest)QuestScenario.QuestOf(instance, issueGiverId ?? giverId);
     private static T Get<T>(EnvironmentInstance instance, string id) where T : class
     {
         Assert.True(instance.ObjectManager.TryGetObject<T>(id, out var value));
@@ -152,10 +152,10 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
 
     private void Accept()
     {
-        scenario.Accept(Owner);
+        QuestScenario.AcceptIssue(Owner, giverId);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
-        Owner.Call(() => ((Quest)scenario.QuestOf(Owner)).QuestAcceptedConsequences());
+        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
         environment.FlushCoalescer();
     }
 
@@ -202,7 +202,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         environment.FlushCoalescer();
         Owner.Call(() =>
         {
-            var quest = (Quest)scenario.QuestOf(Owner);
+            var quest = QuestOf(Owner);
             Assert.Equal(Math.Min(gain, 30), quest._startQuestLog.CurrentProgress);
             Assert.Equal(ready, quest._questCompletedStartConversation);
         });
@@ -217,13 +217,13 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending)
     {
         Accept();
-        var expectedGift = ((Quest)scenario.QuestOf(Owner))._randomForQuestReward;
+        var expectedGift = QuestOf(Owner)._randomForQuestReward;
         if (ending == "success")
         {
-            Owner.Call(() => ((Quest)scenario.QuestOf(Owner)).FirstConversationEndConsequence());
+            Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
             Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, 30));
             environment.FlushCoalescer();
-            Owner.Call(() => ((Quest)scenario.QuestOf(Owner)).QuestCompletedWithSuccessAfterConversation());
+            Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
         }
         else Server.Call(() =>
         {
@@ -261,15 +261,14 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public void FrameworkAllowsConcurrentPlayersAndRefusesTheSamePlayersSecondQuest(bool anotherPlayer)
     {
         Accept();
-        var second = CreateAnotherQuest();
-        var secondGiver = second.NotableId;
+        var secondGiver = CreateAnotherQuest();
         var accepter = anotherPlayer ? Observer : Owner;
-        second.Accept(accepter);
+        QuestScenario.AcceptIssue(accepter, secondGiver);
         if (anotherPlayer)
         {
             Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>().Count());
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
-            accepter.Call(() => ((Quest)second.QuestOf(accepter)).QuestAcceptedConsequences());
+            accepter.Call(() => QuestOf(accepter, secondGiver).QuestAcceptedConsequences());
             Owner.Call(() => Assert.Null(Get<Hero>(Owner, secondGiver).Issue.IssueQuest));
             Observer.Call(() => Assert.Null(Get<Hero>(Observer, giverId).Issue.IssueQuest));
         }
@@ -287,7 +286,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         {
             using (new AllowedThread()) Get<MobileParty>(Server, partyIds[0]).ActualClan.Tier = 1;
         });
-        scenario.Accept(Owner);
+        QuestScenario.AcceptIssue(Owner, giverId);
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
         Server.Call(() => Assert.Null(Get<Hero>(Server, pupilId).CompanionOf));
     }
@@ -361,7 +360,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Accept();
         Owner.Call(() =>
         {
-            var quest = (Quest)scenario.QuestOf(Owner);
+            var quest = QuestOf(Owner);
             using (new AllowedThread()) quest.OnHeroGainedSkill(quest._youngHero, DefaultSkills.OneHanded, 30);
             Assert.Equal(0, quest._startQuestLog.CurrentProgress);
             Assert.False(quest._questCompletedStartConversation);
@@ -378,20 +377,20 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         using var confirmation = new MethodCallRecorder(AccessTools.Method(typeof(TutorJournal), nameof(TutorJournal.Send)));
         Owner.Call(() =>
         {
-            var quest = (Quest)scenario.QuestOf(Owner);
+            var quest = QuestOf(Owner);
             Assert.False(quest._firstConversationInitialized);
             quest.FirstConversationEndConsequence();
             Assert.True(quest._firstConversationInitialized);
         });
-        Server.Call(() => Assert.True(((Quest)scenario.QuestOf(Server))._firstConversationInitialized));
+        Server.Call(() => Assert.True(QuestOf(Server)._firstConversationInitialized));
     }
 
     [Fact]
     public void EarlySuccessRequestDoesNotRewardOrEndTheQuest()
     {
         Accept();
-        Owner.Call(() => ((Quest)scenario.QuestOf(Owner)).QuestCompletedWithSuccessAfterConversation());
+        Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Owner.Call(() => Assert.True(scenario.QuestOf(Owner).IsOngoing));
+        Owner.Call(() => Assert.True(QuestOf(Owner).IsOngoing));
     }
 }

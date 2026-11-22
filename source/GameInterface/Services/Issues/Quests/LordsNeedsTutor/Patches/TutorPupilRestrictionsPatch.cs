@@ -11,6 +11,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TutorPupilRestrictionsPatch
 {
@@ -30,6 +31,7 @@ internal class TutorPupilRestrictionsPatch
     }
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(IssuesCampaignBehavior), nameof(IssuesCampaignBehavior.OnIssueUpdated))]
 internal class TutorIssueWorldConsequencesPatch
 {

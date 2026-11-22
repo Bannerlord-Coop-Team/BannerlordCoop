@@ -23,6 +23,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Quest))]
 internal class TutorConsequencesPatches
 {
@@ -51,7 +52,8 @@ internal class TutorConsequencesPatches
         if (ModInformation.IsClient) return false;
         if (ContainerProvider.TryResolve<ITutorJournal>(out var journal)) journal.Send(__instance);
         if (__instance._startQuestLog == null) return false;
-        // Vanilla cancels a dead giver's quest outside any owner scope, but the pupil cleanup checks the owner's clan.
+        // Succession finalizes as the outgoing player after their controller has been reassigned.
+        if (ResolvedMainHeroContext.ResolvedMainHero != null) return true;
         var issue = IssueManager.GetIssueOfQuest(__instance);
         Hero owner = null;
         if (issue != null && ContainerProvider.TryResolve<IIssueOwnerResolver>(out var resolver))
@@ -115,12 +117,14 @@ internal class TutorConsequencesPatches
     }
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(QuestBase), nameof(QuestBase.StartQuest))]
 internal class TutorMirrorStartPatch
 {
     private static bool Prefix(QuestBase __instance) => __instance is not Quest || ModInformation.IsClient;
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TutorDialogueBranchPatches
 {
@@ -152,6 +156,7 @@ internal class TutorDialogueBranchPatches
     }
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
 internal class TutorPresentationTickPatch
 {

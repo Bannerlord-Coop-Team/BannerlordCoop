@@ -7,21 +7,17 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TutorWorldEventPatches
 {
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroKilled))]
-    [HarmonyPostfix]
-    private static void OnHeroKilledPostfix(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail, bool showNotification) => Run(quest => quest.OnHeroKilled(victim, killer, detail, showNotification));
-
-    // War and kingdom changes reach the quest through QuestEventRelay, which looks for OnHeroPrisonerTaken and so misses this quest's OnPrisonerTaken
+    // The shared relay looks for OnHeroPrisonerTaken, but Tutor registers OnPrisonerTaken.
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroPrisonerTaken))]
     [HarmonyPostfix]
     private static void OnHeroPrisonerTakenPostfix(PartyBase capturer, Hero prisoner) => Run(quest => quest.OnPrisonerTaken(capturer, prisoner));
@@ -41,10 +37,6 @@ internal class TutorWorldEventPatches
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnBeforeHeroesMarried))]
     [HarmonyPostfix]
     private static void OnBeforeHeroesMarriedPostfix(Hero hero1, Hero hero2, bool showNotification) => Run(quest => quest.OnHeroesMarried(hero1, hero2, showNotification));
-
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))]
-    [HarmonyPostfix]
-    private static void OnMapEventStartedPostfix(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty) => Run(quest => quest.OnMapEventStarted(mapEvent, attackerParty, defenderParty));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPerkReset))]
     [HarmonyPostfix]
@@ -77,6 +69,7 @@ internal class TutorWorldEventPatches
     }
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TutorWorldListenerPatches
 {

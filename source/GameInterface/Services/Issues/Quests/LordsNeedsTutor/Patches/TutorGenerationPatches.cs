@@ -7,12 +7,14 @@ using Issue = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(LordsNeedsTutorIssueBehavior), nameof(LordsNeedsTutorIssueBehavior.OnCheckForIssue))]
 internal class TutorIssueGenerationPatch
 {
     private static bool Prefix() => ModInformation.IsServer;
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(LordsNeedsTutorIssueBehavior))]
 internal class TutorPlayerClanEligibilityPatch
 {
@@ -28,6 +30,7 @@ internal class TutorPlayerClanEligibilityPatch
     private static void GiverPostfix(Hero issueGiver, ref bool __result) => SuitablePostfix(issueGiver, ref __result);
 }
 
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Issue), nameof(Issue.IssueStayAliveConditions))]
 internal class TutorPlayerClanStayAlivePatch
 {

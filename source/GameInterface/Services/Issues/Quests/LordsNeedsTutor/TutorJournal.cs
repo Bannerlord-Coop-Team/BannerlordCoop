@@ -2,10 +2,12 @@
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using ProtoBuf;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Localization;
@@ -39,7 +41,7 @@ internal sealed class TutorJournal : ITutorJournal
         if (ModInformation.IsClient || !objects.TryGetId(Hero.MainHero, out var heroId)) return;
         var player = players.Players.FirstOrDefault(candidate => candidate.HeroId == heroId);
         if (player != null && players.TryGetPeer(player.ControllerId, out var peer))
-            network.Send(peer, new NetworkTutorReward { Message = message });
+            network.Send(peer, new NetworkTutorReward(message));
     }
 
     public void Send(Quest quest)
@@ -55,51 +57,45 @@ internal sealed class TutorJournal : ITutorJournal
             if (controller == null) return;
         }
         if (!players.TryGetPeer(controller, out var peer)) return;
-        network.Send(peer, new NetworkTutorJournal
-        {
-            GiverId = giverId, IssueId = issue.StringId,
-            FirstConversation = quest._firstConversationInitialized, Ready = quest._questCompletedStartConversation,
-            Failed = quest._showQuestFailedConversation,
-            Entries = quest.JournalEntries.Select(entry => new TutorJournalEntry
-            {
-                Time = entry.LogTime, Text = entry.LogText, Task = entry.TaskName,
-                Progress = entry.CurrentProgress, Range = entry.Range, Type = entry.Type,
-            }).ToArray(),
-        });
+        network.Send(peer, new NetworkTutorJournal(giverId, issue.StringId,
+            quest._firstConversationInitialized, quest._questCompletedStartConversation, quest._showQuestFailedConversation,
+            quest.JournalEntries.Select(entry => new IssueJournalEntry(entry)).ToArray()));
     }
 }
 
 [ProtoContract(SkipConstructor = true)]
-public sealed class NetworkTutorJournal : IServerToClientCommand
+public readonly struct NetworkTutorJournal : ICommand
 {
-    [ProtoMember(1)] public string GiverId;
-    [ProtoMember(2)] public string IssueId;
-    [ProtoMember(3)] public bool FirstConversation;
-    [ProtoMember(4)] public bool Ready;
-    [ProtoMember(5)] public bool Failed;
-    [ProtoMember(6)] public TutorJournalEntry[] Entries;
-}
+    [ProtoMember(1)] public readonly string GiverId;
+    [ProtoMember(2)] public readonly string IssueId;
+    [ProtoMember(3)] public readonly bool FirstConversation;
+    [ProtoMember(4)] public readonly bool Ready;
+    [ProtoMember(5)] public readonly bool Failed;
+    [ProtoMember(6)] public readonly IssueJournalEntry[] Entries;
 
-[ProtoContract(SkipConstructor = true)]
-public sealed class TutorJournalEntry
-{
-    [ProtoMember(1)] public CampaignTime Time;
-    [ProtoMember(2)] public TextObject Text;
-    [ProtoMember(3)] public TextObject Task;
-    [ProtoMember(4)] public int Progress;
-    [ProtoMember(5)] public int Range;
-    [ProtoMember(6)] public LogType Type;
+    public NetworkTutorJournal(string giverId, string issueId, bool firstConversation, bool ready, bool failed,
+        IssueJournalEntry[] entries)
+    {
+        GiverId = giverId;
+        IssueId = issueId;
+        FirstConversation = firstConversation;
+        Ready = ready;
+        Failed = failed;
+        Entries = entries;
+    }
 }
 
 internal sealed class TutorJournalHandler : IHandler
 {
     private readonly IMessageBroker broker;
     private readonly IObjectManager objects;
+    private readonly IIssueConversationGuard conversationGuard;
 
-    public TutorJournalHandler(IMessageBroker broker, IObjectManager objects)
+    public TutorJournalHandler(IMessageBroker broker, IObjectManager objects, IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
         this.objects = objects;
+        this.conversationGuard = conversationGuard;
         broker.Subscribe<NetworkTutorJournal>(Handle);
         broker.Subscribe<NetworkTutorReward>(HandleReward);
     }
@@ -120,24 +116,29 @@ internal sealed class TutorJournalHandler : IHandler
     {
         if (ModInformation.IsServer) return;
         var data = payload.What;
-        GameThread.RunSafe(() =>
+        GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
             if (!objects.TryGetObjectWithLogging<Hero>(data.GiverId, out var giver) ||
                 giver.Issue?.StringId != data.IssueId || giver.Issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
+
+            using var allowed = new AllowedThread();
+            using var replay = new QuestJournalReplay();
             quest._firstConversationInitialized = data.FirstConversation;
             quest._questCompletedStartConversation = data.Ready;
             quest._showQuestFailedConversation = data.Failed;
             quest._journalEntries.Clear();
-            foreach (var entry in data.Entries)
-                quest._journalEntries.Add(new JournalLog(entry.Time, entry.Text, entry.Task, entry.Progress, entry.Range, entry.Type));
+            foreach (var entry in data.Entries ?? Array.Empty<IssueJournalEntry>())
+                quest._journalEntries.Add(entry.ToJournalLog());
             quest._startQuestLog = quest._journalEntries.FirstOrDefault();
             CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-        }, context: nameof(TutorJournalHandler));
+        }, data.GiverId), context: nameof(TutorJournalHandler));
     }
 }
 
 [ProtoContract(SkipConstructor = true)]
-public sealed class NetworkTutorReward : IServerToClientCommand
+public readonly struct NetworkTutorReward : ICommand
 {
-    [ProtoMember(1)] public TextObject Message;
+    [ProtoMember(1)] public readonly TextObject Message;
+
+    public NetworkTutorReward(TextObject message) => Message = message;
 }
