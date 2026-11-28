@@ -349,10 +349,25 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
 
-    internal static bool HasHealthyDefenders(MapEvent mapEvent)
+    internal static ForceActionConclusionDecision EvaluateForceActionConclusion(
+        MapEvent mapEvent,
+        PartyBase requesterParty,
+        bool battleActiveOnServer = false)
     {
-        return mapEvent.PartiesOnSide(BattleSideEnum.Defender)
+        if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
+            return ForceActionConclusionDecision.Ignore;
+
+        bool requesterIsAttacker = mapEvent.AttackerSide.Parties
+            .Any(party => party.Party == requesterParty);
+        if (!requesterIsAttacker)
+            return ForceActionConclusionDecision.Ignore;
+
+        bool hasHealthyDefenders = mapEvent.PartiesOnSide(BattleSideEnum.Defender)
             .Any(party => party.Party.NumberOfHealthyMembers > 0);
+        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders || battleActiveOnServer)
+            return ForceActionConclusionDecision.ReturnToEncounter;
+
+        return ForceActionConclusionDecision.Conclude;
     }
 
     public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
@@ -360,25 +375,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         MobileParty requesterParty,
         string mapEventId)
     {
-        if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
-            return ForceActionConclusionDecision.Ignore;
-
-        if (!mapEvent.IsForceHostileAction())
-            return ForceActionConclusionDecision.Ignore;
-
-        bool requesterIsAttacker = mapEvent.AttackerSide.Parties
-            .Any(party => party.Party == requesterParty.Party);
-        if (!requesterIsAttacker)
-            return ForceActionConclusionDecision.Ignore;
-
-        bool battleActiveOrDefended =
-            HasHealthyDefenders(mapEvent) ||
+        bool battleActiveOnServer =
             ServerBattleModeArbiter.IsClaimed(mapEventId) ||
             mapEvent.BattleObserver is ForwardingBattleObserver;
-        if (battleActiveOrDefended)
-            return ForceActionConclusionDecision.ReturnToEncounter;
-
-        return ForceActionConclusionDecision.Conclude;
+        return EvaluateForceActionConclusion(mapEvent, requesterParty.Party, battleActiveOnServer);
     }
 
     public void ReturnFromRejectedForceAction(string mapEventId)
@@ -391,7 +391,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             !ReferenceEquals(activeMapEvent, rejectedMapEvent))
             return;
 
-        var menuId = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
+        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
             return;
 

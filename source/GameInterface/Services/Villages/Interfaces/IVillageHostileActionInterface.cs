@@ -9,6 +9,14 @@ using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.Villages.Interfaces;
 
+/// <summary>Decision for whether an undefended village force-action Continue should conclude, return to encounter, or be ignored.</summary>
+public enum ForceActionConclusionDecision
+{
+    Ignore,
+    ReturnToEncounter,
+    Conclude
+}
+
 public interface IVillageHostileActionInterface : IGameAbstraction
 {
     void RequestHostileAction(VillageHostileAction action);

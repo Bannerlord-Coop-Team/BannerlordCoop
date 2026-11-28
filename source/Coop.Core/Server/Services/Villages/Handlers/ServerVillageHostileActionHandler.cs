@@ -96,34 +96,30 @@ internal class ServerVillageHostileActionHandler : IHandler
 
     private void Handle_NetworkRequestConcludeForceAction(MessagePayload<NetworkRequestConcludeForceAction> payload)
     {
-        if (ModInformation.IsClient) return;
-
         if (payload.Who is not NetPeer peer)
         {
             Logger.Error("Received {Message} with no originating peer", nameof(NetworkRequestConcludeForceAction));
             return;
         }
 
-        if (!playerManager.TryGetPlayer(peer, out var player))
-            return;
-
         var mapEventId = payload.What.MapEventId;
-        var requesterPartyId = player.MobilePartyId;
         GameThread.RunSafe(
-            () => TryConcludeForceAction(peer, requesterPartyId, mapEventId),
+            () => TryConcludeForceAction(peer, mapEventId),
             context: nameof(Handle_NetworkRequestConcludeForceAction));
     }
 
-    private void TryConcludeForceAction(NetPeer peer, string requesterPartyId, string mapEventId)
+    private void TryConcludeForceAction(NetPeer peer, string mapEventId)
     {
-        if (string.IsNullOrWhiteSpace(mapEventId))
+        // Resolve the current controller inside RunSafe so a disconnect before this runs cannot conclude the battle.
+        if (!playerManager.TryGetCurrentController(peer, out var controllerId) ||
+            !playerManager.TryGetPlayer(controllerId, out var player))
             return;
 
         // A second click before the reply reaches the client can arrive after the map event was already destroyed.
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
             return;
 
-        if (!objectManager.TryGetObject<MobileParty>(requesterPartyId, out var requesterParty))
+        if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var requesterParty))
             return;
 
         var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(

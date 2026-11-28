@@ -2078,16 +2078,48 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var clients = Clients.ToArray();
         var leader = clients[0];
-        var bystander = clients[1];
-        var (context, _) = ArrangeForcedVillageEncounter(leader, VillageHostileAction.ForceSupplies);
-        CreatePlayerHeroParty("PlayerTwo");
-        TestEnvironment.ConnectRegisteredPlayer(bystander, "PlayerTwo");
+        var joiner = clients[1];
+        var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
+        leader.Call(() => leader.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne"));
+        joiner.Call(() => joiner.Resolve<IControllerIdProvider>().SetControllerId("PlayerTwo"));
+
+        string? joinerMobilePartyId = null;
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var joinerParty = mapEvent.AttackerSide.Parties
+                .Select(party => party.Party.MobileParty)
+                .Single(party => party != mapEvent.AttackerSide.LeaderParty.MobileParty);
+            Assert.True(Server.ObjectManager.TryGetId(joinerParty, out joinerMobilePartyId));
+            using (new AllowedThread())
+            {
+                // Drop joiner on the server while its client still shows the stale force-supplies menu.
+                joinerParty.Party.MapEventSide = null;
+            }
+        }, MapEventDisabledMethods);
+
         ClearDefenderRosters(context.MapEventId);
+        EnableHeadlessEncounterFinish(joiner);
+        var joinerEncounter = SetMockPlayerEncounter(joiner, mapEventId: context.MapEventId);
+        joiner.Call(() =>
+        {
+            Campaign.Current.MainParty = joiner.GetRegisteredObject<MobileParty>(joinerMobilePartyId!);
+            var village = joiner.GetRegisteredObject<Settlement>(context.SettlementId);
+            joinerEncounter._attackerParty = MobileParty.MainParty.Party;
+            joinerEncounter._defenderParty = village.Party;
+            joinerEncounter._encounteredParty = village.Party;
+            joinerEncounter.EncounterSettlementAux = village;
+            joinerEncounter.PlayerSide = BattleSideEnum.Attacker;
+            joinerEncounter.IsJoinedBattle = true;
+            joinerEncounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
+        }, MapEventDisabledMethods);
+        ActivateForceActionMenu(joiner, "force_supplies_village");
+        joiner.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
-        bystander.Call(() => bystander.Resolve<INetwork>().SendAll(new NetworkRequestConcludeForceAction(context.MapEventId)),
-            MapEventDisabledMethods);
+        InvokeForceActionSuccessContinue(joiner, VillageHostileAction.ForceSupplies);
 
+        Assert.Single(joiner.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
         Server.Call(() =>
         {
@@ -2106,6 +2138,10 @@ public class VillageHostileActionTests : MapEventTestBase
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
 
+        int serverConclusions = 0;
+        var serverBroker = Server.Resolve<IMessageBroker>();
+        Action<MessagePayload<AuthoritativeBattleConclusionRequested>> onConclusion = _ => serverConclusions++;
+        serverBroker.Subscribe(onConclusion);
         var router = client.Resolve<TestNetworkRouter>();
         router.PauseLink(Server.NetPeer, client.NetPeer);
         try
@@ -2120,8 +2156,16 @@ public class VillageHostileActionTests : MapEventTestBase
             router.ResumeLink(Server.NetPeer, client.NetPeer);
         }
 
-        client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
+        try
+        {
+            client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
+        }
+        finally
+        {
+            serverBroker.Unsubscribe(onConclusion);
+        }
 
+        Assert.Equal(1, serverConclusions);
         Server.Call(() =>
         {
             Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _));
@@ -2179,14 +2223,15 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(true, true, "village", 0)]
-    [InlineData(true, false, null, 1)]
-    [InlineData(false, false, null, 1)]
+    [InlineData(true, true, "village", 0, true)]
+    [InlineData(true, false, null, 1, false)]
+    [InlineData(false, false, null, 1, false)]
     public void ForceSuppliesContinue_WithoutLiveMapEvent_ClosesStaleMenu(
         bool hasEncounter,
         bool insideVillage,
         string? expectedMenu,
-        int expectedExitCalls)
+        int expectedExitCalls,
+        bool expectedEncounterKept)
     {
         var client = Clients.First();
         var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
@@ -2229,15 +2274,9 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(expectedExitCalls, exitCalls.CallsFor(client).Count());
         client.Call(() =>
         {
-            if (insideVillage)
-            {
-                Assert.Same(encounter, PlayerEncounter.Current);
-                Assert.False(encounter!.ForceSupplies);
-            }
-            else
-            {
-                Assert.Null(PlayerEncounter.Current);
-            }
+            Assert.Same(expectedEncounterKept ? encounter : null, PlayerEncounter.Current);
+            if (encounter != null)
+                Assert.False(encounter.ForceSupplies);
         }, MapEventDisabledMethods);
     }
 
@@ -2256,6 +2295,27 @@ public class VillageHostileActionTests : MapEventTestBase
             mapEvent.FinalizeEvent();
 
             Assert.Same(joiner, mapEvent.AttackerSide.LeaderParty);
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void FinalizedForceSupplies_StillPromotesRemainingDefenderLeaderDuringTeardown()
+    {
+        var client = Clients.First();
+        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        var (_, defenderPartyId) = CreatePlayerHeroParty("PlayerTwo");
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var extraDefender = Server.GetRegisteredObject<MobileParty>(defenderPartyId).Party;
+            using (new AllowedThread())
+            {
+                extraDefender.MapEventSide = mapEvent.DefenderSide;
+            }
+
+            mapEvent.FinalizeEvent();
+
+            Assert.Same(extraDefender, mapEvent.DefenderSide.LeaderParty);
         }, MapEventDisabledMethods);
     }
 

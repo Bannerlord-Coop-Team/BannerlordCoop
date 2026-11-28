@@ -9,6 +9,7 @@ using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 using TaleWorlds.LinQuick;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -60,7 +61,9 @@ internal class MapEventSideDestructionPatches
                 // Preserve the attacker leader during finalized force-action teardown so
                 // SettlementBattleFinishEncounterPatch still re-enters the leader into the village.
                 bool preserveFinalizedForceActionLeader =
-                    __instance.MapEvent.IsFinalized && __instance.MapEvent.IsForceHostileAction();
+                    __instance.MissionSide == BattleSideEnum.Attacker &&
+                    __instance.MapEvent.IsFinalized &&
+                    __instance.MapEvent.IsForceHostileAction();
                 if (!preserveFinalizedForceActionLeader)
                 {
                     __instance.LeaderParty = __instance._battleParties[0].Party;
