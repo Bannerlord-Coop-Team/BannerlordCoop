@@ -268,6 +268,17 @@ public class ResolveCharacterState : ConnectionStateBase
                 return;
 
             case RejoinRepair.Ready:
+                // Bind only after the blocking game-thread wait returned, never from a late repair whose waiter already
+                // timed out and disconnected this peer. TrySetPeer rechecks IsCurrentRegistration under registrySync.
+                if (!playerManager.TrySetPeer(outcome.Registration, peer))
+                {
+                    Logger.Warning(
+                        "The registration for hero {HeroId} changed before peer {Peer} rejoined it; disconnecting the joiner",
+                        outcome.Registration.HeroId, peer.Id);
+                    peer.Disconnect();
+                    return;
+                }
+
                 network.SendImmediate(peer, new NetworkClientValidated(true, outcome.Registration));
                 ConnectionLogic.TransferSave(outcome.Registration);
 
@@ -282,31 +293,53 @@ public class ResolveCharacterState : ConnectionStateBase
         ConnectionLogic.CreateCharacter();
     }
 
-    // Resolve campaign objects, repair the registration and bind the peer on the game thread.
+    // Resolve campaign objects and repair the registration on the game thread.
     // A loaded party can be registered by an earlier queued apply even though this poll-thread
     // validation has already arrived.
     private RejoinOutcome RunRepairOnGameThread(NetPeer peer, Player player)
     {
+        const int Waiting = 0;
+        const int RepairFailed = 1;
+        const int WaiterLeft = 2;
+
         RejoinOutcome outcome = null;
         Exception failure = null;
-        GameThread.Run(() =>
+        int state = Waiting;
+        try
         {
-            // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
-            try
+            GameThread.Run(() =>
             {
-                outcome = RepairOnGameThread(peer, player);
-            }
-            catch (Exception ex)
+                // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
+                try
+                {
+                    outcome = RepairOnGameThread(peer, player);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                    if (Interlocked.CompareExchange(ref state, RepairFailed, Waiting) != Waiting)
+                    {
+                        Logger.Error(ex, "Late rejoin repair for hero {HeroId} failed after peer {Peer} stopped waiting",
+                            player.HeroId, peer.Id);
+                    }
+                }
+            }, blocking: true);
+        }
+        catch
+        {
+            if (Interlocked.Exchange(ref state, WaiterLeft) == RepairFailed && failure != null)
             {
-                failure = ex;
+                Logger.Error(failure, "Late rejoin repair for hero {HeroId} failed after peer {Peer} stopped waiting",
+                    player.HeroId, peer.Id);
             }
-        }, blocking: true);
+            throw;
+        }
 
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         return outcome;
     }
 
-    // Checks the registration, repairs its party and binds the peer in one game thread step.
+    // Checks the registration and repairs its party in one game thread step.
     private RejoinOutcome RepairOnGameThread(NetPeer peer, Player player)
     {
         // A retirement with an heir or a deletion queued ahead of this step can replace the registration the caller
@@ -329,7 +362,6 @@ public class ResolveCharacterState : ConnectionStateBase
             network.SendAllBut(peer, new NetworkPlayerRegistrationUpdated(restoredPlayer));
         }
 
-        if (!playerManager.TrySetPeer(restoredPlayer, peer)) return new RejoinOutcome(RejoinRepair.RegistrationChanged, restoredPlayer);
         return new RejoinOutcome(RejoinRepair.Ready, restoredPlayer);
     }
 

@@ -157,8 +157,8 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
             .Where(group => group.Select(claim => claim.Player.ControllerId).Distinct().Count() > 1)
             .SelectMany(group => group.Select(claim => claim.Player));
 
-    // A save written before controller ids were unique can carry several rows for one controller. The campaign decides
-    // which is real: a row whose party it still gives to that row, then one whose hero and party exist, then its hero.
+    // A save written before controller ids were unique can carry several rows for one controller. Rank duplicates by
+    // party ownership (KeepsParty), then existing hero and party, then existing hero, falling back to the first row.
     private static IEnumerable<Player> SelectOneRowPerController(IEnumerable<SavedRowClaim> claims)
     {
         foreach (var group in claims.GroupBy(claim => claim.Player.ControllerId))

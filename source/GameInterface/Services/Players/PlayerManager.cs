@@ -72,7 +72,9 @@ public interface IPlayerManager
     bool RemovePlayer(Player player);
 
     /// <summary>
-    /// Resolves the Player currently controlled by a connected peer.
+    /// Resolves the Player recorded for a peer, including a stale peer whose controller was taken over by a newer
+    /// connection. Use for disconnect cleanup only; authorize gameplay and account requests with
+    /// <see cref="TryGetCurrentPlayer(NetPeer, out Player)"/> or <see cref="TryGetCurrentController"/>.
     /// </summary>
     bool TryGetPlayer(NetPeer peer, out Player player);
 
@@ -83,6 +85,7 @@ public interface IPlayerManager
 
     /// <summary>
     /// Resolves the registration of the controller a peer currently stands for; a stale peer resolves nothing.
+    /// Use this (not <see cref="TryGetPlayer(NetPeer, out Player)"/>) to authorize requests from a peer on the game thread.
     /// </summary>
     bool TryGetCurrentPlayer(NetPeer peer, out Player player);
 
