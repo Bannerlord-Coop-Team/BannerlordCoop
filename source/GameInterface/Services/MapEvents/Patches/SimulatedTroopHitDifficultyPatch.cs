@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.PartyBases.Extensions;
+﻿using Common;
+using GameInterface.Services.PartyBases.Extensions;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -23,14 +24,12 @@ internal class SimulatedTroopHitDifficultyPatch
         int checkIndex = FindDifficultyCheck(codes, out int struckLocal);
         var skipLabel = codes[checkIndex + 1].operand;
 
-        var loadStruckParty = CodeInstruction.LoadLocal(struckLocal);
-        loadStruckParty.labels.AddRange(codes[checkIndex - 1].labels);
-
-        codes.RemoveRange(checkIndex - 1, 6);
-        codes.InsertRange(checkIndex - 1, new[]
+        // Vanilla's ldarg.0 at checkIndex - 1 stays as the map event argument of ScalesReceivedDamage.
+        codes.RemoveRange(checkIndex, 5);
+        codes.InsertRange(checkIndex, new[]
         {
-            loadStruckParty,
-            CodeInstruction.Call(() => PartyBaseExtensions.IsPlayerParty(default)),
+            CodeInstruction.LoadLocal(struckLocal),
+            CodeInstruction.Call(() => ScalesReceivedDamage(default, default)),
             new CodeInstruction(OpCodes.Brfalse, skipLabel),
         });
         return codes;
@@ -77,4 +76,13 @@ internal class SimulatedTroopHitDifficultyPatch
     private static bool IsBrfalse(OpCode opcode) => opcode == OpCodes.Brfalse || opcode == OpCodes.Brfalse_S;
 
     private static bool IsBneUn(OpCode opcode) => opcode == OpCodes.Bne_Un || opcode == OpCodes.Bne_Un_S;
+
+    private static bool ScalesReceivedDamage(MapEvent mapEvent, PartyBase struckParty)
+    {
+        // Clients can still reach this through SimulateBattleRound under CallOriginalPolicy (such as encounter leave),
+        // so they keep vanilla's MainParty rule; the server has no MainParty and scales every player party instead.
+        if (ModInformation.IsServer) return struckParty.IsPlayerParty();
+
+        return mapEvent.IsPlayerSimulation && struckParty == PartyBase.MainParty;
+    }
 }
