@@ -1,9 +1,8 @@
 ﻿using Common;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -14,29 +13,9 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// leave is dropped, so the party stays inside with no encounter. Ask for the settlement encounter again, like vanilla's
 /// MenuHelper.EncounterLeaveConsequence and ForceSupplies/ForceVolunteersEventComponent.TryHandlePlayerEncounterEnd do.
 /// </summary>
-[HarmonyPatch]
+[HarmonyPatch(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish))]
 internal class SettlementBattleFinishEncounterPatch
 {
-    // Server teardown sets State = WaitingRemoval before syncing the promoted LeaderParty, so capture
-    // whether the local client led a decided force action as the map event enters teardown.
-    private static readonly ConditionalWeakTable<MapEvent, Settlement> ForceActionReentrySettlements = new();
-
-    [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.State), MethodType.Setter)]
-    [HarmonyPrefix]
-    private static void CaptureForceActionLeaderPrefix(MapEvent __instance, MapEventState value)
-    {
-        if (ModInformation.IsServer || value != MapEventState.WaitingRemoval || __instance.IsFinalized) return;
-        if (__instance.Component == null || !__instance.IsForceHostileAction() || !__instance.HasWinner) return;
-
-        var mainParty = MobileParty.MainParty;
-        if (mainParty == null || __instance.AttackerSide?.LeaderParty != mainParty.Party) return;
-
-        var settlement = __instance.MapEventSettlement;
-        if (settlement != null)
-            ForceActionReentrySettlements.GetValue(__instance, _ => settlement);
-    }
-
-    [HarmonyPatch(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish))]
     [HarmonyPrefix]
     private static void Prefix(bool forcePlayerOutFromSettlement, out Settlement __state)
     {
@@ -59,10 +38,10 @@ internal class SettlementBattleFinishEncounterPatch
         }
 
         // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
-        // before the fight asks for the village again itself
-        if (ForceActionReentrySettlements.TryGetValue(mapEvent, out var capturedSettlement))
+        // before the fight asks for the village again itself.
+        if (ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
+            hostileActions.TryConsumeForceActionReentrySettlement(mapEvent, out var capturedSettlement))
         {
-            ForceActionReentrySettlements.Remove(mapEvent);
             __state = capturedSettlement;
             return;
         }
@@ -76,7 +55,6 @@ internal class SettlementBattleFinishEncounterPatch
             __state = mapEvent.MapEventSettlement;
     }
 
-    [HarmonyPatch(typeof(PlayerEncounter), nameof(PlayerEncounter.Finish))]
     [HarmonyPostfix]
     private static void Postfix(Settlement __state)
     {

@@ -59,10 +59,12 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly ConcurrentDictionary<string, PendingForceTransfer> pendingForceTransfers = new ConcurrentDictionary<string, PendingForceTransfer>();
     private long nextForceTransferSeq;
     private readonly ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState> appliedForceActionOutcomes = new ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState>();
-    private readonly ConditionalWeakTable<MapEvent, object> rejectedForceActionConclusions = new ConditionalWeakTable<MapEvent, object>();
     private readonly object deferredForceScreenGate = new object();
     // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
     private DeferredForceScreen deferredForceScreen;
+    private bool returningToEncounter;
+    private MapEvent forceActionReentryMapEvent;
+    private Settlement forceActionReentrySettlement;
 
     public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
     {
@@ -81,6 +83,9 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         {
             deferredForceScreen = null;
         }
+        returningToEncounter = false;
+        forceActionReentryMapEvent = null;
+        forceActionReentrySettlement = null;
         pendingForceTransfers.Clear();
     }
 
@@ -390,8 +395,21 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             : ForceActionConclusionDecision.Conclude;
     }
 
-    public bool IsForceActionConclusionRejected(MapEvent mapEvent) =>
-        mapEvent != null && rejectedForceActionConclusions.TryGetValue(mapEvent, out _);
+    public bool IsReturningToEncounter => returningToEncounter;
+
+    public void SwitchToEncounterFromRefusedForceAction()
+    {
+        // Scope encounter suppression to this synchronous switch so a later encounter init on the same map event runs normally.
+        returningToEncounter = true;
+        try
+        {
+            GameMenu.SwitchToMenu("encounter");
+        }
+        finally
+        {
+            returningToEncounter = false;
+        }
+    }
 
     public void ReturnFromRejectedForceAction(string mapEventId)
     {
@@ -403,15 +421,39 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             !ReferenceEquals(activeMapEvent, rejectedMapEvent))
             return;
 
-        // Keep encounter's UpdateVillageHostileActionEncounter from reopening the force-action menu
-        // from a stale client defender roster after the server rejected conclusion.
-        rejectedForceActionConclusions.GetOrCreateValue(rejectedMapEvent);
-
         var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
             return;
 
-        GameMenu.SwitchToMenu("encounter");
+        SwitchToEncounterFromRefusedForceAction();
+    }
+
+    public void CaptureForceActionReentrySettlement(MapEvent mapEvent)
+    {
+        var mainParty = MobileParty.MainParty;
+        if (mainParty == null || mapEvent.AttackerSide?.LeaderParty != mainParty.Party)
+            return;
+
+        var settlement = mapEvent.MapEventSettlement;
+        if (settlement == null)
+            return;
+
+        forceActionReentryMapEvent = mapEvent;
+        forceActionReentrySettlement = settlement;
+    }
+
+    public bool TryConsumeForceActionReentrySettlement(MapEvent mapEvent, out Settlement settlement)
+    {
+        if (ReferenceEquals(forceActionReentryMapEvent, mapEvent) && forceActionReentrySettlement != null)
+        {
+            settlement = forceActionReentrySettlement;
+            forceActionReentryMapEvent = null;
+            forceActionReentrySettlement = null;
+            return true;
+        }
+
+        settlement = null;
+        return false;
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

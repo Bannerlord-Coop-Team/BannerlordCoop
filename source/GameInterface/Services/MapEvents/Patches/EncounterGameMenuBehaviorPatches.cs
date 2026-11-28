@@ -27,10 +27,10 @@ internal class EncounterGameMenuBehaviorPatches
         if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
             return false;
 
-        // After the server rejects an undefended force-action conclusion, do not bounce back from a stale client roster.
+        // Suppress reopening the force-action menu or running vanilla's surrender while returning to encounter from a refused Continue.
         if (battle.IsForceHostileAction() &&
             ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
-            hostileActions.IsForceActionConclusionRejected(battle))
+            hostileActions.IsReturningToEncounter)
             return false;
 
         return true;

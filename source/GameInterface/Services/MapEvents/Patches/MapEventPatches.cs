@@ -251,6 +251,12 @@ internal class MapEventPatches
             (value == BattleState.AttackerVictory || value == BattleState.DefenderVictory))
             MessageBroker.Instance.Publish(__instance, new MapEventContributionFlushRequested(__instance));
 
+        if (ModInformation.IsClient &&
+            (value == BattleState.AttackerVictory || value == BattleState.DefenderVictory) &&
+            __instance.IsForceHostileAction() &&
+            ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions))
+            hostileActions.CaptureForceActionReentrySettlement(__instance);
+
         if (CallOriginalPolicy.IsOriginalAllowed())
         {
             return true;
