@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Registries;
 
+/// <summary>Holds one troop ending claim per issue for the issue's lifetime.</summary>
 internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
 {
     // One claim per issue whose troop ending started, collected with the issue

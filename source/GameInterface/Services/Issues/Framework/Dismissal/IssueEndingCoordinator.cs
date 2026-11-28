@@ -9,6 +9,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -29,8 +30,10 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private readonly IQuestTypeRegistry registry;
     // Issues whose ending threw while they were still in the manager, with their outcome, until the daily retry removes them
     private readonly Dictionary<IssueBase, IssueOutcome> failedEndings = new(ReferenceComparer<IssueBase>.Instance);
-    // Issues whose ending is on the stack here so vanilla outcome patches leave the single announcement to EndAndAnnounce
+    // Re-entry guard for coordinator-driven endings, held from entry until finally
     private readonly HashSet<IssueBase> activeEndings = new(ReferenceComparer<IssueBase>.Instance);
+    // Issues whose outcome has already been published on the broker, collected with the issue
+    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
 
     public IssueEndingCoordinator(
         IMessageBroker messageBroker,
@@ -53,27 +56,39 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce)
     {
         // The daily retry finishes an issue whose ending threw, ending the issue again would rerun that ending with another outcome
-        if (failedEndings.ContainsKey(issue) || activeEndings.Contains(issue)) return;
-
-        if (issue.IsSolvingWithAlternative) FinishWithoutOwner(issue, outcome, () => DismissTroops(issue), announce);
-        else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue), announce);
+        if (failedEndings.ContainsKey(issue) || !activeEndings.Add(issue)) return;
+        try
+        {
+            if (issue.IsSolvingWithAlternative) FinishWithoutOwner(issue, outcome, () => DismissTroops(issue), announce);
+            else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue), announce);
+        }
+        finally
+        {
+            activeEndings.Remove(issue);
+        }
     }
 
     public void EndAsOwner(IssueBase issue, IssueOutcome outcome, Action ending, IDisposable owner)
     {
         using (owner)
         {
-            if (failedEndings.ContainsKey(issue) || activeEndings.Contains(issue)) return;
-
-            IssueEndingClaim claim = null;
-            if (issue.IsSolvingWithAlternative)
+            if (failedEndings.ContainsKey(issue) || !activeEndings.Add(issue)) return;
+            try
             {
-                claim = ReturnTroopsIfStillOut(issue);
-                CancelOpenJournal(issue, claim);
+                IssueEndingClaim claim = null;
+                if (issue.IsSolvingWithAlternative)
+                {
+                    claim = ReturnTroopsIfStillOut(issue);
+                    CancelOpenJournal(issue, claim);
+                }
+                // SentEnding is read after ending runs, because the troop ending notes it on the claim. A quest ending has no claim and closes as a cancel.
+                EndAndAnnounce(issue, outcome, ending,
+                    () => journalCloser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel), announce: true);
             }
-            // SentEnding is read after ending runs, because the troop ending notes it on the claim. A quest ending has no claim and closes as a cancel.
-            EndAndAnnounce(issue, outcome, ending,
-                () => journalCloser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel), announce: true);
+            finally
+            {
+                activeEndings.Remove(issue);
+            }
         }
     }
 
@@ -95,7 +110,17 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         // The ending already ran, so the retry only takes the issue out of the manager
         foreach (var failed in failedEndings.ToList())
-            FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true);
+        {
+            if (!activeEndings.Add(failed.Key)) continue;
+            try
+            {
+                FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true);
+            }
+            finally
+            {
+                activeEndings.Remove(failed.Key);
+            }
+        }
     }
 
     public bool BeforeTroopReturn(IssueBase issue)
@@ -114,7 +139,22 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         claims.NoteSentEnding(issue, details);
     }
 
-    public bool IsEnding(IssueBase issue) => issue != null && activeEndings.Contains(issue);
+    public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
+    {
+        if (issue == null || issueDismisser.IsInManager(issue) || !TryClaimAnnouncement(issue)) return;
+
+        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
+    }
+
+    private bool TryClaimAnnouncement(IssueBase issue)
+    {
+        lock (announcedIssues)
+        {
+            if (announcedIssues.TryGetValue(issue, out _)) return false;
+            announcedIssues.Add(issue, new object());
+            return true;
+        }
+    }
 
     // With no owner hero left to end them, the issue's unfinished journal rows go
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending, bool announce) =>
@@ -124,17 +164,9 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private void EndAndAnnounce(IssueBase issue, IssueOutcome outcome, Action ending, Action closeJournal, bool announce)
     {
         var hasOwnerId = objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId);
-        activeEndings.Add(issue);
-        try
-        {
-            Step(issue, "Ending {issue} failed", ending);
-            if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
-            Step(issue, "Closing the journal of {issue} failed", closeJournal);
-        }
-        finally
-        {
-            activeEndings.Remove(issue);
-        }
+        Step(issue, "Ending {issue} failed", ending);
+        if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
+        Step(issue, "Closing the journal of {issue} failed", closeJournal);
 
         if (issueDismisser.IsInManager(issue))
         {
@@ -144,7 +176,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
 
         failedEndings.Remove(issue);
-        if (announce) messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
+        if (announce) AnnounceIfEnded(issue, outcome, issueOwnerId);
     }
 
     // A throw before vanilla's troop return left the sent troops out

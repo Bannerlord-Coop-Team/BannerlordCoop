@@ -153,6 +153,40 @@ public class IssueCancellationTests : IDisposable
         });
 
     [Fact]
+    public void GiverDeathCancelThatThrowsAfterQuestCompletionDispatchPublishesOutcomeOnce()
+    {
+        scenario.Accept(scenario.ClientA);
+        var errors = new List<Exception>();
+        scenario.Server.Call(() =>
+        {
+            Assert.True(scenario.Server.ObjectManager.TryGetObject<Hero>(scenario.OwnerHeroId, out var owner));
+            Assert.True(scenario.Server.ObjectManager.TryGetObject<MobileParty>(scenario.OwnerPartyId, out var originalParty));
+            using (new AllowedThread())
+            {
+                owner.PartyBelongedTo = originalParty;
+                Giver().ChangeState(Hero.CharacterStates.Dead);
+            }
+            // AfterFinalize runs after OnQuestCompleted already detached the issue and AfterQuestOutcome published
+            using var throwing = new ThrowingMethodsScope(AccessTools.Method(typeof(QuestBase), "AfterFinalize"));
+            try
+            {
+                Campaign.Current.IssueManager.OnHeroKilled(Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false);
+            }
+            catch (Exception e)
+            {
+                errors.Add(e);
+            }
+        }, JournalTextLinks);
+        environment.FlushCoalescer();
+
+        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        AssertFinalizedEverywhere();
+        scenario.Server.Call(() => Assert.False(scenario.Server.Resolve<IIssueOwnershipRegistry>()
+            .TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _)));
+        Assert.Empty(errors);
+    }
+
+    [Fact]
     public void GiverOwnerChangeCancelThatThrowsOutOfTheManagerIsStillAnnounced()
     {
         var heirId = environment.CreateRegisteredObject<Hero>();
@@ -191,6 +225,7 @@ public class IssueCancellationTests : IDisposable
         environment.FlushCoalescer();
 
         // Clients drop it and the controller's next character can't collect it
+        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         AssertFinalizedEverywhere();
         scenario.Server.Call(() => Assert.False(scenario.Server.Resolve<IIssueOwnershipRegistry>()
             .TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _)));

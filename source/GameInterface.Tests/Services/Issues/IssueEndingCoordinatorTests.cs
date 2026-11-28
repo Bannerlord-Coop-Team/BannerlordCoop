@@ -64,17 +64,46 @@ public class IssueEndingCoordinatorTests
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
         issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
 
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () =>
-        {
-            Assert.True(coordinator.IsEnding(issue));
-            steps.Add("ending");
-        }, owner.Object);
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), owner.Object);
 
-        Assert.False(coordinator.IsEnding(issue));
         Assert.Equal(new[]
         {
             "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
             "dispose owner",
+        }, steps);
+    }
+
+    [Fact]
+    public void AnnounceIfEndedPublishesOnceOnlyAfterTheIssueLeavesTheManager()
+    {
+        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false).Returns(false);
+
+        coordinator.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+        Assert.Empty(steps);
+
+        coordinator.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+        coordinator.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+        Assert.Equal(new[] { "announce" }, steps);
+
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
+        Assert.Single(steps, step => step == "announce");
+    }
+
+    [Fact]
+    public void ReenteringEndAsOwnerDuringTroopReturnIsIgnored()
+    {
+        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+        issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
+        {
+            steps.Add("return troops");
+            coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("nested ending"), Mock.Of<IDisposable>());
+        });
+
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
+
+        Assert.Equal(new[]
+        {
+            "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
         }, steps);
     }
 

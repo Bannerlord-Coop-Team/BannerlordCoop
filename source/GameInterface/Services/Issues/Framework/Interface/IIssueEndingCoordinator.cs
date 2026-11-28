@@ -29,6 +29,6 @@ public interface IIssueEndingCoordinator
     // Notes the first troop ending update observed on the server so an ending that throws does not overwrite or resend it
     void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);
 
-    // True while this coordinator is running an ending for issue so vanilla outcome patches do not announce it again
-    bool IsEnding(IssueBase issue);
+    // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice
+    void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
 }

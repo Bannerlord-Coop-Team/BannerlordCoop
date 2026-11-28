@@ -206,27 +206,22 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
     public void After(IssueBase observed, IssueOutcome outcome)
     {
-        if (observed == null || ModInformation.IsClient || endings.IsEnding(observed))
+        if (observed == null || ModInformation.IsClient)
         {
             return;
         }
 
-        if (observed.IssueOwner.Issue == observed)
-        {
-            return;
-        }
-
-        messageBroker.Publish(observed, new IssueOutcomeObserved(observed, outcome));
+        endings.AnnounceIfEnded(observed, outcome);
     }
 
     public void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner)
     {
-        if (owner == null)
+        if (owner == null || ModInformation.IsClient)
         {
             return;
         }
 
-        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, IssueOutcome.AlternativeSolution));
+        endings.AnnounceIfEnded(issue, IssueOutcome.AlternativeSolution);
     }
 
     // A vanilla listener replayed on a client, like a war or a settlement entry, can end a quest or issue there, only the server's ending may
