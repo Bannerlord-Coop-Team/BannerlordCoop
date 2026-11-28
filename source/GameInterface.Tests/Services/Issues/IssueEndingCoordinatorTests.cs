@@ -64,8 +64,13 @@ public class IssueEndingCoordinatorTests
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
         issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
 
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), owner.Object);
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () =>
+        {
+            Assert.True(coordinator.IsEnding(issue));
+            steps.Add("ending");
+        }, owner.Object);
 
+        Assert.False(coordinator.IsEnding(issue));
         Assert.Equal(new[]
         {
             "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
@@ -132,16 +137,17 @@ public class IssueEndingCoordinatorTests
     [Fact]
     public void BeforeTroopReturnNotesClaimLeavesDeadCompanionsAndHonorsQuestOverride()
     {
+        claims.Setup(value => value.NoteTroopReturn(issue)).Callback(() => steps.Add("note return"));
+        issueDismisser.Setup(value => value.LeaveBehindDeadCompanions(issue)).Callback(() => steps.Add("leave dead companions"));
         var customReturn = new Mock<IQuestTypeDescriptor>();
         var troopReturn = customReturn.As<ITroopReturnDescriptor>();
-        troopReturn.Setup(value => value.ReturnTroops(issue)).Returns(true);
+        troopReturn.Setup(value => value.ReturnTroops(issue)).Callback(() => steps.Add("quest return")).Returns(true);
         IQuestTypeDescriptor descriptor = customReturn.Object;
         registry.Setup(value => value.TryGet(typeof(Issue), out descriptor)).Returns(true);
 
         var runVanilla = coordinator.BeforeTroopReturn(issue);
 
         Assert.False(runVanilla);
-        claims.Verify(value => value.NoteTroopReturn(issue), Times.Once);
-        issueDismisser.Verify(value => value.LeaveBehindDeadCompanions(issue), Times.Once);
+        Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
     }
 }

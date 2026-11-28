@@ -24,6 +24,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IMessageBroker messageBroker;
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
+    private readonly IIssueEndingCoordinator endings;
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
         new Dictionary<QuestBase, QuestOutcomeObservation>(ReferenceComparer<QuestBase>.Instance);
 
@@ -34,11 +35,16 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         public IssueOutcome? Outcome;
     }
 
-    public OutcomeDispatcher(IMessageBroker messageBroker, IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver)
+    public OutcomeDispatcher(
+        IMessageBroker messageBroker,
+        IQuestTypeRegistry registry,
+        IIssueOwnerResolver ownerResolver,
+        IIssueEndingCoordinator endings)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
+        this.endings = endings;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -200,7 +206,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
     public void After(IssueBase observed, IssueOutcome outcome)
     {
-        if (observed == null || ModInformation.IsClient)
+        if (observed == null || ModInformation.IsClient || endings.IsEnding(observed))
         {
             return;
         }

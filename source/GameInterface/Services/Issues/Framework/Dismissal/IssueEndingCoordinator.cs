@@ -29,6 +29,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private readonly IQuestTypeRegistry registry;
     // Issues whose ending threw while they were still in the manager, with their outcome, until the daily retry removes them
     private readonly Dictionary<IssueBase, IssueOutcome> failedEndings = new(ReferenceComparer<IssueBase>.Instance);
+    // Issues whose ending is on the stack here so vanilla outcome patches leave the single announcement to EndAndAnnounce
+    private readonly HashSet<IssueBase> activeEndings = new(ReferenceComparer<IssueBase>.Instance);
 
     public IssueEndingCoordinator(
         IMessageBroker messageBroker,
@@ -51,7 +53,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce)
     {
         // The daily retry finishes an issue whose ending threw, ending the issue again would rerun that ending with another outcome
-        if (failedEndings.ContainsKey(issue)) return;
+        if (failedEndings.ContainsKey(issue) || activeEndings.Contains(issue)) return;
 
         if (issue.IsSolvingWithAlternative) FinishWithoutOwner(issue, outcome, () => DismissTroops(issue), announce);
         else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue), announce);
@@ -61,7 +63,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         using (owner)
         {
-            if (failedEndings.ContainsKey(issue)) return;
+            if (failedEndings.ContainsKey(issue) || activeEndings.Contains(issue)) return;
 
             IssueEndingClaim claim = null;
             if (issue.IsSolvingWithAlternative)
@@ -112,6 +114,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         claims.NoteSentEnding(issue, details);
     }
 
+    public bool IsEnding(IssueBase issue) => issue != null && activeEndings.Contains(issue);
+
     // With no owner hero left to end them, the issue's unfinished journal rows go
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending, bool announce) =>
         EndAndAnnounce(issue, outcome, ending, () => journalCloser.DropUnfinishedJournal(issue), announce);
@@ -120,9 +124,17 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private void EndAndAnnounce(IssueBase issue, IssueOutcome outcome, Action ending, Action closeJournal, bool announce)
     {
         var hasOwnerId = objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId);
-        Step(issue, "Ending {issue} failed", ending);
-        if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
-        Step(issue, "Closing the journal of {issue} failed", closeJournal);
+        activeEndings.Add(issue);
+        try
+        {
+            Step(issue, "Ending {issue} failed", ending);
+            if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
+            Step(issue, "Closing the journal of {issue} failed", closeJournal);
+        }
+        finally
+        {
+            activeEndings.Remove(issue);
+        }
 
         if (issueDismisser.IsInManager(issue))
         {
