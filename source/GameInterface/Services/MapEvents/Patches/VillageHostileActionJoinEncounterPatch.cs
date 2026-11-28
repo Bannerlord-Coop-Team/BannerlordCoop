@@ -38,16 +38,17 @@ internal class VillageHostileActionJoinEncounterPatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
+        // TryStart refuses any new join while the party's last one waits or its cancel isn't ended,
+        // so Help (village or field battle) must not mutate the encounter or open the encounter menu either.
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) && joinRequests.HasRequest(PartyBase.MainParty))
+        {
+            Logger.Debug("Ignored Help while the main party's last battle join is open");
+            return false;
+        }
+
         var mapEvent = PlayerEncounter.Current.GetEncounteredBattleOrNull();
         if (!mapEvent.IsVillageHostileAction())
             return true;
-
-        // TryStart refuses a new join while the party's last one waits or its cancel isn't ended, so Help must not set the battle either.
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) && joinRequests.HasRequest(PartyBase.MainParty))
-        {
-            Logger.Debug("Ignored Help on {MapEventId} while the main party's last battle join is open", mapEvent.StringId);
-            return false;
-        }
 
         var side = __originalMethod.Name == HelpAttackersConsequence ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
         if (side == BattleSideEnum.Attacker && mapEvent.IsRaidHostileAction())

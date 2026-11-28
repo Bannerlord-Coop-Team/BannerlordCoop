@@ -1,5 +1,4 @@
 ﻿using Common.Messaging;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Messages.Leave;
@@ -11,17 +10,17 @@ public readonly struct PlayerLeaveBattleAttempted : IEvent
     public readonly bool FinishLocalMenus;
 
     public readonly bool BreakSiege;
-    public readonly MapEvent ExpectedMapEvent;
+    public readonly string ExpectedMapEventId;
 
     public PlayerLeaveBattleAttempted(
         PartyBase leavingParty,
         bool finishLocalMenus = true,
         bool breakSiege = false,
-        MapEvent expectedMapEvent = null)
+        string expectedMapEventId = null)
     {
         LeavingParty = leavingParty;
         FinishLocalMenus = finishLocalMenus;
         BreakSiege = breakSiege;
-        ExpectedMapEvent = expectedMapEvent;
+        ExpectedMapEventId = expectedMapEventId;
     }
 }

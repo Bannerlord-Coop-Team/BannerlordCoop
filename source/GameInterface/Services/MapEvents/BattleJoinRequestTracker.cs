@@ -19,8 +19,8 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Whether the party has a waiting or cancelled join, which makes <see cref="TryStart"/> refuse a new one.</summary>
     bool HasRequest(PartyBase party);
 
-    /// <summary>Marks the party's waiting join to the map event cancelled; false when no waiting join matches it.</summary>
-    bool TryCancel(PartyBase party, MapEvent mapEvent);
+    /// <summary>Marks the party's waiting join to the map event cancelled and returns its map event id; false when no waiting join matches it.</summary>
+    bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId);
 
     /// <summary>Whether the party's join to the map event was cancelled and not yet ended by <see cref="EndCancelled"/>.</summary>
     bool IsCancelled(PartyBase party, MapEvent mapEvent);
@@ -80,12 +80,18 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
 
     public bool HasRequest(PartyBase party) => requests.ContainsKey(party);
 
-    public bool TryCancel(PartyBase party, MapEvent mapEvent)
+    public bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId)
     {
-        if (!requests.TryGetValue(party, out var request)) return false;
-        if (request.MapEvent != mapEvent || request.State != JoinState.Waiting) return false;
+        if (!requests.TryGetValue(party, out var request) ||
+            request.MapEvent != mapEvent ||
+            request.State != JoinState.Waiting)
+        {
+            mapEventId = null;
+            return false;
+        }
 
         requests[party] = new JoinRequest(request.RequestId, mapEvent, request.MapEventId, JoinState.Cancelled);
+        mapEventId = request.MapEventId;
         return true;
     }
 

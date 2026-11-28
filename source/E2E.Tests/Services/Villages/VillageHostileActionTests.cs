@@ -3799,9 +3799,71 @@ public class VillageHostileActionTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.Equal(expectedAccepted, reply.Accepted);
-        var left = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
-        Assert.Equal(request.MapEventId, left.MapEventId);
+        if (expectedAccepted)
+        {
+            var left = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+            Assert.Equal(request.MapEventId, left.MapEventId);
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+        }
+        else
+        {
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+            var ack = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+            Assert.Equal(request.PartyId, ack.PartyId);
+            Assert.Equal(request.MapEventId, ack.MapEventId);
+        }
         return reply;
+    }
+
+    // While a village cancel awaits its acknowledgement, clicking Help on a field battle must be blocked before vanilla opens encounter.
+    [Fact]
+    public void VillageJoinEncounter_FieldBattleHelpWhileVillageCancelPending_IgnoresHelpWithoutOpeningEncounter()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var (_, leave) = LeaveWhileDefenderJoinPending(join);
+
+        var fieldBattleId = TestEnvironment.CreateRegisteredObject<MapEvent>();
+        var fieldAttackerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var fieldDefenderId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        client.Call(() =>
+        {
+            var fieldBattle = client.GetRegisteredObject<MapEvent>(fieldBattleId);
+            var attacker = client.GetRegisteredObject<MobileParty>(fieldAttackerId).Party;
+            var defender = client.GetRegisteredObject<MobileParty>(fieldDefenderId).Party;
+            using (new AllowedThread())
+            {
+                fieldBattle.SetBattleType(MapEvent.BattleTypes.FieldBattle);
+                fieldBattle._sides = new MapEventSide[2];
+                fieldBattle._sides[(int)BattleSideEnum.Defender] = new MapEventSide(fieldBattle, BattleSideEnum.Defender, defender);
+                fieldBattle._sides[(int)BattleSideEnum.Attacker] = new MapEventSide(fieldBattle, BattleSideEnum.Attacker, attacker);
+                attacker._mapEventSide = fieldBattle._sides[(int)BattleSideEnum.Attacker];
+                defender._mapEventSide = fieldBattle._sides[(int)BattleSideEnum.Defender];
+            }
+
+            EnterJoinEncounter(join);
+            PlayerEncounter.Current._encounteredParty = defender;
+            PlayerEncounter.Current._attackerParty = MobileParty.MainParty.Party;
+            PlayerEncounter.Current._defenderParty = defender;
+        }, MapEventDisabledMethods);
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs((MenuContext)null, null));
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+        }, WithoutNetworkDelivery());
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+
+        DeliverLeave(join, leave);
+        client.Call(() =>
+        {
+            var villageMapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
+            Assert.False(client.Resolve<IBattleJoinRequestTracker>().IsCancelled(joinerParty, villageMapEvent));
+        });
     }
 
     // If another battle attached the party before the cancelled village join arrived, its scoped leave must not touch the other battle.

@@ -400,14 +400,15 @@ internal class PlayerEncounterPatches
         if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return false;
 
         var wasCancelled = joinRequests.IsCancelled(PartyBase.MainParty, mapEvent);
-        if (!wasCancelled && !joinRequests.TryCancel(PartyBase.MainParty, mapEvent)) return false;
+        string mapEventId = null;
+        if (!wasCancelled && !joinRequests.TryCancel(PartyBase.MainParty, mapEvent, out mapEventId)) return false;
 
         if (!wasCancelled)
         {
             Logger.Debug("Cancelled the waiting village join of PartyId={PartyId} on leave", DescribePartyForTrace(PartyBase.MainParty));
             MessageBroker.Instance.Publish(
                 mapEvent,
-                new PlayerLeaveBattleAttempted(PartyBase.MainParty, finishLocalMenus: false, expectedMapEvent: mapEvent));
+                new PlayerLeaveBattleAttempted(PartyBase.MainParty, finishLocalMenus: false, expectedMapEventId: mapEventId));
         }
 
         PlayerEncounter.Current._mapEvent = null;

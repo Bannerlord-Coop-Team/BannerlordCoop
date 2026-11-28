@@ -17,7 +17,8 @@ public class BattleJoinRequestTrackerTests
     public void TryComplete_WhileCancelled_KeepsTheCancelUntilMatchingEndCancelled()
     {
         Assert.True(tracker.TryStart(party, joinedEvent, "map-event-1", "request"));
-        Assert.True(tracker.TryCancel(party, joinedEvent));
+        Assert.True(tracker.TryCancel(party, joinedEvent, out var cancelledMapEventId));
+        Assert.Equal("map-event-1", cancelledMapEventId);
 
         Assert.False(tracker.TryComplete(party, "request"));
         Assert.True(tracker.IsCancelled(party, joinedEvent));
