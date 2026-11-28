@@ -114,10 +114,10 @@ internal class ServerVillageHostileActionHandler : IHandler
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
             return;
 
-        if (!objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var requesterParty))
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var requesterParty))
             return;
 
-        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(
+        var decision = villageHostileActionInterface.EvaluateServerUndefendedForceActionConclusion(
             mapEvent,
             requesterParty.Party,
             mapEventId);

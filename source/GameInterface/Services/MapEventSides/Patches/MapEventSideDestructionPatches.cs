@@ -9,7 +9,6 @@ using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 using TaleWorlds.LinQuick;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -58,23 +57,16 @@ internal class MapEventSideDestructionPatches
             __instance._mapFaction = __instance.LeaderParty.MapFaction;
             if (__instance._battleParties.Count > 0)
             {
-                // Preserve the attacker leader during finalized force-action teardown so
-                // SettlementBattleFinishEncounterPatch still re-enters the leader into the village.
-                bool preserveFinalizedForceActionLeader =
-                    __instance.MissionSide == BattleSideEnum.Attacker &&
-                    __instance.MapEvent.IsFinalized &&
-                    __instance.MapEvent.IsForceHostileAction();
-                if (!preserveFinalizedForceActionLeader)
-                {
-                    __instance.LeaderParty = __instance._battleParties[0].Party;
-                    __instance._mapFaction = __instance.LeaderParty.MapFaction;
-                    __instance.CacheLeaderSimulationModifier();
-                }
+                __instance.LeaderParty = __instance._battleParties[0].Party;
+                __instance._mapFaction = __instance.LeaderParty.MapFaction;
+                __instance.CacheLeaderSimulationModifier();
                 return false;
             }
 
             // Skip when the event is already finalizing: FinalizeEventAux empties the sides through
-            // HandleMapEventEnd, so this last-party removal re-enters here mid-finalize.
+            // HandleMapEventEnd, so this last-party removal re-enters here mid-finalize. Re-finalizing then
+            // is a no-op vanilla guards with IsFinalized, but it re-runs the finalize side effects. Only
+            // finalize when this removal is what ends the battle.
             if (!__instance.MapEvent.IsFinalized)
             {
                 __instance.MapEvent.FinalizeEvent();

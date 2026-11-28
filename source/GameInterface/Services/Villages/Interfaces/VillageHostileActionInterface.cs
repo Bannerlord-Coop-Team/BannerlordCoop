@@ -59,6 +59,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly ConcurrentDictionary<string, PendingForceTransfer> pendingForceTransfers = new ConcurrentDictionary<string, PendingForceTransfer>();
     private long nextForceTransferSeq;
     private readonly ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState> appliedForceActionOutcomes = new ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState>();
+    private readonly ConditionalWeakTable<MapEvent, object> rejectedForceActionConclusions = new ConditionalWeakTable<MapEvent, object>();
     private readonly object deferredForceScreenGate = new object();
     // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
     private DeferredForceScreen deferredForceScreen;
@@ -351,8 +352,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
         MapEvent mapEvent,
-        PartyBase requesterParty,
-        string mapEventId = null)
+        PartyBase requesterParty)
     {
         if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
             return ForceActionConclusionDecision.Ignore;
@@ -364,14 +364,34 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
         bool hasHealthyDefenders = mapEvent.PartiesOnSide(BattleSideEnum.Defender)
             .Any(party => party.Party.NumberOfHealthyMembers > 0);
-        bool battleActiveOnServer = mapEventId != null && (
-            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
-            mapEvent.BattleObserver is ForwardingBattleObserver);
-        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders || battleActiveOnServer)
+        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders)
             return ForceActionConclusionDecision.ReturnToEncounter;
 
         return ForceActionConclusionDecision.Conclude;
     }
+
+    public ForceActionConclusionDecision EvaluateServerUndefendedForceActionConclusion(
+        MapEvent mapEvent,
+        PartyBase requesterParty,
+        string mapEventId)
+    {
+        if (string.IsNullOrWhiteSpace(mapEventId))
+            throw new ArgumentException("MapEventId is required for server force-action admission.", nameof(mapEventId));
+
+        var decision = EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty);
+        if (decision != ForceActionConclusionDecision.Conclude)
+            return decision;
+
+        bool battleActiveOnServer =
+            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
+            mapEvent.BattleObserver is ForwardingBattleObserver;
+        return battleActiveOnServer
+            ? ForceActionConclusionDecision.ReturnToEncounter
+            : ForceActionConclusionDecision.Conclude;
+    }
+
+    public bool IsForceActionConclusionRejected(MapEvent mapEvent) =>
+        mapEvent != null && rejectedForceActionConclusions.TryGetValue(mapEvent, out _);
 
     public void ReturnFromRejectedForceAction(string mapEventId)
     {
@@ -382,6 +402,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var rejectedMapEvent) ||
             !ReferenceEquals(activeMapEvent, rejectedMapEvent))
             return;
+
+        // Keep encounter's UpdateVillageHostileActionEncounter from reopening the force-action menu
+        // from a stale client defender roster after the server rejected conclusion.
+        rejectedForceActionConclusions.GetOrCreateValue(rejectedMapEvent);
 
         var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)

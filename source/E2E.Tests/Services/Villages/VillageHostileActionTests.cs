@@ -1996,7 +1996,8 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
         leader.Call(() =>
         {
-            Assert.Same(MobileParty.MainParty.Party, leaderMapEvent.AttackerSide.LeaderParty);
+            Assert.Same(leader.GetRegisteredObject<MobileParty>(joinerMobilePartyId!).Party,
+                leaderMapEvent.AttackerSide.LeaderParty);
             Assert.NotNull(PlayerEncounter.Current);
             Assert.NotSame(leaderEncounter, PlayerEncounter.Current);
             Assert.Null(MobileParty.MainParty.MapEvent);
@@ -2055,8 +2056,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
         ClearDefenderRosters(context.MapEventId, client);
+        RegisterRealEncounterMenu(client);
         ActivateForceActionMenu(client, "force_supplies_village");
-        using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2065,7 +2066,46 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         var rejected = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
         Assert.Equal(context.MapEventId, rejected.MapEventId);
-        Assert.Equal(new[] { "encounter" }, menus.MenusFor(client));
+        client.Call(() =>
+        {
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+        }, MapEventDisabledMethods);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void ForceSuppliesContinue_ZeroHealthyDefendersWithActiveBattleClaim_RejectsAndReturnsToEncounter()
+    {
+        var client = Clients.First();
+        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        RegisterRealEncounterMenu(client);
+        ActivateForceActionMenu(client, "force_supplies_village");
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(context.MapEventId)),
+            MapEventDisabledMethods);
+        try
+        {
+            InvokeForceActionSuccessContinue(client, VillageHostileAction.ForceSupplies);
+        }
+        finally
+        {
+            Server.Call(() => ServerBattleModeArbiter.Release(context.MapEventId), MapEventDisabledMethods);
+        }
+
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
+        var rejected = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
+        Assert.Equal(context.MapEventId, rejected.MapEventId);
+        client.Call(() =>
+        {
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+        }, MapEventDisabledMethods);
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
@@ -2186,30 +2226,17 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() =>
         {
             var broker = Server.Resolve<IMessageBroker>();
-            var poller = new Thread(() =>
-            {
-                try
-                {
-                    broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId));
-                }
-                catch (Exception ex)
-                {
-                    pollerFailure = ex;
-                }
-            }) { IsBackground = true };
-
-            poller.Start();
-            Assert.True(poller.Join(TimeSpan.FromSeconds(5)), "the server poller did not queue the conclude request");
-            Assert.True(SpinWait.SpinUntil(() => Server.PendingGameThreadActionCount > 0, TimeSpan.FromSeconds(5)),
+            pollerFailure = RunOnServerPoller(() =>
+                broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId)));
+            Assert.True(Server.PendingGameThreadActionCount > 0,
                 "the queued conclude action never reached the game thread");
 
             // Replace the player's current peer before the queued game-thread action drains.
             Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
-            while (Server.PendingGameThreadActionCount > 0)
-                GameThread.Instance.Update(TimeSpan.Zero);
         }, MapEventDisabledMethods);
 
         Assert.Null(pollerFailure);
+        Assert.True(Server.PumpGameThread() > 0);
         Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
         Server.Call(() =>
@@ -2318,45 +2345,6 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    [Fact]
-    public void FinalizedRaid_StillPromotesRemainingAttackerLeaderDuringTeardown()
-    {
-        var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.Raid);
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var originalLeader = mapEvent.AttackerSide.LeaderParty;
-            var joiner = mapEvent.AttackerSide.Parties
-                .Select(party => party.Party)
-                .Single(party => party != originalLeader);
-
-            mapEvent.FinalizeEvent();
-
-            Assert.Same(joiner, mapEvent.AttackerSide.LeaderParty);
-        }, MapEventDisabledMethods);
-    }
-
-    [Fact]
-    public void FinalizedForceSupplies_StillPromotesRemainingDefenderLeaderDuringTeardown()
-    {
-        var client = Clients.First();
-        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        var (_, defenderPartyId) = CreatePlayerHeroParty("PlayerTwo");
-        Server.Call(() =>
-        {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var extraDefender = Server.GetRegisteredObject<MobileParty>(defenderPartyId).Party;
-            using (new AllowedThread())
-            {
-                extraDefender.MapEventSide = mapEvent.DefenderSide;
-            }
-
-            mapEvent.FinalizeEvent();
-
-            Assert.Same(extraDefender, mapEvent.DefenderSide.LeaderParty);
-        }, MapEventDisabledMethods);
-    }
-
     private void ClearDefenderRosters(string mapEventId, params EnvironmentInstance[] targetInstances)
     {
         var instances = targetInstances.Length > 0 ? targetInstances : Clients.Prepend(Server);
@@ -2375,6 +2363,22 @@ public class VillageHostileActionTests : MapEventTestBase
                 }
             }, MapEventDisabledMethods);
         }
+    }
+
+    private void RegisterRealEncounterMenu(EnvironmentInstance client)
+    {
+        client.Call(() =>
+        {
+            var gameMenus = Campaign.Current.GameMenuManager;
+            if (gameMenus.GetGameMenu("encounter") == null)
+            {
+                new EncounterGameMenuBehavior().OnSessionLaunched(
+                    new CampaignGameStarter(gameMenus, Campaign.Current.ConversationManager));
+            }
+
+            if (PlayerEncounter.Current != null)
+                PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
+        }, MapEventDisabledMethods);
     }
 
     private void ActivateForceActionMenu(EnvironmentInstance client, string menuId)

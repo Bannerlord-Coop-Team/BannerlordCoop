@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -17,9 +18,22 @@ internal class EncounterGameMenuBehaviorPatches
     [HarmonyPrefix]
     private static bool UpdateVillageHostileActionEncounterPrefix()
     {
+        if (ModInformation.IsServer) return true;
+
         var battle = PlayerEncounter.Battle;
+        if (battle == null) return true;
+
         // The owner waits for authoritative surrender instead of detaching defenders from its replica.
-        return ModInformation.IsServer || !battle.IsRaidHostileAction() || battle.DefenderSide.TroopCount == 0;
+        if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
+            return false;
+
+        // After the server rejects an undefended force-action conclusion, do not bounce back from a stale client roster.
+        if (battle.IsForceHostileAction() &&
+            ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
+            hostileActions.IsForceActionConclusionRejected(battle))
+            return false;
+
+        return true;
     }
 
     [HarmonyPatch(nameof(EncounterGameMenuBehavior.game_menu_village_raid_no_resist_on_consequence))]
