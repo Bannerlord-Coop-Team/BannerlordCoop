@@ -22,6 +22,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
@@ -603,6 +604,7 @@ namespace Coop.Tests.Server.Connections.States
                 })
                 .Returns(true);
             playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
+            playerManagerMock.Setup(i => i.RemovePlayer(player)).Returns(true);
 
             // Act
             var payload = new MessagePayload<NetworkClientValidate>(
@@ -620,6 +622,77 @@ namespace Coop.Tests.Server.Connections.States
             Assert.False(message.HeroExists);
 
             Assert.IsType<CreateCharacterState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public void NetworkClientValidate_RegisteredPlayerWithMissingHero_WhenRemoveFails_DisconnectsWithoutCreatingCharacter()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MissingHero", "MyParty", "MyClan", "MyCharacter");
+            var playerManagerMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            playerManagerMock
+                .Setup(i => i.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))
+                .Callback((string id, out Player returnedPlayer) => { returnedPlayer = player; })
+                .Returns(true);
+            playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
+            playerManagerMock.Setup(i => i.RemovePlayer(player)).Returns(false);
+
+            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                playerPeer, new NetworkClientValidate(player.ControllerId)));
+
+            playerManagerMock.Verify(i => i.RemovePlayer(player), Times.Once);
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
+            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+        }
+
+        [Fact]
+        public async Task NetworkClientValidate_ThrowingRepairOnGameThread_DoesNotCancelFollowingQueuedAction()
+        {
+            Assert.False(GameThread.Instance.IsGameThread, "the caller must model the network thread");
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
+            SetupRegisteredPlayer(player);
+            serverComponent.Container
+                .Resolve<Mock<IPlayerPartyRestorer>>()
+                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
+                .Throws(new InvalidOperationException("boom"));
+
+            using var gateEntered = new ManualResetEventSlim(false);
+            using var releaseGate = new ManualResetEventSlim(false);
+            using var followUpRan = new ManualResetEventSlim(false);
+            GameThread.EnqueueSafe(() =>
+            {
+                gateEntered.Set();
+                releaseGate.Wait(TimeSpan.FromSeconds(5));
+            });
+            Assert.True(gateEntered.Wait(TimeSpan.FromSeconds(5)), "game thread gate did not start");
+
+            Task validateTask;
+            try
+            {
+                validateTask = Task.Run(() => currentState.Handle_ClientValidate(
+                    new MessagePayload<NetworkClientValidate>(
+                        playerPeer, new NetworkClientValidate(player.ControllerId))));
+                Assert.True(SpinWait.SpinUntil(() => GameThread.Instance.QueueLength >= 1, TimeSpan.FromSeconds(5)),
+                    "repair action did not queue onto the game thread");
+                GameThread.EnqueueSafe(() => followUpRan.Set());
+            }
+            finally
+            {
+                releaseGate.Set();
+            }
+
+            await validateTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(followUpRan.Wait(TimeSpan.FromSeconds(5)),
+                "a throwing repair must not cancel later actions in the same game-thread batch");
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
+            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
         }
 
         [Fact]

@@ -127,7 +127,7 @@ public class E2ETestEnvironment : IDisposable
                 playerManager.TryGetPlayer(controllerId, out var player),
                 $"Player '{controllerId}' must be registered before connecting its peer.");
 
-            playerManager.BindRegisteredPeer(controllerId, client.NetPeer);
+            Assert.True(playerManager.TrySetPeer(player, client.NetPeer));
 
             var connections = Server.Resolve<ConnectionCollection>();
             if (!connections.ConnectionStates.TryGetValue(client.NetPeer, out var connection))

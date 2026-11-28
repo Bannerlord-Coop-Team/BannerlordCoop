@@ -15,6 +15,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
@@ -257,13 +258,12 @@ public class ResolveCharacterState : ConnectionStateBase
                 return;
 
             case RejoinRepair.HeroMissing:
-                // Registered, but the hero it names is not in the campaign. Deregister it before character creation
-                // registers this controller id again, or the controller is ambiguous for the rest of the session.
+                // Registered, but the hero it names is not in the campaign. RepairOnGameThread already removed
+                // the stale registration atomically before returning here, so character creation can register cleanly.
                 Logger.Warning(
                     "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
                     "dropping the stale registration and creating a new character",
                     controllerId, player.HeroId);
-                playerManager.RemovePlayer(player);
                 RouteToCharacterCreation(peer);
                 return;
 
@@ -288,7 +288,21 @@ public class ResolveCharacterState : ConnectionStateBase
     private RejoinOutcome RunRepairOnGameThread(NetPeer peer, Player player)
     {
         RejoinOutcome outcome = null;
-        GameThread.Run(() => outcome = RepairOnGameThread(peer, player), blocking: true);
+        Exception failure = null;
+        GameThread.Run(() =>
+        {
+            // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
+            try
+            {
+                outcome = RepairOnGameThread(peer, player);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        }, blocking: true);
+
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         return outcome;
     }
 
@@ -299,7 +313,12 @@ public class ResolveCharacterState : ConnectionStateBase
         // read, and restoring its retired hero would build a party nobody plays
         if (!playerManager.IsCurrentRegistration(player)) return new RejoinOutcome(RejoinRepair.RegistrationChanged, player);
 
-        if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _)) return new RejoinOutcome(RejoinRepair.HeroMissing, player);
+        if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _))
+        {
+            return playerManager.RemovePlayer(player)
+                ? new RejoinOutcome(RejoinRepair.HeroMissing, player)
+                : new RejoinOutcome(RejoinRepair.RegistrationChanged, player);
+        }
 
         if (!playerPartyRestorer.TryRestore(player, out var restoredPlayer)) return new RejoinOutcome(RejoinRepair.NotRecoverable, player);
         if (!ReferenceEquals(restoredPlayer, player))
