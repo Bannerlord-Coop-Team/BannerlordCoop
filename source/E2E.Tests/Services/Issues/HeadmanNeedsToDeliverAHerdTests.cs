@@ -992,12 +992,16 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         Server.Call(() =>
         {
             var issue = Object<Hero>(Server, scenario.NotableId).Issue;
-            MessageBroker.Instance.Publish(this, new IssueOutcomeObserved(issue, IssueOutcome.QuestCancel));
-            MessageBroker.Instance.Publish(this, new IssueOutcomeObserved(issue, IssueOutcome.QuestCancel));
+            using (new AllowedThread())
+                Campaign.Current.IssueManager._issues.Remove(issue.IssueOwner);
+            var endings = Server.Resolve<IIssueEndingCoordinator>();
+            endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+            endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
         });
         Server.PumpGameThread();
         environment.FlushCoalescer();
 
+        Assert.Single(Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 

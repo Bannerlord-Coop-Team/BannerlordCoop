@@ -38,8 +38,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IPlayerManager playerManager;
     private readonly IControllerIdProvider controller;
     private readonly IAlternativeSolutionCommitments commitments;
-    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
-    private readonly object announcedIssuesLock = new();
     private readonly ConditionalWeakTable<IssueBase, OwnerIdentity> ownerIdentities = new();
     private readonly object ownerIdentitiesLock = new();
     private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
@@ -350,12 +348,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (string.IsNullOrEmpty(issueOwnerId))
         {
             return;
-        }
-
-        lock (announcedIssuesLock)
-        {
-            if (announcedIssues.TryGetValue(issue, out _)) return;
-            announcedIssues.Add(issue, new object());
         }
 
         commitments.ReturnForIssue(issueOwnerId, issue.StringId);

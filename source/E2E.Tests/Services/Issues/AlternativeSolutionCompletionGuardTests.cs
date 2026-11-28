@@ -5,6 +5,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Issues.Framework.Visibility;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -161,6 +162,61 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertEndedOnce();
         AssertCompanionState(companionAfterRetry);
         Assert.Equal(2, teleports);
+    }
+
+    [Fact]
+    public void FailedEndingStillRetriesWhenAnotherIssueThrowsInDailyTick()
+    {
+        var settlementId = environment.CreateRegisteredObject<Settlement>();
+        var otherGiverId = environment.CreateRegisteredObject<Hero>();
+        var teleports = 0;
+        scenario.Server.Call(() =>
+        {
+            using (new AllowedThread())
+                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).StayingInSettlement =
+                    scenario.Server.GetRegisteredObject<Settlement>(settlementId);
+            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(this, (_, _, _, _) =>
+            {
+                if (teleports++ == 0) ThrowingMethodsScope.Throw();
+            });
+        });
+
+        Assert.Empty(CompleteBeforeTheDailyPostfix(TroopReturnMethod));
+        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
+
+        scenario.Server.InternalMessages.Clear();
+        Exception? tickError = null;
+        scenario.Server.Call(() =>
+        {
+            var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
+            using (new AllowedThread())
+                Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver));
+            try
+            {
+                Campaign.Current.IssueManager.DailyTick();
+            }
+            catch (InvalidOperationException ex)
+            {
+                tickError = ex;
+            }
+            finally
+            {
+                using (new AllowedThread())
+                    Campaign.Current.IssueManager._issues.Remove(otherGiver);
+            }
+        });
+        environment.FlushCoalescer();
+
+        Assert.NotNull(tickError);
+        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
+        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
+        AssertEndedOnce();
+    }
+
+    private sealed class ThrowingDailyTickIssue : GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue
+    {
+        public ThrowingDailyTickIssue(Hero giver) : base(giver, null) => StringId = "throwing_daily_tick_issue";
+        public override bool IssueStayAliveConditions() => throw new InvalidOperationException("Other issue tick failed");
     }
 
     [Fact]

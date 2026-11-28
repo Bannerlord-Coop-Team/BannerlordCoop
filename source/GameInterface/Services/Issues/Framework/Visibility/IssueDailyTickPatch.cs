@@ -4,6 +4,7 @@ using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Serilog;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
@@ -37,7 +38,16 @@ internal class IssueDailyTickPatch
     {
         if (ModInformation.IsClient) return;
 
-        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) endings.RetryFailedEndings();
         MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked());
+    }
+
+    // Retry failed endings even when another issue's daily tick throws, preserving the original exception.
+    [HarmonyFinalizer]
+    private static Exception Finalizer(Exception __exception)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            endings.RetryFailedEndings();
+
+        return __exception;
     }
 }

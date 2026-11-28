@@ -36,12 +36,13 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
     private readonly IControllerIdProvider controller;
     private readonly IQuestJournalOwnerResolver journal;
     private readonly IIssueConversationGuard conversationGuard;
+    private readonly IIssueEndingCoordinator endings;
     private readonly HashSet<IssueBase> pendingDecisions = new HashSet<IssueBase>();
 
     public LordSolutionCoordinator(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnershipRegistry ownership, IPlayerManager players,
         IIssueAcceptPreconditions preconditions, IControllerIdProvider controller, IQuestJournalOwnerResolver journal,
-        IIssueConversationGuard conversationGuard)
+        IIssueConversationGuard conversationGuard, IIssueEndingCoordinator endings)
     {
         this.broker = broker;
         this.network = network;
@@ -53,6 +54,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
         this.controller = controller;
         this.journal = journal;
         this.conversationGuard = conversationGuard;
+        this.endings = endings;
         broker.Subscribe<RequestLordSolution>(HandleRequest);
         broker.Subscribe<NetworkLordSolutionStarted>(HandleStarted);
         broker.Subscribe<NetworkLordSolutionRejected>(HandleRejected);
@@ -163,7 +165,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                             Reject(peer, data);
                             return;
                     }
-                    broker.Publish(issue, new IssueOutcomeObserved(issue, outcome));
+                    endings.AnnounceIfEnded(issue, outcome);
                 }
                 catch (Exception e)
                 {
