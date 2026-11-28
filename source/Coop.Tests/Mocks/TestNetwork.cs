@@ -22,8 +22,10 @@ public class TestNetwork : INetwork, IBufferedNetwork
     public readonly Dictionary<int, List<object>> SentPayloads = new Dictionary<int, List<object>>();
     public readonly List<(NetPeer Peer, object Payload)> ImmediateSends = new List<(NetPeer Peer, object Payload)>();
     public readonly List<NetPeer> Peers = new List<NetPeer>();
+    public Action<NetPeer, IMessage>? OnMessageSent { get; set; }
     public int FlushPendingMessagesCalls { get; private set; }
     public Exception? FlushPendingMessagesException { get; set; }
+    private readonly object sendSync = new();
 
     private static int NewPeerId => Interlocked.Increment(ref _peerId);
     private static int _peerId = 0;
@@ -82,12 +84,17 @@ public class TestNetwork : INetwork, IBufferedNetwork
 
     public void Send(NetPeer netPeer, IMessage message)
     {
-        var messages = SentNetworkMessages.ContainsKey(netPeer.Id) ?
-                        SentNetworkMessages[netPeer.Id] : new List<IMessage>();
-        messages.Add(message);
+        lock (sendSync)
+        {
+            var messages = SentNetworkMessages.ContainsKey(netPeer.Id) ?
+                            SentNetworkMessages[netPeer.Id] : new List<IMessage>();
+            messages.Add(message);
 
-        SentNetworkMessages[netPeer.Id] = messages;
-        RecordPayload(netPeer, message);
+            SentNetworkMessages[netPeer.Id] = messages;
+            RecordPayload(netPeer, message);
+        }
+
+        OnMessageSent?.Invoke(netPeer, message);
     }
 
     public void SendImmediate(NetPeer netPeer, IPacket packet)
