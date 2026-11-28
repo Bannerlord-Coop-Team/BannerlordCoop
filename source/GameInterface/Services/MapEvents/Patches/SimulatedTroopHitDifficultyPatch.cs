@@ -12,70 +12,39 @@ namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
 /// Replaces vanilla's <c>PartyBase.MainParty</c> damage difficulty check in auto resolve so every player party on the
-/// server gets the player troops received damage multiplier.
+/// server gets the player troops received damage multiplier. Uses a transpiler because the check sits mid-method.
 /// </summary>
 [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.SimulateSingleTroopHit))]
 internal class SimulatedTroopHitDifficultyPatch
 {
+    // Expected IL: if (IsPlayerSimulation && struckParty == PartyBase.MainParty) as
+    // ldarg.0, call IsPlayerSimulation, brfalse skip, ldloc struckParty, call MainParty, bne.un skip.
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var codes = instructions.ToList();
-        int checkIndex = FindDifficultyCheck(codes, out int struckLocal);
-        var skipLabel = codes[checkIndex + 1].operand;
-
-        // Vanilla's ldarg.0 at checkIndex - 1 stays as the map event argument of ScalesReceivedDamage.
-        codes.RemoveRange(checkIndex, 5);
-        codes.InsertRange(checkIndex, new[]
-        {
-            CodeInstruction.LoadLocal(struckLocal),
-            CodeInstruction.Call(() => ScalesReceivedDamage(default, default)),
-            new CodeInstruction(OpCodes.Brfalse, skipLabel),
-        });
-        return codes;
-    }
-
-    // Expected IL: if (IsPlayerSimulation && struckParty == PartyBase.MainParty) as
-    // ldarg.0, call IsPlayerSimulation, brfalse skip, ldloc struckParty, call MainParty, bne.un skip.
-    private static int FindDifficultyCheck(List<CodeInstruction> codes, out int struckLocal)
-    {
         var isPlayerSimulation = AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
         var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-        var getAllocatedTroopParty = AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.GetAllocatedTroopParty));
+        var scalesReceivedDamage = AccessTools.Method(typeof(SimulatedTroopHitDifficultyPatch), nameof(ScalesReceivedDamage));
 
-        int checkIndex = codes.FindIndex(instruction => instruction.Calls(isPlayerSimulation));
-        if (checkIndex <= 0 || checkIndex + 4 >= codes.Count)
+        int i = codes.FindIndex(instruction => instruction.Calls(isPlayerSimulation));
+        if (i <= 0 || i + 4 >= codes.Count)
             throw new InvalidOperationException("Failed to find the player damage difficulty check in MapEvent.SimulateSingleTroopHit.");
 
-        if (!codes[checkIndex - 1].IsLdarg(0)
-            || !IsBrfalse(codes[checkIndex + 1].opcode)
-            || !codes[checkIndex + 2].IsLdloc()
-            || !codes[checkIndex + 3].Calls(mainParty)
-            || !IsBneUn(codes[checkIndex + 4].opcode))
+        if (!codes[i - 1].IsLdarg(0)
+            || (codes[i + 1].opcode != OpCodes.Brfalse && codes[i + 1].opcode != OpCodes.Brfalse_S)
+            || !codes[i + 2].IsLdloc()
+            || !codes[i + 3].Calls(mainParty)
+            || (codes[i + 4].opcode != OpCodes.Bne_Un && codes[i + 4].opcode != OpCodes.Bne_Un_S))
             throw new InvalidOperationException("The player damage difficulty check IL shape changed in MapEvent.SimulateSingleTroopHit.");
 
-        // Harmony gives each branch its own label, so both skips must land on the same instruction.
-        var simulationSkip = (Label)codes[checkIndex + 1].operand;
-        var mainPartySkip = (Label)codes[checkIndex + 4].operand;
-        if (!codes.Any(code => code.labels.Contains(simulationSkip) && code.labels.Contains(mainPartySkip)))
-            throw new InvalidOperationException("The player damage difficulty check no longer skips to one place in MapEvent.SimulateSingleTroopHit.");
-
-        struckLocal = codes[checkIndex + 2].LocalIndex();
-        // Confirm the loaded local holds the struck side's GetAllocatedTroopParty result and not the striker's.
-        int lastAllocatedPartyCall = codes.FindLastIndex(checkIndex, instruction => instruction.Calls(getAllocatedTroopParty));
-        if (lastAllocatedPartyCall < 0 || lastAllocatedPartyCall + 1 >= checkIndex)
-            throw new InvalidOperationException("Failed to find the struck party in MapEvent.SimulateSingleTroopHit.");
-
-        var struckPartyStore = codes[lastAllocatedPartyCall + 1];
-        if (!struckPartyStore.IsStloc() || struckPartyStore.LocalIndex() != struckLocal)
-            throw new InvalidOperationException("Failed to confirm the struck party local in MapEvent.SimulateSingleTroopHit.");
-
-        return checkIndex;
+        // Keep ldarg.0 and ldloc struck as ScalesReceivedDamage's arguments, and reuse bne.un's skip label.
+        codes[i + 3].opcode = OpCodes.Call;
+        codes[i + 3].operand = scalesReceivedDamage;
+        codes[i + 4].opcode = OpCodes.Brfalse;
+        codes.RemoveRange(i, 2);
+        return codes;
     }
-
-    private static bool IsBrfalse(OpCode opcode) => opcode == OpCodes.Brfalse || opcode == OpCodes.Brfalse_S;
-
-    private static bool IsBneUn(OpCode opcode) => opcode == OpCodes.Bne_Un || opcode == OpCodes.Bne_Un_S;
 
     private static bool ScalesReceivedDamage(MapEvent mapEvent, PartyBase struckParty)
     {
