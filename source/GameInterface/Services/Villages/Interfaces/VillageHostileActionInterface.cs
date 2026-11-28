@@ -63,9 +63,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
     private DeferredForceScreen deferredForceScreen;
     private MapEvent refusedForceActionEncounterReturn;
-    private PlayerEncounter forceActionReentryEncounter;
-    private MapEvent forceActionReentryMapEvent;
-    private Settlement forceActionReentrySettlement;
+    // Keyed weakly by PlayerEncounter so replacing PlayerEncounter.Current (e.g. PlayerEncounter.Start) cannot retain old graphs.
+    private readonly ConditionalWeakTable<PlayerEncounter, ForceActionReentrySnapshot> forceActionReentrySnapshots = new();
 
     public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
     {
@@ -85,9 +84,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             deferredForceScreen = null;
         }
         refusedForceActionEncounterReturn = null;
-        forceActionReentryEncounter = null;
-        forceActionReentryMapEvent = null;
-        forceActionReentrySettlement = null;
         pendingForceTransfers.Clear();
     }
 
@@ -446,44 +442,47 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         var mainParty = MobileParty.MainParty;
         if (encounter == null || mainParty == null || mapEvent.AttackerSide?.LeaderParty != mainParty.Party)
             return;
-        if (!ReferenceEquals(encounter._mapEvent, mapEvent) && !ReferenceEquals(PlayerEncounter.Battle, mapEvent))
+        if (!ReferenceEquals(encounter._mapEvent, mapEvent))
             return;
 
         var settlement = mapEvent.MapEventSettlement;
         if (settlement == null)
             return;
 
-        forceActionReentryEncounter = encounter;
-        forceActionReentryMapEvent = mapEvent;
-        forceActionReentrySettlement = settlement;
+        forceActionReentrySnapshots.Remove(encounter);
+        forceActionReentrySnapshots.Add(encounter, new ForceActionReentrySnapshot(mapEvent, settlement));
     }
 
     public void ClearForceActionReentrySettlement(PlayerEncounter encounter)
     {
-        if (encounter == null || ReferenceEquals(forceActionReentryEncounter, encounter))
-        {
-            forceActionReentryEncounter = null;
-            forceActionReentryMapEvent = null;
-            forceActionReentrySettlement = null;
-        }
+        if (encounter != null)
+            forceActionReentrySnapshots.Remove(encounter);
     }
 
     public bool TryConsumeForceActionReentrySettlement(PlayerEncounter encounter, MapEvent mapEvent, out Settlement settlement)
     {
         settlement = null;
-        if (encounter == null || mapEvent == null || !ReferenceEquals(forceActionReentryEncounter, encounter))
+        if (encounter == null || mapEvent == null || !forceActionReentrySnapshots.TryGetValue(encounter, out var snapshot))
             return false;
 
-        bool matches = ReferenceEquals(forceActionReentryMapEvent, mapEvent) &&
-                       forceActionReentrySettlement != null &&
-                       mapEvent.HasWinner;
-        if (matches)
-            settlement = forceActionReentrySettlement;
+        ClearForceActionReentrySettlement(encounter);
+        if (!ReferenceEquals(snapshot.MapEvent, mapEvent) || !mapEvent.HasWinner)
+            return false;
 
-        forceActionReentryEncounter = null;
-        forceActionReentryMapEvent = null;
-        forceActionReentrySettlement = null;
-        return matches;
+        settlement = snapshot.Settlement;
+        return true;
+    }
+
+    private sealed class ForceActionReentrySnapshot
+    {
+        public ForceActionReentrySnapshot(MapEvent mapEvent, Settlement settlement)
+        {
+            MapEvent = mapEvent;
+            Settlement = settlement;
+        }
+
+        public MapEvent MapEvent { get; }
+        public Settlement Settlement { get; }
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

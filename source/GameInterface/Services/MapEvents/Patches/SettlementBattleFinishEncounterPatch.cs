@@ -23,7 +23,7 @@ internal class SettlementBattleFinishEncounterPatch
         if (ModInformation.IsServer) return;
 
         var encounter = PlayerEncounter.Current;
-        ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions);
+        bool hasHostileActions = ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions);
         try
         {
             if (!forcePlayerOutFromSettlement) return;
@@ -45,7 +45,7 @@ internal class SettlementBattleFinishEncounterPatch
 
             // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
             // before the fight asks for the village again itself.
-            if (hostileActions != null &&
+            if (hasHostileActions &&
                 hostileActions.TryConsumeForceActionReentrySettlement(encounter, mapEvent, out var capturedSettlement))
             {
                 __state = capturedSettlement;
@@ -63,7 +63,8 @@ internal class SettlementBattleFinishEncounterPatch
         finally
         {
             // Drop any reentry snapshot tied to this encounter even on Finish(false) or when _mapEvent was cleared first.
-            hostileActions?.ClearForceActionReentrySettlement(encounter);
+            if (hasHostileActions)
+                hostileActions.ClearForceActionReentrySettlement(encounter);
         }
     }
 

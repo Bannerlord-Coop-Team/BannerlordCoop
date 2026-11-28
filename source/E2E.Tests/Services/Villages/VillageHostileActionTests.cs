@@ -2099,7 +2099,57 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void ForceActionReentrySnapshot_ClearedOnFinishFalseAndRequiresCurrentWinner()
+    public void RefusedForceActionEncounterReturn_SuppressesOnlyRefusedEventOnceWhileSwitchIsActive()
+    {
+        var client = Clients.First();
+        var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        RegisterRealEncounterMenu(client);
+        ActivateForceActionMenu(client, "force_supplies_village");
+
+        var menusAfterEachInit = new List<string?>();
+        client.Call(() =>
+        {
+            var refusedEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var otherEvent = ObjectHelper.SkipConstructor<MapEvent>();
+            otherEvent.Component = refusedEvent.Component;
+            otherEvent._sides = refusedEvent._sides;
+
+            var behavior = new EncounterGameMenuBehavior();
+            var gameMenus = Campaign.Current.GameMenuManager;
+            using (new AllowedThread())
+            {
+                var starter = new CampaignGameStarter(gameMenus, Campaign.Current.ConversationManager);
+                starter.AddGameMenu("encounter", "", args =>
+                {
+                    var encounterMenu = gameMenus.GetGameMenu("encounter");
+
+                    // 1. A different force-action event while the switch scope is active must not be suppressed.
+                    encounter._mapEvent = otherEvent;
+                    behavior.UpdateVillageHostileActionEncounter(args);
+                    menusAfterEachInit.Add(Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+
+                    // 2. First init for the refused event consumes the one-shot suppression and stays on "encounter".
+                    Campaign.Current.CurrentMenuContext!.GameMenu = encounterMenu;
+                    encounter._mapEvent = refusedEvent;
+                    behavior.UpdateVillageHostileActionEncounter(args);
+                    menusAfterEachInit.Add(Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+
+                    // 3. Second init for the refused event inside the same switch is no longer suppressed.
+                    Campaign.Current.CurrentMenuContext!.GameMenu = encounterMenu;
+                    behavior.UpdateVillageHostileActionEncounter(args);
+                    menusAfterEachInit.Add(Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+                });
+            }
+
+            client.Resolve<IVillageHostileActionInterface>().SwitchToEncounterFromRefusedForceAction(refusedEvent);
+        }, MapEventDisabledMethods);
+
+        Assert.Equal(new[] { "force_supplies_village", "encounter", "force_supplies_village" }, menusAfterEachInit);
+    }
+
+    [Fact]
+    public void ForceActionReentrySnapshot_TracksEncounterIdentityClearsOnFinishFalseAndRequiresCurrentWinner()
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
@@ -2110,6 +2160,10 @@ public class VillageHostileActionTests : MapEventTestBase
             var hostileActions = client.Resolve<IVillageHostileActionInterface>();
             using (new AllowedThread())
                 mapEvent.BattleState = BattleState.AttackerVictory;
+
+            // A different encounter must not consume this encounter's snapshot while the event still has a winner.
+            var otherEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            Assert.False(hostileActions.TryConsumeForceActionReentrySettlement(otherEncounter, mapEvent, out _));
 
             // Destroyed simulation defeat clears encounter._mapEvent and calls Finish(false), bypassing consumption.
             encounter._mapEvent = null;
@@ -2124,6 +2178,59 @@ public class VillageHostileActionTests : MapEventTestBase
                 mapEvent._battleState = BattleState.None;
 
             Assert.False(hostileActions.TryConsumeForceActionReentrySettlement(nextEncounter, mapEvent, out _));
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
+    {
+        var clients = Clients.ToArray();
+        var oldClient = clients[0];
+        var replacementClient = clients[1];
+        var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        Exception? pollerFailure = null;
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            pollerFailure = RunOnServerPoller(() =>
+                broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId)));
+            Assert.True(Server.PendingGameThreadActionCount > 0,
+                "the queued conclude action never reached the game thread");
+
+            // Replace the player's current peer before the queued game-thread action drains.
+            Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
+        }, MapEventDisabledMethods);
+
+        Assert.Null(pollerFailure);
+        Assert.True(Server.PumpGameThread() > 0);
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
+        AssertServerBattleStillOpen(context.MapEventId);
+    }
+
+    [Fact]
+    public void EvaluateUndefendedForceActionConclusion_NonAttackerParty_ReturnsIgnore()
+    {
+        var client = Clients.First();
+        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        var (_, outsiderPartyId) = CreatePlayerHeroParty("PlayerTwo");
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var attackerParty = Server.GetRegisteredObject<PartyBase>(context.AttackerPartyId);
+            var outsider = Server.GetRegisteredObject<MobileParty>(outsiderPartyId);
+            var hostileActions = Server.Resolve<IVillageHostileActionInterface>();
+
+            Assert.Equal(ForceActionConclusionDecision.Ignore,
+                hostileActions.EvaluateUndefendedForceActionConclusion(mapEvent, outsider.Party));
+            Assert.Equal(ForceActionConclusionDecision.Conclude,
+                hostileActions.EvaluateUndefendedForceActionConclusion(mapEvent, attackerParty));
         }, MapEventDisabledMethods);
     }
 
