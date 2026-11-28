@@ -79,8 +79,8 @@ internal class SimulatedTroopHitDifficultyPatch
 
     private static bool ScalesReceivedDamage(MapEvent mapEvent, PartyBase struckParty)
     {
-        // Clients can still reach this through SimulateBattleRound under CallOriginalPolicy (such as encounter leave),
-        // so they keep vanilla's MainParty rule; the server has no MainParty and scales every player party instead.
+        // The client branch keeps vanilla's MainParty rule whenever CallOriginalPolicy admits a round;
+        // the server has no MainParty and scales every player party instead.
         if (ModInformation.IsServer) return struckParty.IsPlayerParty();
 
         return mapEvent.IsPlayerSimulation && struckParty == PartyBase.MainParty;
