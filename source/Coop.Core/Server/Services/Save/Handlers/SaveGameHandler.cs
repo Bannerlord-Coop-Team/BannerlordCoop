@@ -165,7 +165,7 @@ internal class SaveGameHandler : IHandler
         // there is no previous session (and no players) to restore.
         if (savedSession?.Players == null) return;
 
-        var rows = registrationSelector.Select(savedSession.Players, out var playerHeroes);
+        var rows = registrationSelector.Select(savedSession.Players);
 
         var restored = new List<Player>();
         foreach (var player in rows)
@@ -197,20 +197,8 @@ internal class SaveGameHandler : IHandler
             restored.Add(registration);
         }
 
-        foreach (var registration in restored)
+        foreach (var registration in registrationSelector.KeepOwnedParties(savedSession.Players, restored))
         {
-            // Checked once every row is restored, against each party's final owner, so a row is skipped when another
-            // player's hero owns its party (a dead hero's party passes the restore without an owner check)
-            if (!playerPartyRestorer.TryGetOwnedParty(registration, playerHeroes, out _))
-            {
-                Logger.Error(
-                    "Skipped saved registration for hero {HeroId}: its saved party {PartyId} belongs to another hero. " +
-                    SavedPlayerRegistrationSelector.CopySessionFileHint,
-                    registration.HeroId,
-                    registration.MobilePartyId);
-                continue;
-            }
-
             if (!playerRegistry.AddPlayer(registration))
                 Logger.Warning(
                     "Skipped saved registration for hero {HeroId}: the player registry refused it",

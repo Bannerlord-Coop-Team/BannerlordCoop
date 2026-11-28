@@ -5,6 +5,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Moq;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit;
@@ -129,6 +130,26 @@ public class SavedPlayerRegistrationSelectorTests
         Assert.Equal(new[] { livingRow }, rows);
     }
 
+    [Fact]
+    public void KeepOwnedParties_OwnerRestoreFails_DeadHeroStillDoesNotGetTheParty()
+    {
+        var owner = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
+        var deadClaim = new Player("PlayerTwo", DeadHeroId, LivePartyId, "Clan_Two", "Character_Dead");
+        var unrelated = new Player("PlayerThree", StaleHeroId, StalePartyId, "Clan_Three", "Character_Stale");
+        // Dead hero keeps the party only when the saved owner hero isn't in the player-heroes list
+        playerPartyRestorer
+            .Setup(restorer => restorer.KeepsParty(
+                It.Is<Hero>(value => ReferenceEquals(value, deadHero)),
+                It.Is<MobileParty>(value => ReferenceEquals(value, liveParty)),
+                It.Is<IReadOnlyCollection<Hero>>(heroes => !heroes.Contains(liveHero))))
+            .Returns(true);
+        Keeps(staleHero, staleParty);
+
+        var kept = CreateSelector().KeepOwnedParties(new[] { deadClaim, owner, unrelated }, new[] { deadClaim, unrelated });
+
+        Assert.Equal(new[] { unrelated }, kept);
+    }
+
     // The restorer says the campaign still gives the hero this party
     private void Keeps(Hero hero, MobileParty party) =>
         playerPartyRestorer
@@ -139,7 +160,10 @@ public class SavedPlayerRegistrationSelectorTests
             .Returns(true);
 
     // The live, stale and dead heroes and the live and stale parties resolve in the object manager
-    private IReadOnlyList<Player> Select(params Player[] savedPlayers)
+    private IReadOnlyList<Player> Select(params Player[] savedPlayers) =>
+        CreateSelector().Select(savedPlayers);
+
+    private SavedPlayerRegistrationSelector CreateSelector()
     {
         var live = liveHero;
         var stale = staleHero;
@@ -156,6 +180,6 @@ public class SavedPlayerRegistrationSelectorTests
         objectManager.Setup(manager => manager.TryGetObject(LivePartyId, out liveHeroParty)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObject(StalePartyId, out staleHeroParty)).Returns(true);
 
-        return new SavedPlayerRegistrationSelector(objectManager.Object, playerPartyRestorer.Object).Select(savedPlayers, out _);
+        return new SavedPlayerRegistrationSelector(objectManager.Object, playerPartyRestorer.Object);
     }
 }

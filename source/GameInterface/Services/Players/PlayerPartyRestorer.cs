@@ -7,6 +7,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 
@@ -15,11 +17,6 @@ namespace GameInterface.Services.Players;
 public interface IPlayerPartyRestorer
 {
     bool TryRestore(Player player, out Player restoredPlayer);
-
-    /// <summary>
-    /// Resolves the party a saved row names if <see cref="KeepsParty"/> gives it to that row's hero.
-    /// </summary>
-    bool TryGetOwnedParty(Player player, IReadOnlyCollection<Hero> playerHeroes, out MobileParty party);
 
     /// <summary>True if the campaign still gives <paramref name="party"/> to <paramref name="hero"/>: the hero owns it, or
     /// the hero is dead and waiting for heir selection, and none of <paramref name="playerHeroes"/> owns the party now.</summary>
@@ -143,34 +140,19 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         }
 
         // Vanilla clan and party calls can throw on a broken graph; a party this attempt created must not outlive it
+        var restoredIntoParty = false;
         try
         {
             Restore(hero, party);
+            restoredIntoParty = true;
         }
-        catch (Exception exception) when (createdRecoveryParty)
+        finally
         {
-            Logger.Error(
-                exception,
-                "Cannot restore player {ControllerId} hero {HeroId}: restoring into recovery party {PartyId} threw",
-                player.ControllerId,
-                player.HeroId,
-                party.StringId);
-            RemoveFailedRecoveryParty(player, party);
-            return false;
+            if (!restoredIntoParty && createdRecoveryParty) RemoveFailedRecoveryParty(player, party);
         }
 
         restoredPlayer = WithRegisteredIds(player, heroId, partyId, clanId, characterObjectId);
         return true;
-    }
-
-    /// <inheritdoc/>
-    public bool TryGetOwnedParty(Player player, IReadOnlyCollection<Hero> playerHeroes, out MobileParty party)
-    {
-        if (!objectManager.TryGetObject(player.MobilePartyId, out party) ||
-            !objectManager.TryGetObject(player.HeroId, out Hero hero))
-            return false;
-
-        return KeepsParty(hero, party, playerHeroes);
     }
 
     /// <inheritdoc/>
@@ -260,6 +242,10 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
         // Transferred root references can be missing from clan, roster, and party-component state.
         RestoreClanMembership(hero);
 
+        // A disband started before DisbandPartyActionPatches guarded player parties is saved with the party,
+        // and native disbanding strips it again after load.
+        CancelPendingDisband(party);
+
         if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null)
         {
             hero.PartyBelongedTo = null;
@@ -292,6 +278,16 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
     {
         if (!hero.Clan.Heroes.Contains(hero))
             hero.Clan.OnLordAdded(hero);
+    }
+
+    private static void CancelPendingDisband(MobileParty party)
+    {
+        var disbandBehavior = Campaign.Current.GetCampaignBehavior<IDisbandPartyCampaignBehavior>();
+        var waitingForDisband = disbandBehavior != null && disbandBehavior.IsPartyWaitingForDisband(party);
+        if (!party.IsDisbanding && !waitingForDisband) return;
+
+        Logger.Warning("Cancelling the disband of player party {PartyId}", party.StringId);
+        DisbandPartyAction.CancelDisband(party);
     }
 
     private static bool IsReadyPlayerParty(MobileParty party, Hero hero)

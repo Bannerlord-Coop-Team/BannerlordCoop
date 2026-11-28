@@ -169,14 +169,13 @@ public class PlayerPartyRestorerTests
 
     [Theory]
     // A dead hero waiting for heir selection keeps a party vanilla handed to a companion, but not one another saved
-    // player's hero owns now, whichever id the row spells. A living hero keeps only a party it owns.
-    [InlineData(false, "Hero", "MobileParty_Saved", true)]
-    [InlineData(false, "Companion", "MobileParty_Saved", false)]
-    [InlineData(true, "Hero", "MobileParty_Saved", true)]
-    [InlineData(true, "Companion", "MobileParty_Saved", true)]
-    [InlineData(true, "OtherPlayer", "MobileParty_Saved", false)]
-    [InlineData(true, "OtherPlayer", "Saved", false)]
-    public void TryGetOwnedParty_PartyOwner_DecidesWhetherTheRowKeepsIt(bool heroIsDead, string owner, string rowPartyId, bool expected)
+    // player's hero owns now. A living hero keeps only a party it owns.
+    [InlineData(false, "Hero", true)]
+    [InlineData(false, "Companion", false)]
+    [InlineData(true, "Hero", true)]
+    [InlineData(true, "Companion", true)]
+    [InlineData(true, "OtherPlayer", false)]
+    public void KeepsParty_PartyOwner_DecidesWhetherTheRowKeepsIt(bool heroIsDead, string owner, bool expected)
     {
         var (hero, party, _, _) = CreatePlayerGraph();
         if (heroIsDead) hero._heroState = Hero.CharacterStates.Dead;
@@ -185,13 +184,9 @@ public class PlayerPartyRestorerTests
         var ownerComponent = new LordPartyComponent(owner switch { "Hero" => hero, "OtherPlayer" => otherPlayerHero, _ => companion }, null, null);
         ownerComponent.MobileParty = party;
         party._partyComponent = ownerComponent;
-        var registered = new Player("Controller", "Hero_Saved", "MobileParty_Saved", "Clan_Saved", "Character_Saved");
-        var objectManager = CreateRegisteredPlayerObjectManager(registered, hero);
-        Assert.True(objectManager.AddExisting(registered.MobilePartyId, party));
-        var player = new Player(registered.ControllerId, registered.HeroId, rowPartyId, registered.ClanId, registered.CharacterObjectId);
-        var restorer = new PlayerPartyRestorer(objectManager, Mock.Of<IAutoRegistryFactory>());
+        var restorer = new PlayerPartyRestorer(Mock.Of<IObjectManager>(), Mock.Of<IAutoRegistryFactory>());
 
-        Assert.Equal(expected, restorer.TryGetOwnedParty(player, new[] { hero, otherPlayerHero }, out _));
+        Assert.Equal(expected, restorer.KeepsParty(hero, party, new[] { hero, otherPlayerHero }));
     }
 
     [Fact]
@@ -372,7 +367,7 @@ public class PlayerPartyRestorerTests
     }
 
     [Fact]
-    public void TryRestore_RestoreThrowsAfterCreatingRecoveryParty_RemovesRecoveryPartyAndReturnsFalse()
+    public void TryRestore_RestoreThrowsAfterCreatingRecoveryParty_RemovesRecoveryPartyAndRethrows()
     {
         var (hero, party, clan, _) = CreatePlayerGraph();
         // A clan whose lord cache is broken makes vanilla OnLordAdded throw once the recovery party is registered
@@ -392,9 +387,8 @@ public class PlayerPartyRestorerTests
             _ => party,
             removed.Add);
 
-        Assert.False(restorer.TryRestore(player, out var restored));
+        Assert.ThrowsAny<Exception>(() => restorer.TryRestore(player, out _));
 
-        Assert.Same(player, restored);
         Assert.Equal(new[] { party }, removed);
     }
 

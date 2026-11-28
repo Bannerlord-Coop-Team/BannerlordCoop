@@ -2,7 +2,6 @@
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
-using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
 using Coop.Core.Server.Services.Save;
@@ -108,14 +107,9 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         });
 
         var client = environment.Clients.First();
-        ConnectReturningClient(server, client);
+        var validated = environment.ConnectReturningClient(client, ControllerId);
 
-        var validated = Assert.Single(server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
-        Assert.True(validated.HeroExists, "The returning player was sent to character creation.");
         Assert.Equal(savedIds.HeroId, validated.Player.HeroId);
-
-        var connection = server.Resolve<ConnectionCollection>().ConnectionStates[client.NetPeer];
-        Assert.IsType<ResolveCharacterState>(connection.State);
         Assert.True(server.Resolve<IPlayerManager>().TryGetPeer(ControllerId, out var peer));
         Assert.Same(client.NetPeer, peer);
     }
@@ -155,7 +149,20 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
         });
 
-        ConnectReturningClient(server, environment.Clients.First());
+        var client = environment.Clients.First();
+        var endPoint = (IPEndPoint)client.NetPeer;
+        if (endPoint.Address == null)
+        {
+            endPoint.Address = IPAddress.Loopback;
+            endPoint.Port = 4200;
+        }
+        client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
+        server.NetworkSentImmediateMessages.Clear();
+        server.Call(() =>
+        {
+            server.SimulateMessage(this, new PlayerConnected(client.NetPeer));
+            server.SimulateMessage(client.NetPeer, new NetworkClientValidate(ControllerId));
+        }, new MethodBase[] { AccessTools.Method(typeof(ResolveCharacterState), nameof(ResolveCharacterState.TransferSave)) });
 
         var validated = Assert.Single(server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
         Assert.False(validated.HeroExists);
@@ -172,11 +179,10 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         var crashed = environment.Clients.First();
         var rejoined = environment.Clients.Last();
 
-        ConnectReturningClient(server, crashed);
+        environment.ConnectReturningClient(crashed, ControllerId);
         crashed.NetPeer.SetTimeSinceLastPacket((float)server.Resolve<INetworkConfig>().RejoinSilenceTimeout.TotalMilliseconds * 2);
-        ConnectReturningClient(server, rejoined);
+        var validated = environment.ConnectReturningClient(rejoined, ControllerId);
 
-        var validated = Assert.Single(server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
         Assert.True(validated.HeroExists);
         Assert.Equal(ConnectionState.ShutdownRequested, crashed.NetPeer.ConnectionState);
         server.Call(() =>
@@ -307,33 +313,5 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             messageBroker.Publish(this, new GameLoaded(saveName));
             messageBroker.Publish(this, new AllGameObjectsRegistered());
         });
-    }
-
-    /// <summary>
-    /// Runs the returning client's connect and validate handshake against the restarted server.
-    /// </summary>
-    private void ConnectReturningClient(EnvironmentInstance server, EnvironmentInstance client)
-    {
-        var endPoint = (IPEndPoint)client.NetPeer;
-        if (endPoint.Address == null)
-        {
-            endPoint.Address = IPAddress.Loopback;
-            endPoint.Port = 4200;
-        }
-
-        client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
-        server.NetworkSentImmediateMessages.Clear();
-
-        // The join save transfer after resolution needs a real SaveHandler, which the harness campaign lacks.
-        var disabledMethods = new MethodBase[]
-        {
-            AccessTools.Method(typeof(ResolveCharacterState), nameof(ResolveCharacterState.TransferSave)),
-        };
-
-        server.Call(() =>
-        {
-            server.SimulateMessage(this, new PlayerConnected(client.NetPeer));
-            server.SimulateMessage(client.NetPeer, new NetworkClientValidate(ControllerId));
-        }, disabledMethods);
     }
 }

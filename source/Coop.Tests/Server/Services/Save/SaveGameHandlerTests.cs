@@ -115,60 +115,12 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void AllGameObjectsRegistered_DeadHeroNamesAnotherPlayersParty_RestoresThePartyOwner()
-    {
-        var owner = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        // A dead hero's row keeps its saved party through the restore, so it can name a party another player's hero owns
-        var deadClaim = new Player("PlayerTwo", DeadHeroId, LivePartyId, "Clan_Two", "Character_Dead");
-        var saved = new[] { deadClaim, owner };
-        var playerPartyRestorer = RestoresEachRow(saved);
-        KeepsItsParty(playerPartyRestorer, owner);
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, saved, playerPartyRestorer);
-
-        playerRegistry.Verify(registry => registry.AddPlayer(owner), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Once);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_OwnerRestoreFails_DeadHeroStillDoesNotGetTheParty()
-    {
-        var liveHero = ObjectHelper.SkipConstructor<Hero>();
-        var owner = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var deadClaim = new Player("PlayerTwo", DeadHeroId, LivePartyId, "Clan_Two", "Character_Dead");
-        var unrelated = new Player("PlayerThree", StaleHeroId, StalePartyId, "Clan_Three", "Character_Stale");
-        var saved = new[] { deadClaim, owner, unrelated };
-        var playerPartyRestorer = RestoresEachRow(deadClaim, unrelated);
-        // The real restorer hands back the row it was given even when it fails
-        var restoredOwner = owner;
-        playerPartyRestorer.Setup(restorer => restorer.TryRestore(owner, out restoredOwner)).Returns(false);
-        KeepsItsParty(playerPartyRestorer, unrelated);
-        var party = ObjectHelper.SkipConstructor<MobileParty>();
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryGetOwnedParty(
-                deadClaim, It.Is<IReadOnlyCollection<Hero>>(heroes => !heroes.Contains(liveHero)), out party))
-            .Returns(true);
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        // The dead hero's party is checked against every saved hero, not only the restored ones
-        using var handler = CreateHandler(playerRegistry, saved, playerPartyRestorer, playerHeroes: new[] { liveHero });
-
-        playerRegistry.Verify(registry => registry.AddPlayer(deadClaim), Times.Never);
-        playerRegistry.Verify(registry => registry.AddPlayer(unrelated), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Once);
-    }
-
-    [Fact]
     public void AllGameObjectsRegistered_DistinctControllers_SkipsUnrestoredRegistration()
     {
         var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
         var second = new Player("PlayerTwo", MissingHeroId, "Party_B", "Clan_Two", "Character_B");
 
         var playerPartyRestorer = RestoresEachRow(first);
-        KeepsItsParty(playerPartyRestorer, first);
         var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
 
@@ -189,8 +141,6 @@ public class SaveGameHandlerTests
         playerPartyRestorer
             .Setup(restorer => restorer.TryRestore(broken, out It.Ref<Player>.IsAny))
             .Throws(new InvalidOperationException("party roster broken"));
-        KeepsItsParty(playerPartyRestorer, first);
-        KeepsItsParty(playerPartyRestorer, third);
         var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
 
@@ -238,7 +188,6 @@ public class SaveGameHandlerTests
             .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
             .Callback(() => calls.Add("repair"))
             .Returns(true);
-        KeepsItsParty(playerPartyRestorer, repaired);
         playerRegistry
             .Setup(registry => registry.AddPlayer(repaired))
             .Callback(() => calls.Add("register"))
@@ -249,27 +198,22 @@ public class SaveGameHandlerTests
         Assert.Equal(new[] { "repair", "register" }, calls);
     }
 
-    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector picking every row. Without
-    // a given restorer, every row is restored as it is and keeps its party.
+    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector keeping every restored row.
     private static SaveGameHandler CreateHandler(
         Mock<IPlayerManager> playerRegistry,
         Player[] rows,
         Mock<IPlayerPartyRestorer> playerPartyRestorer = null,
-        Action<TestMessageBroker>? configureBroker = null,
-        IReadOnlyCollection<Hero> playerHeroes = null)
+        Action<TestMessageBroker>? configureBroker = null)
     {
         var messageBroker = new TestMessageBroker();
-        if (playerPartyRestorer == null)
-        {
-            playerPartyRestorer = RestoresEachRow(rows);
-            foreach (var player in rows)
-                KeepsItsParty(playerPartyRestorer, player);
-        }
+        playerPartyRestorer ??= RestoresEachRow(rows);
         configureBroker?.Invoke(messageBroker);
 
-        var heroes = playerHeroes ?? Array.Empty<Hero>();
         var registrationSelector = new Mock<ISavedPlayerRegistrationSelector>();
-        registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>(), out heroes)).Returns(rows);
+        registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>())).Returns(rows);
+        registrationSelector
+            .Setup(selector => selector.KeepOwnedParties(It.IsAny<IEnumerable<Player>>(), It.IsAny<IReadOnlyList<Player>>()))
+            .Returns((IEnumerable<Player> _, IReadOnlyList<Player> restored) => restored);
 
         var handler = new SaveGameHandler(
             messageBroker,
@@ -296,15 +240,6 @@ public class SaveGameHandlerTests
         }
 
         return playerPartyRestorer;
-    }
-
-    // The campaign still gives the row a party of its own
-    private static void KeepsItsParty(Mock<IPlayerPartyRestorer> playerPartyRestorer, Player player)
-    {
-        var party = ObjectHelper.SkipConstructor<MobileParty>();
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryGetOwnedParty(player, It.IsAny<IReadOnlyCollection<Hero>>(), out party))
-            .Returns(true);
     }
 
     private static SaveGameHandler CreateSavingHandler(
