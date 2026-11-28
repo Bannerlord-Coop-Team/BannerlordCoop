@@ -52,7 +52,9 @@ internal class MapEventSideDestructionPatches
             MessageBroker.Instance.Publish(__instance, new MapEventPartyRemoved(__instance, mapEventParty));
 
         __instance._mapEvent.RemoveInvolvedPartyInternal(mapEventParty);
-        if (__instance.LeaderParty == party)
+        // FinalizeEventAux empties sides through HandleMapEventEnd; do not promote a joining party
+        // to LeaderParty or re-enter FinalizeEvent while tearing down a finalized map event.
+        if (__instance.LeaderParty == party && !__instance.MapEvent.IsFinalized)
         {
             __instance._mapFaction = __instance.LeaderParty.MapFaction;
             if (__instance._battleParties.Count > 0)
@@ -63,14 +65,7 @@ internal class MapEventSideDestructionPatches
                 return false;
             }
 
-            // Skip when the event is already finalizing: FinalizeEventAux empties the sides through
-            // HandleMapEventEnd, so this last-party removal re-enters here mid-finalize. Re-finalizing then
-            // is a no-op vanilla guards with IsFinalized, but it re-runs the finalize side effects. Only
-            // finalize when this removal is what ends the battle.
-            if (!__instance.MapEvent.IsFinalized)
-            {
-                __instance.MapEvent.FinalizeEvent();
-            }
+            __instance.MapEvent.FinalizeEvent();
         }
 
         return false;
