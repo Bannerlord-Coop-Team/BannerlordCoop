@@ -6,6 +6,7 @@ using Common.Network.Messages;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.MapEvents.Interfaces;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
@@ -16,8 +17,10 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Villages.Handlers;
 
@@ -54,6 +57,7 @@ internal class ServerVillageHostileActionHandler : IHandler
         this.raidAiInterventionConfigInterface = raidAiInterventionConfigInterface;
 
         messageBroker.Subscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
+        messageBroker.Subscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
         messageBroker.Subscribe<VillageHostileActionCooldownsChanged>(Handle_VillageHostileActionCooldownsChanged);
         messageBroker.Subscribe<PlayerCampaignEntered>(Handle_PlayerCampaignEntered);
         messageBroker.Subscribe<ForceTransferOutcomeReady>(Handle_ForceTransferOutcomeReady);
@@ -63,6 +67,7 @@ internal class ServerVillageHostileActionHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
+        messageBroker.Unsubscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
         messageBroker.Unsubscribe<VillageHostileActionCooldownsChanged>(Handle_VillageHostileActionCooldownsChanged);
         messageBroker.Unsubscribe<PlayerCampaignEntered>(Handle_PlayerCampaignEntered);
         messageBroker.Unsubscribe<ForceTransferOutcomeReady>(Handle_ForceTransferOutcomeReady);
@@ -87,6 +92,59 @@ internal class ServerVillageHostileActionHandler : IHandler
         }
 
         GameThread.RunSafe(() => TryStartHostileAction(peer, request), context: nameof(Handle_NetworkRequestVillageHostileAction));
+    }
+
+    private void Handle_NetworkRequestConcludeForceAction(MessagePayload<NetworkRequestConcludeForceAction> payload)
+    {
+        if (ModInformation.IsClient) return;
+
+        if (payload.Who is not NetPeer peer)
+        {
+            Logger.Error("Received {Message} with no originating peer", nameof(NetworkRequestConcludeForceAction));
+            return;
+        }
+
+        if (!playerManager.TryGetPlayer(peer, out var player))
+            return;
+
+        var mapEventId = payload.What.MapEventId;
+        var requesterPartyId = player.MobilePartyId;
+        GameThread.RunSafe(
+            () => TryConcludeForceAction(peer, requesterPartyId, mapEventId),
+            context: nameof(Handle_NetworkRequestConcludeForceAction));
+    }
+
+    private void TryConcludeForceAction(NetPeer peer, string requesterPartyId, string mapEventId)
+    {
+        if (string.IsNullOrWhiteSpace(mapEventId))
+            return;
+
+        // A second click before the reply reaches the client can arrive after the map event was already destroyed.
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+            return;
+
+        if (!objectManager.TryGetObject<MobileParty>(requesterPartyId, out var requesterParty))
+            return;
+
+        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(
+            mapEvent,
+            requesterParty,
+            mapEventId);
+        if (decision == ForceActionConclusionDecision.Ignore)
+            return;
+
+        if (decision == ForceActionConclusionDecision.ReturnToEncounter)
+        {
+            Logger.Information(
+                "Rejected undefended force action conclusion for {MapEventId}: defenders or active battle present",
+                mapEventId);
+            network.Send(peer, new NetworkConcludeForceActionRejected(mapEventId));
+            return;
+        }
+
+        messageBroker.Publish(
+            this,
+            new AuthoritativeBattleConclusionRequested(mapEventId, BattleState.AttackerVictory, hostEpoch: 0));
     }
 
     private bool TryValidateRequester(string controllerId, string mobilePartyId)

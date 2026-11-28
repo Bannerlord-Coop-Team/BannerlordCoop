@@ -19,6 +19,8 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool WillVillageResist(MobileParty mobileParty, Settlement settlement);
     void ApplyUnresistedForceAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action);
     void ReturnToVillageMenu();
+    ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, MobileParty requesterParty, string mapEventId);
+    void ReturnFromRejectedForceAction(string mapEventId);
     void ResolveRaidDefenders(MapEvent mapEvent);
     void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action);
     void ApproveMapEventStart(PartyBase attacker, Settlement settlement, VillageHostileAction action);

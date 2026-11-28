@@ -40,6 +40,8 @@ internal class ClientVillageHostileActionHandler : IHandler
         this.clientVillageHostileActionTracker = clientVillageHostileActionTracker;
 
         messageBroker.Subscribe<VillageHostileActionAttempted>(Handle_VillageHostileActionAttempted);
+        messageBroker.Subscribe<ForceActionConclusionAttempted>(Handle_ForceActionConclusionAttempted);
+        messageBroker.Subscribe<NetworkConcludeForceActionRejected>(Handle_NetworkConcludeForceActionRejected);
         messageBroker.Subscribe<NetworkVillageHostileActionStarted>(Handle_NetworkVillageHostileActionStarted);
         messageBroker.Subscribe<NetworkPromptRaidContinuation>(Handle_NetworkPromptRaidContinuation);
         messageBroker.Subscribe<NetworkVillageHostileActionDenied>(Handle_NetworkVillageHostileActionDenied);
@@ -51,6 +53,8 @@ internal class ClientVillageHostileActionHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<VillageHostileActionAttempted>(Handle_VillageHostileActionAttempted);
+        messageBroker.Unsubscribe<ForceActionConclusionAttempted>(Handle_ForceActionConclusionAttempted);
+        messageBroker.Unsubscribe<NetworkConcludeForceActionRejected>(Handle_NetworkConcludeForceActionRejected);
         messageBroker.Unsubscribe<NetworkVillageHostileActionStarted>(Handle_NetworkVillageHostileActionStarted);
         messageBroker.Unsubscribe<NetworkPromptRaidContinuation>(Handle_NetworkPromptRaidContinuation);
         messageBroker.Unsubscribe<NetworkVillageHostileActionDenied>(Handle_NetworkVillageHostileActionDenied);
@@ -73,6 +77,22 @@ internal class ClientVillageHostileActionHandler : IHandler
         }
 
         network.SendAll(new NetworkRequestVillageHostileAction(message.Action, mobilePartyId, settlementId, controllerIdProvider.ControllerId));
+    }
+
+    private void Handle_ForceActionConclusionAttempted(MessagePayload<ForceActionConclusionAttempted> payload)
+    {
+        if (!objectManager.TryGetIdWithLogging(payload.What.MapEvent, out var mapEventId))
+            return;
+
+        network.SendAll(new NetworkRequestConcludeForceAction(mapEventId));
+    }
+
+    private void Handle_NetworkConcludeForceActionRejected(MessagePayload<NetworkConcludeForceActionRejected> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        GameThread.RunSafe(
+            () => villageHostileActionInterface.ReturnFromRejectedForceAction(mapEventId),
+            context: nameof(Handle_NetworkConcludeForceActionRejected));
     }
 
     private void Handle_NetworkVillageHostileActionStarted(MessagePayload<NetworkVillageHostileActionStarted> payload)

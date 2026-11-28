@@ -6,6 +6,7 @@ using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -41,6 +42,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private static readonly ILogger Logger = LogManager.GetLogger<VillageHostileActionInterface>();
 
     private const int ForceActionCooldownDays = 10;
+    private const string ForceSuppliesMenuId = "force_supplies_village";
+    private const string ForceVolunteersMenuId = "force_volunteers_village";
     private static readonly TimeSpan MapEventStartApprovalTimeout = TimeSpan.FromSeconds(30);
     // An earned pool stays valid until it is consumed one-shot, superseded by a
     // newer authorization for the same party, or evicted by the cap below.
@@ -345,6 +348,55 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
+
+    internal static bool HasHealthyDefenders(MapEvent mapEvent)
+    {
+        return mapEvent.PartiesOnSide(BattleSideEnum.Defender)
+            .Any(party => party.Party.NumberOfHealthyMembers > 0);
+    }
+
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
+        MapEvent mapEvent,
+        MobileParty requesterParty,
+        string mapEventId)
+    {
+        if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
+            return ForceActionConclusionDecision.Ignore;
+
+        if (!mapEvent.IsForceHostileAction())
+            return ForceActionConclusionDecision.Ignore;
+
+        bool requesterIsAttacker = mapEvent.AttackerSide.Parties
+            .Any(party => party.Party == requesterParty.Party);
+        if (!requesterIsAttacker)
+            return ForceActionConclusionDecision.Ignore;
+
+        bool battleActiveOrDefended =
+            HasHealthyDefenders(mapEvent) ||
+            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
+            mapEvent.BattleObserver is ForwardingBattleObserver;
+        if (battleActiveOrDefended)
+            return ForceActionConclusionDecision.ReturnToEncounter;
+
+        return ForceActionConclusionDecision.Conclude;
+    }
+
+    public void ReturnFromRejectedForceAction(string mapEventId)
+    {
+        var activeMapEvent = PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
+        if (activeMapEvent == null || activeMapEvent.IsFinalized || activeMapEvent.BattleState != BattleState.None)
+            return;
+
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var rejectedMapEvent) ||
+            !ReferenceEquals(activeMapEvent, rejectedMapEvent))
+            return;
+
+        var menuId = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
+        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
+            return;
+
+        GameMenu.SwitchToMenu("encounter");
+    }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {

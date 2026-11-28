@@ -2,10 +2,10 @@ using Common;
 using Common.Messaging;
 using GameInterface.Policies;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.Villages.Messages;
 using HarmonyLib;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -16,8 +16,8 @@ using TaleWorlds.Core;
 
 namespace GameInterface.Services.Villages.Patches;
 
-// Vanilla's Continue consequence grants rewards and finalizes locally; in co-op the server applies
-// force-action outcomes when the map event finalizes with an attacker victory.
+// Vanilla's Continue consequence grants rewards and finalizes locally; in co-op the server validates
+// the undefended state and applies force-action outcomes when the map event finalizes.
 [HarmonyPatch]
 internal class VillageForceActionSuccessConsequencePatch
 {
@@ -53,21 +53,13 @@ internal class VillageForceActionSuccessConsequencePatch
         if (mapEvent.BattleState != BattleState.None)
             return;
 
-        if (!mapEvent.IsForceHostileAction() || HasHealthyDefenders(mapEvent))
+        if (!mapEvent.IsForceHostileAction() || VillageHostileActionInterface.HasHealthyDefenders(mapEvent))
         {
             GameMenu.SwitchToMenu("encounter");
             return;
         }
 
-        // Write the field directly so the managed BattleState setter does not log a client write error.
-        mapEvent._battleState = BattleState.AttackerVictory;
-        MessageBroker.Instance.Publish(mapEvent, new MapEventBattleStateChangeAttempted(mapEvent, BattleState.AttackerVictory));
-    }
-
-    private static bool HasHealthyDefenders(MapEvent mapEvent)
-    {
-        return mapEvent.PartiesOnSide(BattleSideEnum.Defender)
-            .Any(party => party.Party.NumberOfHealthyMembers > 0);
+        MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
     }
 
     private static void CloseLocalForceActionMenu()

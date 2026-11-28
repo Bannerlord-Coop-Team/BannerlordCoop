@@ -52,20 +52,30 @@ internal class MapEventSideDestructionPatches
             MessageBroker.Instance.Publish(__instance, new MapEventPartyRemoved(__instance, mapEventParty));
 
         __instance._mapEvent.RemoveInvolvedPartyInternal(mapEventParty);
-        // FinalizeEventAux empties sides through HandleMapEventEnd; do not promote a joining party
-        // to LeaderParty or re-enter FinalizeEvent while tearing down a finalized map event.
-        if (__instance.LeaderParty == party && !__instance.MapEvent.IsFinalized)
+        if (__instance.LeaderParty == party)
         {
             __instance._mapFaction = __instance.LeaderParty.MapFaction;
             if (__instance._battleParties.Count > 0)
             {
-                __instance.LeaderParty = __instance._battleParties[0].Party;
-                __instance._mapFaction = __instance.LeaderParty.MapFaction;
-                __instance.CacheLeaderSimulationModifier();
+                // Preserve the attacker leader during finalized force-action teardown so
+                // SettlementBattleFinishEncounterPatch still re-enters the leader into the village.
+                bool preserveFinalizedForceActionLeader =
+                    __instance.MapEvent.IsFinalized && __instance.MapEvent.IsForceHostileAction();
+                if (!preserveFinalizedForceActionLeader)
+                {
+                    __instance.LeaderParty = __instance._battleParties[0].Party;
+                    __instance._mapFaction = __instance.LeaderParty.MapFaction;
+                    __instance.CacheLeaderSimulationModifier();
+                }
                 return false;
             }
 
-            __instance.MapEvent.FinalizeEvent();
+            // Skip when the event is already finalizing: FinalizeEventAux empties the sides through
+            // HandleMapEventEnd, so this last-party removal re-enters here mid-finalize.
+            if (!__instance.MapEvent.IsFinalized)
+            {
+                __instance.MapEvent.FinalizeEvent();
+            }
         }
 
         return false;
