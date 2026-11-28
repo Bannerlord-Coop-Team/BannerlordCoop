@@ -38,7 +38,7 @@ public class StatisticsCampaignBehaviorInterfaceTests : IDisposable
 
     public StatisticsCampaignBehaviorInterfaceTests()
     {
-        playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
         statisticsInterface = new StatisticsCampaignBehaviorInterface(
             sessionProvider,
             objectManager.Object,

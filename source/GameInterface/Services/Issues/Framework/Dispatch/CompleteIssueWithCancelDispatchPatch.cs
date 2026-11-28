@@ -31,6 +31,12 @@ internal class CompleteIssueWithCancelDispatchPatch
 
     // The troops may be back already but the issue stays attached, so the next tick would cancel and return them again
     [HarmonyFinalizer]
-    private static Exception Finalizer(IssueBase __instance, (IssueBase Observed, IDisposable Owner) __state, Exception __exception) =>
-        OwnerEndingFinalizer.Finish(__instance, IssueOutcome.QuestCancel, __state.Owner, __exception);
+    private static Exception Finalizer(IssueBase __instance, (IssueBase Observed, IDisposable Owner) __state, Exception __exception)
+    {
+        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            return endings.EndAfterThrow(__instance, IssueOutcome.QuestCancel, __state.Owner, __exception);
+
+        __state.Owner?.Dispose();
+        return __exception;
+    }
 }

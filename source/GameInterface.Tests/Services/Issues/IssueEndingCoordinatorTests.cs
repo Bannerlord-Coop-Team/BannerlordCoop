@@ -22,6 +22,9 @@ public class IssueEndingCoordinatorTests
 
     private readonly List<string> steps = new();
     private readonly Mock<IIssueDismisser> issueDismisser = new();
+    private readonly Mock<IIssueJournalCloser> journalCloser = new();
+    private readonly Mock<IIssueEndingClaimRegistry> claims = new();
+    private readonly Mock<IQuestTypeRegistry> registry = new();
     private readonly IssueEndingCoordinator coordinator;
     private readonly Issue issue = ObjectHelper.SkipConstructor<Issue>();
 
@@ -38,19 +41,20 @@ public class IssueEndingCoordinatorTests
         var broker = new Mock<IMessageBroker>();
         broker.Setup(value => value.Publish(It.IsAny<object>(), It.IsAny<IssueOutcomeObserved>()))
             .Callback(() => steps.Add("announce"));
-        var claims = new Mock<IIssueEndingClaimRegistry>();
         claims.Setup(value => value.Get(issue)).Returns(new IssueEndingClaim());
 
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() => steps.Add("return troops"));
-        issueDismisser.Setup(value => value.AddTroopsReturnedLog(issue)).Callback(() => steps.Add("troops returned log"));
-        issueDismisser.Setup(value => value.SendCancel(issue)).Callback(() => steps.Add("send cancel"));
-        issueDismisser.Setup(value => value.CloseJournal(issue, IssueBase.IssueUpdateDetails.IssueCancel))
-            .Callback(() => steps.Add("close journal"));
+        issueDismisser.Setup(value => value.Dismiss(issue)).Callback(() => steps.Add("dismiss"));
         issueDismisser.Setup(value => value.ForceRemove(issue)).Callback(() => steps.Add("force remove"));
-        issueDismisser.Setup(value => value.DropUnfinishedJournal(issue)).Callback(() => steps.Add("drop journal"));
+        journalCloser.Setup(value => value.AddTroopsReturnedLog(issue)).Callback(() => steps.Add("troops returned log"));
+        journalCloser.Setup(value => value.SendCancel(issue)).Callback(() => steps.Add("send cancel"));
+        journalCloser.Setup(value => value.CloseJournal(issue, IssueBase.IssueUpdateDetails.IssueCancel))
+            .Callback(() => steps.Add("close journal"));
+        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Callback(() => steps.Add("cancel owner journal"));
+        journalCloser.Setup(value => value.DropUnfinishedJournal(issue)).Callback(() => steps.Add("drop journal"));
 
         coordinator = new IssueEndingCoordinator(broker.Object, ownership.Object, objects.Object, issueDismisser.Object,
-            Mock.Of<IIssueOwnerResolver>(), claims.Object);
+            journalCloser.Object, claims.Object, registry.Object);
     }
 
     [Fact]
@@ -94,5 +98,50 @@ public class IssueEndingCoordinatorTests
 
         // The retry takes it out without running the ending again, and only the first retry finds it
         Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
+    }
+
+    [Fact]
+    public void EndAfterThrowReturnsNullAndDismissesWhenOwnerScopeWasOpened()
+    {
+        var owner = new Mock<IDisposable>();
+        owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
+        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+
+        var result = coordinator.EndAfterThrow(issue, IssueOutcome.AlternativeSolution, owner.Object, new InvalidOperationException("boom"));
+
+        Assert.Null(result);
+        Assert.Equal(new[]
+        {
+            "return troops", "troops returned log", "send cancel", "dismiss", "drop owner", "close journal", "announce",
+            "dispose owner",
+        }, steps);
+    }
+
+    [Fact]
+    public void EndAfterThrowDisposesOwnerAndReturnsExceptionWhenNoThrowOrNoOwnerScope()
+    {
+        var owner = new Mock<IDisposable>();
+        var boom = new InvalidOperationException("boom");
+
+        Assert.Null(coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, owner.Object, null));
+        owner.Verify(value => value.Dispose(), Times.Once);
+        Assert.Same(boom, coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, null, boom));
+        Assert.Empty(steps);
+    }
+
+    [Fact]
+    public void BeforeTroopReturnNotesClaimLeavesDeadCompanionsAndHonorsQuestOverride()
+    {
+        var customReturn = new Mock<IQuestTypeDescriptor>();
+        var troopReturn = customReturn.As<ITroopReturnDescriptor>();
+        troopReturn.Setup(value => value.ReturnTroops(issue)).Returns(true);
+        IQuestTypeDescriptor descriptor = customReturn.Object;
+        registry.Setup(value => value.TryGet(typeof(Issue), out descriptor)).Returns(true);
+
+        var runVanilla = coordinator.BeforeTroopReturn(issue);
+
+        Assert.False(runVanilla);
+        claims.Verify(value => value.NoteTroopReturn(issue), Times.Once);
+        issueDismisser.Verify(value => value.LeaveBehindDeadCompanions(issue), Times.Once);
     }
 }

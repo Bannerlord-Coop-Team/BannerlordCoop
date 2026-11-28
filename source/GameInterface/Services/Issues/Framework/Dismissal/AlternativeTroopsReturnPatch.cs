@@ -14,13 +14,9 @@ internal class AlternativeTroopsReturnPatch
     [HarmonyPrefix]
     private static bool Prefix(IssueBase issue)
     {
-        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings) ||
-            !ContainerProvider.TryResolve<IQuestTypeRegistry>(out var registry)) return true;
+        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) return true;
 
-        endings.BeforeTroopReturn(issue);
-        if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest) return true;
-
-        return !quest.ReturnTroops(issue);
+        return endings.BeforeTroopReturn(issue);
     }
 
     [HarmonyPostfix]

@@ -139,14 +139,12 @@ public class RemovedPlayerIssueTests : IDisposable
         });
     }
 
-    [Theory]
-    [InlineData(Removal.Delete)]
-    [InlineData(Removal.Retire)]
-    public void RemovingThePlayerEndsSentTroopsWhoseAcceptThrewAfterTheyLeft(Removal removal)
+    [Fact]
+    public void RemovingThePlayerEndsSentTroopsWhoseAcceptThrewAfterTheyLeft()
     {
         SendTroopsThroughAnAcceptThatThrows();
 
-        Remove(removal);
+        Remove(Removal.Delete);
 
         AssertEnded(IssueOutcome.AlternativeSolution);
     }

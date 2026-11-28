@@ -78,6 +78,7 @@ internal class IssuesModule : Module
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();
         builder.RegisterType<LadysKnightOutTournamentProgress>().As<ILadysKnightOutTournamentProgress>().InstancePerLifetimeScope();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
+        builder.RegisterType<IssueJournalCloser>().As<IIssueJournalCloser>().InstancePerDependency();
         builder.RegisterType<TextObjectComparer>().As<ITextObjectComparer>().InstancePerDependency();
 
         builder.RegisterAssemblyTypes(typeof(IssuesModule).Assembly)

@@ -83,8 +83,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
                 !ownerResolver.TryGetOwnerControllerId(issue, out var owner) || owner != controllerId) continue;
 
             // The controller is still here, so the quest's journal row ends as a cancel instead of being dropped
-            endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, HeirCancelLog),
-                new MainHeroSubstitutionScope(oldHero, originalParty));
+            var ownerScope = new MainHeroSubstitutionScope(oldHero, originalParty);
+            endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, HeirCancelLog), ownerScope);
         }
     }
 
@@ -99,7 +99,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            CancelQuestAndIssue(issue, log);
+            if (CancelQuestAndIssue(issue, log) && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+                dispatcher.After(issue, IssueOutcome.QuestCancel);
             return false;
         }
 
@@ -209,17 +210,15 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         return text;
     }
 
-    private void CancelQuestAndIssue(IssueBase issue, TextObject log)
+    private bool CancelQuestAndIssue(IssueBase issue, TextObject log)
     {
         var quest = issue.IssueQuest;
         if (quest != null && quest.IsOngoing)
             quest.CompleteQuestWithCancel(log);
 
-        if (issue.IssueOwner?.Issue == issue)
-        {
-            issue.IssueFinalized();
-            if (ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
-                dispatcher.After(issue, IssueOutcome.QuestCancel);
-        }
+        if (issue.IssueOwner?.Issue != issue) return false;
+
+        issue.IssueFinalized();
+        return true;
     }
 }

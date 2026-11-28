@@ -15,14 +15,17 @@ public interface IIssueEndingCoordinator
     // never ran come back and the owner's open row ends as a cancel. Each step runs even when one before it threw.
     void EndAsOwner(IssueBase issue, IssueOutcome outcome, Action ending, IDisposable owner);
 
-    // Ends a cancel or troop completion that threw as the owner without running vanilla again, see EndAsOwner.
-    // An issue still in the manager waits for the daily retry.
-    void EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception);
+    // Ends a cancel or troop completion that threw inside the owner's scope without running vanilla again, see EndAsOwner.
+    // Disposes owner and returns exception unchanged when nothing threw or no owner scope was opened; returns null once handled.
+    Exception EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception);
 
     // Daily tick: tries again to take every issue whose ending threw out of the manager, deactivating it if that throws
     void RetryFailedEndings();
 
     // Before every server troop return, notes the return on the issue's claim so an ending never returns the troops again,
-    // then leaves behind sent companions whose death already ran
-    void BeforeTroopReturn(IssueBase issue);
+    // leaves behind sent companions whose death already ran, and returns whether vanilla's troop return should still run
+    bool BeforeTroopReturn(IssueBase issue);
+
+    // Notes the first troop ending update observed on the server so an ending that throws does not overwrite or resend it
+    void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);
 }

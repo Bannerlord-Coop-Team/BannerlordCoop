@@ -1,7 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
@@ -10,10 +9,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.LogEntries;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
@@ -28,8 +24,9 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private readonly IIssueOwnershipRegistry ownership;
     private readonly IObjectManager objectManager;
     private readonly IIssueDismisser issueDismisser;
-    private readonly IIssueOwnerResolver ownerResolver;
+    private readonly IIssueJournalCloser journalCloser;
     private readonly IIssueEndingClaimRegistry claims;
+    private readonly IQuestTypeRegistry registry;
     // Issues whose ending threw while they were still in the manager, with their outcome, until the daily retry removes them
     private readonly Dictionary<IssueBase, IssueOutcome> failedEndings = new(ReferenceComparer<IssueBase>.Instance);
 
@@ -38,15 +35,17 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         IIssueOwnershipRegistry ownership,
         IObjectManager objectManager,
         IIssueDismisser issueDismisser,
-        IIssueOwnerResolver ownerResolver,
-        IIssueEndingClaimRegistry claims)
+        IIssueJournalCloser journalCloser,
+        IIssueEndingClaimRegistry claims,
+        IQuestTypeRegistry registry)
     {
         this.messageBroker = messageBroker;
         this.ownership = ownership;
         this.objectManager = objectManager;
         this.issueDismisser = issueDismisser;
-        this.ownerResolver = ownerResolver;
+        this.journalCloser = journalCloser;
         this.claims = claims;
+        this.registry = registry;
     }
 
     public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce)
@@ -70,17 +69,24 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
                 claim = ReturnTroopsIfStillOut(issue);
                 CancelOpenJournal(issue, claim);
             }
-            // An ending already written stays, an open row ends with what the owner was sent, read once the ending ran
+            // SentEnding is read after ending runs, because the troop ending notes it on the claim. A quest ending has no claim and closes as a cancel.
             EndAndAnnounce(issue, outcome, ending,
-                () => issueDismisser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel), announce: true);
+                () => journalCloser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel), announce: true);
         }
     }
 
-    public void EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception)
+    public Exception EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception)
     {
+        if (exception == null || owner == null)
+        {
+            owner?.Dispose();
+            return exception;
+        }
+
         Logger.Error(exception, "Ending {issue} with {outcome} threw, it is ended without running vanilla's ending again", issue.StringId, outcome);
         // Vanilla's ending got as far as it got, so the issue is only taken out of the manager
-        EndAsOwner(issue, outcome, () => issueDismisser.Remove(issue), owner);
+        EndAsOwner(issue, outcome, () => issueDismisser.Dismiss(issue), owner);
+        return null;
     }
 
     public void RetryFailedEndings()
@@ -90,15 +96,25 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
             FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true);
     }
 
-    public void BeforeTroopReturn(IssueBase issue)
+    public bool BeforeTroopReturn(IssueBase issue)
     {
         claims.NoteTroopReturn(issue);
         issueDismisser.LeaveBehindDeadCompanions(issue);
+        if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest) return true;
+
+        return !quest.ReturnTroops(issue);
+    }
+
+    public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
+    {
+        if (!issue.IsSolvingWithAlternative || !registry.IsRegistered(issue.GetType())) return;
+
+        claims.NoteSentEnding(issue, details);
     }
 
     // With no owner hero left to end them, the issue's unfinished journal rows go
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending, bool announce) =>
-        EndAndAnnounce(issue, outcome, ending, () => issueDismisser.DropUnfinishedJournal(issue), announce);
+        EndAndAnnounce(issue, outcome, ending, () => journalCloser.DropUnfinishedJournal(issue), announce);
 
     // Clients still holding the issue would ignore the giver's next issue, so they hear once it is out of the manager
     private void EndAndAnnounce(IssueBase issue, IssueOutcome outcome, Action ending, Action closeJournal, bool announce)
@@ -136,7 +152,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         if (claim.SentEnding != null) return;
 
-        Step(issue, "Cancelling the journal of {issue} failed", () => issueDismisser.SendCancel(issue));
+        Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.SendCancel(issue));
     }
 
     // One failing step must not skip the ones after it. True when the step ran through.
@@ -158,23 +174,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         Logger.Information("Dismissing the quest of {issue} offered by {owner}, its player is gone", issue.StringId, issue.IssueOwner.StringId);
 
-        var quest = issue.IssueQuest;
-        var journals = Campaign.Current.GetCampaignBehavior<JournalLogsCampaignBehavior>();
-        var archive = Campaign.Current.LogEntryHistory.FindLastGameActionLog<JournalLogEntry>(entry => entry.IsRelatedTo(issue));
-        // A journal row vanilla already ended before its ending threw keeps that ending, a cancel would overwrite it
-        var rowStillOpen = archive?.IsEnded() != true;
-        if (journals != null && rowStillOpen && ownerResolver.TryResolveOwnerHero(issue, out var owner))
-        {
-            // IssueFinalized detaches the issue without raising vanilla's journal completion callback, so the cancel is written here
-            using (new MainHeroSubstitutionScope(owner, owner.PartyBelongedTo))
-            {
-                if (quest != null && quest.IsOngoing)
-                    journals.OnQuestCompleted(quest, QuestBase.QuestCompleteDetails.Cancel);
-                // IsEnded reads the issue's status before the quest's, so the row needs the issue cancel too
-                journals.OnIssueUpdated(issue, IssueBase.IssueUpdateDetails.IssueCancel, owner);
-            }
-        }
-
+        journalCloser.CancelOwnerJournal(issue);
         issueDismisser.Dismiss(issue);
     }
 
@@ -190,5 +190,5 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
     // A throwing log listener must not keep the owner from hearing the ending
     private void AddTroopsReturnedLog(IssueBase issue) =>
-        Step(issue, "Adding the troop return log of {issue} failed", () => issueDismisser.AddTroopsReturnedLog(issue));
+        Step(issue, "Adding the troop return log of {issue} failed", () => journalCloser.AddTroopsReturnedLog(issue));
 }

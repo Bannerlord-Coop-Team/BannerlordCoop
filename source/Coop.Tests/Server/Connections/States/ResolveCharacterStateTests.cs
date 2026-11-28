@@ -11,7 +11,6 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using GameInterface.Services.Players.Messages;
 using LiteNetLib;
 using Moq;
 using ProtoBuf;
@@ -406,7 +405,7 @@ namespace Coop.Tests.Server.Connections.States
                 new NetworkClientValidate(player.ControllerId)));
 
             playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
-            playerManager.Verify(manager => manager.RemovePlayer(It.IsAny<Player>()), Times.Never);
+            playerManager.Verify(manager => manager.RemoveAndAnnounce(It.IsAny<Player>()), Times.Never);
 
             var validation = Assert.Single(
                 serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
@@ -438,7 +437,7 @@ namespace Coop.Tests.Server.Connections.States
                     returnedPlayer = player;
                 })
                 .Returns(true);
-            playerManagerMock.Setup(i => i.RemovePlayer(player)).Returns(true);
+            playerManagerMock.Setup(i => i.RemoveAndAnnounce(player)).Returns(true);
 
             // Act
             var payload = new MessagePayload<NetworkClientValidate>(
@@ -448,12 +447,8 @@ namespace Coop.Tests.Server.Connections.States
             // Assert — the dead registration must be dropped before character creation, otherwise
             // the character created next registers this controller a second time and every later
             // lookup for it is ambiguous.
-            playerManagerMock.Verify(i => i.RemovePlayer(player), Times.Once);
+            playerManagerMock.Verify(i => i.RemoveAndAnnounce(player), Times.Once);
             playerManagerMock.Verify(i => i.SetPeer(It.IsAny<string>(), It.IsAny<NetPeer>()), Times.Never);
-
-            // The dropped registration's issues end with it, or the character created next would collect them
-            var removed = Assert.Single(serverComponent.TestMessageBroker.GetMessagesFromType<PlayerRemoved>());
-            Assert.Equal(player.ControllerId, removed.ControllerId);
 
             var message = Assert.Single(
                 serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());

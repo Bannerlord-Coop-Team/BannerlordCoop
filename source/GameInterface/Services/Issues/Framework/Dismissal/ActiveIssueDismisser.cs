@@ -122,8 +122,13 @@ internal class ActiveIssueDismisser : IHandler
     }
 
     // A quest ends once its player is offline, sent troops only once nobody owns them any more
-    private bool IsOfAGonePlayer(IssueBase issue) =>
-        issue.IsSolvingWithAlternative ? !TryGetControllerId(issue, out _) : !OwnerIsConnected(issue);
+    private bool IsOfAGonePlayer(IssueBase issue)
+    {
+        if (issue.IsSolvingWithAlternative) return !HasOwner(issue);
+        return !OwnerIsConnected(issue);
+    }
+
+    private bool HasOwner(IssueBase issue) => TryGetControllerId(issue, out _);
 
     private bool IsOwnedBy(IssueBase issue, string controllerId) =>
         TryGetControllerId(issue, out var owner) && owner == controllerId;

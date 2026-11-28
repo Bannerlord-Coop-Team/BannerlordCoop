@@ -148,7 +148,7 @@ public class PlayerEncounterInterfaceTests
     public void ShouldReleaseWithoutConversation_CompanionOfHeirLedFormerPlayerClan_ReturnsTrue()
     {
         var objectManager = new Mock<IObjectManager>();
-        var playerManager = new PlayerManager(new Mock<ILogger>().Object, objectManager.Object, new ControllerIdProvider());
+        var playerManager = new PlayerManager(new Mock<ILogger>().Object, objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
         var localClan = ObjectHelper.SkipConstructor<Clan>();
         var formerPlayerClan = ObjectHelper.SkipConstructor<Clan>();
         var playerHero = ObjectHelper.SkipConstructor<Hero>();
