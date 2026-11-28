@@ -15,23 +15,10 @@ internal readonly struct NetworkRequestLeaveBattle : ICommand
     [ProtoMember(3)]
     public readonly bool BreakSiege;
 
-    [ProtoMember(4)]
-    public readonly string ExpectedMapEventId;
-
-    [ProtoMember(5)]
-    public readonly string CancelRequestId;
-
-    public NetworkRequestLeaveBattle(
-        string partyId,
-        bool finishLocalMenus = true,
-        bool breakSiege = false,
-        string expectedMapEventId = null,
-        string cancelRequestId = null)
+    public NetworkRequestLeaveBattle(string partyId, bool finishLocalMenus = true, bool breakSiege = false)
     {
         PartyId = partyId;
         FinishLocalMenus = finishLocalMenus;
         BreakSiege = breakSiege;
-        ExpectedMapEventId = expectedMapEventId;
-        CancelRequestId = cancelRequestId;
     }
 }

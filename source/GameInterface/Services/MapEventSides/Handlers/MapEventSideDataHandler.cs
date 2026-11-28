@@ -24,7 +24,6 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
-    private readonly IBattleJoinRequestTracker joinRequests;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -33,15 +32,13 @@ internal class MapEventSideDataHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
-        IBattleJoinRequestTracker joinRequests)
+        IEncounterMenuConditionRefresher encounterMenuConditionRefresher)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
-        this.joinRequests = joinRequests;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -198,13 +195,9 @@ internal class MapEventSideDataHandler : IHandler
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
 
-    private void SwitchVillageMenuToEncounterIfNeeded(MapEvent mapEvent)
+    private static void SwitchVillageMenuToEncounterIfNeeded(MapEvent mapEvent)
     {
         if (MobileParty.MainParty.MapEvent != mapEvent)
-            return;
-
-        // The player left this join while it waited, and its accepted reply takes the party out again.
-        if (joinRequests.IsCancelled(PartyBase.MainParty, mapEvent))
             return;
 
         var encounter = PlayerEncounter.Current;

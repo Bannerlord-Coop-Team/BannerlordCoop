@@ -10,20 +10,11 @@ public readonly struct PlayerLeaveBattleAttempted : IEvent
     public readonly bool FinishLocalMenus;
 
     public readonly bool BreakSiege;
-    public readonly string ExpectedMapEventId;
-    public readonly string CancelRequestId;
 
-    public PlayerLeaveBattleAttempted(
-        PartyBase leavingParty,
-        bool finishLocalMenus = true,
-        bool breakSiege = false,
-        string expectedMapEventId = null,
-        string cancelRequestId = null)
+    public PlayerLeaveBattleAttempted(PartyBase leavingParty, bool finishLocalMenus = true, bool breakSiege = false)
     {
         LeavingParty = leavingParty;
         FinishLocalMenus = finishLocalMenus;
         BreakSiege = breakSiege;
-        ExpectedMapEventId = expectedMapEventId;
-        CancelRequestId = cancelRequestId;
     }
 }

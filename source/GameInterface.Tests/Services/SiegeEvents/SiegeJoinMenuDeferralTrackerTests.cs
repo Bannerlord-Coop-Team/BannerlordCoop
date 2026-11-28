@@ -28,7 +28,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void TryDefer_MainPartyJoinNotApplied_Defers()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
 
         Assert.True(tracker.TryDefer(CreateEncounter(siege), mainParty));
     }
@@ -37,7 +37,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     public void TryDefer_NonSiegeBattle_DoesNotDefer()
     {
         var fieldBattle = CreateMapEvent(MapEvent.BattleTypes.FieldBattle);
-        Assert.True(joinRequests.TryStart(mainParty, fieldBattle, "field-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, fieldBattle, "req-1"));
 
         Assert.False(tracker.TryDefer(CreateEncounter(fieldBattle), mainParty));
     }
@@ -45,7 +45,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void TryDefer_JoinByOtherParty_DoesNotDefer()
     {
-        Assert.True(joinRequests.TryStart(ObjectHelper.SkipConstructor<PartyBase>(), siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(ObjectHelper.SkipConstructor<PartyBase>(), siege, "req-1"));
 
         Assert.False(tracker.TryDefer(CreateEncounter(siege), mainParty));
     }
@@ -53,7 +53,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void TryDefer_MainPartyAlreadyJoined_DropsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
         AttachToMapEvent(mainParty, siege);
@@ -65,7 +65,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Consume_SameEncounterAfterJoin_OpensEvenAfterReplyCompletedRequest()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
         Assert.True(joinRequests.TryComplete(mainParty, "req-1"));
@@ -78,7 +78,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Consume_MainPartyNotJoinedYet_KeepsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
@@ -91,7 +91,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Consume_EncounterChanged_DropsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         Assert.True(tracker.TryDefer(CreateEncounter(siege), mainParty));
         var changedEncounter = CreateEncounter(siege);
         AttachToMapEvent(mainParty, siege);
@@ -103,7 +103,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Consume_OtherMapEvent_KeepsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
@@ -117,7 +117,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Clear_OtherRequestId_KeepsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
@@ -130,7 +130,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     [Fact]
     public void Clear_MatchingRequestId_DropsDeferral()
     {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "siege-1", "req-1"));
+        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
 

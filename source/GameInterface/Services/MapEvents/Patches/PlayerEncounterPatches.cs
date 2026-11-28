@@ -32,6 +32,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -376,7 +377,13 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
-        if (TryCancelPendingVillageJoin()) return true;
+        if (!CallOriginalPolicy.IsOriginalAllowed() && IsPendingVillageJoin())
+        {
+            Logger.Debug("Ignored encounter Finish while the main party's village join awaits the server reply");
+            InformationManager.DisplayMessage(new InformationMessage(
+                JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString()));
+            return false;
+        }
 
         // Receive callbacks must not finalize a live raid owned by this encounter.
         var mapEvent = PlayerEncounter.Battle;
@@ -392,32 +399,13 @@ internal class PlayerEncounterPatches
         return false;
     }
 
-    /// <summary>Cancels a waiting village join, sends its leave immediately, and clears the encounter battle so vanilla Finish exits without finalizing a battle the party never joined.</summary>
-    private static bool TryCancelPendingVillageJoin()
+    private static bool IsPendingVillageJoin()
     {
         var mapEvent = PlayerEncounter.Battle;
         if (!mapEvent.IsVillageHostileAction()) return false;
-        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return false;
-
-        var wasCancelled = joinRequests.IsCancelled(PartyBase.MainParty, mapEvent);
-        string mapEventId = null;
-        string requestId = null;
-        if (!wasCancelled && !joinRequests.TryCancel(PartyBase.MainParty, mapEvent, out mapEventId, out requestId)) return false;
-
-        if (!wasCancelled)
-        {
-            Logger.Debug("Cancelled the waiting village join of PartyId={PartyId} on leave", DescribePartyForTrace(PartyBase.MainParty));
-            MessageBroker.Instance.Publish(
-                mapEvent,
-                new PlayerLeaveBattleAttempted(
-                    PartyBase.MainParty,
-                    finishLocalMenus: false,
-                    expectedMapEventId: mapEventId,
-                    cancelRequestId: requestId));
-        }
-
-        PlayerEncounter.Current._mapEvent = null;
-        return true;
+        return ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
+            joinRequests.TryGetWaiting(Campaign.Current?.MainParty?.Party, out var pendingMapEvent, out _) &&
+            ReferenceEquals(pendingMapEvent, mapEvent);
     }
 
     // When an open-map encounter finishes on a client (e.g. you close a conversation with a lord party), the

@@ -40,12 +40,12 @@ internal class VillageHostileActionJoinEncounterPatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
-        // TryStart refuses any new join while the party's last one waits or its cancel isn't ended,
+        // TryStart refuses any new join while the party's last one waits for the server reply,
         // so Help (village or field battle) must not mutate the encounter or open the encounter menu either.
         if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
             joinRequests.HasRequest(Campaign.Current?.MainParty?.Party))
         {
-            Logger.Debug("Ignored Help while the main party's last battle join is open");
+            Logger.Debug("Ignored Help while the main party's battle join awaits the server reply");
             InformationManager.DisplayMessage(new InformationMessage(
                 JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString()));
             return false;

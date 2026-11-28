@@ -13,29 +13,33 @@ using TaleWorlds.Localization;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Decides the help attackers and defenders join options on a client while the battle is not ready, a join or cancel is open, or the battle is an active slow raid.
+/// Decides join_encounter menu options on a client while the battle is not ready, a join request awaits the server reply, or the battle is an active slow raid.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
+    private const string LeaveNoArmyCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_leave_no_army_on_condition);
+    private const string AbandonArmyCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_abandon_army_on_condition);
 
-    internal static readonly TextObject JoinRequestPendingTooltip = new("{=!}Waiting for the server to finish your last battle join.");
-    internal static readonly TextObject JoinCancelFailedMessage = new("{=!}Could not cancel your last battle join. Try again.");
+    internal static readonly TextObject JoinRequestPendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
 
     private static IEnumerable<MethodBase> TargetMethods()
     {
         yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), HelpAttackersCondition);
         yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), HelpDefendersCondition);
+        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), LeaveNoArmyCondition);
+        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), AbandonArmyCondition);
     }
 
-    // Refuses the join option while vanilla's condition would throw, before the server sets the battle up on this
+    // Refuses the help options while vanilla's condition would throw, before the server sets the battle up on this
     // client or after the encounter closes.
     [HarmonyPrefix]
-    private static bool Prefix(MenuCallbackArgs args, ref bool __result)
+    private static bool Prefix(MethodBase __originalMethod, MenuCallbackArgs args, ref bool __result)
     {
         if (ModInformation.IsServer) return true;
+        if (__originalMethod.Name != HelpAttackersCondition && __originalMethod.Name != HelpDefendersCondition) return true;
 
         var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
         if (HasLeaderParties(battle)) return true;
@@ -50,7 +54,7 @@ internal class JoinEncounterConditionPatch
     private static bool HasLeaderParties(MapEvent battle) =>
         battle?.AttackerSide?.LeaderParty != null && battle.DefenderSide?.LeaderParty != null;
 
-    // Refuses helping the attackers of an active slow village raid, and disables Help while a join or cancel is open.
+    // Refuses helping the attackers of an active slow village raid, and disables join_encounter options while a join awaits the server reply.
     [HarmonyPostfix]
     private static void Postfix(MethodBase __originalMethod, MenuCallbackArgs args, ref bool __result)
     {

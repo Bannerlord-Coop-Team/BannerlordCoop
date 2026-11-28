@@ -1,14 +1,10 @@
 using Common.Util;
-using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -72,43 +68,6 @@ public class EncounterJoinOptionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    [Theory]
-    [InlineData(HelpAttackersCondition, false)]
-    [InlineData(HelpDefendersCondition, false)]
-    [InlineData(HelpAttackersCondition, true)]
-    [InlineData(HelpDefendersCondition, true)]
-    public void JoinCondition_WhileJoinOrCancelIsOpen_DisablesOptionWithTooltip(string conditionName, bool cancelled)
-    {
-        var client = Clients.First();
-        var ctx = CreateServerMapEvent();
-        SetMockPlayerEncounter(client, ctx.AttackerPartyId);
-
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-            var mainParty = Campaign.Current.MainParty.Party;
-            var joinRequests = client.Resolve<IBattleJoinRequestTracker>();
-            Assert.True(joinRequests.TryStart(mainParty, mapEvent, ctx.MapEventId, "req-1"));
-            if (cancelled)
-                Assert.True(joinRequests.TryCancel(mainParty, mapEvent, out _, out _));
-
-            var (shown, args) = InvokeJoinConditionPostfix(conditionName);
-
-            Assert.True(shown);
-            Assert.False(args.IsEnabled);
-            Assert.Equal(JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString(), args.Tooltip?.ToString());
-
-            if (cancelled)
-                Assert.True(joinRequests.EndCancelled("req-1"));
-            else
-                Assert.True(joinRequests.TryComplete(mainParty, "req-1"));
-
-            var (shownAfter, argsAfter) = InvokeJoinConditionPostfix(conditionName);
-            Assert.True(shownAfter);
-            Assert.True(argsAfter.IsEnabled);
-        }, MapEventDisabledMethods);
-    }
-
     /// <summary>Runs the real (Harmony patched) join condition in the calling instance's scope.</summary>
     private static (bool shown, MenuCallbackArgs args) InvokeJoinCondition(string conditionName)
     {
@@ -120,19 +79,5 @@ public class EncounterJoinOptionTests : MapEventTestBase
 
         var shown = (bool)method.Invoke(behavior, new object[] { args });
         return (shown, args);
-    }
-
-    private static (bool shown, MenuCallbackArgs args) InvokeJoinConditionPostfix(string conditionName)
-    {
-        var originalMethod = AccessTools.Method(typeof(EncounterGameMenuBehavior), conditionName);
-        Assert.NotNull(originalMethod);
-
-        var postfix = AccessTools.Method(typeof(JoinEncounterConditionPatch), "Postfix");
-        Assert.NotNull(postfix);
-
-        var args = new MenuCallbackArgs((MenuContext)null!, null) { IsEnabled = true };
-        var invocationArgs = new object[] { originalMethod, args, true };
-        postfix.Invoke(null, invocationArgs);
-        return ((bool)invocationArgs[2], args);
     }
 }
