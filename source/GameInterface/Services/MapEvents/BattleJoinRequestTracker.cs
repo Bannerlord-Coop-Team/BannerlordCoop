@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -17,16 +16,16 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Whether the party has a waiting or cancelled join, which makes <see cref="TryStart"/> refuse a new one.</summary>
     bool HasRequest(PartyBase party);
 
-    /// <summary>Marks the party's join to the map event cancelled, so an accepted reply takes the party out again; false when the party has no join to it.</summary>
+    /// <summary>Marks the party's waiting join to the map event cancelled; false when no waiting join matches it.</summary>
     bool TryCancel(PartyBase party, MapEvent mapEvent);
 
     /// <summary>Whether the party's join to the map event was cancelled and not yet ended by <see cref="EndCancelled"/>.</summary>
     bool IsCancelled(PartyBase party, MapEvent mapEvent);
 
-    /// <summary>Ends the request a reply answers and says whether it was cancelled, which keeps that cancel until <see cref="EndCancelled"/>; false for an unknown or older request.</summary>
-    bool TryComplete(PartyBase party, string requestId, out bool cancelled);
+    /// <summary>Ends a waiting request answered by a reply; false for an unknown, older, or already cancelled request.</summary>
+    bool TryComplete(PartyBase party, string requestId);
 
-    /// <summary>Drops the party's answered cancelled join, once the server removed the party or never added it.</summary>
+    /// <summary>Drops the party's cancelled join once the server's removal broadcast arrives.</summary>
     void EndCancelled(PartyBase party);
 
     /// <summary>Drops every request.</summary>
@@ -34,41 +33,51 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
 }
 
 /// <summary>
-/// Holds each request by party, with its map event and how far the player's cancel of it got.
+/// Holds each request by party, with its map event and whether the player cancelled it.
 /// </summary>
 internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
 {
-    private enum JoinState { Waiting, Cancelled, CancelAnswered }
+    private enum JoinState { Waiting, Cancelled }
 
-    private readonly ConcurrentDictionary<PartyBase, (string RequestId, MapEvent MapEvent, JoinState State)> requests =
-        new ConcurrentDictionary<PartyBase, (string RequestId, MapEvent MapEvent, JoinState State)>();
+    private readonly struct JoinRequest
+    {
+        public JoinRequest(string requestId, MapEvent mapEvent, JoinState state)
+        {
+            RequestId = requestId;
+            MapEvent = mapEvent;
+            State = state;
+        }
 
-    public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId) => requests.TryAdd(party, (requestId, mapEvent, JoinState.Waiting));
+        public string RequestId { get; }
+        public MapEvent MapEvent { get; }
+        public JoinState State { get; }
+    }
+
+    private readonly ConcurrentDictionary<PartyBase, JoinRequest> requests =
+        new ConcurrentDictionary<PartyBase, JoinRequest>();
+
+    public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId) =>
+        requests.TryAdd(party, new JoinRequest(requestId, mapEvent, JoinState.Waiting));
 
     public bool HasRequest(PartyBase party) => requests.ContainsKey(party);
 
     public bool TryCancel(PartyBase party, MapEvent mapEvent)
     {
         if (!requests.TryGetValue(party, out var request)) return false;
-        if (request.MapEvent != mapEvent) return false;
-        // A second Leave keeps an answered cancel, which the party's removal still has to end.
-        if (request.State != JoinState.Waiting) return true;
+        if (request.MapEvent != mapEvent || request.State != JoinState.Waiting) return false;
 
-        return requests.TryUpdate(party, (request.RequestId, mapEvent, JoinState.Cancelled), request);
+        requests[party] = new JoinRequest(request.RequestId, mapEvent, JoinState.Cancelled);
+        return true;
     }
 
     public bool IsCancelled(PartyBase party, MapEvent mapEvent) =>
-        requests.TryGetValue(party, out var request) && request.MapEvent == mapEvent && request.State != JoinState.Waiting;
+        requests.TryGetValue(party, out var request) && request.MapEvent == mapEvent && request.State == JoinState.Cancelled;
 
-    public bool TryComplete(PartyBase party, string requestId, out bool cancelled)
+    public bool TryComplete(PartyBase party, string requestId)
     {
-        cancelled = false;
         if (!requests.TryGetValue(party, out var request)) return false;
         if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)) return false;
-
-        cancelled = request.State == JoinState.Cancelled;
-        if (cancelled)
-            return requests.TryUpdate(party, (request.RequestId, request.MapEvent, JoinState.CancelAnswered), request);
+        if (request.State != JoinState.Waiting) return false;
 
         return requests.TryRemove(party, out _);
     }
@@ -76,11 +85,9 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
     public void EndCancelled(PartyBase party)
     {
         if (!requests.TryGetValue(party, out var request)) return;
-        if (request.State != JoinState.CancelAnswered) return;
+        if (request.State != JoinState.Cancelled) return;
 
-        // Removes the entry only while it is still the one read above.
-        ((ICollection<KeyValuePair<PartyBase, (string, MapEvent, JoinState)>>)requests).Remove(
-            new KeyValuePair<PartyBase, (string, MapEvent, JoinState)>(party, request));
+        requests.TryRemove(party, out _);
     }
 
     public void Clear() => requests.Clear();

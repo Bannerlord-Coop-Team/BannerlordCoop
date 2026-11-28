@@ -20,7 +20,7 @@ internal class EncounterGameMenuModelPatches
     private static void Postfix(ref string __result)
     {
         // A cancelled village join keeps the party in the joined event until the server's removal lands, and Campaign.Tick must not reopen that encounter.
-        if (__result == "encounter" && ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
+        if (ModInformation.IsClient && __result == "encounter" && ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
             joinRequests.IsCancelled(PartyBase.MainParty, MobileParty.MainParty.MapEvent))
         {
             __result = null;

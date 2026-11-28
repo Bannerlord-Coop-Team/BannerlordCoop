@@ -3712,10 +3712,10 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
-        var request = LeaveWhileDefenderJoinPending(join);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
 
-        // The request reaches the server after the player left, so its add and acceptance arrive after the encounter closed.
-        var leave = RunJoinOnServer(join, request);
+        // The request and its leave reach the server in order after the player left.
+        RunJoinAndLeaveOnServer(join, request, leave);
 
         Assert.Equal(request.PartyId, leave.PartyId);
         Assert.False(leave.FinishLocalMenus);
@@ -3735,10 +3735,10 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
         var client = join.Client;
-        var request = LeaveWhileDefenderJoinPending(join);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
         client.Call(() => EnterJoinEncounter(join));
 
-        var leave = RunJoinOnServer(join, request);
+        RunJoinAndLeaveOnServer(join, request, leave);
 
         Assert.False(leave.FinishLocalMenus);
         Server.Call(() => Assert.Null(Server.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party.MapEventSide));
@@ -3751,22 +3751,26 @@ public class VillageHostileActionTests : MapEventTestBase
         });
     }
 
-    // Delivers the client's join request to the server, whose add and acceptance reach the client, and returns the client's one leave.
-    private NetworkRequestLeaveBattle RunJoinOnServer(VillageJoinEncounter join, NetworkRequestJoinBattle request)
+    // Delivers the client's join request and its immediate leave in order on the server.
+    private void RunJoinAndLeaveOnServer(VillageJoinEncounter join, NetworkRequestJoinBattle request, NetworkRequestLeaveBattle leave)
     {
         join.Client.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(join.Client.NetPeer, request), MapEventDisabledMethods);
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(join.Client.NetPeer, request);
+            Server.SimulateMessage(join.Client.NetPeer, leave);
+        }, MapEventDisabledMethods);
         Server.PumpGameThread();
-        return Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+        Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
     }
 
-    // A rejected join left nothing on the server, so the cancel sends no leave that would stop the party there.
+    // A rejected join still receives the leave's NetworkPartyLeftBattle, which ends the cancel so a later join can proceed.
     [Fact]
-    public void VillageJoinEncounter_LeaveWhileDefenderJoinPending_RejectedReplySendsNoLeave()
+    public void VillageJoinEncounter_LeaveWhileDefenderJoinPending_RejectedReplyEndsOnRemovalAndAllowsNewJoin()
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.Raid, defended: false);
         var client = join.Client;
-        var request = LeaveWhileDefenderJoinPending(join);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
 
         client.NetworkSentMessages.Clear();
         client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
@@ -3774,8 +3778,9 @@ public class VillageHostileActionTests : MapEventTestBase
             request.MapEventId,
             request.PartyId,
             accepted: false));
-
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+
+        DeliverLeave(join, leave);
         client.Call(() =>
         {
             Assert.Null(PlayerEncounter.Current);
@@ -3786,47 +3791,31 @@ public class VillageHostileActionTests : MapEventTestBase
 
     // The add of the left join lands first, and until the party's removal lands no map tick may open its encounter.
     [Fact]
-    public void VillageJoinEncounter_LeftJoinAddedBeforeAccept_TicksOpenNoEncounterUntilRemoval()
+    public void VillageJoinEncounter_LeftJoinAddedBeforeRemoval_TicksOpenNoEncounterUntilRemoval()
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
-        var request = LeaveWhileDefenderJoinPending(join);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
 
         AddJoinerOnServer(join, BattleSideEnum.Defender);
         AssertTickOpensNoEncounter(join);
 
-        var leave = AcceptWithoutDeliveringLeave(join, request);
+        join.Client.SimulateMessage(Server.NetPeer,
+            new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true));
         AssertTickOpensNoEncounter(join);
 
         DeliverLeave(join, leave);
         join.Client.Call(() => Assert.Null(join.Client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party.MapEventSide));
         Assert.Equal(0, join.EncounterInits);
-    }
-
-    // The acceptance can land before the add, and the party still leaves once and can join again after its removal.
-    [Fact]
-    public void VillageJoinEncounter_LeftJoinAcceptedBeforeAdd_SendsOneLeaveAndAllowsNewJoin()
-    {
-        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
-        var request = LeaveWhileDefenderJoinPending(join);
-
-        var leave = AcceptWithoutDeliveringLeave(join, request);
-        AddJoinerOnServer(join, BattleSideEnum.Defender);
-        AssertTickOpensNoEncounter(join);
-
-        join.Client.NetworkSentMessages.Clear();
-        DeliverLeave(join, leave);
-        Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
-        Server.Call(() => Assert.Null(Server.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party.MapEventSide));
         AssertNewDefenderJoinIsRequested(join);
     }
 
-    // A second Help before the late add and a second Leave after its acceptance must not keep the cancel past the removal.
+    // A second Help before the late add and a second Leave before removal must not send another request or keep the cancel past removal.
     [Fact]
     public void VillageJoinEncounter_HelpAndLeaveAgainBeforeRemoval_IgnoresBothAndAllowsNewJoin()
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
         var client = join.Client;
-        var request = LeaveWhileDefenderJoinPending(join);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
 
         client.NetworkSentMessages.Clear();
         client.Call(() =>
@@ -3838,7 +3827,8 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
 
         AddJoinerOnServer(join, BattleSideEnum.Defender);
-        var leave = AcceptWithoutDeliveringLeave(join, request);
+        client.SimulateMessage(Server.NetPeer,
+            new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true));
 
         client.NetworkSentMessages.Clear();
         client.Call(() =>
@@ -3862,20 +3852,6 @@ public class VillageHostileActionTests : MapEventTestBase
         });
     }
 
-    // Delivers the server's acceptance while the client can't send, and returns the one leave the client sends for it.
-    private NetworkRequestLeaveBattle AcceptWithoutDeliveringLeave(VillageJoinEncounter join, NetworkRequestJoinBattle request)
-    {
-        var client = join.Client;
-        client.NetworkSentMessages.Clear();
-        client.Call(() => client.SimulateMessage(Server.NetPeer,
-            new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true)), WithoutNetworkDelivery());
-
-        var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
-        Assert.Equal(request.PartyId, leave.PartyId);
-        Assert.False(leave.FinishLocalMenus);
-        return leave;
-    }
-
     // The server removes the party for the leave, and that removal reaches the client.
     private void DeliverLeave(VillageJoinEncounter join, NetworkRequestLeaveBattle leave)
     {
@@ -3897,8 +3873,8 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
     }
 
-    // Clicks Help defenders, then vanilla's "Don't get involved" while that join waits, and returns the join request.
-    private NetworkRequestJoinBattle LeaveWhileDefenderJoinPending(VillageJoinEncounter join)
+    // Clicks Help defenders, then vanilla's "Don't get involved" while that join waits, and returns the join and immediate leave.
+    private (NetworkRequestJoinBattle Join, NetworkRequestLeaveBattle Leave) LeaveWhileDefenderJoinPending(VillageJoinEncounter join)
     {
         var client = join.Client;
         client.NetworkSentMessages.Clear();
@@ -3912,8 +3888,10 @@ public class VillageHostileActionTests : MapEventTestBase
         }, WithoutNetworkDelivery());
 
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
-        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
-        return client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>().Single();
+        var joinRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        var leaveRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+        Assert.False(leaveRequest.FinishLocalMenus);
+        return (joinRequest, leaveRequest);
     }
 
     // Clicks vanilla's "Don't get involved" in join_encounter.

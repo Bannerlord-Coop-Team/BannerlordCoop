@@ -376,7 +376,7 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
-        if (CancelPendingVillageJoin()) return true;
+        if (TryCancelPendingVillageJoin()) return true;
 
         // Receive callbacks must not finalize a live raid owned by this encounter.
         var mapEvent = PlayerEncounter.Battle;
@@ -392,16 +392,22 @@ internal class PlayerEncounterPatches
         return false;
     }
 
-    /// <summary>Cancels the village join still waiting for the server and drops the battle, so vanilla Finish skips FinalizeBattle, whose
-    /// OnPlayerEncounterFinalizeBattle would LeaveBattle an event the party never joined; an accepted reply sends the leave instead.</summary>
-    private static bool CancelPendingVillageJoin()
+    /// <summary>Cancels a waiting village join, sends its leave immediately, and clears the encounter battle so vanilla Finish exits without finalizing a battle the party never joined.</summary>
+    private static bool TryCancelPendingVillageJoin()
     {
         var mapEvent = PlayerEncounter.Battle;
         if (!mapEvent.IsVillageHostileAction()) return false;
         if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return false;
-        if (!joinRequests.TryCancel(PartyBase.MainParty, mapEvent)) return false;
 
-        Logger.Debug("Cancelled the waiting village join of PartyId={PartyId} on leave", DescribePartyForTrace(PartyBase.MainParty));
+        var wasCancelled = joinRequests.IsCancelled(PartyBase.MainParty, mapEvent);
+        if (!wasCancelled && !joinRequests.TryCancel(PartyBase.MainParty, mapEvent)) return false;
+
+        if (!wasCancelled)
+        {
+            Logger.Debug("Cancelled the waiting village join of PartyId={PartyId} on leave", DescribePartyForTrace(PartyBase.MainParty));
+            MessageBroker.Instance.Publish(mapEvent, new PlayerLeaveBattleAttempted(PartyBase.MainParty, finishLocalMenus: false));
+        }
+
         PlayerEncounter.Current._mapEvent = null;
         return true;
     }

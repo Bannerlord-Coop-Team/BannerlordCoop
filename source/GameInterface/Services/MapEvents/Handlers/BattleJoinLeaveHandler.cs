@@ -237,22 +237,10 @@ internal class BattleJoinLeaveHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<PartyBase>(reply.PartyId, out var party)) return;
-            if (!joinRequests.TryComplete(party, reply.RequestId, out var cancelled)) return;
+            if (!joinRequests.TryComplete(party, reply.RequestId)) return;
 
             if (reply.Accepted)
-            {
-                // The player left while this join waited, so the accepted join is undone without reopening any menu.
-                if (cancelled)
-                {
-                    Logger.Debug("Leaving the accepted battle join PartyId={PartyId} cancelled while it waited", reply.PartyId);
-                    network.SendAll(new NetworkRequestLeaveBattle(reply.PartyId, finishLocalMenus: false));
-                }
                 return;
-            }
-
-            // The server never added the party, so no removal will end its cancelled join.
-            if (cancelled)
-                joinRequests.EndCancelled(party);
 
             siegeJoinMenuDeferralTracker.Clear();
 
@@ -467,11 +455,17 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (Campaign.Current == null) return;
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.PartyId, out var party)) return;
 
-                ApplyNetworkLeave(
-                    party,
-                    message.LeaveSiege,
-                    message.FinishLocalMenus);
-                joinRequests.EndCancelled(party);
+                try
+                {
+                    ApplyNetworkLeave(
+                        party,
+                        message.LeaveSiege,
+                        message.FinishLocalMenus);
+                }
+                finally
+                {
+                    joinRequests.EndCancelled(party);
+                }
             },
             context: nameof(Handle_NetworkPartyLeftBattle));
     }
