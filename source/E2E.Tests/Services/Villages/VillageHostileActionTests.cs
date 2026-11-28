@@ -3751,17 +3751,101 @@ public class VillageHostileActionTests : MapEventTestBase
         });
     }
 
-    // Delivers the client's join request and its immediate leave in order on the server.
-    private void RunJoinAndLeaveOnServer(VillageJoinEncounter join, NetworkRequestJoinBattle request, NetworkRequestLeaveBattle leave)
+    // Delivers the client's join request and its immediate leave in order on a poll thread while pumping the server game thread.
+    private NetworkJoinBattleReply RunJoinAndLeaveOnServer(
+        VillageJoinEncounter join,
+        NetworkRequestJoinBattle request,
+        NetworkRequestLeaveBattle leave,
+        bool expectedAccepted = true)
     {
         join.Client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        Exception? pollerFailure = null;
         Server.Call(() =>
         {
-            Server.SimulateMessage(join.Client.NetPeer, request);
-            Server.SimulateMessage(join.Client.NetPeer, leave);
+            var broker = Server.Resolve<IMessageBroker>();
+            var poller = new Thread(() =>
+            {
+                try
+                {
+                    broker.Publish(join.Client.NetPeer, request);
+                    broker.Publish(join.Client.NetPeer, leave);
+                }
+                catch (Exception ex)
+                {
+                    pollerFailure = ex;
+                }
+            }) { IsBackground = true };
+
+            poller.Start();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            while (poller.IsAlive && DateTime.UtcNow < deadline)
+            {
+                if (Server.PendingGameThreadActionCount > 0)
+                    GameThread.Instance.Update(TimeSpan.Zero);
+                else
+                    Thread.Sleep(1);
+            }
+
+            Assert.True(poller.Join(TimeSpan.FromSeconds(1)), "the server poller did not finish");
+            while (Server.PendingGameThreadActionCount > 0)
+                GameThread.Instance.Update(TimeSpan.Zero);
         }, MapEventDisabledMethods);
+
+        Assert.Null(pollerFailure);
         Server.PumpGameThread();
         Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.Equal(expectedAccepted, reply.Accepted);
+        var left = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+        Assert.Equal(request.MapEventId, left.MapEventId);
+        return reply;
+    }
+
+    // If another battle attached the party before the cancelled village join arrived, its scoped leave must not touch the other battle.
+    [Fact]
+    public void VillageJoinEncounter_LeaveWhilePendingAndAnotherBattleAttachedParty_LeavesOtherBattleUntouched()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
+        Assert.Equal(request.MapEventId, leave.ExpectedMapEventId);
+
+        var otherMapEventId = TestEnvironment.CreateRegisteredObject<MapEvent>();
+        foreach (var instance in new[] { Server, client })
+        {
+            instance.Call(() =>
+            {
+                var otherMapEvent = instance.GetRegisteredObject<MapEvent>(otherMapEventId);
+                var joinerParty = instance.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
+                using (new AllowedThread())
+                {
+                    otherMapEvent._sides = new MapEventSide[2];
+                    otherMapEvent._sides[(int)BattleSideEnum.Defender] = new MapEventSide(otherMapEvent, BattleSideEnum.Defender, joinerParty);
+                    otherMapEvent._sides[(int)BattleSideEnum.Attacker] = new MapEventSide(otherMapEvent, BattleSideEnum.Attacker, joinerParty);
+                    joinerParty._mapEventSide = otherMapEvent._sides[(int)BattleSideEnum.Defender];
+                }
+            }, MapEventDisabledMethods);
+        }
+
+        RunJoinAndLeaveOnServer(join, request, leave, expectedAccepted: false);
+
+        Server.Call(() =>
+        {
+            var otherMapEvent = Server.GetRegisteredObject<MapEvent>(otherMapEventId);
+            var joinerParty = Server.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
+            Assert.Same(otherMapEvent, joinerParty.MapEvent);
+        });
+        client.Call(() =>
+        {
+            var otherMapEvent = client.GetRegisteredObject<MapEvent>(otherMapEventId);
+            var villageMapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerParty = client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
+            Assert.Same(otherMapEvent, joinerParty.MapEvent);
+            Assert.False(client.Resolve<IBattleJoinRequestTracker>().IsCancelled(joinerParty, villageMapEvent));
+        });
     }
 
     // A rejected join still receives the leave's NetworkPartyLeftBattle, which ends the cancel so a later join can proceed.

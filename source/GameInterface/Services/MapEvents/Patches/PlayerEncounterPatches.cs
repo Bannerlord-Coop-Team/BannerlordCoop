@@ -405,7 +405,9 @@ internal class PlayerEncounterPatches
         if (!wasCancelled)
         {
             Logger.Debug("Cancelled the waiting village join of PartyId={PartyId} on leave", DescribePartyForTrace(PartyBase.MainParty));
-            MessageBroker.Instance.Publish(mapEvent, new PlayerLeaveBattleAttempted(PartyBase.MainParty, finishLocalMenus: false));
+            MessageBroker.Instance.Publish(
+                mapEvent,
+                new PlayerLeaveBattleAttempted(PartyBase.MainParty, finishLocalMenus: false, expectedMapEvent: mapEvent));
         }
 
         PlayerEncounter.Current._mapEvent = null;
