@@ -162,6 +162,7 @@ public class BattleSimulationCompletionTests : MapEventTestBase
                 models.CombatXpModel = xpModel.Object;
                 models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == 0.5f);
 
+                // The side argument is the striker, so the defender hits the player-party attacker first.
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
 
