@@ -13,6 +13,7 @@ using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Messages;
 using GameInterface.Services.SiegeEvents.Patches;
+using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using SandBox.GauntletUI.Map;
 using Serilog;
@@ -530,6 +531,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
 
         if (PlayerCaptivity.IsCaptive)
         {
+            if (ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions))
+                hostileActions.ClearForceActionReentrySettlement(encounter);
             PlayerEncounter.LeaveEncounter = true;
             encounter.BattleSimulation = null;
             Campaign.Current.PlayerEncounter = null;

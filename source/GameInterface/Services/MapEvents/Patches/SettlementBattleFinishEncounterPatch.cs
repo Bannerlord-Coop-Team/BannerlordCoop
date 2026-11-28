@@ -20,39 +20,51 @@ internal class SettlementBattleFinishEncounterPatch
     private static void Prefix(bool forcePlayerOutFromSettlement, out Settlement __state)
     {
         __state = null;
-        if (ModInformation.IsServer || !forcePlayerOutFromSettlement) return;
+        if (ModInformation.IsServer) return;
 
-        var mapEvent = PlayerEncounter.Current?._mapEvent;
-        // v1.5 reads the battle type from the component, which a client's map event can lack
-        if (mapEvent?.Component == null) return;
-
-        // Finish only calls LeaveSettlement for a party that isn't attached to an army
-        var mainParty = MobileParty.MainParty;
-        if (mainParty.AttachedTo != null) return;
-
-        bool isSallyOut = mapEvent.IsSallyOut || mapEvent.IsBlockadeSallyOut;
-        if (isSallyOut)
+        var encounter = PlayerEncounter.Current;
+        ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions);
+        try
         {
-            __state = mapEvent.MapEventSettlement;
-            return;
-        }
+            if (!forcePlayerOutFromSettlement) return;
 
-        // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
-        // before the fight asks for the village again itself.
-        if (ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
-            hostileActions.TryConsumeForceActionReentrySettlement(mapEvent, out var capturedSettlement))
+            var mapEvent = encounter?._mapEvent;
+            // v1.5 reads the battle type from the component, which a client's map event can lack
+            if (mapEvent?.Component == null) return;
+
+            // Finish only calls LeaveSettlement for a party that isn't attached to an army
+            var mainParty = MobileParty.MainParty;
+            if (mainParty.AttachedTo != null) return;
+
+            bool isSallyOut = mapEvent.IsSallyOut || mapEvent.IsBlockadeSallyOut;
+            if (isSallyOut)
+            {
+                __state = mapEvent.MapEventSettlement;
+                return;
+            }
+
+            // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
+            // before the fight asks for the village again itself.
+            if (hostileActions != null &&
+                hostileActions.TryConsumeForceActionReentrySettlement(encounter, mapEvent, out var capturedSettlement))
+            {
+                __state = capturedSettlement;
+                return;
+            }
+
+            // FinalizeEventAux promotes the next attacker on teardown, so finalized events only trust the captured leader.
+            if (mapEvent.IsFinalized) return;
+
+            bool ledForceAction = mapEvent.IsForceHostileAction() && mapEvent.HasWinner &&
+                mapEvent.AttackerSide?.LeaderParty == mainParty.Party;
+            if (ledForceAction)
+                __state = mapEvent.MapEventSettlement;
+        }
+        finally
         {
-            __state = capturedSettlement;
-            return;
+            // Drop any reentry snapshot tied to this encounter even on Finish(false) or when _mapEvent was cleared first.
+            hostileActions?.ClearForceActionReentrySettlement(encounter);
         }
-
-        // FinalizeEventAux promotes the next attacker on teardown, so finalized events only trust the captured leader.
-        if (mapEvent.IsFinalized) return;
-
-        bool ledForceAction = mapEvent.IsForceHostileAction() && mapEvent.HasWinner &&
-            mapEvent.AttackerSide?.LeaderParty == mainParty.Party;
-        if (ledForceAction)
-            __state = mapEvent.MapEventSettlement;
     }
 
     [HarmonyPostfix]

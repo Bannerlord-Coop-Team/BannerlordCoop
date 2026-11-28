@@ -62,7 +62,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly object deferredForceScreenGate = new object();
     // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
     private DeferredForceScreen deferredForceScreen;
-    private bool returningToEncounter;
+    private MapEvent refusedForceActionEncounterReturn;
+    private PlayerEncounter forceActionReentryEncounter;
     private MapEvent forceActionReentryMapEvent;
     private Settlement forceActionReentrySettlement;
 
@@ -83,7 +84,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         {
             deferredForceScreen = null;
         }
-        returningToEncounter = false;
+        refusedForceActionEncounterReturn = null;
+        forceActionReentryEncounter = null;
         forceActionReentryMapEvent = null;
         forceActionReentrySettlement = null;
         pendingForceTransfers.Clear();
@@ -395,19 +397,29 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             : ForceActionConclusionDecision.Conclude;
     }
 
-    public bool IsReturningToEncounter => returningToEncounter;
-
-    public void SwitchToEncounterFromRefusedForceAction()
+    public bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent)
     {
-        // Scope encounter suppression to this synchronous switch so a later encounter init on the same map event runs normally.
-        returningToEncounter = true;
+        if (mapEvent == null || !ReferenceEquals(refusedForceActionEncounterReturn, mapEvent))
+            return false;
+
+        refusedForceActionEncounterReturn = null;
+        return true;
+    }
+
+    public void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent)
+    {
+        if (refusedMapEvent == null) return;
+
+        // Scope encounter suppression to one matching init during this switch, preserving any outer scope.
+        var previous = refusedForceActionEncounterReturn;
+        refusedForceActionEncounterReturn = refusedMapEvent;
         try
         {
             GameMenu.SwitchToMenu("encounter");
         }
         finally
         {
-            returningToEncounter = false;
+            refusedForceActionEncounterReturn = previous;
         }
     }
 
@@ -425,35 +437,53 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
             return;
 
-        SwitchToEncounterFromRefusedForceAction();
+        SwitchToEncounterFromRefusedForceAction(rejectedMapEvent);
     }
 
     public void CaptureForceActionReentrySettlement(MapEvent mapEvent)
     {
+        var encounter = PlayerEncounter.Current;
         var mainParty = MobileParty.MainParty;
-        if (mainParty == null || mapEvent.AttackerSide?.LeaderParty != mainParty.Party)
+        if (encounter == null || mainParty == null || mapEvent.AttackerSide?.LeaderParty != mainParty.Party)
+            return;
+        if (!ReferenceEquals(encounter._mapEvent, mapEvent) && !ReferenceEquals(PlayerEncounter.Battle, mapEvent))
             return;
 
         var settlement = mapEvent.MapEventSettlement;
         if (settlement == null)
             return;
 
+        forceActionReentryEncounter = encounter;
         forceActionReentryMapEvent = mapEvent;
         forceActionReentrySettlement = settlement;
     }
 
-    public bool TryConsumeForceActionReentrySettlement(MapEvent mapEvent, out Settlement settlement)
+    public void ClearForceActionReentrySettlement(PlayerEncounter encounter)
     {
-        if (ReferenceEquals(forceActionReentryMapEvent, mapEvent) && forceActionReentrySettlement != null)
+        if (encounter == null || ReferenceEquals(forceActionReentryEncounter, encounter))
         {
-            settlement = forceActionReentrySettlement;
+            forceActionReentryEncounter = null;
             forceActionReentryMapEvent = null;
             forceActionReentrySettlement = null;
-            return true;
         }
+    }
 
+    public bool TryConsumeForceActionReentrySettlement(PlayerEncounter encounter, MapEvent mapEvent, out Settlement settlement)
+    {
         settlement = null;
-        return false;
+        if (encounter == null || mapEvent == null || !ReferenceEquals(forceActionReentryEncounter, encounter))
+            return false;
+
+        bool matches = ReferenceEquals(forceActionReentryMapEvent, mapEvent) &&
+                       forceActionReentrySettlement != null &&
+                       mapEvent.HasWinner;
+        if (matches)
+            settlement = forceActionReentrySettlement;
+
+        forceActionReentryEncounter = null;
+        forceActionReentryMapEvent = null;
+        forceActionReentrySettlement = null;
+        return matches;
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

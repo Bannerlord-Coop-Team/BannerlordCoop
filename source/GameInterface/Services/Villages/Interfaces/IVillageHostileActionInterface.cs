@@ -21,11 +21,12 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     void ReturnToVillageMenu();
     ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty);
     ForceActionConclusionDecision EvaluateServerUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty, string mapEventId);
-    bool IsReturningToEncounter { get; }
-    void SwitchToEncounterFromRefusedForceAction();
+    bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent);
+    void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent);
     void ReturnFromRejectedForceAction(string mapEventId);
     void CaptureForceActionReentrySettlement(MapEvent mapEvent);
-    bool TryConsumeForceActionReentrySettlement(MapEvent mapEvent, out Settlement settlement);
+    void ClearForceActionReentrySettlement(PlayerEncounter encounter);
+    bool TryConsumeForceActionReentrySettlement(PlayerEncounter encounter, MapEvent mapEvent, out Settlement settlement);
     void ResolveRaidDefenders(MapEvent mapEvent);
     void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action);
     void ApproveMapEventStart(PartyBase attacker, Settlement settlement, VillageHostileAction action);

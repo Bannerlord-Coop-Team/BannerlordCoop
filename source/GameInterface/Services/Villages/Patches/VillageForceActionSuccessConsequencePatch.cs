@@ -50,7 +50,7 @@ internal class VillageForceActionSuccessConsequencePatch
         var decision = hostileActions.EvaluateUndefendedForceActionConclusion(mapEvent, PartyBase.MainParty);
         if (decision == ForceActionConclusionDecision.ReturnToEncounter)
         {
-            hostileActions.SwitchToEncounterFromRefusedForceAction();
+            hostileActions.SwitchToEncounterFromRefusedForceAction(mapEvent);
             return;
         }
 

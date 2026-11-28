@@ -27,10 +27,10 @@ internal class EncounterGameMenuBehaviorPatches
         if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
             return false;
 
-        // Suppress reopening the force-action menu or running vanilla's surrender while returning to encounter from a refused Continue.
+        // Suppress reopening the force-action menu or running vanilla's surrender once while returning from a refused Continue.
         if (battle.IsForceHostileAction() &&
             ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
-            hostileActions.IsReturningToEncounter)
+            hostileActions.TryConsumeRefusedForceActionEncounterReturn(battle))
             return false;
 
         return true;

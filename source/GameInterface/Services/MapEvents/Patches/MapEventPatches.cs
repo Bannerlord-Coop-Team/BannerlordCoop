@@ -247,12 +247,12 @@ internal class MapEventPatches
     [HarmonyPriority(Priority.First)]
     private static bool Prefix_BattleState(MapEvent __instance, BattleState value)
     {
-        if (ModInformation.IsServer &&
-            (value == BattleState.AttackerVictory || value == BattleState.DefenderVictory))
+        bool isVictory = value == BattleState.AttackerVictory || value == BattleState.DefenderVictory;
+        if (ModInformation.IsServer && isVictory)
             MessageBroker.Instance.Publish(__instance, new MapEventContributionFlushRequested(__instance));
 
         if (ModInformation.IsClient &&
-            (value == BattleState.AttackerVictory || value == BattleState.DefenderVictory) &&
+            isVictory &&
             __instance.IsForceHostileAction() &&
             ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions))
             hostileActions.CaptureForceActionReentrySettlement(__instance);

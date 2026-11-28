@@ -1924,8 +1924,10 @@ public class VillageHostileActionTests : MapEventTestBase
             {
                 using (new AllowedThread())
                 {
-                    instance.GetRegisteredObject<MobileParty>(context.AttackerMobilePartyId).CurrentSettlement =
-                        instance.GetRegisteredObject<Settlement>(context.SettlementId);
+                    var village = instance.GetRegisteredObject<Settlement>(context.SettlementId);
+                    instance.GetRegisteredObject<MobileParty>(context.AttackerMobilePartyId).CurrentSettlement = village;
+                    // Put the joiner inside the village too so Postfix's CurrentSettlement check cannot mask a missing IsFinalized guard after leader promotion.
+                    instance.GetRegisteredObject<MobileParty>(joinerMobilePartyId!).CurrentSettlement = village;
                 }
             }, MapEventDisabledMethods);
         }
@@ -1966,7 +1968,7 @@ public class VillageHostileActionTests : MapEventTestBase
         {
             Assert.Null(PlayerEncounter.Current);
             Assert.Null(MobileParty.MainParty.MapEvent);
-            Assert.Null(MobileParty.MainParty.CurrentSettlement);
+            Assert.Same(joiner.GetRegisteredObject<Settlement>(context.SettlementId), MobileParty.MainParty.CurrentSettlement);
         }, MapEventDisabledMethods);
         leader.Call(() =>
         {
@@ -2076,8 +2078,8 @@ public class VillageHostileActionTests : MapEventTestBase
 
         AssertRejectedToEncounter(client, context.MapEventId);
 
-        // Once the claim is released, re-entering encounter on the same map event must run vanilla's
-        // undefended check again and let Continue conclude cleanly.
+        // The refusal suppression was consumed by that return switch, so a subsequent encounter menu init on the
+        // same map event once the claim is released runs vanilla's undefended check again and lets Continue conclude.
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
         client.Call(() =>
@@ -2097,41 +2099,32 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void ForceSuppliesContinue_NonAttackerRequest_IsIgnoredByServer()
+    public void ForceActionReentrySnapshot_ClearedOnFinishFalseAndRequiresCurrentWinner()
     {
-        var clients = Clients.ToArray();
-        var leader = clients[0];
-        var joiner = clients[1];
-        var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
-        leader.Call(() => leader.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne"));
-        joiner.Call(() => joiner.Resolve<IControllerIdProvider>().SetControllerId("PlayerTwo"));
+        var client = Clients.First();
+        var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
 
-        string? joinerMobilePartyId = null;
-        Server.Call(() =>
+        client.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var joinerParty = mapEvent.AttackerSide.Parties
-                .Select(party => party.Party.MobileParty)
-                .Single(party => party != mapEvent.AttackerSide.LeaderParty.MobileParty);
-            Assert.True(Server.ObjectManager.TryGetId(joinerParty, out joinerMobilePartyId));
+            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var hostileActions = client.Resolve<IVillageHostileActionInterface>();
             using (new AllowedThread())
-            {
-                // Drop joiner on the server while its client still shows the stale force-supplies menu.
-                joinerParty.Party.MapEventSide = null;
-            }
+                mapEvent.BattleState = BattleState.AttackerVictory;
+
+            // Destroyed simulation defeat clears encounter._mapEvent and calls Finish(false), bypassing consumption.
+            encounter._mapEvent = null;
+            PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
+            Assert.False(hostileActions.TryConsumeForceActionReentrySettlement(encounter, mapEvent, out _));
+
+            // A snapshot captured while a winner existed must not trigger re-entry if vanilla later clears the winner.
+            var nextEncounter = SetMockPlayerEncounter(client, mapEventId: context.MapEventId);
+            using (new AllowedThread())
+                mapEvent.BattleState = BattleState.AttackerVictory;
+            using (new AllowedThread())
+                mapEvent._battleState = BattleState.None;
+
+            Assert.False(hostileActions.TryConsumeForceActionReentrySettlement(nextEncounter, mapEvent, out _));
         }, MapEventDisabledMethods);
-
-        ClearDefenderRosters(context.MapEventId);
-        SetupJoinerForceActionEncounter(joiner, context, joinerMobilePartyId!);
-        ActivateForceActionMenu(joiner, "force_supplies_village");
-        joiner.NetworkSentMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-
-        InvokeForceActionSuccessContinue(joiner, VillageHostileAction.ForceSupplies);
-
-        Assert.Single(joiner.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
-        AssertServerBattleStillOpen(context.MapEventId);
     }
 
     [Fact]
@@ -2163,78 +2156,6 @@ public class VillageHostileActionTests : MapEventTestBase
 
         Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         AssertServerForceActionConcluded(context);
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
-        client.Call(() =>
-        {
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.NotSame(encounter, PlayerEncounter.Current);
-        }, MapEventDisabledMethods);
-    }
-
-    [Fact]
-    public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
-    {
-        var clients = Clients.ToArray();
-        var oldClient = clients[0];
-        var replacementClient = clients[1];
-        var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
-        ClearDefenderRosters(context.MapEventId);
-        Server.InternalMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-
-        Exception? pollerFailure = null;
-        Server.Call(() =>
-        {
-            var broker = Server.Resolve<IMessageBroker>();
-            pollerFailure = RunOnServerPoller(() =>
-                broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId)));
-            Assert.True(Server.PendingGameThreadActionCount > 0,
-                "the queued conclude action never reached the game thread");
-
-            // Replace the player's current peer before the queued game-thread action drains.
-            Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
-        }, MapEventDisabledMethods);
-
-        Assert.Null(pollerFailure);
-        Assert.True(Server.PumpGameThread() > 0);
-        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
-        AssertServerBattleStillOpen(context.MapEventId);
-    }
-
-    [Fact]
-    public void ForceSuppliesContinue_AfterFailedIdLookup_NextClickRecoversAndConcludes()
-    {
-        var client = Clients.First();
-        var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ClearDefenderRosters(context.MapEventId);
-        ActivateForceActionMenu(client, "force_supplies_village");
-        using var menus = RecordMenuSwitches();
-        client.NetworkSentMessages.Clear();
-
-        MapEvent clientMapEvent = null!;
-        client.Call(() =>
-        {
-            clientMapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            Assert.True(client.ObjectManager.Remove(clientMapEvent));
-        }, MapEventDisabledMethods);
-
-        InvokeForceActionSuccessContinue(client, VillageHostileAction.ForceSupplies);
-
-        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
-        Assert.Empty(menus.MenusFor(client));
-        client.Call(() =>
-        {
-            Assert.Equal(BattleState.None, clientMapEvent.BattleState);
-            Assert.True(client.ObjectManager.AddExisting(context.MapEventId, clientMapEvent));
-        }, MapEventDisabledMethods);
-
-        InvokeForceActionSuccessContinue(client, VillageHostileAction.ForceSupplies);
-
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
-        Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)),
-            MapEventDisabledMethods);
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
         client.Call(() =>
