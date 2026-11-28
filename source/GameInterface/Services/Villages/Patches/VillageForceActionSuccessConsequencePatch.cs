@@ -1,6 +1,7 @@
 using Common;
 using Common.Messaging;
 using GameInterface.Policies;
+using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Services.Villages.Messages;
 using HarmonyLib;
@@ -43,7 +44,10 @@ internal class VillageForceActionSuccessConsequencePatch
 
     private static void HandleActiveForceAction(MapEvent mapEvent)
     {
-        var decision = VillageHostileActionInterface.EvaluateForceActionConclusion(mapEvent, PartyBase.MainParty);
+        if (!ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions))
+            return;
+
+        var decision = hostileActions.EvaluateUndefendedForceActionConclusion(mapEvent, PartyBase.MainParty);
         if (decision == ForceActionConclusionDecision.ReturnToEncounter)
         {
             GameMenu.SwitchToMenu("encounter");

@@ -9,14 +9,6 @@ using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.Villages.Interfaces;
 
-/// <summary>Decision for whether an undefended village force-action Continue should conclude, return to encounter, or be ignored.</summary>
-public enum ForceActionConclusionDecision
-{
-    Ignore,
-    ReturnToEncounter,
-    Conclude
-}
-
 public interface IVillageHostileActionInterface : IGameAbstraction
 {
     void RequestHostileAction(VillageHostileAction action);
@@ -27,7 +19,7 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool WillVillageResist(MobileParty mobileParty, Settlement settlement);
     void ApplyUnresistedForceAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action);
     void ReturnToVillageMenu();
-    ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, MobileParty requesterParty, string mapEventId);
+    ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty, string mapEventId = null);
     void ReturnFromRejectedForceAction(string mapEventId);
     void ResolveRaidDefenders(MapEvent mapEvent);
     void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action);

@@ -349,10 +349,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
 
-    internal static ForceActionConclusionDecision EvaluateForceActionConclusion(
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
         MapEvent mapEvent,
         PartyBase requesterParty,
-        bool battleActiveOnServer = false)
+        string mapEventId = null)
     {
         if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
             return ForceActionConclusionDecision.Ignore;
@@ -364,21 +364,13 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
         bool hasHealthyDefenders = mapEvent.PartiesOnSide(BattleSideEnum.Defender)
             .Any(party => party.Party.NumberOfHealthyMembers > 0);
+        bool battleActiveOnServer = mapEventId != null && (
+            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
+            mapEvent.BattleObserver is ForwardingBattleObserver);
         if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders || battleActiveOnServer)
             return ForceActionConclusionDecision.ReturnToEncounter;
 
         return ForceActionConclusionDecision.Conclude;
-    }
-
-    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
-        MapEvent mapEvent,
-        MobileParty requesterParty,
-        string mapEventId)
-    {
-        bool battleActiveOnServer =
-            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
-            mapEvent.BattleObserver is ForwardingBattleObserver;
-        return EvaluateForceActionConclusion(mapEvent, requesterParty.Party, battleActiveOnServer);
     }
 
     public void ReturnFromRejectedForceAction(string mapEventId)

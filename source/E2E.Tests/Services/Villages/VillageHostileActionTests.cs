@@ -2137,11 +2137,8 @@ public class VillageHostileActionTests : MapEventTestBase
         ActivateForceActionMenu(client, "force_supplies_village");
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
+        Server.InternalMessages.Clear();
 
-        int serverConclusions = 0;
-        var serverBroker = Server.Resolve<IMessageBroker>();
-        Action<MessagePayload<AuthoritativeBattleConclusionRequested>> onConclusion = _ => serverConclusions++;
-        serverBroker.Subscribe(onConclusion);
         var router = client.Resolve<TestNetworkRouter>();
         router.PauseLink(Server.NetPeer, client.NetPeer);
         try
@@ -2156,16 +2153,9 @@ public class VillageHostileActionTests : MapEventTestBase
             router.ResumeLink(Server.NetPeer, client.NetPeer);
         }
 
-        try
-        {
-            client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
-        }
-        finally
-        {
-            serverBroker.Unsubscribe(onConclusion);
-        }
+        client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
 
-        Assert.Equal(1, serverConclusions);
+        Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Server.Call(() =>
         {
             Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _));
@@ -2178,6 +2168,54 @@ public class VillageHostileActionTests : MapEventTestBase
         {
             Assert.NotNull(PlayerEncounter.Current);
             Assert.NotSame(encounter, PlayerEncounter.Current);
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
+    {
+        var clients = Clients.ToArray();
+        var oldClient = clients[0];
+        var replacementClient = clients[1];
+        var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        Exception? pollerFailure = null;
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            var poller = new Thread(() =>
+            {
+                try
+                {
+                    broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId));
+                }
+                catch (Exception ex)
+                {
+                    pollerFailure = ex;
+                }
+            }) { IsBackground = true };
+
+            poller.Start();
+            Assert.True(poller.Join(TimeSpan.FromSeconds(5)), "the server poller did not queue the conclude request");
+            Assert.True(SpinWait.SpinUntil(() => Server.PendingGameThreadActionCount > 0, TimeSpan.FromSeconds(5)),
+                "the queued conclude action never reached the game thread");
+
+            // Replace the player's current peer before the queued game-thread action drains.
+            Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
+            while (Server.PendingGameThreadActionCount > 0)
+                GameThread.Instance.Update(TimeSpan.Zero);
+        }, MapEventDisabledMethods);
+
+        Assert.Null(pollerFailure);
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
+            Assert.Equal(BattleState.None, mapEvent.BattleState);
         }, MapEventDisabledMethods);
     }
 

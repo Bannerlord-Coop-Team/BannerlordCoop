@@ -96,12 +96,7 @@ internal class ServerVillageHostileActionHandler : IHandler
 
     private void Handle_NetworkRequestConcludeForceAction(MessagePayload<NetworkRequestConcludeForceAction> payload)
     {
-        if (payload.Who is not NetPeer peer)
-        {
-            Logger.Error("Received {Message} with no originating peer", nameof(NetworkRequestConcludeForceAction));
-            return;
-        }
-
+        var peer = (NetPeer)payload.Who;
         var mapEventId = payload.What.MapEventId;
         GameThread.RunSafe(
             () => TryConcludeForceAction(peer, mapEventId),
@@ -124,7 +119,7 @@ internal class ServerVillageHostileActionHandler : IHandler
 
         var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(
             mapEvent,
-            requesterParty,
+            requesterParty.Party,
             mapEventId);
         if (decision == ForceActionConclusionDecision.Ignore)
             return;
