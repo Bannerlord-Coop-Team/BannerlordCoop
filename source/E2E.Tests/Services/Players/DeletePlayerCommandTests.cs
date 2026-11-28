@@ -285,7 +285,7 @@ public class DeletePlayerCommandTests : IDisposable
             var players = Server.Resolve<IPlayerManager>();
             Assert.True(players.TryGetPlayer(fixture.ControllerId, out var player));
             Assert.True(players.TrySetPeer(player, OtherClient.NetPeer));
-            Assert.True(players.TryGetPlayer(Client.NetPeer, out _));
+            Assert.False(players.TryGetPlayer(Client.NetPeer, out _));
             Assert.False(players.TryGetCurrentPlayer(Client.NetPeer, out _));
         });
 

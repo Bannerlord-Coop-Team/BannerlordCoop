@@ -5,6 +5,7 @@ using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Core.Server.Services.Players.Messages;
 using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
@@ -72,6 +73,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         messageBroker.Subscribe<PlayerPartyReleasedFromCaptivity>(Handle_PlayerPartyReleasedFromCaptivity);
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Subscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
+        messageBroker.Subscribe<OfflinePlayerPartyParkingRequested>(Handle_OfflinePlayerPartyParkingRequested);
     }
 
     public void Dispose()
@@ -83,8 +85,28 @@ internal class PlayerPartyVisibilityHandler : IHandler
         messageBroker.Unsubscribe<PlayerPartyReleasedFromCaptivity>(Handle_PlayerPartyReleasedFromCaptivity);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Unsubscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
+        messageBroker.Unsubscribe<OfflinePlayerPartyParkingRequested>(Handle_OfflinePlayerPartyParkingRequested);
         deferredMapEventParking.Clear();
     }
+
+    private void Handle_OfflinePlayerPartyParkingRequested(
+        MessagePayload<OfflinePlayerPartyParkingRequested> payload)
+    {
+        if (ModInformation.IsClient) return;
+
+        var player = payload.What.Player;
+        if (player == null || !playerManager.IsCurrentRegistration(player) || IsPlayerSynchronizedInCampaign(player))
+            return;
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
+            return;
+
+        ParkParty(player, party, payload.What.Reason, queueArmyLeave: false);
+    }
+
+    private bool IsPlayerSynchronizedInCampaign(Player player) =>
+        playerManager.IsConnected(player) &&
+        playerManager.TryGetPeer(player.ControllerId, out var currentPeer) &&
+        connectionCollection.HasCompletedCampaignSynchronization(currentPeer);
 
     private void Handle_SavedPlayerRegistrationsRestored(
         MessagePayload<SavedPlayerRegistrationsRestored> payload)

@@ -2,8 +2,10 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using Common.Network.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Core.Server.Services.Players.Messages;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
@@ -268,6 +270,16 @@ public class ResolveCharacterState : ConnectionStateBase
                 return;
 
             case RejoinRepair.Ready:
+                if (peer.ConnectionState != ConnectionState.Connected)
+                {
+                    Logger.Warning(
+                        "Peer {Peer} disconnected while repairing hero {HeroId}; skipping bind",
+                        peer.Id, outcome.Registration.HeroId);
+                    peer.Disconnect();
+                    ScheduleOfflineParking(outcome.Registration, $"peer {peer.Id} disconnected before binding");
+                    return;
+                }
+
                 // Bind only after the blocking game-thread wait returned, never from a late repair whose waiter already
                 // timed out and disconnected this peer. TrySetPeer rechecks IsCurrentRegistration under registrySync.
                 if (!playerManager.TrySetPeer(outcome.Registration, peer))
@@ -299,8 +311,9 @@ public class ResolveCharacterState : ConnectionStateBase
     private RejoinOutcome RunRepairOnGameThread(NetPeer peer, Player player)
     {
         const int Waiting = 0;
-        const int RepairFailed = 1;
-        const int WaiterLeft = 2;
+        const int RepairCompleted = 1;
+        const int RepairFailed = 2;
+        const int WaiterLeft = 3;
 
         RejoinOutcome outcome = null;
         Exception failure = null;
@@ -312,7 +325,17 @@ public class ResolveCharacterState : ConnectionStateBase
                 // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
                 try
                 {
-                    outcome = RepairOnGameThread(peer, player);
+                    var result = RepairOnGameThread(peer, player);
+                    outcome = result;
+                    if (Interlocked.CompareExchange(ref state, RepairCompleted, Waiting) != Waiting &&
+                        result.Repair == RejoinRepair.Ready)
+                    {
+                        // Waiter already timed out and left: keep the repaired registration, and apply offline parking
+                        // right here on the game thread so a newly created recovery party does not stay active unowned.
+                        RequestOfflineParkingOnGameThread(
+                            result.Registration,
+                            $"peer {peer.Id} stopped waiting during rejoin repair");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -327,16 +350,35 @@ public class ResolveCharacterState : ConnectionStateBase
         }
         catch
         {
-            if (Interlocked.Exchange(ref state, WaiterLeft) == RepairFailed && failure != null)
+            int previous = Interlocked.Exchange(ref state, WaiterLeft);
+            if (previous == RepairFailed)
             {
                 Logger.Error(failure, "Late rejoin repair for hero {HeroId} failed after peer {Peer} stopped waiting",
                     player.HeroId, peer.Id);
+            }
+            else if (previous == RepairCompleted && outcome.Repair == RejoinRepair.Ready)
+            {
+                ScheduleOfflineParking(
+                    outcome.Registration,
+                    $"peer {peer.Id} stopped waiting during rejoin repair");
             }
             throw;
         }
 
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         return outcome;
+    }
+
+    private void RequestOfflineParkingOnGameThread(Player registration, string reason)
+    {
+        messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(registration, reason));
+    }
+
+    private void ScheduleOfflineParking(Player registration, string reason)
+    {
+        GameThread.RunSafe(
+            () => RequestOfflineParkingOnGameThread(registration, reason),
+            context: nameof(ResolveCharacterState));
     }
 
     // Checks the registration and repairs its party in one game thread step.
@@ -377,12 +419,17 @@ public class ResolveCharacterState : ConnectionStateBase
         public Player Registration { get; }
     }
 
-    // One connection per player. A quiet old connection is this player back from a crash, so drop it and let its
-    // disconnect cleanup run; one still talking keeps playing, and the joiner is refused instead.
+    // One connection per player. A quiet old connection is this player back from a crash, so drop its mapping,
+    // park its party while the replacement loads, and disconnect it; one still talking keeps playing instead.
     private bool TryTakeOverPreviousConnection(NetPeer peer, string controllerId, Player player)
     {
         if (!playerManager.TryGetPeer(controllerId, out var previousPeer)) return true;
-        if (previousPeer.ConnectionState != ConnectionState.Connected) return true;
+        if (ReferenceEquals(previousPeer, peer)) return true;
+        if (previousPeer.ConnectionState != ConnectionState.Connected)
+        {
+            DropSupersededPeer(player, previousPeer, $"peer {previousPeer.Id} was already closing on rejoin");
+            return true;
+        }
 
         if (previousPeer.TimeSinceLastPacket < networkConfig.RejoinSilenceTimeout.TotalMilliseconds)
         {
@@ -396,8 +443,17 @@ public class ResolveCharacterState : ConnectionStateBase
         Logger.Warning(
             "Hero {HeroId} rejoined from peer {Peer}; dropping its silent old connection, peer {PreviousPeer}",
             player.HeroId, peer.Id, previousPeer.Id);
+        // Drop the old peer's mapping immediately so no queued or same-batch packet from it can authorize after takeover.
+        DropSupersededPeer(player, previousPeer, $"peer {previousPeer.Id} was replaced on rejoin");
         previousPeer.Disconnect();
         return true;
+    }
+
+    private void DropSupersededPeer(Player player, NetPeer previousPeer, string reason)
+    {
+        playerManager.ClearPeer(previousPeer);
+        messageBroker.Publish(this, new PlayerConnectionStateChanged());
+        ScheduleOfflineParking(player, reason);
     }
 
     public override void CreateCharacter()

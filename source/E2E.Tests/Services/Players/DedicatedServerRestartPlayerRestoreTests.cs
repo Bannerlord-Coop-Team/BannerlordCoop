@@ -188,6 +188,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         server.Call(() =>
         {
             var playerManager = server.Resolve<IPlayerManager>();
+            Assert.False(playerManager.TryGetPlayer(crashed.NetPeer, out _));
             Assert.False(playerManager.IsSenderControllingHero(crashed.NetPeer, player.HeroId));
             Assert.True(playerManager.IsSenderControllingHero(rejoined.NetPeer, player.HeroId));
         });
