@@ -651,7 +651,6 @@ internal class SettlementCommands
         }
     }
 
-
     // coop.debug.settlements.set_garrison castle_ES1 0
     /// <summary>
     /// Sets how many regular troops a fortification's garrison holds, keeping the garrison party. Raising it adds
