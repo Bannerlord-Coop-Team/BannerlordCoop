@@ -58,12 +58,15 @@ public class TestNetwork : INetwork, IBufferedNetwork
 
     public void Send(NetPeer netPeer, IPacket packet)
     {
-        var packets = SentPackets.ContainsKey(netPeer.Id) ?
-                        SentPackets[netPeer.Id] : new List<IPacket>();
-        packets.Add(packet);
+        lock (sendSync)
+        {
+            var packets = SentPackets.ContainsKey(netPeer.Id) ?
+                            SentPackets[netPeer.Id] : new List<IPacket>();
+            packets.Add(packet);
 
-        SentPackets[netPeer.Id] = packets;
-        RecordPayload(netPeer, packet);
+            SentPackets[netPeer.Id] = packets;
+            RecordPayload(netPeer, packet);
+        }
     }
 
     public void SendAll(IPacket packet)
@@ -99,13 +102,19 @@ public class TestNetwork : INetwork, IBufferedNetwork
 
     public void SendImmediate(NetPeer netPeer, IPacket packet)
     {
-        ImmediateSends.Add((netPeer, packet));
+        lock (sendSync)
+        {
+            ImmediateSends.Add((netPeer, packet));
+        }
         Send(netPeer, packet);
     }
 
     public void SendImmediate(NetPeer netPeer, IMessage message)
     {
-        ImmediateSends.Add((netPeer, message));
+        lock (sendSync)
+        {
+            ImmediateSends.Add((netPeer, message));
+        }
         Send(netPeer, message);
     }
 

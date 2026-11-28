@@ -1,6 +1,5 @@
 ﻿using Common.Network;
 using Common.Tests.Utils;
-using Common.Util;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Handlers;
 using Coop.Core.Server.Services.Save.Messages;
@@ -15,9 +14,6 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Save;
@@ -25,14 +21,10 @@ namespace Coop.Tests.Server.Services.Save;
 public class SaveGameHandlerTests
 {
     private const string SaveName = "TestSave";
-    private const string ControllerId = "PlayerOne";
     private const string LiveHeroId = "Hero_Live";
     private const string LivePartyId = "Party_Live";
     private const string StaleHeroId = "Hero_Stale";
     private const string StalePartyId = "Party_Stale";
-    private const string DeadHeroId = "Hero_Dead";
-    private const string DeadPartyId = "Party_Dead";
-    private const string MissingHeroId = "Hero_Missing";
 
     [Fact]
     public void GameSaveStateChanged_BroadcastsFirstStartAndLastEnd()
@@ -41,7 +33,6 @@ public class SaveGameHandlerTests
         var network = new Mock<INetwork>();
         using var handler = new SaveGameHandler(
             messageBroker,
-            null!,
             null!,
             null!,
             null!,
@@ -115,44 +106,6 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void AllGameObjectsRegistered_DistinctControllers_SkipsUnrestoredRegistration()
-    {
-        var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
-        var second = new Player("PlayerTwo", MissingHeroId, "Party_B", "Clan_Two", "Character_B");
-
-        var playerPartyRestorer = RestoresEachRow(first);
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, new[] { first, second }, playerPartyRestorer);
-
-        playerRegistry.Verify(registry => registry.AddPlayer(first), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(second), Times.Never);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_RestorerThrowsForOneRow_RegistersTheOthers()
-    {
-        // The restorer calls into vanilla party code, which can throw on one bad row
-        var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
-        var broken = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");
-        var third = new Player("PlayerThree", DeadHeroId, DeadPartyId, "Clan_Three", "Character_C");
-        var playerPartyRestorer = RestoresEachRow(first, third);
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(broken, out It.Ref<Player>.IsAny))
-            .Throws(new InvalidOperationException("party roster broken"));
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        // TestMessageBroker does not catch subscriber exceptions, so a leaked throw fails here
-        using var handler = CreateHandler(playerRegistry, new[] { first, broken, third }, playerPartyRestorer);
-
-        playerRegistry.Verify(registry => registry.AddPlayer(first), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(third), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Exactly(2));
-    }
-
-    [Fact]
     public void AllGameObjectsRegistered_PublishesRestoredAfterEveryRegistration()
     {
         var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
@@ -174,53 +127,23 @@ public class SaveGameHandlerTests
         Assert.Equal(new[] { "registered", "registered", "restored" }, order);
     }
 
-    [Fact]
-    public void AllGameObjectsRegistered_RepairsSavedPlayerBeforeRegistration()
-    {
-        var player = new Player(ControllerId, LiveHeroId, "Party_Gone", "Clan_One", "Character_Live");
-        var repaired = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var calls = new List<string>();
-        var playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
-        var playerRegistry = new Mock<IPlayerManager>();
-        var restoredPlayer = repaired;
-
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
-            .Callback(() => calls.Add("repair"))
-            .Returns(true);
-        playerRegistry
-            .Setup(registry => registry.AddPlayer(repaired))
-            .Callback(() => calls.Add("register"))
-            .Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, new[] { player }, playerPartyRestorer);
-
-        Assert.Equal(new[] { "repair", "register" }, calls);
-    }
-
-    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector keeping every restored row.
+    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
     private static SaveGameHandler CreateHandler(
         Mock<IPlayerManager> playerRegistry,
         Player[] rows,
-        Mock<IPlayerPartyRestorer> playerPartyRestorer = null,
         Action<TestMessageBroker>? configureBroker = null)
     {
         var messageBroker = new TestMessageBroker();
-        playerPartyRestorer ??= RestoresEachRow(rows);
         configureBroker?.Invoke(messageBroker);
 
         var registrationSelector = new Mock<ISavedPlayerRegistrationSelector>();
-        registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>())).Returns(rows);
-        registrationSelector
-            .Setup(selector => selector.KeepOwnedParties(It.IsAny<IEnumerable<Player>>(), It.IsAny<IReadOnlyList<Player>>()))
-            .Returns((IEnumerable<Player> _, IReadOnlyList<Player> restored) => restored);
+        registrationSelector.Setup(selector => selector.SelectAndRestore(It.IsAny<IEnumerable<Player>>())).Returns(rows);
 
         var handler = new SaveGameHandler(
             messageBroker,
             new StubSaveManager(SessionWith(rows)),
             new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
-            playerPartyRestorer.Object,
             new Mock<INetwork>().Object,
             registrationSelector.Object);
 
@@ -228,18 +151,6 @@ public class SaveGameHandlerTests
         messageBroker.Publish(new object(), new AllGameObjectsRegistered());
 
         return handler;
-    }
-
-    private static Mock<IPlayerPartyRestorer> RestoresEachRow(params Player[] rows)
-    {
-        var playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
-        foreach (var row in rows)
-        {
-            var restoredPlayer = row;
-            playerPartyRestorer.Setup(restorer => restorer.TryRestore(row, out restoredPlayer)).Returns(true);
-        }
-
-        return playerPartyRestorer;
     }
 
     private static SaveGameHandler CreateSavingHandler(
@@ -259,7 +170,6 @@ public class SaveGameHandlerTests
             saveManager,
             new Mock<ICoopSessionProvider>().Object,
             playerRegistry,
-            new Mock<IPlayerPartyRestorer>().Object,
             new Mock<INetwork>().Object,
             null!);
     }

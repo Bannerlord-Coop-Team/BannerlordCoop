@@ -3,6 +3,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Serilog;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -15,11 +16,8 @@ namespace Coop.Core.Server.Services.Save;
 /// </summary>
 public interface ISavedPlayerRegistrationSelector
 {
-    /// <summary>Returns one row per controller, and none for a hero or party that two controllers name.</summary>
-    IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers);
-
-    /// <summary>Returns the restored rows whose party still belongs to that row's hero after every row has been restored.</summary>
-    IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored);
+    /// <summary>Selects one valid row per controller, restores each row's player graph, and drops any whose party still belongs to another hero.</summary>
+    IReadOnlyList<Player> SelectAndRestore(IEnumerable<Player> savedPlayers);
 }
 
 /// <inheritdoc cref="ISavedPlayerRegistrationSelector"/>
@@ -40,10 +38,17 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         this.playerPartyRestorer = playerPartyRestorer;
     }
 
-    public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
+    public IReadOnlyList<Player> SelectAndRestore(IEnumerable<Player> savedPlayers)
     {
-        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to
-        var claims = ResolveClaims(savedPlayers.Where(player => player != null));
+        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
+        var (claims, savedHeroes) = ResolveClaims(savedPlayers.Where(player => player != null));
+        var selected = SelectValidRows(claims);
+        var restored = RestoreSelected(selected);
+        return KeepOwnedParties(restored, savedHeroes);
+    }
+
+    private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
+    {
         var heroClaims = claims.Where(claim => claim.Hero != null).Select(claim => (claim.Player, Claimed: claim.Hero));
         var partyClaims = claims.Where(claim => claim.KeepsParty).Select(claim => (claim.Player, Claimed: claim.Party));
 
@@ -62,9 +67,43 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return SelectOneRowPerController(claims.Where(claim => !shared.Contains(claim.Player))).ToArray();
     }
 
-    public IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored)
+    private List<Player> RestoreSelected(IReadOnlyList<Player> rows)
     {
-        var playerHeroes = ResolveSavedHeroes(savedPlayers.Where(player => player != null));
+        var restored = new List<Player>(rows.Count);
+        foreach (var player in rows)
+        {
+            // The restorer calls vanilla party code, and one bad row must not cost every other player
+            // their registration.
+            Player registration;
+            bool restoredGraph;
+            try
+            {
+                restoredGraph = playerPartyRestorer.TryRestore(player, out registration);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Skipped saved registration for hero {HeroId}: restoring its party threw", player.HeroId);
+                continue;
+            }
+
+            if (!restoredGraph)
+            {
+                Logger.Error(
+                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
+                    "the player graph could not be restored",
+                    player.ControllerId,
+                    player.HeroId);
+                continue;
+            }
+
+            restored.Add(registration);
+        }
+
+        return restored;
+    }
+
+    private IReadOnlyList<Player> KeepOwnedParties(IReadOnlyList<Player> restored, Hero[] savedHeroes)
+    {
         var kept = new List<Player>(restored.Count);
 
         foreach (var registration in restored)
@@ -72,7 +111,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
             var ownsParty =
                 objectManager.TryGetObject(registration.HeroId, out Hero hero) &&
                 objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party) &&
-                playerPartyRestorer.KeepsParty(hero, party, playerHeroes);
+                playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
 
             if (!ownsParty)
             {
@@ -90,19 +129,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return kept;
     }
 
-    private Hero[] ResolveSavedHeroes(IEnumerable<Player> rows)
-    {
-        var heroes = new List<Hero>();
-        foreach (var player in rows)
-        {
-            if (objectManager.TryGetObject(player.HeroId, out Hero hero))
-                heroes.Add(hero);
-        }
-
-        return heroes.ToArray();
-    }
-
-    private SavedRowClaim[] ResolveClaims(IEnumerable<Player> rows)
+    private (SavedRowClaim[] Claims, Hero[] SavedHeroes) ResolveClaims(IEnumerable<Player> rows)
     {
         var resolved = new List<(Player Player, Hero Hero, MobileParty Party)>();
         foreach (var player in rows)
@@ -112,15 +139,17 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
             resolved.Add((player, heroExists ? hero : null, partyExists ? party : null));
         }
 
-        var heroes = resolved.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
+        var savedHeroes = resolved.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
 
-        return resolved
+        var claims = resolved
             .Select(row => new SavedRowClaim(
                 row.Player,
                 row.Hero,
                 row.Party,
-                row.Hero != null && row.Party != null && playerPartyRestorer.KeepsParty(row.Hero, row.Party, heroes)))
+                row.Hero != null && row.Party != null && playerPartyRestorer.KeepsParty(row.Hero, row.Party, savedHeroes)))
             .ToArray();
+
+        return (claims, savedHeroes);
     }
 
     private static IEnumerable<Player> SharedClaims<T>(IEnumerable<(Player Player, T Claimed)> claims) =>

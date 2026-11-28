@@ -31,6 +31,7 @@ public class ConnectionLogic : IConnectionLogic
 
     private readonly ConnectionContext context;
     private readonly IReadOnlyDictionary<Type, Func<IConnectionState>> stateFactories;
+    private readonly Func<Player, TransferSaveState> transferSaveFactory;
     private readonly object stateGate = new object();
     private bool disposed;
 
@@ -51,7 +52,7 @@ public class ConnectionLogic : IConnectionLogic
     {
         Peer = peer;
         this.context = context;
-        stateFactories = CreateStateFactories();
+        (stateFactories, transferSaveFactory) = CreateStateFactories();
         SetState<ResolveCharacterState>();
     }
 
@@ -61,10 +62,7 @@ public class ConnectionLogic : IConnectionLogic
         ChangeState((TState)stateFactories[typeof(TState)]());
 
     public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
-        ChangeState(new TransferSaveState(
-            this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-            context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
-            context.LootShipHold, context.PlayerManager, acknowledgedPlayer));
+        ChangeState(transferSaveFactory(acknowledgedPlayer));
 
     private TState ChangeState<TState>(TState newState) where TState : IConnectionState
     {
@@ -89,15 +87,21 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     // Explicit, container-free construction of each connection state from the shared context.
-    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories() =>
-        new Dictionary<Type, Func<IConnectionState>>
-        {
-            [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog, context.NetworkConfig),
-            [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender),
-            [typeof(LoadingState)] = () => new LoadingState(this, context.MessageBroker, context.Network, context.JoinCampaignBaselineSender, context.JoinCampaignKingdomBaseLineSender, context.ConnectionMessageQueue, context.Coalescer),
-            [typeof(CampaignState)] = () => new CampaignState(this, context.MessageBroker),
-            [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
-        };
+    private (IReadOnlyDictionary<Type, Func<IConnectionState>> States, Func<Player, TransferSaveState> TransferSave) CreateStateFactories() =>
+        (
+            new Dictionary<Type, Func<IConnectionState>>
+            {
+                [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog, context.NetworkConfig),
+                [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender),
+                [typeof(LoadingState)] = () => new LoadingState(this, context.MessageBroker, context.Network, context.JoinCampaignBaselineSender, context.JoinCampaignKingdomBaseLineSender, context.ConnectionMessageQueue, context.Coalescer),
+                [typeof(CampaignState)] = () => new CampaignState(this, context.MessageBroker),
+                [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
+            },
+            acknowledgedPlayer => new TransferSaveState(
+                this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
+                context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
+                context.LootShipHold, context.PlayerManager, acknowledgedPlayer)
+        );
 
     public void Dispose()
     {

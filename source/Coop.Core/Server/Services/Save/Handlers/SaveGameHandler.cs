@@ -27,7 +27,6 @@ internal class SaveGameHandler : IHandler
     private readonly ICoopSaveManager saveManager;
     private readonly ICoopSessionProvider coopSessionProvider;
     private readonly IPlayerManager playerRegistry;
-    private readonly IPlayerPartyRestorer playerPartyRestorer;
     private readonly INetwork network;
     private readonly ISavedPlayerRegistrationSelector registrationSelector;
     private readonly HashSet<object> activeSaveSources = new HashSet<object>();
@@ -37,7 +36,6 @@ internal class SaveGameHandler : IHandler
         ICoopSaveManager saveManager,
         ICoopSessionProvider coopSessionProvider,
         IPlayerManager playerRegistry,
-        IPlayerPartyRestorer playerPartyRestorer,
         INetwork network,
         ISavedPlayerRegistrationSelector registrationSelector)
     {
@@ -45,7 +43,6 @@ internal class SaveGameHandler : IHandler
         this.saveManager = saveManager;
         this.coopSessionProvider = coopSessionProvider;
         this.playerRegistry = playerRegistry;
-        this.playerPartyRestorer = playerPartyRestorer;
         this.network = network;
         this.registrationSelector = registrationSelector;
 
@@ -165,39 +162,7 @@ internal class SaveGameHandler : IHandler
         // there is no previous session (and no players) to restore.
         if (savedSession?.Players == null) return;
 
-        var rows = registrationSelector.Select(savedSession.Players);
-
-        var restored = new List<Player>();
-        foreach (var player in rows)
-        {
-            // The restorer calls vanilla party code, and one bad row must not cost every other player
-            // their registration
-            Player registration;
-            bool restoredGraph;
-            try
-            {
-                restoredGraph = playerPartyRestorer.TryRestore(player, out registration);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(ex, "Skipped saved registration for hero {HeroId}: restoring its party threw", player.HeroId);
-                continue;
-            }
-
-            if (!restoredGraph)
-            {
-                Logger.Error(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
-                    "the player graph could not be restored",
-                    player.ControllerId,
-                    player.HeroId);
-                continue;
-            }
-
-            restored.Add(registration);
-        }
-
-        foreach (var registration in registrationSelector.KeepOwnedParties(savedSession.Players, restored))
+        foreach (var registration in registrationSelector.SelectAndRestore(savedSession.Players))
         {
             if (!playerRegistry.AddPlayer(registration))
                 Logger.Warning(

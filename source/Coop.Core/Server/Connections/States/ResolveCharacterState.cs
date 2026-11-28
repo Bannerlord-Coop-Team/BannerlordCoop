@@ -229,78 +229,101 @@ public class ResolveCharacterState : ConnectionStateBase
 
     private void ResolveCharacter(NetPeer peer, string controllerId)
     {
-        if (playerManager.TryGetPlayer(controllerId, out var player))
+        if (!playerManager.TryGetPlayer(controllerId, out var player))
         {
-            if (!TryTakeOverPreviousConnection(peer, controllerId, player)) return;
-
-            (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RegistrationChanged, player);
-
-            // Resolve campaign objects, repair the registration and bind the peer on the game thread.
-            // A loaded party can be registered by an earlier queued apply even though this poll-thread
-            // validation has already arrived.
-            GameThread.Run(() => outcome = RepairOnGameThread(peer, player), blocking: true);
-
-            switch (outcome.Repair)
-            {
-                case RejoinRepair.RegistrationChanged:
-                    Logger.Warning(
-                        "The registration for hero {HeroId} changed before peer {Peer} rejoined it; disconnecting the joiner",
-                        outcome.Registration.HeroId, peer.Id);
-                    peer.Disconnect();
-                    return;
-
-                case RejoinRepair.NotRecoverable:
-                    Logger.Error(
-                        "Controller {ControllerId} hero {HeroId} has no recoverable player party; disconnecting the joiner",
-                        controllerId,
-                        player.HeroId);
-                    peer.Disconnect();
-                    return;
-
-                case RejoinRepair.HeroMissing:
-                    // Registered, but the hero it names is not in the campaign. Deregister it before character creation
-                    // registers this controller id again, or the controller is ambiguous for the rest of the session.
-                    Logger.Warning(
-                        "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
-                        "dropping the stale registration and creating a new character",
-                        controllerId, player.HeroId);
-                    playerManager.RemovePlayer(player);
-                    // Fall through to character creation now that the stale registration is removed.
-                    break;
-
-                case RejoinRepair.Ready:
-                    network.SendImmediate(peer, new NetworkClientValidated(true, outcome.Registration));
-                    ConnectionLogic.TransferSave(outcome.Registration);
-
-                    existingPlayerSender.SendExistingPlayers(peer, controllerId);
-                    return;
-            }
+            RouteToCharacterCreation(peer);
+            return;
         }
 
+        if (!TryTakeOverPreviousConnection(peer, controllerId, player)) return;
+
+        var outcome = RunRepairOnGameThread(peer, player);
+
+        switch (outcome.Repair)
+        {
+            case RejoinRepair.RegistrationChanged:
+                Logger.Warning(
+                    "The registration for hero {HeroId} changed before peer {Peer} rejoined it; disconnecting the joiner",
+                    outcome.Registration.HeroId, peer.Id);
+                peer.Disconnect();
+                return;
+
+            case RejoinRepair.NotRecoverable:
+                Logger.Error(
+                    "Controller {ControllerId} hero {HeroId} has no recoverable player party; disconnecting the joiner",
+                    controllerId,
+                    player.HeroId);
+                peer.Disconnect();
+                return;
+
+            case RejoinRepair.HeroMissing:
+                // Registered, but the hero it names is not in the campaign. Deregister it before character creation
+                // registers this controller id again, or the controller is ambiguous for the rest of the session.
+                Logger.Warning(
+                    "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
+                    "dropping the stale registration and creating a new character",
+                    controllerId, player.HeroId);
+                playerManager.RemovePlayer(player);
+                RouteToCharacterCreation(peer);
+                return;
+
+            case RejoinRepair.Ready:
+                network.SendImmediate(peer, new NetworkClientValidated(true, outcome.Registration));
+                ConnectionLogic.TransferSave(outcome.Registration);
+
+                existingPlayerSender.SendExistingPlayers(peer, controllerId);
+                return;
+        }
+    }
+
+    private void RouteToCharacterCreation(NetPeer peer)
+    {
         network.SendImmediate(peer, new NetworkClientValidated(false, null));
         ConnectionLogic.CreateCharacter();
     }
 
+    // Resolve campaign objects, repair the registration and bind the peer on the game thread.
+    // A loaded party can be registered by an earlier queued apply even though this poll-thread
+    // validation has already arrived.
+    private RejoinOutcome RunRepairOnGameThread(NetPeer peer, Player player)
+    {
+        RejoinOutcome outcome = null;
+        GameThread.Run(() => outcome = RepairOnGameThread(peer, player), blocking: true);
+        return outcome;
+    }
+
     // Checks the registration, repairs its party and binds the peer in one game thread step.
-    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
+    private RejoinOutcome RepairOnGameThread(NetPeer peer, Player player)
     {
         // A retirement with an heir or a deletion queued ahead of this step can replace the registration the caller
         // read, and restoring its retired hero would build a party nobody plays
-        if (!playerManager.IsCurrentRegistration(player)) return (RejoinRepair.RegistrationChanged, player);
+        if (!playerManager.IsCurrentRegistration(player)) return new RejoinOutcome(RejoinRepair.RegistrationChanged, player);
 
-        if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _)) return (RejoinRepair.HeroMissing, player);
+        if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _)) return new RejoinOutcome(RejoinRepair.HeroMissing, player);
 
-        if (!playerPartyRestorer.TryRestore(player, out var restoredPlayer)) return (RejoinRepair.NotRecoverable, player);
+        if (!playerPartyRestorer.TryRestore(player, out var restoredPlayer)) return new RejoinOutcome(RejoinRepair.NotRecoverable, player);
         if (!ReferenceEquals(restoredPlayer, player))
         {
-            if (!playerManager.ReplacePlayer(player, restoredPlayer)) return (RejoinRepair.NotRecoverable, player);
+            if (!playerManager.ReplacePlayer(player, restoredPlayer)) return new RejoinOutcome(RejoinRepair.NotRecoverable, player);
 
             // Sent in the same game thread step as the swap, so a later heir swap or deletion reaches clients after it
             network.SendAllBut(peer, new NetworkPlayerRegistrationUpdated(restoredPlayer));
         }
 
-        if (!playerManager.TrySetPeer(restoredPlayer, peer)) return (RejoinRepair.RegistrationChanged, restoredPlayer);
-        return (RejoinRepair.Ready, restoredPlayer);
+        if (!playerManager.TrySetPeer(restoredPlayer, peer)) return new RejoinOutcome(RejoinRepair.RegistrationChanged, restoredPlayer);
+        return new RejoinOutcome(RejoinRepair.Ready, restoredPlayer);
+    }
+
+    private sealed class RejoinOutcome
+    {
+        public RejoinOutcome(RejoinRepair repair, Player registration)
+        {
+            Repair = repair;
+            Registration = registration;
+        }
+
+        public RejoinRepair Repair { get; }
+        public Player Registration { get; }
     }
 
     // One connection per player. A quiet old connection is this player back from a crash, so drop it and let its
