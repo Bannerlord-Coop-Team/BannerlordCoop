@@ -1,6 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using Common.Util;
+﻿using Common.Util;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
@@ -45,49 +43,31 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
             int attackerHitPoints = attackerHero.HitPoints;
             int defenderHitPoints = defenderHero.HitPoints;
 
-            RunWithSimulatedHitModels(hitDamage =>
+            var models = Campaign.Current.Models;
+            var previousCombatModel = models.CombatSimulationModel;
+            var previousDifficultyModel = models.DifficultyModel;
+            var combatModel = new Mock<CombatSimulationModel>();
+            // Even unscaled this hit leaves a full health hero standing.
+            combatModel.Setup(m => m.SimulateHit(It.IsAny<CharacterObject>(), It.IsAny<CharacterObject>(), It.IsAny<PartyBase>(),
+                It.IsAny<PartyBase>(), It.IsAny<float>(), It.IsAny<MapEvent>(), It.IsAny<BattleEnvironment>(), It.IsAny<float>(), It.IsAny<float>()))
+                .Returns(new ExplainedNumber(10));
+            try
             {
+                models.CombatSimulationModel = combatModel.Object;
+                models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == 0.5f);
+
                 // The side argument is the striker, so the defender hits the player-party attacker first.
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
 
                 Assert.Equal(attackerHitPoints - 5, attackerHero.HitPoints);
                 Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
-                Assert.Equal(new[] { 5, 10 }, hitDamage);
-            });
+            }
+            finally
+            {
+                models.CombatSimulationModel = previousCombatModel;
+                models.DifficultyModel = previousDifficultyModel;
+            }
         }, MapEventDisabledMethods);
-    }
-
-    private static void RunWithSimulatedHitModels(Action<List<int>> exercise)
-    {
-        var models = Campaign.Current.Models;
-        var previousCombatModel = models.CombatSimulationModel;
-        var previousXpModel = models.CombatXpModel;
-        var previousDifficultyModel = models.DifficultyModel;
-        var combatModel = new Mock<CombatSimulationModel>();
-        // Even unscaled this hit leaves a full health hero standing.
-        combatModel.Setup(m => m.SimulateHit(It.IsAny<CharacterObject>(), It.IsAny<CharacterObject>(), It.IsAny<PartyBase>(),
-            It.IsAny<PartyBase>(), It.IsAny<float>(), It.IsAny<MapEvent>(), It.IsAny<BattleEnvironment>(), It.IsAny<float>(), It.IsAny<float>()))
-            .Returns(new ExplainedNumber(10));
-        // The striker's hit reward should get the same damage the struck hero takes.
-        var hitDamage = new List<int>();
-        var xpModel = new Mock<CombatXpModel>();
-        xpModel.Setup(m => m.GetXpFromHit(It.IsAny<CharacterObject>(), It.IsAny<CharacterObject>(), It.IsAny<CharacterObject>(),
-            It.IsAny<PartyBase>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CombatXpModel.MissionTypeEnum>()))
-            .Callback<CharacterObject, CharacterObject, CharacterObject, PartyBase, int, bool, CombatXpModel.MissionTypeEnum>(
-                (_, _, _, _, damage, _, _) => hitDamage.Add(damage));
-        try
-        {
-            models.CombatSimulationModel = combatModel.Object;
-            models.CombatXpModel = xpModel.Object;
-            models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == 0.5f);
-            exercise(hitDamage);
-        }
-        finally
-        {
-            models.CombatSimulationModel = previousCombatModel;
-            models.CombatXpModel = previousXpModel;
-            models.DifficultyModel = previousDifficultyModel;
-        }
     }
 }

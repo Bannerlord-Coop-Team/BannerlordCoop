@@ -25,8 +25,7 @@ internal class SimulatedTroopHitDifficultyPatch
         var codes = instructions.ToList();
         var isPlayerSimulation = AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
         var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-        var getAllocatedTroopParty = AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.GetAllocatedTroopParty));
-        var scalesReceivedDamage = AccessTools.Method(typeof(SimulatedTroopHitDifficultyPatch), nameof(ScalesReceivedDamage));
+        var isReceivedDamageScaled = AccessTools.Method(typeof(SimulatedTroopHitDifficultyPatch), nameof(IsReceivedDamageScaled));
 
         int i = codes.FindIndex(instruction => instruction.Calls(isPlayerSimulation));
         if (i <= 0 || i + 4 >= codes.Count)
@@ -34,46 +33,43 @@ internal class SimulatedTroopHitDifficultyPatch
 
         bool isSimulationSkipBranch = codes[i + 1].opcode == OpCodes.Brfalse || codes[i + 1].opcode == OpCodes.Brfalse_S;
         bool isMainPartySkipBranch = codes[i + 4].opcode == OpCodes.Bne_Un || codes[i + 4].opcode == OpCodes.Bne_Un_S;
-        bool sameSkipTarget = codes[i + 1].operand is Label simulationSkip
-            && codes[i + 4].operand is Label mainPartySkip
-            && FindLabelTarget(codes, simulationSkip) is int skipTarget
-            && skipTarget >= 0
-            && skipTarget == FindLabelTarget(codes, mainPartySkip);
-
-        int firstPartyCall = codes.FindIndex(0, i, code => code.Calls(getAllocatedTroopParty));
-        int struckPartyCall = codes.FindLastIndex(i - 1, code => code.Calls(getAllocatedTroopParty));
-        bool loadsStruckParty = firstPartyCall >= 0
-            && struckPartyCall > firstPartyCall
-            && struckPartyCall + 1 < i
-            && codes[struckPartyCall + 1].IsStloc()
-            && codes[i + 2].IsLdloc()
-            && codes[i + 2].LocalIndex() == codes[struckPartyCall + 1].LocalIndex();
+        int simulationSkipTarget = codes[i + 1].operand is Label simulationSkip ? FindLabelTarget(codes, simulationSkip) : -1;
+        int mainPartySkipTarget = codes[i + 4].operand is Label mainPartySkip ? FindLabelTarget(codes, mainPartySkip) : -1;
+        bool sameSkipTarget = simulationSkipTarget >= 0 && simulationSkipTarget == mainPartySkipTarget;
 
         if (!codes[i - 1].IsLdarg(0)
             || !isSimulationSkipBranch
-            || !loadsStruckParty
+            || !IsLocalValueLoad(codes[i + 2])
             || !codes[i + 3].Calls(mainParty)
             || !isMainPartySkipBranch
             || !sameSkipTarget)
             throw new InvalidOperationException("The player damage difficulty check IL shape changed in MapEvent.SimulateSingleTroopHit.");
 
-        // Keep ldarg.0 and ldloc struck as ScalesReceivedDamage's arguments, and reuse bne.un's skip label.
+        // Keep ldarg.0 and ldloc struck as IsReceivedDamageScaled's arguments, and reuse bne.un's skip label.
         codes[i + 3].opcode = OpCodes.Call;
-        codes[i + 3].operand = scalesReceivedDamage;
+        codes[i + 3].operand = isReceivedDamageScaled;
         codes[i + 4].opcode = OpCodes.Brfalse;
         codes.RemoveRange(i, 2);
         return codes;
     }
 
+    private static bool IsLocalValueLoad(CodeInstruction code) =>
+        code.opcode == OpCodes.Ldloc
+        || code.opcode == OpCodes.Ldloc_S
+        || code.opcode == OpCodes.Ldloc_0
+        || code.opcode == OpCodes.Ldloc_1
+        || code.opcode == OpCodes.Ldloc_2
+        || code.opcode == OpCodes.Ldloc_3;
+
     private static int FindLabelTarget(List<CodeInstruction> codes, Label label) =>
         codes.FindIndex(code => code.labels.Contains(label));
 
-    private static bool ScalesReceivedDamage(MapEvent mapEvent, PartyBase struckParty)
+    private static bool IsReceivedDamageScaled(MapEvent mapEvent, PartyBase struckParty)
     {
-        // The client branch keeps vanilla's MainParty rule whenever CallOriginalPolicy admits a round;
-        // the server has no MainParty and scales every player party instead.
+        // The server has no MainParty and scales every player party instead.
         if (ModInformation.IsServer) return struckParty.IsPlayerParty();
 
+        // Outside a co-op session the client runs vanilla rounds, so keep vanilla's MainParty rule.
         return mapEvent.IsPlayerSimulation && struckParty == PartyBase.MainParty;
     }
 }
