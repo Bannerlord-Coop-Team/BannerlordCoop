@@ -6,12 +6,14 @@ using HarmonyLib;
 using Serilog;
 using System.Collections.Generic;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -40,9 +42,12 @@ internal class VillageHostileActionJoinEncounterPatch
 
         // TryStart refuses any new join while the party's last one waits or its cancel isn't ended,
         // so Help (village or field battle) must not mutate the encounter or open the encounter menu either.
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) && joinRequests.HasRequest(PartyBase.MainParty))
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
+            joinRequests.HasRequest(Campaign.Current?.MainParty?.Party))
         {
             Logger.Debug("Ignored Help while the main party's last battle join is open");
+            InformationManager.DisplayMessage(new InformationMessage(
+                JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString()));
             return false;
         }
 

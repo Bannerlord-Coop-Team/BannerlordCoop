@@ -19,8 +19,8 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Whether the party has a waiting or cancelled join, which makes <see cref="TryStart"/> refuse a new one.</summary>
     bool HasRequest(PartyBase party);
 
-    /// <summary>Marks the party's waiting join to the map event cancelled and returns its map event id; false when no waiting join matches it.</summary>
-    bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId);
+    /// <summary>Marks the party's waiting join to the map event cancelled and returns its map event and request ids; false when no waiting join matches it.</summary>
+    bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId, out string requestId);
 
     /// <summary>Whether the party's join to the map event was cancelled and not yet ended by <see cref="EndCancelled"/>.</summary>
     bool IsCancelled(PartyBase party, MapEvent mapEvent);
@@ -28,8 +28,8 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Ends a waiting request answered by a reply; false for an unknown, older, or already cancelled request.</summary>
     bool TryComplete(PartyBase party, string requestId);
 
-    /// <summary>Drops the party's cancelled join once the server's removal acknowledgement for that map event arrives.</summary>
-    bool EndCancelled(PartyBase party, string mapEventId = null);
+    /// <summary>Drops the cancelled join matching <paramref name="requestId"/> once the server's cancel result arrives.</summary>
+    bool EndCancelled(string requestId);
 
     /// <summary>Drops every request.</summary>
     void Clear();
@@ -78,43 +78,55 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         return false;
     }
 
-    public bool HasRequest(PartyBase party) => requests.ContainsKey(party);
+    public bool HasRequest(PartyBase party) => party != null && requests.ContainsKey(party);
 
-    public bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId)
+    public bool TryCancel(PartyBase party, MapEvent mapEvent, out string mapEventId, out string requestId)
     {
-        if (!requests.TryGetValue(party, out var request) ||
+        if (party == null ||
+            !requests.TryGetValue(party, out var request) ||
             request.MapEvent != mapEvent ||
             request.State != JoinState.Waiting)
         {
             mapEventId = null;
+            requestId = null;
             return false;
         }
 
         requests[party] = new JoinRequest(request.RequestId, mapEvent, request.MapEventId, JoinState.Cancelled);
         mapEventId = request.MapEventId;
+        requestId = request.RequestId;
         return true;
     }
 
     public bool IsCancelled(PartyBase party, MapEvent mapEvent) =>
-        requests.TryGetValue(party, out var request) && request.MapEvent == mapEvent && request.State == JoinState.Cancelled;
+        party != null &&
+        requests.TryGetValue(party, out var request) &&
+        request.MapEvent == mapEvent &&
+        request.State == JoinState.Cancelled;
 
     public bool TryComplete(PartyBase party, string requestId)
     {
-        if (!requests.TryGetValue(party, out var request)) return false;
+        if (party == null || !requests.TryGetValue(party, out var request)) return false;
         if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)) return false;
         if (request.State != JoinState.Waiting) return false;
 
         return requests.TryRemove(party, out _);
     }
 
-    public bool EndCancelled(PartyBase party, string mapEventId = null)
+    public bool EndCancelled(string requestId)
     {
-        if (!requests.TryGetValue(party, out var request)) return false;
-        if (request.State != JoinState.Cancelled) return false;
-        if (!string.IsNullOrEmpty(mapEventId) && !string.Equals(request.MapEventId, mapEventId, StringComparison.Ordinal))
-            return false;
+        if (string.IsNullOrEmpty(requestId)) return false;
 
-        return requests.TryRemove(party, out _);
+        foreach (var entry in requests)
+        {
+            if (entry.Value.State == JoinState.Cancelled &&
+                string.Equals(entry.Value.RequestId, requestId, StringComparison.Ordinal))
+            {
+                return requests.TryRemove(entry.Key, out _);
+            }
+        }
+
+        return false;
     }
 
     public void Clear() => requests.Clear();

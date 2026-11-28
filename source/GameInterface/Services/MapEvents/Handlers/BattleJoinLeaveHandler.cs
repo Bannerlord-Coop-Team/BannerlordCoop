@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
@@ -27,6 +28,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -387,7 +389,12 @@ internal class BattleJoinLeaveHandler : IHandler
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
     private void Handle_PlayerLeaveBattleAttempted(MessagePayload<PlayerLeaveBattleAttempted> payload)
     {
-        if (!objectManager.TryGetIdWithLogging(payload.What.LeavingParty, out var partyId)) return;
+        if (!objectManager.TryGetIdWithLogging(payload.What.LeavingParty, out var partyId))
+        {
+            if (ModInformation.IsClient && !string.IsNullOrEmpty(payload.What.CancelRequestId))
+                joinRequests.EndCancelled(payload.What.CancelRequestId);
+            return;
+        }
 
         if (ModInformation.IsServer)
             RemovePartyFromBattleAndBroadcast(
@@ -395,13 +402,15 @@ internal class BattleJoinLeaveHandler : IHandler
                 payload.What.FinishLocalMenus,
                 payload.Who as NetPeer,
                 payload.What.BreakSiege,
-                payload.What.ExpectedMapEventId);
+                payload.What.ExpectedMapEventId,
+                payload.What.CancelRequestId);
         else
             network.SendAll(new NetworkRequestLeaveBattle(
                 partyId,
                 payload.What.FinishLocalMenus,
                 payload.What.BreakSiege,
-                payload.What.ExpectedMapEventId));
+                payload.What.ExpectedMapEventId,
+                payload.What.CancelRequestId));
     }
 
     /// <summary>[Server] A client asked to leave a battle without ending it.</summary>
@@ -414,7 +423,8 @@ internal class BattleJoinLeaveHandler : IHandler
             payload.What.FinishLocalMenus,
             payload.Who as NetPeer,
             payload.What.BreakSiege,
-            payload.What.ExpectedMapEventId);
+            payload.What.ExpectedMapEventId,
+            payload.What.CancelRequestId);
     }
 
     // Single-party removal does not auto-replicate (RemovePartyInternal uses RemoveAt, bypassing the
@@ -425,48 +435,61 @@ internal class BattleJoinLeaveHandler : IHandler
         bool finishLocalMenus = true,
         NetPeer requestingPeer = null,
         bool breakSiege = false,
-        string expectedMapEventId = null)
+        string expectedMapEventId = null,
+        string cancelRequestId = null)
     {
         GameThread.RunCleanupSafe(
             () =>
             {
-                if (!objectManager.TryGetObjectWithLogging<PartyBase>(partyId, out var party)) return;
-
-                var mapEvent = party.MapEvent;
-                string actualMapEventId = null;
-                if (mapEvent != null && !objectManager.TryGetId(mapEvent, out actualMapEventId))
-                    actualMapEventId = null;
-
-                if (!string.IsNullOrEmpty(expectedMapEventId) &&
-                    !string.Equals(actualMapEventId, expectedMapEventId, StringComparison.Ordinal))
+                bool cancelSucceeded = false;
+                try
                 {
-                    // The cancelled join never attached this party to expectedMapEventId (for example, it was
-                    // rejected because another battle already attached the party); leave any other battle
-                    // untouched and acknowledge only the requester so its cancelled join clears without running
-                    // departure side effects.
-                    if (requestingPeer != null)
-                        network.Send(requestingPeer, new NetworkBattleJoinCancelAcknowledged(partyId, expectedMapEventId));
-                    return;
+                    if (!objectManager.TryGetObjectWithLogging<PartyBase>(partyId, out var party)) return;
+
+                    var mapEvent = party.MapEvent;
+                    string actualMapEventId = null;
+                    if (mapEvent != null && !objectManager.TryGetIdWithLogging(mapEvent, out actualMapEventId))
+                    {
+                        if (!string.IsNullOrEmpty(expectedMapEventId)) return;
+                        actualMapEventId = null;
+                    }
+
+                    if (!string.IsNullOrEmpty(expectedMapEventId) &&
+                        !string.Equals(actualMapEventId, expectedMapEventId, StringComparison.Ordinal))
+                    {
+                        // The party is not in expectedMapEventId (for example, the join was rejected because another
+                        // battle already attached it, or that battle already ended after the join); leave any other
+                        // battle untouched and finish the cancel in finally without running departure side effects.
+                        cancelSucceeded = true;
+                        return;
+                    }
+
+                    bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
+                    ApplyAuthoritativeLeave(party);
+                    // Preserve the client's PlayerSiege reference until its explicit cleanup runs.
+                    network.SendAll(new NetworkPartyLeftBattle(
+                        partyId,
+                        leaveSiege,
+                        finishLocalMenus,
+                        actualMapEventId));
+
+                    cancelSucceeded = true;
+
+                    if (leaveSiege && party.MobileParty?.BesiegerCamp != null)
+                        party.MobileParty.BesiegerCamp = null;
+
+                    if (actualMapEventId != null &&
+                        TryGetRequestingPlayer(requestingPeer, party, out var controllerId))
+                    {
+                        messageBroker.Publish(
+                            requestingPeer,
+                            new BattleJoinCancelled(actualMapEventId, controllerId));
+                    }
                 }
-
-                bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
-                ApplyAuthoritativeLeave(party);
-                // Preserve the client's PlayerSiege reference until its explicit cleanup runs.
-                network.SendAll(new NetworkPartyLeftBattle(
-                    partyId,
-                    leaveSiege,
-                    finishLocalMenus,
-                    actualMapEventId));
-
-                if (leaveSiege && party.MobileParty?.BesiegerCamp != null)
-                    party.MobileParty.BesiegerCamp = null;
-
-                if (actualMapEventId != null &&
-                    TryGetRequestingPlayer(requestingPeer, party, out var controllerId))
+                finally
                 {
-                    messageBroker.Publish(
-                        requestingPeer,
-                        new BattleJoinCancelled(actualMapEventId, controllerId));
+                    if (!string.IsNullOrEmpty(cancelRequestId) && requestingPeer != null)
+                        network.Send(requestingPeer, new NetworkBattleJoinCancelAcknowledged(cancelRequestId, cancelSucceeded));
                 }
             },
             context: nameof(RemovePartyFromBattleAndBroadcast));
@@ -486,37 +509,44 @@ internal class BattleJoinLeaveHandler : IHandler
                 MapEvent leftMapEvent = null;
                 bool resolvedLeftMapEvent = !string.IsNullOrEmpty(message.MapEventId) &&
                     objectManager.TryGetObject<MapEvent>(message.MapEventId, out leftMapEvent);
+                bool partyIsInLeftMapEvent = resolvedLeftMapEvent && ReferenceEquals(party.MapEvent, leftMapEvent);
 
-                try
+                if (string.IsNullOrEmpty(message.MapEventId) ||
+                    party.MapEvent == null ||
+                    partyIsInLeftMapEvent)
                 {
-                    if (string.IsNullOrEmpty(message.MapEventId) ||
-                        party.MapEvent == null ||
-                        (resolvedLeftMapEvent && ReferenceEquals(party.MapEvent, leftMapEvent)))
-                    {
-                        ApplyNetworkLeave(
-                            party,
-                            message.LeaveSiege,
-                            message.FinishLocalMenus);
-                    }
-                }
-                finally
-                {
-                    joinRequests.EndCancelled(party, message.MapEventId);
+                    ApplyNetworkLeave(
+                        party,
+                        message.LeaveSiege,
+                        message.FinishLocalMenus);
                 }
             },
             context: nameof(Handle_NetworkPartyLeftBattle));
     }
 
-    /// <summary>[Client] Clears a cancelled join that never attached on the server without applying a battle departure.</summary>
+    /// <summary>[Client] Ends a cancelled join keyed by its original request id without resolving game objects.</summary>
     private void Handle_NetworkBattleJoinCancelAcknowledged(MessagePayload<NetworkBattleJoinCancelAcknowledged> payload)
     {
+        if (ModInformation.IsServer) return;
+
         var message = payload.What;
 
         GameThread.RunSafe(
             () =>
             {
-                if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.PartyId, out var party)) return;
-                joinRequests.EndCancelled(party, message.MapEventId);
+                bool ended = joinRequests.EndCancelled(message.RequestId);
+                if (!message.Succeeded)
+                {
+                    Logger.Warning(
+                        "Server failed to process cancelled battle join {RequestId} (cleared={Cleared}); player can retry",
+                        message.RequestId,
+                        ended);
+                    if (ended)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage(
+                            JoinEncounterConditionPatch.JoinCancelFailedMessage.ToString()));
+                    }
+                }
             },
             context: nameof(Handle_NetworkBattleJoinCancelAcknowledged));
     }

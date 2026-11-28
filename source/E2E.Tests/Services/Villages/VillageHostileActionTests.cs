@@ -3799,18 +3799,22 @@ public class VillageHostileActionTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.Equal(expectedAccepted, reply.Accepted);
+        var ack = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+        Assert.Equal(request.RequestId, ack.RequestId);
+        Assert.True(ack.Succeeded);
         if (expectedAccepted)
         {
             var left = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
             Assert.Equal(request.MapEventId, left.MapEventId);
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+            var sent = Server.NetworkSentMessages.ToList();
+            Assert.True(
+                sent.FindIndex(message => message is NetworkPartyLeftBattle) <
+                sent.FindIndex(message => message is NetworkBattleJoinCancelAcknowledged),
+                "Cancel acknowledgement must follow the departure broadcast");
         }
         else
         {
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
-            var ack = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
-            Assert.Equal(request.PartyId, ack.PartyId);
-            Assert.Equal(request.MapEventId, ack.MapEventId);
         }
         return reply;
     }
@@ -3848,14 +3852,18 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
 
         client.NetworkSentMessages.Clear();
-        client.Call(() =>
+        var shownMessages = CaptureInformationMessages(() =>
         {
-            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs((MenuContext)null, null));
-            Assert.Null(PlayerEncounter.Battle);
-            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
-            Assert.Equal(0, join.EncounterInits);
-        }, WithoutNetworkDelivery());
+            client.Call(() =>
+            {
+                join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs((MenuContext)null!, null));
+                Assert.Null(PlayerEncounter.Battle);
+                Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+                Assert.Equal(0, join.EncounterInits);
+            }, WithoutNetworkDelivery());
+        });
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Contains(JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString(), shownMessages);
 
         DeliverLeave(join, leave);
         client.Call(() =>
@@ -3988,6 +3996,77 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertNewDefenderJoinIsRequested(join);
     }
 
+    // If the server cannot resolve the leaving party, it still sends a failed cancel ack keyed by request id so the client clears the cancel and can retry.
+    [Fact]
+    public void VillageJoinEncounter_FailedCancelPartyLookup_SendsFailedAckAndAllowsRetry()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
+        var missingPartyLeave = new NetworkRequestLeaveBattle(
+            "missing-party-id",
+            leave.FinishLocalMenus,
+            leave.BreakSiege,
+            leave.ExpectedMapEventId,
+            leave.CancelRequestId);
+
+        Server.NetworkSentMessages.Clear();
+        var shownMessages = CaptureInformationMessages(() => DeliverLeave(join, missingPartyLeave));
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+        var ack = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+        Assert.Equal(request.RequestId, ack.RequestId);
+        Assert.False(ack.Succeeded);
+        Assert.Contains(JoinEncounterConditionPatch.JoinCancelFailedMessage.ToString(), shownMessages);
+        AssertNewDefenderJoinIsRequested(join);
+    }
+
+    // If authoritative removal throws on the server, the cancel still completes with a failed ack so Help is not blocked for the rest of the session.
+    [Fact]
+    public void VillageJoinEncounter_FailedCancelRemovalThrows_SendsFailedAckAndAllowsRetry()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var (request, leave) = LeaveWhileDefenderJoinPending(join);
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var joinerParty = Server.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
+            var brokenSide = ObjectHelper.SkipConstructor<MapEventSide>();
+            AccessTools.Field(typeof(MapEventSide), "_mapEvent").SetValue(brokenSide, mapEvent);
+            using (new AllowedThread())
+                joinerParty._mapEventSide = brokenSide;
+        }, MapEventDisabledMethods);
+
+        Server.NetworkSentMessages.Clear();
+        var shownMessages = CaptureInformationMessages(() => DeliverLeave(join, leave));
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPartyLeftBattle>());
+        var ack = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleJoinCancelAcknowledged>());
+        Assert.Equal(request.RequestId, ack.RequestId);
+        Assert.False(ack.Succeeded);
+        Assert.Contains(JoinEncounterConditionPatch.JoinCancelFailedMessage.ToString(), shownMessages);
+        AssertNewDefenderJoinIsRequested(join);
+    }
+
+    private static List<string> CaptureInformationMessages(Action action)
+    {
+        var messages = new List<string>();
+        Action<InformationMessage> handler = message => messages.Add(message.Information);
+        var displayEvent = typeof(InformationManager).GetEvent("DisplayMessageInternal");
+        Assert.NotNull(displayEvent);
+        displayEvent!.AddEventHandler(null, handler);
+        try
+        {
+            action();
+        }
+        finally
+        {
+            displayEvent.RemoveEventHandler(null, handler);
+        }
+
+        return messages;
+    }
+
     // Campaign.Tick can't run in the harness, so this runs its GetGenericStateMenu, which opens the returned menu when the map shows none.
     private static void AssertTickOpensNoEncounter(VillageJoinEncounter join)
     {
@@ -4037,6 +4116,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var joinRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
         var leaveRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
         Assert.False(leaveRequest.FinishLocalMenus);
+        Assert.Equal(joinRequest.RequestId, leaveRequest.CancelRequestId);
         return (joinRequest, leaveRequest);
     }
 

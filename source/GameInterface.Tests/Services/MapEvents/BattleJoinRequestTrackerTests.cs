@@ -12,21 +12,26 @@ public class BattleJoinRequestTrackerTests
     private readonly PartyBase party = ObjectHelper.SkipConstructor<PartyBase>();
     private readonly MapEvent joinedEvent = ObjectHelper.SkipConstructor<MapEvent>();
 
-    // A late reply to a cancelled join must leave the cancel intact until the matching removal acknowledgement ends it.
+    // A late reply to a cancelled join must leave the cancel intact until the matching cancel result ends it by request id.
     [Fact]
     public void TryComplete_WhileCancelled_KeepsTheCancelUntilMatchingEndCancelled()
     {
         Assert.True(tracker.TryStart(party, joinedEvent, "map-event-1", "request"));
-        Assert.True(tracker.TryCancel(party, joinedEvent, out var cancelledMapEventId));
+        Assert.False(tracker.EndCancelled("request"));
+        Assert.True(tracker.TryCancel(party, joinedEvent, out var cancelledMapEventId, out var cancelledRequestId));
         Assert.Equal("map-event-1", cancelledMapEventId);
+        Assert.Equal("request", cancelledRequestId);
 
         Assert.False(tracker.TryComplete(party, "request"));
         Assert.True(tracker.IsCancelled(party, joinedEvent));
-        Assert.False(tracker.EndCancelled(party, "other-map-event"));
+        Assert.False(tracker.EndCancelled("other-request"));
+        Assert.False(tracker.EndCancelled(null));
         Assert.True(tracker.IsCancelled(party, joinedEvent));
 
-        Assert.True(tracker.EndCancelled(party, "map-event-1"));
+        Assert.True(tracker.EndCancelled("request"));
         Assert.False(tracker.IsCancelled(party, joinedEvent));
+        Assert.False(tracker.HasRequest(party));
+        Assert.False(tracker.HasRequest(null));
         Assert.True(tracker.TryStart(party, joinedEvent, "map-event-1", "next request"));
     }
 }

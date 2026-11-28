@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.MapEvents.Messages.Start;
+﻿using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Messages.Start;
 using ProtoBuf.Meta;
 using System.IO;
 using TaleWorlds.Core;
@@ -68,5 +69,65 @@ public class NetworkBattleJoinSerializationTest
         Assert.Equal("map-event-2", result.MapEventId);
         Assert.Equal("party-3", result.PartyId);
         Assert.True(result.Accepted);
+    }
+
+    [Fact]
+    public void LeaveRequest_RoundTrip_PreservesFields()
+    {
+        var original = new NetworkRequestLeaveBattle(
+            "party-3",
+            finishLocalMenus: false,
+            breakSiege: true,
+            expectedMapEventId: "map-event-2",
+            cancelRequestId: "request-1");
+
+        byte[] bytes;
+        using (var stream = new MemoryStream())
+        {
+            RuntimeTypeModel.Default.Serialize(stream, original);
+            bytes = stream.ToArray();
+        }
+
+        NetworkRequestLeaveBattle result;
+        using (var stream = new MemoryStream(bytes))
+        {
+            result = (NetworkRequestLeaveBattle)RuntimeTypeModel.Default.Deserialize(
+                stream,
+                null,
+                typeof(NetworkRequestLeaveBattle));
+        }
+
+        Assert.Equal("party-3", result.PartyId);
+        Assert.False(result.FinishLocalMenus);
+        Assert.True(result.BreakSiege);
+        Assert.Equal("map-event-2", result.ExpectedMapEventId);
+        Assert.Equal("request-1", result.CancelRequestId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CancelAck_RoundTrip_PreservesFields(bool succeeded)
+    {
+        var original = new NetworkBattleJoinCancelAcknowledged("request-1", succeeded);
+
+        byte[] bytes;
+        using (var stream = new MemoryStream())
+        {
+            RuntimeTypeModel.Default.Serialize(stream, original);
+            bytes = stream.ToArray();
+        }
+
+        NetworkBattleJoinCancelAcknowledged result;
+        using (var stream = new MemoryStream(bytes))
+        {
+            result = (NetworkBattleJoinCancelAcknowledged)RuntimeTypeModel.Default.Deserialize(
+                stream,
+                null,
+                typeof(NetworkBattleJoinCancelAcknowledged));
+        }
+
+        Assert.Equal("request-1", result.RequestId);
+        Assert.Equal(succeeded, result.Succeeded);
     }
 }

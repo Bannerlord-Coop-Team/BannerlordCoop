@@ -4,20 +4,20 @@ using ProtoBuf;
 namespace GameInterface.Services.MapEvents.Messages.Leave;
 
 /// <summary>
-/// [Server -> Requester] Acknowledges a cancelled join whose party was not attached to that battle, so the client
-/// clears its pending cancel without running battle-departure cleanup.
+/// [Server -> Requester] Finishes a cancelled battle join keyed by its original request id, sent after any
+/// departure broadcast or immediately when the join never attached or removal failed.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkBattleJoinCancelAcknowledged : ICommand
 {
     [ProtoMember(1)]
-    public readonly string PartyId;
+    public readonly string RequestId;
     [ProtoMember(2)]
-    public readonly string MapEventId;
+    public readonly bool Succeeded;
 
-    public NetworkBattleJoinCancelAcknowledged(string partyId, string mapEventId)
+    public NetworkBattleJoinCancelAcknowledged(string requestId, bool succeeded = true)
     {
-        PartyId = partyId;
-        MapEventId = mapEventId;
+        RequestId = requestId;
+        Succeeded = succeeded;
     }
 }
