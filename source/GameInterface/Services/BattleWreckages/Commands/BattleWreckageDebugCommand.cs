@@ -114,7 +114,7 @@ public class BattleWreckageDebugCommand
                     $"started={encounter.InvestigationStartTime} " +
                     $"durationHours={encounter.RequiredInvestigationDuration.ToHours:0.#} lastInteraction={encounter.LastInteractionTime} " +
                     $"override='{encounter.OverriddenConsequenceId}' accepted={encounter.IsOverriddenConsequenceAccepted} " +
-                    $"recoverCount={encounter.RecoverTroopCountsToAdd} investigating={encounter.IsInvestigating}");
+                    $"recoverCount={encounter.RecoverTroopCountsToAdd} investigating={encounter.IsInvestigating} resultsSent={encounter.AreResultsSent}");
             }
             return Succeeded(sb.ToString());
         }

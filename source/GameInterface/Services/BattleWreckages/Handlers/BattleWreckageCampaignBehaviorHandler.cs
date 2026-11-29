@@ -297,7 +297,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         GameThread.RunSafe(() =>
         {
-            battleWreckageCampaignBehaviorInterface.InterruptDisconnectedPlayers();
+            battleWreckageCampaignBehaviorInterface.OnPlayerDisconnected();
         });
     }
 }

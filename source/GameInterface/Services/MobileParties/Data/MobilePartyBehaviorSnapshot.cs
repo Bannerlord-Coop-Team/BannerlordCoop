@@ -571,10 +571,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
             : objectManager.TryGetObject(id, out value));
     }
 
-    private bool TryGetInteractableReference(
-        IInteractablePoint interactable,
-        out string id,
-        out bool isAnchor)
+    private bool TryGetInteractableReference(IInteractablePoint interactable, out string id, out bool isAnchor)
     {
         isAnchor = interactable is AnchorPoint;
         if (interactable is PartyBase partyBase)
