@@ -65,15 +65,16 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        DisableIfWaiting(args, (tracker, party) => tracker.TryGetWaiting(party, out _, out _));
+        DisableIfWaiting(args, (tracker, party) => tracker.IsWaiting(party));
     }
 
-    internal static void DisableIfWaiting(MenuCallbackArgs args, Func<IBattleJoinRequestTracker, PartyBase, bool> isWaiting)
+    internal static bool DisableIfWaiting(MenuCallbackArgs args, Func<IBattleJoinRequestTracker, PartyBase, bool> isWaiting)
     {
-        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return;
-        if (!isWaiting(joinRequests, PartyBase.MainParty)) return;
+        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return false;
+        if (!isWaiting(joinRequests, PartyBase.MainParty)) return false;
 
         args.IsEnabled = false;
         args.Tooltip = PendingTooltip;
+        return true;
     }
 }

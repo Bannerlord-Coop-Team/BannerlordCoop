@@ -3713,6 +3713,72 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(BattleSideEnum.Attacker, request.Side);
     }
 
+    [Fact]
+    public void VillageJoinEncounter_SendFailure_BlocksLeaveShortcutUntilRollbackAndAllowsRetry()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.Raid, defended: false);
+        var client = join.Client;
+        client.NetworkSentMessages.Clear();
+
+        client.Call(() =>
+        {
+            var menuManager = Campaign.Current.GameMenuManager;
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_help_defenders");
+            menuManager.RefreshMenuOptionConditions(menuContext);
+            Assert.True(helpDefenders.IsEnabled);
+            var leave = menuManager.GetLeaveMenuOption(menuContext);
+            Assert.Equal("join_encounter_leave", leave.IdString);
+
+            var menuHandler = new Mock<IMenuContextHandler>();
+            menuHandler.Setup(handler => handler.OnMenuRefresh())
+                .Callback(() => menuManager.RefreshMenuOptionConditions(menuContext));
+            menuContext.Handler = menuHandler.Object;
+
+            var send = AccessTools.Method(typeof(MockNetworkBase), nameof(MockNetworkBase.SendAll), new[] { typeof(IMessage) });
+            var fault = new Harmony($"join-send-failure.{Guid.NewGuid()}");
+            fault.Patch(send, prefix: new HarmonyMethod(typeof(VillageHostileActionTests), nameof(ThrowOnBattleJoinSend)));
+            try
+            {
+                helpDefenders.RunConsequence(menuContext);
+            }
+            finally
+            {
+                fault.Unpatch(send, HarmonyPatchType.Prefix, fault.Id);
+            }
+
+            Assert.Same(client.GetRegisteredObject<MapEvent>(join.MapEventId), PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            Assert.True(leave.IsEnabled);
+            Assert.Null(menuManager.GetLeaveMenuOption(menuContext));
+        }, WithoutNetworkDelivery());
+
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        client.PumpGameThread();
+
+        client.Call(() =>
+        {
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Assert.Equal("join_encounter", menuContext.GameMenu.StringId);
+            Assert.NotNull(Campaign.Current.GameMenuManager.GetLeaveMenuOption(menuContext));
+
+            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_help_defenders");
+            Assert.True(helpDefenders.IsEnabled);
+            helpDefenders.RunConsequence(menuContext);
+        }, WithoutNetworkDelivery());
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        Assert.Equal(join.MapEventId, request.MapEventId);
+    }
+
+    private static void ThrowOnBattleJoinSend(IMessage message)
+    {
+        if (message is NetworkRequestJoinBattle)
+            throw new InvalidOperationException("Test battle join send failure");
+    }
+
     // While a village join awaits the server reply, join_encounter refreshes to disable Help and Leave with the shared
     // translated tooltip, keeps Leave disabled even if the encountered party detaches, and re-enables on reject.
     [Theory]

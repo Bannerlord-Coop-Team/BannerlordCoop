@@ -22,9 +22,7 @@ public class BattleJoinRequestTrackerTests
         Assert.False(tracker.TryStart(party, joinedEvent, "second-request"));
         Assert.True(tracker.IsWaitingFor(party, joinedEvent));
         Assert.False(tracker.IsWaitingFor(party, otherEvent));
-        Assert.True(tracker.TryGetWaiting(party, out var waitingEvent, out var waitingRequestId));
-        Assert.Same(joinedEvent, waitingEvent);
-        Assert.Equal("request", waitingRequestId);
+        Assert.True(tracker.IsWaiting(party));
 
         Assert.False(tracker.TryComplete("other-request", out _, out _));
         Assert.True(tracker.IsWaitingFor(party, joinedEvent));
@@ -33,7 +31,7 @@ public class BattleJoinRequestTrackerTests
         Assert.Same(party, completedParty);
         Assert.Same(joinedEvent, completedEvent);
         Assert.False(tracker.IsWaitingFor(party, joinedEvent));
-        Assert.False(tracker.TryGetWaiting(party, out _, out _));
+        Assert.False(tracker.IsWaiting(party));
         Assert.True(tracker.TryStart(party, joinedEvent, "next-request"));
     }
 }

@@ -13,8 +13,8 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Records a join request to the map event; false while the party already has a waiting join.</summary>
     bool TryStart(PartyBase party, MapEvent mapEvent, string requestId);
 
-    /// <summary>Returns the party's waiting join request's map event and request id; false if none is waiting.</summary>
-    bool TryGetWaiting(PartyBase party, out MapEvent mapEvent, out string requestId);
+    /// <summary>Whether the party is waiting for any battle join reply.</summary>
+    bool IsWaiting(PartyBase party);
 
     /// <summary>Whether the party currently has a waiting join request for <paramref name="mapEvent"/>.</summary>
     bool IsWaitingFor(PartyBase party, MapEvent mapEvent);
@@ -49,19 +49,7 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
     public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId) =>
         requests.TryAdd(party, new JoinRequest(requestId, mapEvent));
 
-    public bool TryGetWaiting(PartyBase party, out MapEvent mapEvent, out string requestId)
-    {
-        if (requests.TryGetValue(party, out var request))
-        {
-            mapEvent = request.MapEvent;
-            requestId = request.RequestId;
-            return true;
-        }
-
-        mapEvent = null;
-        requestId = null;
-        return false;
-    }
+    public bool IsWaiting(PartyBase party) => requests.ContainsKey(party);
 
     public bool IsWaitingFor(PartyBase party, MapEvent mapEvent) =>
         requests.TryGetValue(party, out var request) &&

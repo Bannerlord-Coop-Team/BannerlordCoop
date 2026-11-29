@@ -22,13 +22,15 @@ internal class JoinEncounterLeaveConditionPatch
     }
 
     [HarmonyPostfix]
-    private static void Postfix(MenuCallbackArgs args, bool __result)
+    private static void Postfix(MenuCallbackArgs args, ref bool __result)
     {
         if (ModInformation.IsServer || !__result) return;
 
         var encounter = PlayerEncounter.Current;
         // Match the encounter's stored battle first so detaching the encountered party cannot re-enable Leave while a join waits.
         var battle = encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull();
-        JoinEncounterConditionPatch.DisableIfWaiting(args, (tracker, party) => tracker.IsWaitingFor(party, battle));
+        // The shortcut checks the cached enabled flag before it reevaluates the condition.
+        if (JoinEncounterConditionPatch.DisableIfWaiting(args, (tracker, party) => tracker.IsWaitingFor(party, battle)))
+            __result = false;
     }
 }
