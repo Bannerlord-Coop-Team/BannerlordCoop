@@ -605,7 +605,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     {
         pendingExecution = null;
         return objectManager.TryGetId(hero, out var heroId) &&
-            store.TryGetPendingSettlementExecution(playerClanId, heroId, out pendingExecution);
+            store.GetPendingSettlementExecutions(playerClanId).TryGetValue(heroId, out pendingExecution);
     }
 
     private void SendBloodFeuds(BloodFeudPlayerClan playerClan)

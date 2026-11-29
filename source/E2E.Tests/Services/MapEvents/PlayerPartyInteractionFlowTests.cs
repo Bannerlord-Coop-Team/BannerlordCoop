@@ -1696,39 +1696,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     [Fact]
     public void BloodFeudTrade_LeadersOfferFromBothSides_AcceptingTradeEndsTheFeudOnBothClans()
     {
-        var (client1, client2, initiatorHeroId, responderHeroId, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
-        var (initiatorClanId, responderClanId) = MakePartiesHostile(initiatorPartyId, responderPartyId);
         var initiatorFeud = new BloodFeudData { HasBloodFeud = true, ExecutionsReceivedCount = 1 };
         var responderFeud = new BloodFeudData { HasBloodFeud = true, ExecutionsDoneCount = 1 };
-        Server.Call(() =>
-        {
-            // Feuds belong to the players' clans, so the registered player heroes join the party leaders' clans
-            using (new AllowedThread())
-            {
-                Server.GetRegisteredObject<Hero>(initiatorHeroId).Clan = Server.GetRegisteredObject<Clan>(initiatorClanId);
-                Server.GetRegisteredObject<Hero>(responderHeroId).Clan = Server.GetRegisteredObject<Clan>(responderClanId);
-            }
-
-            var feuds = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData.PlayerClanBloodFeuds;
-            feuds[initiatorClanId] = new() { [responderClanId] = initiatorFeud };
-            feuds[responderClanId] = new() { [initiatorClanId] = responderFeud };
-        });
-
-        var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
-
-        Server.NetworkSentMessages.Clear();
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            initiatorPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredBloodFeudSettlement: true)));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            responderPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredBloodFeudSettlement: true)));
+        var (client1, client2, _, sessionId, initiatorPartyId, responderPartyId) = StartBloodFeudTrade(initiatorFeud, responderFeud);
 
         var settlementOffers = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>()
             .Where(message => message.OfferedBloodFeudSettlement)
@@ -1757,39 +1727,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     [Fact]
     public void BloodFeudTrade_FeudEndingWhileTheTradeIsOpen_RefusesTheWholeTrade()
     {
-        var (client1, client2, initiatorHeroId, responderHeroId, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
-        var (initiatorClanId, responderClanId) = MakePartiesHostile(initiatorPartyId, responderPartyId);
         var initiatorFeud = new BloodFeudData { HasBloodFeud = true };
         var responderFeud = new BloodFeudData { HasBloodFeud = true };
+        var (client1, client2, initiatorHeroId, sessionId, _, _) = StartBloodFeudTrade(initiatorFeud, responderFeud, initiatorOfferedGold: 25);
         int initiatorGold = 0;
-        Server.Call(() =>
-        {
-            using (new AllowedThread())
-            {
-                Server.GetRegisteredObject<Hero>(initiatorHeroId).Clan = Server.GetRegisteredObject<Clan>(initiatorClanId);
-                Server.GetRegisteredObject<Hero>(responderHeroId).Clan = Server.GetRegisteredObject<Clan>(responderClanId);
-            }
-
-            var feuds = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData.PlayerClanBloodFeuds;
-            feuds[initiatorClanId] = new() { [responderClanId] = initiatorFeud };
-            feuds[responderClanId] = new() { [initiatorClanId] = responderFeud };
-            initiatorGold = Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold;
-        });
-
-        var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            initiatorPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredGold: 25,
-            offeredBloodFeudSettlement: true)));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            responderPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredBloodFeudSettlement: true)));
+        Server.Call(() => initiatorGold = Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold);
 
         // Settled some other way, like relations improving, before both players accept
         initiatorFeud.HasBloodFeud = false;
@@ -5603,6 +5545,46 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.Same(settlement, PlayerEncounter.EncounterSettlement);
             Assert.False(PendingMapEventPartyMovementPatch.CanAdvancePosition(leaderParty));
         }, MapEventDisabledMethods);
+    }
+
+    // Two feuding clan leaders in a trade where both have offered to end the feud, with the server's sent messages from the offers
+    private (EnvironmentInstance client1, EnvironmentInstance client2, string initiatorHeroId, string sessionId, string initiatorPartyId, string responderPartyId)
+        StartBloodFeudTrade(BloodFeudData initiatorFeud, BloodFeudData responderFeud, int initiatorOfferedGold = 0)
+    {
+        var (client1, client2, initiatorHeroId, responderHeroId, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
+        var (initiatorClanId, responderClanId) = MakePartiesHostile(initiatorPartyId, responderPartyId);
+        Server.Call(() =>
+        {
+            // Feuds belong to the players' clans, so the registered player heroes join the party leaders' clans
+            using (new AllowedThread())
+            {
+                Server.GetRegisteredObject<Hero>(initiatorHeroId).Clan = Server.GetRegisteredObject<Clan>(initiatorClanId);
+                Server.GetRegisteredObject<Hero>(responderHeroId).Clan = Server.GetRegisteredObject<Clan>(responderClanId);
+            }
+
+            var feuds = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData.PlayerClanBloodFeuds;
+            feuds[initiatorClanId] = new() { [responderClanId] = initiatorFeud };
+            feuds[responderClanId] = new() { [initiatorClanId] = responderFeud };
+        });
+
+        var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
+
+        Server.NetworkSentMessages.Clear();
+        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
+            sessionId,
+            initiatorPartyId,
+            Array.Empty<ItemRosterElementData>(),
+            Array.Empty<TroopRosterElementData>(),
+            offeredGold: initiatorOfferedGold,
+            offeredBloodFeudSettlement: true)));
+        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
+            sessionId,
+            responderPartyId,
+            Array.Empty<ItemRosterElementData>(),
+            Array.Empty<TroopRosterElementData>(),
+            offeredBloodFeudSettlement: true)));
+
+        return (client1, client2, initiatorHeroId, sessionId, initiatorPartyId, responderPartyId);
     }
 
     private string StartTrade(

@@ -7,7 +7,6 @@ using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.Core;
 using Xunit;
@@ -23,13 +22,7 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
 {
     public KillCharacterActionExecutionTests(ITestOutputHelper output) : base(output)
     {
-        // The E2E campaign has no ExecutionCampaignBehavior, so its OnHeroKilled listener only starts the feud once it's added
-        Server.Call(() =>
-        {
-            var behavior = new ExecutionCampaignBehavior();
-            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { behavior }));
-            behavior.RegisterEvents();
-        });
+        AddServerExecutionCampaignBehavior();
     }
 
     [Fact]

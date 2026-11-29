@@ -27,7 +27,6 @@ public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
     void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts);
     bool CountExecution(string playerClanId, Clan clan, bool executedByPlayerClan);
     Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(string playerClanId);
-    bool TryGetPendingSettlementExecution(string playerClanId, string heroId, out PendingSettlementExecution pendingExecution);
     bool TryFindPendingSettlementExecution(string heroId, out string playerClanId, out PendingSettlementExecution pendingExecution);
     void AddPendingSettlementExecution(string playerClanId, string heroId, PendingSettlementExecution pendingExecution);
     void RemovePendingSettlementExecution(string playerClanId, string heroId);
@@ -121,18 +120,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts)
     {
-        if (!Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds))
-        {
-            feuds = new Dictionary<string, BloodFeudData>();
-            Data.PlayerClanBloodFeuds[playerClanId] = feuds;
-        }
-
-        if (!feuds.TryGetValue(clanId, out var feud))
-        {
-            feud = new BloodFeudData();
-            feuds[clanId] = feud;
-        }
-
+        BloodFeudData feud = GetOrAdd(GetOrAdd(Data.PlayerClanBloodFeuds, playerClanId), clanId);
         feud.HasBloodFeud = hasBloodFeud;
         if (clearExecutionCounts)
         {
@@ -160,13 +148,6 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
             : new Dictionary<string, PendingSettlementExecution>();
     }
 
-    public bool TryGetPendingSettlementExecution(string playerClanId, string heroId, out PendingSettlementExecution pendingExecution)
-    {
-        pendingExecution = null;
-        return Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions) &&
-            pendingExecutions.TryGetValue(heroId, out pendingExecution);
-    }
-
     // A hero has one clan, so at most one player clan holds a pending execution for them
     public bool TryFindPendingSettlementExecution(string heroId, out string playerClanId, out PendingSettlementExecution pendingExecution)
     {
@@ -185,12 +166,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public void AddPendingSettlementExecution(string playerClanId, string heroId, PendingSettlementExecution pendingExecution)
     {
-        if (!Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions))
-        {
-            pendingExecutions = new Dictionary<string, PendingSettlementExecution>();
-            Data.PlayerClanPendingSettlementExecutions[playerClanId] = pendingExecutions;
-        }
-        pendingExecutions[heroId] = pendingExecution;
+        GetOrAdd(Data.PlayerClanPendingSettlementExecutions, playerClanId)[heroId] = pendingExecution;
     }
 
     public void RemovePendingSettlementExecution(string playerClanId, string heroId)
@@ -208,11 +184,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public void AddPendingMapEventEndExecution(string playerClanId, string heroId)
     {
-        if (!Data.PlayerClanHeroesPendingMapEventEndExecution.TryGetValue(playerClanId, out var pendingExecutions))
-        {
-            pendingExecutions = new List<string>();
-            Data.PlayerClanHeroesPendingMapEventEndExecution[playerClanId] = pendingExecutions;
-        }
+        var pendingExecutions = GetOrAdd(Data.PlayerClanHeroesPendingMapEventEndExecution, playerClanId);
         if (!pendingExecutions.Contains(heroId))
             pendingExecutions.Add(heroId);
     }
@@ -246,5 +218,15 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
         foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions.Values)
             pendingExecutions.Remove(heroId);
+    }
+
+    private static TValue GetOrAdd<TValue>(Dictionary<string, TValue> dictionary, string key) where TValue : new()
+    {
+        if (!dictionary.TryGetValue(key, out var value))
+        {
+            value = new TValue();
+            dictionary[key] = value;
+        }
+        return value;
     }
 }
