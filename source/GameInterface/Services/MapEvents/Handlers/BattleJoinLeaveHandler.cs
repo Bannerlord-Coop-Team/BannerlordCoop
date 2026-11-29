@@ -197,10 +197,7 @@ internal class BattleJoinLeaveHandler : IHandler
             return;
 
         var menuId = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
-        // A rejected join returns here before a late authoritative add restores the encounter battle.
-        bool waitingAfterRejectedJoin = menuId == "join_encounter" &&
-            encounter.IsJoinedBattle && ReferenceEquals(encounter._mapEvent, mapEvent);
-        if (menuId != "join_siege_event" && !waitingAfterRejectedJoin)
+        if (menuId != "join_siege_event")
             return;
 
         // Involved-party snapshots can arrive before the encountered party is ready.

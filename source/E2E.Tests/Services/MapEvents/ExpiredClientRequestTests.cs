@@ -153,7 +153,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
         {
             using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
             PollerReceive<NetworkRequestJoinBattle>? receive = null;
-            using var delay = new GameThreadBattleJoinReplyDelayScope(() => receive!.TryJoin(LongTimeout));
+            using var delay = new GameThreadBattleJoinReplyDelayScope(() =>
+                Assert.True(receive!.TryJoin(LongTimeout), "The poller did not reply while the game thread was stalled."));
             receive = new PollerReceive<NetworkRequestJoinBattle>(Server, client.NetPeer, request);
             RunNextQueuedAction(Server);
             receive.AssertReturned();

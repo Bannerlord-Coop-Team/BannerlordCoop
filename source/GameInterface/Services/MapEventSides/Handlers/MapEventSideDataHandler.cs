@@ -196,12 +196,16 @@ internal class MapEventSideDataHandler : IHandler
         if (party == PartyBase.MainParty && waitingInJoinMenu &&
             encounter is { _mapEvent: null } && encounter.GetEncounteredBattleOrNull() == mapEvent)
         {
-            // The deadline can clear the local join before the authoritative add arrives.
+            // A rejected join can clear the battle before its authoritative add arrives.
+            // Field, siege and sally-out joins all enter the encounter once their party is attached.
             encounter._mapEvent = mapEvent;
             encounter.IsJoinedBattle = true;
+            GameMenu.SwitchToMenu("encounter");
         }
-
-        SwitchVillageMenuToEncounterIfNeeded(mapEvent);
+        else
+        {
+            SwitchVillageMenuToEncounterIfNeeded(mapEvent);
+        }
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
 
