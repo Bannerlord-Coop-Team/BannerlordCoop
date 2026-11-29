@@ -134,11 +134,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     internal void ConfigureNavalDeck(NavalDeckFrameResolver resolver)
     {
         foreach (Agent agent in _targets.Where(pair => pair.Value.Deck.HasValue).Select(pair => pair.Key).ToList())
-        {
-            // A released puppet may hold a deck target it has not been ticked on yet.
-            StopIfReleased(agent);
-            _targets.Remove(agent);
-        }
+            Forget(agent);
         navalDeckFrame = resolver;
         deckDiagnostics.Reset();
         _deckTeleportSequences.Clear();
@@ -286,7 +282,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     // caller may be handing the agent to AI.
     private void StopIfReleased(Agent agent)
     {
-        if (!_releasedPuppets.Remove(agent) || !agent.IsActive() || agent.Health <= 0f) return;
+        if (!_releasedPuppets.Remove(agent)) return;
+        if (!agent.IsActive() || agent.Health <= 0f) return;
 
         AgentData.ApplyMovementInput(agent, Vec2.Zero);
         AgentData.ApplyLocomotionMovementFlags(agent, Agent.MovementControlFlag.None);
@@ -450,6 +447,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             // Mounted riders are eased onto their horse's reported position directly, so they don't use snapDistance.
             if (agent.MountAgent != null)
             {
+                // No clear here: FollowMounted writes the rider's input and flags itself unless its mount is inactive.
                 _releasedPuppets.Remove(agent);
                 FollowMounted(agent, target, dt);
                 continue;
@@ -462,26 +460,12 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             // fight it. When the use ends, the point plays its leave action and this seek resumes.
             if (LocationPoseLock.IsPointOwned(locationAuthorityState, agent))
             {
+                // Only clears the run input a release left; a puppet that was not released is not written to.
                 StopIfReleased(agent);
                 continue;
             }
 
-            if (teleport)
-            {
-                _releasedPuppets.Remove(agent);
-                Teleport(agent, target);
-            }
-            else if (!deck && OutrunsTargetFrame(agent, target))
-            {
-                // A deck puppet never gets here, so it always keeps its target frame.
-                _releasedPuppets.Add(agent);
-                agent.ClearTargetFrame();
-            }
-            else
-            {
-                _releasedPuppets.Remove(agent);
-                MoveTowardTarget(agent, target);
-            }
+            FollowOnFoot(agent, target, deck, teleport);
             target.AgentState.Apply(agent);
         }
 
@@ -558,10 +542,6 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             sampleTarget.UpdateSequence);
     }
 
-    // Whether the puppet runs on the replicated input alone; a released puppet stays so down to the retake speed.
-    private bool OutrunsTargetFrame(Agent agent, TargetFrame target) =>
-        target.OwnerSpeed > (_releasedPuppets.Contains(agent) ? RetakeFrameSpeed : ReleaseFrameSpeed);
-
     // Seeks the agent to the target position through the native target frame, which locks it until cleared.
     private static void MoveTowardTarget(Agent agent, TargetFrame target)
     {
@@ -571,6 +551,29 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             target.Position,
             target.AgentState.MovementDirection);
         agent.SetTargetPositionAndDirection(in targetPosition, in targetDirection);
+    }
+
+    // Teleports, seeks or releases the on-foot puppet; a released puppet runs on the replicated input alone and stays
+    // released down to the retake speed.
+    private void FollowOnFoot(Agent agent, TargetFrame target, bool deck, bool teleport)
+    {
+        bool wasReleased = _releasedPuppets.Remove(agent);
+        if (teleport)
+        {
+            Teleport(agent, target);
+            return;
+        }
+
+        // A deck puppet is never released, so it always keeps its target frame.
+        bool release = !deck && target.OwnerSpeed > (wasReleased ? RetakeFrameSpeed : ReleaseFrameSpeed);
+        if (!release)
+        {
+            MoveTowardTarget(agent, target);
+            return;
+        }
+
+        _releasedPuppets.Add(agent);
+        agent.ClearTargetFrame();
     }
 
     // Ease the horse directly toward the owner's reported position without a physical seek. A guarded puppet gets

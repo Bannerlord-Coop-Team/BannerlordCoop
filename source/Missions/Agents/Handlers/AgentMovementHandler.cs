@@ -51,7 +51,7 @@ public interface IAgentMovementHandler : IPacketHandler, IDisposable
     void ConfigureStationSeats(IShipStationSeats seats);
 
     /// <summary>[Game thread] Drops the puppet's buffered movement target, so a station or other driver owns its pose. A
-    /// running puppet's movement input is cleared, so call this before that driver writes input.</summary>
+    /// puppet running without its target frame has its movement input cleared, so call this before that driver writes input.</summary>
     void ForgetMovementTarget(Agent agent);
 
     /// <summary>[Game thread] The naval deck counters (diagnostics).</summary>
