@@ -97,8 +97,7 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         out PartyBase leaderParty,
         out Settlement settlement)
     {
-        if (encounter != null &&
-            forceActionLeadersBeforeTeardown.TryGetValue(encounter, out var captured))
+        if (forceActionLeadersBeforeTeardown.TryGetValue(encounter, out var captured))
         {
             forceActionLeadersBeforeTeardown.Remove(encounter);
             if (ReferenceEquals(captured.MapEvent, mapEvent))

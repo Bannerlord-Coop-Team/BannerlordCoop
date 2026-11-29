@@ -11,7 +11,7 @@ public static class RaidMapEventExtensions
         mapEvent != null && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
 
     public static bool HasActiveServerSimulation(this MapEvent mapEvent) =>
-        mapEvent?.BattleObserver is ForwardingBattleObserver;
+        mapEvent.BattleObserver is ForwardingBattleObserver;
 
     public static bool HasMultiplePlayerParties(this MapEvent mapEvent)
     {
