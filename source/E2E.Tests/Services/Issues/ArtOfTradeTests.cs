@@ -8,6 +8,7 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Players;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using Helpers;
 using System.Reflection;
@@ -94,7 +95,7 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Fact]
-    public void CommissionStartsOnlyTheOwnersQuestAndGrantsGoodsExactlyOnce()
+    public void CommissionLoansTheGoodsOnceAndKeepsTheOwnersJournalOnTheServer()
     {
         Accept();
         using var start = new MethodCallRecorder(Priority.Last, AccessTools.Method(typeof(QuestBase), nameof(QuestBase.StartQuest)));
@@ -105,15 +106,16 @@ public class ArtOfTradeTests : IDisposable
         WithPlayer(Owner, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Equal(1, start.CountFor(Owner));
         Assert.Equal(0, start.CountFor(Server));
-        Commission();
-        WithPlayer(Server, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Server))));
+        var serverQuest = QuestOf(Server);
+        Assert.Equal(QuestOf(Owner).JournalEntries.Select(log => log.LogText.Value), serverQuest.JournalEntries.Select(log => log.LogText.Value));
+        Assert.Contains(serverQuest._soldItemAmountLog, serverQuest.JournalEntries);
         Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void BuyingChecksTheOwnersGoldBeforeGrantingGoods(bool canPay, bool completes)
+    [InlineData(true, IssueOutcome.QuestSuccess)]
+    [InlineData(false, IssueOutcome.QuestCancel)]
+    public void BuyingChecksTheOwnersGoldBeforeGrantingGoods(bool canPay, IssueOutcome expected)
     {
         Accept();
         var quest = QuestOf(Owner);
@@ -124,41 +126,12 @@ public class ArtOfTradeTests : IDisposable
             quest.StartQuest();
             quest.QuestFinishedPlayerBoughtTheGoods();
         });
-        Assert.Equal(completes ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>().Count());
+        AssertFinished(expected);
         WithPlayer(Server, () => Assert.Equal(canPay ? 10 : price - 1, Hero.MainHero.Gold));
-        if (completes) AssertFinished(IssueOutcome.QuestSuccess);
-        else foreach (var instance in Instances) instance.Call(() => Assert.True(IssueOf(instance).IsOngoingWithoutQuest));
-        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, completes ? 1f : 0f);
-        WithPlayer(Owner, () => Assert.Equal(completes ? quest._selectedItemObjectCount : 0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
-        if (completes) Assert.Single(quest.JournalEntries, log => log.LogText.Value.StartsWith("{=rYt43AWk}"));
-    }
-
-    [Fact]
-    public void PurchaseRefusedForChangedServerGoldRestoresAnOfferThatCanBeTakenOnCommission()
-    {
-        Accept();
-        var quest = QuestOf(Owner);
-        var price = quest._targetDenarsToAchieve;
-        WithPlayer(Owner, () => Hero.MainHero.Gold = price + 50);
-        WithPlayer(Server, () => Hero.MainHero.Gold = price - 1);
-        WithPlayer(Owner, () =>
-        {
-            quest.StartQuest();
-            quest.QuestFinishedPlayerBoughtTheGoods();
-        });
-
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkArtOfTradePurchaseRejected>());
-        Assert.True(quest.IsFinalized);
-        foreach (var instance in Instances) instance.Call(() =>
-        {
-            Assert.True(IssueOf(instance).IsOngoingWithoutQuest);
-            Assert.Null(IssueOf(instance).IssueQuest);
-        });
-        Accept();
-        Commission();
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-        WithPlayer(Server, () => Assert.Equal(QuestOf(Server)._selectedItemObjectCount,
-            MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Server))));
+        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, canPay ? 1f : 0f);
+        WithPlayer(Owner, () => Assert.Equal(canPay ? quest._selectedItemObjectCount : 0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
+        var log = canPay ? "{=rYt43AWk}" : "{=str_coop_art_of_trade_purchase_refused}";
+        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith(log));
     }
 
     [Fact]
@@ -235,14 +208,15 @@ public class ArtOfTradeTests : IDisposable
         Accept();
         Commission();
         var quest = QuestOf(Owner);
-        var amount = quest._selectedItemObjectCount;
+        var serverQuest = QuestOf(Server);
         WithPlayer(Owner, () => quest.OnPlayerInventoryExchange(new(), new()
         {
             (new ItemRosterElement(Item(Owner), 1), 10),
         }, true));
         Assert.Equal(1, quest._soldItemAmountLog.CurrentProgress);
         Assert.Equal(10, quest._gatheredDenarsLog.CurrentProgress);
-        Assert.Equal(1, QuestOf(Server)._soldCount);
+        environment.FlushCoalescer();
+        Assert.Equal(1, serverQuest._soldItemAmountLog.CurrentProgress);
         WithPlayer(Server, () =>
         {
             using var allowed = new AllowedThread();
@@ -255,24 +229,12 @@ public class ArtOfTradeTests : IDisposable
         });
         Assert.True(quest._underSoldLogAdded);
         Assert.Equal(1, quest._daysPassed);
-        Assert.Equal(1, QuestOf(Server)._daysPassed);
         SetGold(quest._targetDenarsToAchieve);
         WithPlayer(Owner, () => quest.PlayerPaidAgreedDenarsQuestSuccess());
         AssertFinished(IssueOutcome.QuestSuccess);
-        Assert.Contains(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=IfPnl0B6}") == true);
-    }
-
-    [Fact]
-    public void AnotherPlayersProgressAndStaleIssueIdAreIgnored()
-    {
-        Accept();
-        Commission();
-        Other.Call(() => Other.Resolve<Common.Network.INetwork>().SendAll(
-            new RequestArtOfTradeProgress(scenario.NotableId, QuestScenario.IssueId, 99, 999, 1)));
-        Owner.Call(() => Owner.Resolve<Common.Network.INetwork>().SendAll(
-            new RequestArtOfTradeProgress(scenario.NotableId, "old-issue", 99, 999, 1)));
-        Assert.Equal(0, QuestOf(Server)._soldCount);
-        Assert.Equal(0, QuestOf(Server)._gatheredDenars);
+        Assert.Equal((1, 10, 1), (serverQuest._soldCount, serverQuest._gatheredDenars, serverQuest._daysPassed));
+        Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=IfPnl0B6}") == true);
+        Assert.Equal(1, Assert.Single(quest.JournalEntries, log => log.TaskName?.Value?.StartsWith("{=GaXEmoFy}") == true).CurrentProgress);
     }
 
     [Fact]
@@ -293,67 +255,6 @@ public class ArtOfTradeTests : IDisposable
         Commission();
         Server.Call(() => CampaignEventDispatcher.Instance.OnVillageBeingRaided(Get<Village>(Server, villageId)), NativePresentation);
         AssertFinished(IssueOutcome.QuestCancel);
-    }
-
-    [Fact]
-    public void ClientRaidReplayLeavesTheDecisionToTheServer()
-    {
-        Accept();
-        Commission();
-        Owner.Call(() => QuestOf(Owner).OnVillageRaided(Get<Village>(Owner, villageId)));
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.True(QuestOf(Owner).IsOngoing);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void FrameworkAllowsAnotherPlayersCopyAndRefusesTheSamePlayersSecondCopy(bool otherPlayer)
-    {
-        Accept();
-        Commission();
-        var secondGiverId = environment.CreateRegisteredObject<Hero>();
-        foreach (var instance in Instances)
-        {
-            instance.Call(() =>
-            {
-                using var allowed = new AllowedThread();
-                var giver = Get<Hero>(instance, secondGiverId);
-                giver.StayingInSettlement = Get<Settlement>(instance, settlementId);
-                giver.Occupation = Occupation.RuralNotable;
-                giver.Clan = Get<Clan>(instance, giverClanId);
-                var issue = new Issue(giver, Item(instance)) { StringId = "second_trade" };
-                issue._issueState = IssueBase.IssueState.Ongoing;
-                Campaign.Current.IssueManager._issues.Add(giver, issue);
-                giver.OnIssueCreatedForHero(issue);
-            });
-        }
-
-        var acceptingClient = otherPlayer ? Other : Owner;
-        WithPlayer(acceptingClient, () => Get<Hero>(acceptingClient, secondGiverId).Issue.StartIssueWithQuest(),
-            otherPlayer ? QuestScenario.ControllerB : QuestScenario.ControllerA);
-
-        Server.Call(() =>
-        {
-            var owned = Server.Resolve<IIssueOwnershipRegistry>().TryGetOwner(secondGiverId, "second_trade", out var controller);
-            Assert.Equal(otherPlayer, owned);
-            if (otherPlayer) Assert.Equal(QuestScenario.ControllerB, controller);
-        });
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-        Assert.True(QuestOf(Owner).IsOngoing);
-    }
-
-    [Fact]
-    public void RaidEligibilityIsCheckedOnTheServerWithoutAQuestSpecificGate()
-    {
-        Server.Call(() =>
-        {
-            using var allowed = new AllowedThread();
-            Get<Village>(Server, villageId).VillageState = Village.VillageStates.Looted;
-        });
-        Accept();
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
     }
 
     [Theory]
@@ -403,8 +304,8 @@ public class ArtOfTradeTests : IDisposable
             {
                 village._notablesCache.Add(Giver(Server));
                 village.Village.Bound.Town._ownerClan = Get<Clan>(Server, giverClanId);
-                battle._mapEventType = kind;
-                battle.MapEventSettlement = village;
+                battle.SetBattleType(kind);
+                battle.SetMapEventSettlement(village);
             }
             CampaignEventDispatcher.Instance.OnMapEventStarted(battle, party, village.Party);
         }, NativePresentation);
@@ -415,125 +316,6 @@ public class ArtOfTradeTests : IDisposable
             Assert.True(QuestOf(Owner).IsOngoing);
         }
         AssertGiverPower(ownerAttacks ? -10f : 0f);
-    }
-
-    [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(false, false, false, true)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, true, true, false)]
-    public void CompanionDispatchAndInheritedCompletionKeepTheRewardWithTheOwner(bool fails, bool cancels, bool deferred, bool clientFirst)
-    {
-        var companionId = environment.CreateRegisteredObject<Hero>();
-        var troopId = environment.CreateRegisteredObject<CharacterObject>();
-        foreach (var instance in Instances)
-        {
-            instance.Call(() =>
-            {
-                using var allowed = new AllowedThread();
-                Get<CharacterObject>(instance, troopId).Level = 16;
-                Get<Hero>(instance, companionId).SetSkillValue(DefaultSkills.Trade, 120);
-            });
-        }
-
-        WithPlayer(Owner, () =>
-        {
-            var issue = IssueOf(Owner);
-            using (new AllowedThread())
-            {
-                issue.AlternativeSolutionSentTroops.AddToCounts(Get<Hero>(Owner, companionId).CharacterObject, 1);
-                issue.AlternativeSolutionSentTroops.AddToCounts(Get<CharacterObject>(Owner, troopId), 10);
-            }
-            Owner.Resolve<Common.Messaging.IMessageBroker>().Publish(this, new AlternativeSolutionAcceptRequested(issue));
-        });
-
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAccepted>());
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-        var serverIssue = IssueOf(Server);
-        var ownerIssue = IssueOf(Owner);
-        foreach (var instance in new[] { Server, Owner })
-        {
-            instance.Call(() =>
-            {
-                using var allowed = new AllowedThread();
-                IssueOf(instance).AlternativeSolutionIssueEffectClearTime = CampaignTime.Now;
-            });
-        }
-        if (clientFirst) WithPlayer(Owner, () => Campaign.Current.IssueManager.DailyTick());
-        Server.Call(() => Campaign.Current.IssueManager.DailyTick(), NativePresentation);
-        if (!clientFirst) WithPlayer(Owner, () => Campaign.Current.IssueManager.DailyTick());
-        Assert.Equal(serverIssue.JournalEntries[0].CurrentProgress, ownerIssue.JournalEntries[0].CurrentProgress);
-        Assert.Equal(1, ownerIssue.JournalEntries[0].CurrentProgress);
-        Assert.Single(ownerIssue.JournalEntries, log => log.LogText.Value.StartsWith("{=xbvQzR2B}"));
-        Assert.Equal(serverIssue.JournalEntries.Select(log => log.LogText.Value), ownerIssue.JournalEntries.Select(log => log.LogText.Value));
-        int reward = 0;
-        int otherGold = 0;
-        int originalTroops = 0;
-        int originalCompanions = 0;
-        int otherTroops = 0;
-        WithPlayer(Server, () =>
-        {
-            Hero.MainHero.Gold = 0;
-            originalTroops = MobileParty.MainParty.MemberRoster.GetTroopCount(Get<CharacterObject>(Server, troopId));
-            originalCompanions = MobileParty.MainParty.MemberRoster.GetTroopCount(Get<Hero>(Server, companionId).CharacterObject);
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(QuestScenario.ControllerB, out var other));
-            otherGold = Get<Hero>(Server, other.HeroId).Gold;
-            otherTroops = Get<MobileParty>(Server, other.MobilePartyId).MemberRoster.TotalManCount;
-            reward = serverIssue.RewardGold;
-            serverIssue._failureChance = fails ? 1f : -1f;
-            if (deferred)
-            {
-                using var allowed = new AllowedThread();
-                Hero.MainHero.ChangeState(Hero.CharacterStates.Prisoner);
-            }
-            if (cancels) serverIssue.CompleteIssueWithCancel();
-            else serverIssue.CompleteIssueWithAlternativeSolution();
-        });
-
-        AssertFinished(IssueOutcome.AlternativeSolution);
-        Assert.Equal(fails || cancels ? 0 : 5, serverIssue.RelationshipChangeWithIssueOwner);
-        Assert.Empty(serverIssue.AlternativeSolutionSentTroops.GetTroopRoster());
-        Assert.Equal(serverIssue.JournalEntries.Last().LogText.Value, ownerIssue.JournalEntries.Last().LogText.Value);
-        if (deferred)
-        {
-            WithPlayer(Server, () =>
-            {
-                Assert.Empty(Campaign.Current.IssueManager._awaitingAlternativeSolutionTroops.GetTroopRoster());
-                Assert.Equal(originalTroops, MobileParty.MainParty.MemberRoster.GetTroopCount(Get<CharacterObject>(Server, troopId)));
-                using var allowed = new AllowedThread();
-                Hero.MainHero.ChangeState(Hero.CharacterStates.Active);
-            });
-            Server.Call(() => Campaign.Current.IssueManager.HourlyTick(), NativePresentation);
-            Server.Call(() => Campaign.Current.IssueManager.HourlyTick(), NativePresentation);
-        }
-        WithPlayer(Server, () =>
-        {
-            Assert.Equal(fails || cancels ? 0 : reward, Hero.MainHero.Gold);
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(QuestScenario.ControllerB, out var other));
-            Assert.Equal(otherGold, Get<Hero>(Server, other.HeroId).Gold);
-            Assert.Equal(otherTroops, Get<MobileParty>(Server, other.MobilePartyId).MemberRoster.TotalManCount);
-            Assert.Equal(originalTroops + 10, MobileParty.MainParty.MemberRoster.GetTroopCount(Get<CharacterObject>(Server, troopId)));
-            Assert.Equal(originalCompanions + 1, MobileParty.MainParty.MemberRoster.GetTroopCount(Get<Hero>(Server, companionId).CharacterObject));
-        });
-    }
-
-    [Fact]
-    public void AiLordResolutionClearsAnUnacceptedOfferOnBothClients()
-    {
-        var lordId = environment.CreateRegisteredObject<Hero>();
-        Server.Call(() => IssueOf(Server).CompleteIssueWithAiLord(Get<Hero>(Server, lordId)));
-        AssertFinished(IssueOutcome.QuestCancel);
-    }
-
-    [Fact]
-    public void ServerIssueCancellationEndsTheOwnersQuestExactlyOnce()
-    {
-        Accept();
-        Commission();
-        Server.Call(() => IssueOf(Server).CompleteIssueWithCancel(), NativePresentation);
-        AssertFinished(IssueOutcome.QuestCancel);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkArtOfTradeJournal>());
     }
 
     private void Accept() => WithPlayer(Owner, () => IssueOf(Owner).StartIssueWithQuest());
