@@ -67,7 +67,6 @@ internal class AlternativeSolutionJournalHandler : IHandler
         broker.Unsubscribe<NetworkAlternativeSolutionJournal>(HandleJournal);
     }
 
-
     private void HandleObserved(MessagePayload<AlternativeSolutionEndingObserved> payload)
     {
         if (ModInformation.IsClient) return;

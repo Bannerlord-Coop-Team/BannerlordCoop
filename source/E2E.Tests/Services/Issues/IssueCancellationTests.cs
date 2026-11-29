@@ -201,7 +201,6 @@ public class IssueCancellationTests : IDisposable
     public void IssueCancelThatThrowsOutOfTheManagerIsStillAnnounced() =>
         AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced((_, _) => Giver().Issue.CompleteIssueWithCancel());
 
-
     // The owner's accepted quest is cancelled on the server by the given entry, given the owner and its party
     private void AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced(Action<Hero, MobileParty> cancel)
     {
