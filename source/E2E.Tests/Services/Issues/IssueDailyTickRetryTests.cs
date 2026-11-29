@@ -169,6 +169,7 @@ public class IssueDailyTickRetryTests : IDisposable
             Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>()).Ending);
     }
 
+    /// <summary>An issue whose stay-alive check throws on daily tick to test retry handling.</summary>
     private sealed class ThrowingDailyTickIssue : GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue
     {
         private readonly Exception error;

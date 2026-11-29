@@ -31,4 +31,8 @@ public interface IIssueEndingCoordinator
 
     // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice
     void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
+
+    // Publishes IssueOutcomeObserved when the issue already left the manager, or queues issue-only removal on the next
+    // daily tick when the issue stayed attached after its quest finalized
+    void AnnounceOrQueueIssueRemoval(IssueBase issue, IssueOutcome outcome);
 }

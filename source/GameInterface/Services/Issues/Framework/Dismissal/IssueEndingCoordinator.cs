@@ -135,6 +135,21 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
     }
 
+    public void AnnounceOrQueueIssueRemoval(IssueBase issue, IssueOutcome outcome)
+    {
+        if (issue == null) return;
+        if (!issueDismisser.IsInManager(issue))
+        {
+            AnnounceIfEnded(issue, outcome);
+            return;
+        }
+
+        if (failedEndings.ContainsKey(issue)) return;
+
+        Logger.Warning("{issue} is still in the manager after its quest finalized, it is removed after the next daily tick", issue.StringId);
+        failedEndings[issue] = outcome;
+    }
+
     private bool TryClaimAnnouncement(IssueBase issue)
     {
         lock (announcedIssues)

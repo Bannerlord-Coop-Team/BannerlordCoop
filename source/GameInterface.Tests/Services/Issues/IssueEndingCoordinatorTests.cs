@@ -135,6 +135,21 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
+    public void AnnounceOrQueueIssueRemovalQueuesDailyRetryWhenIssueStaysInManager()
+    {
+        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
+
+        coordinator.AnnounceOrQueueIssueRemoval(issue, IssueOutcome.QuestTimeOut);
+        Assert.Empty(steps);
+
+        coordinator.RetryFailedEndings();
+        coordinator.RetryFailedEndings();
+
+        Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
+        broker.Verify(value => value.Publish(issue, It.Is<IssueOutcomeObserved>(observed => observed.Outcome == IssueOutcome.QuestTimeOut)), Times.Once);
+    }
+
+    [Fact]
     public void EndAfterThrowReturnsNullAndDismissesWhenOwnerScopeWasOpened()
     {
         var owner = new Mock<IDisposable>();

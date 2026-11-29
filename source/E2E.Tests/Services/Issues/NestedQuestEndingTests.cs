@@ -188,7 +188,7 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
-    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_DoesNotAnnounceWhileIssueStaysInManager()
+    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_RemovesIssueOnDailyRetryAndAnnouncesOnce()
     {
         serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
         var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
@@ -196,11 +196,26 @@ public class NestedQuestEndingTests : IDisposable
         {
             if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
                 throw outerDispatchFailure;
-        }, outerDispatchFailure, () => Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest)));
+        }, outerDispatchFailure, () =>
+        {
+            Assert.True(serverQuest.IsFinalized);
+            Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
+        });
 
         Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        scenario.Server.Call(() => Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest)));
+
+        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
+        Pump();
+        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
+        Pump();
+
+        scenario.Server.Call(() => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
+        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, observed.Outcome);
+        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
+        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Timeout, TimeoutText().ToString());
     }
 
     private void CompleteTimeoutWithThrowingCompletionListener(

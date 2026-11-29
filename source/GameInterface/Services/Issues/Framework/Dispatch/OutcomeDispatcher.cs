@@ -214,7 +214,13 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         questOutcomes.Remove(quest);
 
         // A completed inner ending still applies if an outer callback later throws.
-        if (observation.Outcome.HasValue)
+        if (!observation.Outcome.HasValue) return;
+
+        // Vanilla already finalized the quest and removed it from QuestManager before OnQuestCompleted ran,
+        // so if a throwing listener kept IssueManager from detaching the issue, queue issue-only removal.
+        if (exception != null && quest.IsFinalized)
+            endings.AnnounceOrQueueIssueRemoval(observed, observation.Outcome.Value);
+        else
             After(observed, observation.Outcome.Value);
     }
 

@@ -245,6 +245,36 @@ public class RemovedPlayerIssueTests : IDisposable
     }
 
     [Fact]
+    public void LateAnnouncementOfOldIssueKeepsReplacementIssuesOwner()
+    {
+        TakeQuestAsPlayerA();
+        var oldIssue = issues[scenario.Server];
+
+        // The old issue leaves the manager and a replacement is accepted before the old outcome is announced.
+        scenario.Server.Call(() =>
+        {
+            using (new AllowedThread()) oldIssue.IssueFinalized();
+        });
+        var nextId = CreateNextIssueEverywhere();
+        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>()
+            .TrySetOwner(scenario.NotableId, nextId, QuestScenario.ControllerB)));
+
+        scenario.Server.Call(() => scenario.Server.Resolve<IIssueEndingCoordinator>()
+            .AnnounceIfEnded(oldIssue, IssueOutcome.QuestCancel, scenario.NotableId));
+        environment.FlushCoalescer();
+
+        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(QuestScenario.IssueId, finalized.IssueId);
+        scenario.Server.Call(() =>
+        {
+            Assert.Equal(nextId, scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue?.StringId);
+            Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>()
+                .TryGetOwner(scenario.NotableId, nextId, out var owner));
+            Assert.Equal(QuestScenario.ControllerB, owner);
+        });
+    }
+
+    [Fact]
     public void EndingThatThrowsInTheManagerIsAnnouncedByTheDailyRetryWithoutPaying()
     {
         var archive = SendTroopsDueBackWithAnOpenRow();

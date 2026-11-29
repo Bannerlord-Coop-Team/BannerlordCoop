@@ -351,7 +351,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         }
 
         commitments.ReturnForIssue(issueOwnerId, issue.StringId);
-        ownership.Remove(issueOwnerId);
+        ownership.Remove(issueOwnerId, issue.StringId);
 
         network.SendAll(new NetworkIssueFinalized(issueOwnerId, issue.StringId, payload.What.Outcome));
     }
