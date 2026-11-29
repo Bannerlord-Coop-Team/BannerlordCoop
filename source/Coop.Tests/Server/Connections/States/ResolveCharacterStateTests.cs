@@ -660,21 +660,16 @@ namespace Coop.Tests.Server.Connections.States
                 .Returns(true);
 
             var queue = new GameThread.QueueContext();
-            using var session = new CancellationTokenSource();
+            IDisposable? shortWait = null;
 
             try
             {
                 Task validateTask;
                 using (GameThread.ActivateQueue(queue))
                 {
-                    validateTask = Task.Run(() =>
-                    {
-                        using (GameThread.ActivateCancellation(session.Token))
-                        {
-                            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                                playerPeer, new NetworkClientValidate(player.ControllerId)));
-                        }
-                    });
+                    shortWait = GameThread.Instance.LimitFrameDrain(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+                    validateTask = Task.Run(() => currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                        playerPeer, new NetworkClientValidate(player.ControllerId))));
                     Assert.True(SpinWait.SpinUntil(() => queue.Count == 1, TimeSpan.FromSeconds(5)),
                         "repair action did not queue onto the isolated game-thread queue");
                 }
@@ -688,7 +683,6 @@ namespace Coop.Tests.Server.Connections.States
                 try
                 {
                     Assert.True(repairStarted.Wait(TimeSpan.FromSeconds(5)), "repair did not start on game thread");
-                    session.Cancel();
                     await validateTask.WaitAsync(TimeSpan.FromSeconds(5));
                     Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
                 }
@@ -698,6 +692,16 @@ namespace Coop.Tests.Server.Connections.States
                 }
 
                 Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late repair did not finish on game thread");
+
+                // Drain the follow-up parking action scheduled after the timed-out wait in FIFO order on the same queue.
+                using var followUpDrained = new ManualResetEventSlim(false);
+                GameThread.EnqueueSafe(() =>
+                {
+                    using (GameThread.ActivateQueue(queue))
+                        GameThread.Instance.Update(TimeSpan.Zero);
+                    followUpDrained.Set();
+                });
+                Assert.True(followUpDrained.Wait(TimeSpan.FromSeconds(5)), "follow-up offline parking did not drain on game thread");
 
                 playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
                 playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
@@ -711,6 +715,7 @@ namespace Coop.Tests.Server.Connections.States
             }
             finally
             {
+                shortWait?.Dispose();
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
         }
@@ -738,7 +743,7 @@ namespace Coop.Tests.Server.Connections.States
             var lateLogs = new List<string>();
             void OnLog(string entry)
             {
-                if (entry.Contains("Late rejoin repair for hero", StringComparison.Ordinal) &&
+                if (entry.Contains("Rejoin repair for hero", StringComparison.Ordinal) &&
                     entry.Contains(failureMarker, StringComparison.Ordinal))
                 {
                     lock (lateLogs) lateLogs.Add(entry);

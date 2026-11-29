@@ -41,10 +41,28 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     public IReadOnlyList<Player> SelectAndRestore(IEnumerable<Player> savedPlayers)
     {
         // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var (claims, savedHeroes) = ResolveClaims(savedPlayers.Where(player => player != null));
+        var (claims, savedHeroes) = ResolveClaims(FilterValidControllerIds(savedPlayers));
         var selected = SelectValidRows(claims);
         var restored = RestoreSelected(selected);
         return KeepOwnedParties(restored, savedHeroes);
+    }
+
+    private static IEnumerable<Player> FilterValidControllerIds(IEnumerable<Player> savedPlayers)
+    {
+        foreach (var player in savedPlayers)
+        {
+            if (player == null) continue;
+            if (string.IsNullOrWhiteSpace(player.ControllerId))
+            {
+                Logger.Error(
+                    "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
+                    CopySessionFileHint,
+                    player.HeroId);
+                continue;
+            }
+
+            yield return player;
+        }
     }
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
@@ -134,9 +152,9 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         var resolved = new List<(Player Player, Hero Hero, MobileParty Party)>();
         foreach (var player in rows)
         {
-            var heroExists = objectManager.TryGetObject(player.HeroId, out Hero hero);
-            var partyExists = objectManager.TryGetObject(player.MobilePartyId, out MobileParty party);
-            resolved.Add((player, heroExists ? hero : null, partyExists ? party : null));
+            objectManager.TryGetObject(player.HeroId, out Hero hero);
+            objectManager.TryGetObject(player.MobilePartyId, out MobileParty party);
+            resolved.Add((player, hero, party));
         }
 
         var savedHeroes = resolved.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();

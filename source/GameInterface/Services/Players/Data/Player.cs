@@ -50,4 +50,12 @@ public class Player
         CharacterObjectId = characterObjectId;
         OriginalClanId = originalClanId ?? clanId;
     }
+
+    public void CopyMetadataFrom(Player source, bool includeCrimeRatings = true)
+    {
+        PlatformName = source.PlatformName;
+        MapTrackedControllerIds = source.MapTrackedControllerIds;
+        if (includeCrimeRatings)
+            CrimeRatings = source.CrimeRatings;
+    }
 }

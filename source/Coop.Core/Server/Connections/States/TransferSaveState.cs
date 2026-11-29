@@ -130,12 +130,6 @@ public class TransferSaveState : ConnectionStateBase
         var peer = ConnectionLogic.Peer;
         string[] heldLootShipIds = Array.Empty<string>();
 
-        if (peer.ConnectionState != ConnectionState.Connected)
-        {
-            Logger.Warning("Join save transfer to peer {PeerId} stopped before snapshot because the peer is no longer connected", peer.Id);
-            return null;
-        }
-
         // A game over, deletion or heir swap can remove or replace the registration this peer was told it plays,
         // and a replacement keeps the peer bound, so check the exact registration here on the game thread
         var stillPlaysIt = playerManager.TryGetCurrentPlayer(peer, out var current) &&

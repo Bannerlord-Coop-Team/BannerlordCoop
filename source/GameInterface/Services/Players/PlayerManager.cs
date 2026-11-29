@@ -72,8 +72,7 @@ public interface IPlayerManager
     bool RemovePlayer(Player player);
 
     /// <summary>
-    /// Resolves the Player currently bound to a peer. Rebinding a controller to a new peer drops the superseded peer
-    /// immediately so stale connections cannot authorize requests.
+    /// Resolves any peer bound to a player, superseded ones too; use <see cref="TryGetCurrentPlayer(NetPeer, out Player)"/> to authorize requests.
     /// </summary>
     bool TryGetPlayer(NetPeer peer, out Player player);
 
@@ -228,10 +227,9 @@ public class PlayerManager : IPlayerManager
 
             if (IsHeroOrPartyHeldByAnotherPlayer(replacementPlayer)) return false;
 
-            replacementPlayer.PlatformName = registeredPlayer.PlatformName;
-            replacementPlayer.MapTrackedControllerIds = registeredPlayer.MapTrackedControllerIds;
-            if (ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId)
-                replacementPlayer.CrimeRatings = registeredPlayer.CrimeRatings;
+            replacementPlayer.CopyMetadataFrom(
+                registeredPlayer,
+                includeCrimeRatings: ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId);
             _players[registeredPlayer.ControllerId] = replacementPlayer;
 
             foreach (var peer in peerToPlayer
@@ -460,17 +458,14 @@ public class PlayerManager : IPlayerManager
 
     public bool TryGetCurrentController(NetPeer peer, out string controllerId)
     {
-        controllerId = null;
-        lock (registrySync)
+        if (TryGetCurrentPlayer(peer, out var player))
         {
-            if (!peerToPlayer.TryGetValue(peer, out var player) ||
-                !controllerToPeer.TryGetValue(player.ControllerId, out var currentPeer) ||
-                !ReferenceEquals(currentPeer, peer))
-                return false;
-
             controllerId = player.ControllerId;
             return true;
         }
+
+        controllerId = null;
+        return false;
     }
 
     public bool TryGetCurrentPlayer(NetPeer peer, out Player player)

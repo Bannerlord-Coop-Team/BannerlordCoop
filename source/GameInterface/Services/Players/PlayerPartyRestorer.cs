@@ -174,12 +174,9 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
             characterObjectId == player.CharacterObjectId)
             return player;
 
-        return new Player(player.ControllerId, heroId, partyId, clanId, characterObjectId, player.OriginalClanId ?? player.ClanId)
-        {
-            PlatformName = player.PlatformName,
-            CrimeRatings = player.CrimeRatings,
-            MapTrackedControllerIds = player.MapTrackedControllerIds
-        };
+        var copy = new Player(player.ControllerId, heroId, partyId, clanId, characterObjectId, player.OriginalClanId ?? player.ClanId);
+        copy.CopyMetadataFrom(player);
+        return copy;
     }
 
     private bool TryRegisterRecoveryParty(Player player, MobileParty party, out string partyId)

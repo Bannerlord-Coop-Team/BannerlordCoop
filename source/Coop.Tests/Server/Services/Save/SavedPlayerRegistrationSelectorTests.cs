@@ -193,6 +193,21 @@ public class SavedPlayerRegistrationSelectorTests
         Assert.Equal(new[] { first, third }, kept);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SelectAndRestore_BlankControllerIdSharingHero_DoesNotSuppressValidRow(string? blankControllerId)
+    {
+        var invalidRow = new Player(blankControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
+        var validRow = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
+        Keeps(liveHero, liveParty);
+
+        var kept = SelectAndRestore(invalidRow, validRow);
+
+        Assert.Equal(new[] { validRow }, kept);
+    }
+
     // The restorer says the campaign still gives the hero this party
     private void Keeps(Hero hero, MobileParty party) =>
         playerPartyRestorer

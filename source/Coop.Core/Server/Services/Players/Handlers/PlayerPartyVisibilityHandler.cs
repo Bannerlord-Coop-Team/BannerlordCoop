@@ -100,7 +100,9 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var player = payload.What.Player;
-        if (player == null || !playerManager.IsCurrentRegistration(player) || playerManager.IsConnected(player))
+        if (!playerManager.IsCurrentRegistration(player)) return;
+        if (playerManager.TryGetPeer(player.ControllerId, out var currentPeer) &&
+            currentPeer.ConnectionState == ConnectionState.Connected)
             return;
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return;

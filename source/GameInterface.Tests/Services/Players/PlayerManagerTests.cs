@@ -463,7 +463,7 @@ public class PlayerManagerTests
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void AddPlayer_SecondControllerForRegisteredHero_IsRefusedOnServer(bool isServer, bool expectedAdded)
+    public void AddPlayer_SecondControllerForRegisteredHero_IsRefusedOnlyOnServer(bool isServer, bool expectedAdded)
     {
         var wasServer = ModInformation.IsServer;
         var hero = ObjectHelper.SkipConstructor<Hero>();

@@ -77,31 +77,4 @@ public class TransferSaveSnapshotTests
         Assert.False(queue.TryGetCatchUpPendingBytes(playerPeer, out _));
         logic.Verify(value => value.SetState<LoadingState>(), Times.Never);
     }
-
-    [Fact]
-    public void PeerDisconnectedBeforeSnapshotStarts_SkipsSaveAndDoesNotQueueCatchUp()
-    {
-        var serverComponent = new ServerTestComponent(output);
-        var container = serverComponent.Container;
-        var playerPeer = container.Resolve<TestNetwork>().CreatePeer();
-        var context = container.Resolve<ConnectionContext>();
-        var queue = context.ConnectionMessageQueue;
-        queue.RegisterPeer(playerPeer);
-        var saveMock = container.Resolve<Mock<ISaveInterface>>();
-        var logic = new Mock<IConnectionLogic>();
-        logic.SetupGet(value => value.Peer).Returns(playerPeer);
-        var acknowledgedPlayer = serverComponent.BindPeerToPlayer(playerPeer);
-
-        playerPeer.Disconnect();
-
-        var state = new TransferSaveState(
-            logic.Object, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-            queue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider, context.LootShipHold,
-            context.PlayerManager, acknowledgedPlayer);
-
-        state.Load();
-        saveMock.Verify(save => save.SaveCurrentGame(), Times.Never);
-        Assert.False(queue.TryGetCatchUpPendingBytes(playerPeer, out _));
-        logic.Verify(value => value.SetState<LoadingState>(), Times.Never);
-    }
 }
