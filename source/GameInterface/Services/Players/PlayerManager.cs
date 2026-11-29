@@ -23,8 +23,7 @@ public interface IPlayerManager
 
     /// <summary>Adds a new registration; use <see cref="ReplacePlayer"/> to swap the current one.
     /// The server also refuses to register a hero or party another player controls.</summary>
-    /// <param name="player">The player to be added to the registry</param>
-    /// <returns>if the player was added to the registry</returns>
+    /// <returns>True if the registry accepted the player.</returns>
     bool AddPlayer(Player player);
     /// <summary>Swaps a registration for its replacement.</summary>
     /// <returns>false if <paramref name="registeredPlayer"/> is no longer the current registration, or on the server if
@@ -296,7 +295,7 @@ public class PlayerManager : IPlayerManager
             return;
         }
 
-        // Replace a marker whose controller is gone.
+        // Clear any marker left by a removed controller before adding the new owner.
         PlayerObjects.Remove(obj);
         PlayerObjects.Add(obj, new ControlledObjectInfo(controllerId, controllerIdProvider));
 

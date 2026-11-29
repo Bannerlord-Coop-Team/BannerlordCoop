@@ -129,7 +129,7 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void AllGameObjectsRegistered_RestorerThrowsForOneRow_RegistersTheOthers()
+    public void AllGameObjectsRegistered_RestorerThrowsForOneRow_RegistersTheOtherRestoredInstances()
     {
         var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
         var broken = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");

@@ -127,8 +127,7 @@ public class CreateCharacterState : ConnectionStateBase
                 if (!playerManager.RemovePlayer(player))
                     Logger.Error("Failed to roll back player registration for {ControllerId}", controllerId);
 
-                registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-                playerCreationRollback.Rollback(player, registrationIds);
+                registrationIds = playerCreationRollback.RollbackAnnounced(player);
             }, then: () =>
             {
                 // Existing clients created this graph before setup ran. This final ordered message removes their

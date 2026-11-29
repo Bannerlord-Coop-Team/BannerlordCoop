@@ -159,7 +159,7 @@ namespace Coop.Tests.Server.Connections.States
             var rollbackMock = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
             var registrationIds = new[] { "Hero_test", "MobileParty_test", "TroopRoster_MemberRoster_test" };
             rollbackMock
-                .Setup(rollback => rollback.CaptureRegistrationIds(It.IsAny<Player>()))
+                .Setup(rollback => rollback.RollbackAnnounced(It.IsAny<Player>()))
                 .Returns(registrationIds);
             Player registeredPlayer = null;
             playerManagerMock
@@ -185,8 +185,7 @@ namespace Coop.Tests.Server.Connections.States
                 serverComponent.TestNetwork.ImmediateSends,
                 send => send.Payload is NetworkHeroRecieved);
             playerManagerMock.Verify(p => p.RemovePlayer(registeredPlayer), Times.Once);
-            rollbackMock.Verify(rollback => rollback.CaptureRegistrationIds(registeredPlayer), Times.Once);
-            rollbackMock.Verify(rollback => rollback.Rollback(registeredPlayer, registrationIds), Times.Once);
+            rollbackMock.Verify(rollback => rollback.RollbackAnnounced(registeredPlayer), Times.Once);
 
             var remoteMessages = serverComponent.TestNetwork.GetPeerMessages(differentPeer).ToList();
             Assert.Collection(

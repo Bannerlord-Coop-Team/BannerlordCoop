@@ -17,7 +17,8 @@ public interface IPlayerCreationRollback
 {
     /// <summary>Removes a player graph locally before it was announced to clients.</summary>
     void RollbackUnannounced(Player player);
-    string[] CaptureRegistrationIds(Player player);
+    /// <summary>Rolls back an announced player graph and returns the IDs clients must remove.</summary>
+    string[] RollbackAnnounced(Player player);
     void Rollback(Player player, string[] registrationIds);
 }
 
@@ -38,12 +39,19 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
     {
         using (new AllowedThread())
         {
-            var registrationIds = CaptureRegistrationIds(player);
-            Rollback(player, registrationIds);
+            RollbackAnnounced(player);
         }
     }
 
-    public string[] CaptureRegistrationIds(Player player)
+    public string[] RollbackAnnounced(Player player)
+    {
+        var registrationIds = CaptureRegistrationIds(player);
+        // The clients still need the captured IDs if local removal fails.
+        TryStep("graph removal", () => Rollback(player, registrationIds));
+        return registrationIds;
+    }
+
+    internal string[] CaptureRegistrationIds(Player player)
     {
         if (player == null) return Array.Empty<string>();
 

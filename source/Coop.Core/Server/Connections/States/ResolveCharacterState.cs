@@ -257,7 +257,9 @@ public class ResolveCharacterState : ConnectionStateBase
                     return;
 
                 case RejoinRepair.RepairFailed:
-                    // The exception was already logged where the game thread caught it.
+                    Logger.Warning(
+                        "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner",
+                        player.HeroId, peer.Id);
                     peer.Disconnect();
                     return;
 
@@ -288,7 +290,7 @@ public class ResolveCharacterState : ConnectionStateBase
     // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
     private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
     {
-        var outcome = (RejoinRepair.RepairFailed, player);
+        (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RepairFailed, player);
         GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
             blocking: true, context: "ResolveCharacterState.RejoinRepair");
         return outcome;

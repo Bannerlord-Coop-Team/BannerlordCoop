@@ -170,7 +170,7 @@ public class CreateCharacterStateRollbackTests
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
 
         Assert.Null(fixture.TransferHeroOnWorker().Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
+        fixture.Rollback.Verify(value => value.RollbackAnnounced(It.IsAny<Player>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
         fixture.Pump();
@@ -253,9 +253,9 @@ public class CreateCharacterStateRollbackTests
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);
             Rollback.Setup(value => value.RollbackUnannounced(It.IsAny<Player>()))
                 .Callback(() => DuringRollback?.Invoke());
-            Rollback.Setup(value => value.CaptureRegistrationIds(It.IsAny<Player>())).Returns(RegistrationIds);
-            Rollback.Setup(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()))
-                .Callback(() => DuringRollback?.Invoke());
+            Rollback.Setup(value => value.RollbackAnnounced(It.IsAny<Player>()))
+                .Callback(() => DuringRollback?.Invoke())
+                .Returns(RegistrationIds);
 
             var network = new Mock<INetwork>();
             network.Setup(value => value.SendAllBut(It.IsAny<NetPeer>(), It.IsAny<IMessage>()))
@@ -296,7 +296,7 @@ public class CreateCharacterStateRollbackTests
         {
             Assert.NotNull(createdPlayer);
             playerManager.Verify(value => value.RemovePlayer(createdPlayer!), Times.Once);
-            Rollback.Verify(value => value.Rollback(createdPlayer!, RegistrationIds), Times.Once);
+            Rollback.Verify(value => value.RollbackAnnounced(createdPlayer!), Times.Once);
             Assert.Equal(ConnectionState.ShutdownRequested, Peer.ConnectionState);
             Assert.Collection(
                 SentToOthers,
