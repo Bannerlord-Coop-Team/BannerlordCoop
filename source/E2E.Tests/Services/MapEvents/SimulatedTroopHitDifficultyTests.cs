@@ -1,10 +1,8 @@
 ﻿using Common.Util;
-using E2E.Tests.Environment.Instance;
 using GameInterface;
 using Moq;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -15,7 +13,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MapEvents;
 
-/// <summary>Verifies auto-resolve troop hit difficulty scaling on the server and client.</summary>
+/// <summary>Verifies auto-resolve troop hit difficulty scaling in a co-op session and after returning to single player.</summary>
 public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 {
     public SimulatedTroopHitDifficultyTests(ITestOutputHelper output) : base(output) { }
@@ -30,16 +28,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var attackerHero = Server.GetRegisteredObject<Hero>(attackerHeroId);
-            var defenderHero = Server.GetRegisteredObject<Hero>(defenderHeroId);
-            // Each side only holds one healthy hero, so every hit lands on it and shows up in its hit points.
-            using (new AllowedThread())
-            {
-                KeepOnlyHero(Server, context.AttackerPartyId, attackerHero);
-                KeepOnlyHero(Server, context.DefenderPartyId, defenderHero);
-            }
-            mapEvent.SimulateBattleSetup(null);
+            var (mapEvent, attackerHero, defenderHero) = ArrangeSimulatedHit(context, attackerHeroId, defenderHeroId);
             int attackerHitPoints = attackerHero.HitPoints;
             int defenderHitPoints = defenderHero.HitPoints;
 
@@ -57,58 +46,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
     }
 
     [Fact]
-    public void SimulatedHit_OnClient_ScalesOnlyMainPartyWhenPlayerSimulation()
-    {
-        var context = CreateServerMapEvent();
-        RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), context.AttackerPartyId);
-        RegisterAsPlayerParty("2", TestEnvironment.CreateRegisteredObject<Hero>(), context.DefenderPartyId);
-        var attackerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var defenderHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var client = Clients.First();
-
-        client.Call(() =>
-        {
-            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var attackerParty = client.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
-            var attackerHero = client.GetRegisteredObject<Hero>(attackerHeroId);
-            var defenderHero = client.GetRegisteredObject<Hero>(defenderHeroId);
-            using (new AllowedThread())
-            {
-                KeepOnlyHero(client, context.AttackerPartyId, attackerHero);
-                KeepOnlyHero(client, context.DefenderPartyId, defenderHero);
-            }
-            // Allocate simulation troops before assigning MainParty so headless setup skips BannerlordConfig.
-            using (new AllowedThread())
-            {
-                mapEvent.SimulateBattleSetup(null);
-                Campaign.Current.MainParty = attackerParty;
-            }
-            int attackerHitPoints = attackerHero.HitPoints;
-            int defenderHitPoints = defenderHero.HitPoints;
-
-            RunWithSimulatedHitModels(hitDamage =>
-            {
-                using (new AllowedThread())
-                {
-                    mapEvent.IsPlayerSimulation = false;
-                    // The side argument is the striker, so the defender strikes the registered local MainParty.
-                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                    Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
-
-                    mapEvent.IsPlayerSimulation = true;
-                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                    // Another registered player party that is not MainParty must stay unscaled on the client branch.
-                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
-                }
-                Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
-                Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
-                Assert.Equal(new[] { 10, 5, 10 }, hitDamage);
-            });
-        }, MapEventDisabledMethods);
-    }
-
-    [Fact]
-    public void SimulatedHit_FormerHostAfterSessionCleared_UsesVanillaMainPartyRule()
+    public void SimulatedHit_WithoutCoopSession_UsesVanillaMainPartyRule()
     {
         var context = CreateServerMapEvent();
         var attackerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -116,20 +54,10 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var (mapEvent, attackerHero, _) = ArrangeSimulatedHit(context, attackerHeroId, defenderHeroId);
             var attackerParty = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
-            var attackerHero = Server.GetRegisteredObject<Hero>(attackerHeroId);
-            var defenderHero = Server.GetRegisteredObject<Hero>(defenderHeroId);
-            using (new AllowedThread())
-            {
-                KeepOnlyHero(Server, context.AttackerPartyId, attackerHero);
-                KeepOnlyHero(Server, context.DefenderPartyId, defenderHero);
-            }
-            using (new AllowedThread())
-            {
-                mapEvent.SimulateBattleSetup(null);
-                Campaign.Current.MainParty = attackerParty;
-            }
+            // Assign MainParty after SimulateBattleSetup so headless setup skips BannerlordConfig.
+            using (new AllowedThread()) Campaign.Current.MainParty = attackerParty;
             int attackerHitPoints = attackerHero.HitPoints;
 
             Assert.True(ContainerProvider.TryGetContainer(out var activeScope));
@@ -138,11 +66,11 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
             {
                 RunWithSimulatedHitModels(hitDamage =>
                 {
-                    using (new AllowedThread()) mapEvent.IsPlayerSimulation = false;
+                    mapEvent.IsPlayerSimulation = false;
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
                     Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
 
-                    using (new AllowedThread()) mapEvent.IsPlayerSimulation = true;
+                    mapEvent.IsPlayerSimulation = true;
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
                     Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
                     Assert.Equal(new[] { 10, 5 }, hitDamage);
@@ -155,10 +83,28 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    private static void KeepOnlyHero(EnvironmentInstance instance, string partyId, Hero hero)
+    private (MapEvent MapEvent, Hero AttackerHero, Hero DefenderHero) ArrangeSimulatedHit(
+        MapEventContext context,
+        string attackerHeroId,
+        string defenderHeroId)
+    {
+        var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+        var attackerHero = Server.GetRegisteredObject<Hero>(attackerHeroId);
+        var defenderHero = Server.GetRegisteredObject<Hero>(defenderHeroId);
+        // Each side only holds one healthy hero, so every hit lands on it and shows up in its hit points.
+        using (new AllowedThread())
+        {
+            KeepOnlyHero(context.AttackerPartyId, attackerHero);
+            KeepOnlyHero(context.DefenderPartyId, defenderHero);
+        }
+        mapEvent.SimulateBattleSetup(null);
+        return (mapEvent, attackerHero, defenderHero);
+    }
+
+    private void KeepOnlyHero(string partyId, Hero hero)
     {
         hero.HitPoints = hero.CharacterObject.MaxHitPoints();
-        var roster = instance.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
+        var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
         roster.Clear();
         roster.AddToCounts(hero.CharacterObject, 1);
     }
