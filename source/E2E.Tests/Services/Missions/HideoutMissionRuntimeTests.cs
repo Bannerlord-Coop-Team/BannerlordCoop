@@ -545,7 +545,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             RunWithSceneShims(() => Clients.First().Call(() =>
             {
                 var mission = fixture.CreateMission(Clients.First());
-                var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateCampHideout(mission, Mock.Of<IMessageBroker>(), direct: false);
+                var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateHideout(mission, Mock.Of<IMessageBroker>(), direct: false, HideoutPhase.Camp);
                 var native = (CoopHideoutAmbushController)nativeLogic;
                 var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
                 var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI)
