@@ -19,7 +19,6 @@ using GameInterface.Services.SiegeEvents.Interfaces;
 using LiteNetLib;
 using Serilog;
 using System;
-using System.Collections.Concurrent;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -54,15 +53,6 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
-    private readonly ConcurrentDictionary<string, System.Threading.Timer> pendingReplyTimers = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> expiredJoinRequestIds = new(StringComparer.Ordinal);
-    private int disposed;
-
-    // Strictly longer than the server's two blocking game-thread waits (start + running limit) plus reply margin.
-    internal static readonly TimeSpan DefaultClientJoinReplyTimeout =
-        TimeSpan.FromTicks(GameThread.BlockingTimeout.Ticks * 2) + TimeSpan.FromSeconds(15);
-
-    internal TimeSpan ClientJoinReplyTimeout { get; set; } = DefaultClientJoinReplyTimeout;
 
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
@@ -107,9 +97,6 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
-        Interlocked.Exchange(ref disposed, 1);
-        CancelAllJoinReplyDeadlines();
-        expiredJoinRequestIds.Clear();
         joinRequests.Clear();
         siegeJoinMenuDeferralTracker.Clear();
     }
@@ -267,9 +254,6 @@ internal class BattleJoinLeaveHandler : IHandler
         if (joinRequests.TryGetWaiting(data.JoiningParty, out _, out var activeRequestId) &&
             string.Equals(activeRequestId, requestId, StringComparison.Ordinal))
         {
-            // Only village joins use the client-side deadline; siege joins rely on their own snapshot deferral.
-            if (data.MapEvent.IsVillageHostileAction())
-                ScheduleJoinReplyDeadline(requestId);
             GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
         }
     }
@@ -281,26 +265,22 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            CancelJoinReplyDeadline(reply.RequestId);
-            if (!joinRequests.TryComplete(reply.RequestId, out var party, out var mapEvent))
-            {
-                // If an expired village join already let the player leave before a late accepted join arrived,
-                // request an authoritative leave so the party does not stay attached with no encounter.
-                if (!string.IsNullOrEmpty(reply.RequestId) &&
-                    expiredJoinRequestIds.TryRemove(reply.RequestId, out _) &&
-                    reply.Accepted &&
-                    PlayerEncounter.Current == null &&
-                    objectManager.TryGetObject<MapEvent>(reply.MapEventId, out var lateMapEvent) &&
-                    ReferenceEquals(MobileParty.MainParty?.MapEvent, lateMapEvent))
-                {
-                    network.SendAll(new NetworkRequestLeaveBattle(reply.PartyId, finishLocalMenus: false, breakSiege: false));
-                }
-                return;
-            }
+            if (!joinRequests.TryComplete(reply.RequestId, out var party, out var mapEvent)) return;
 
             try
             {
-                if (reply.Accepted) return;
+                if (reply.Accepted)
+                {
+                    // If the player left the encounter before the accepted reply landed, request an
+                    // authoritative leave so the party does not stay attached with no open encounter.
+                    if (PlayerEncounter.Current == null &&
+                        ReferenceEquals(party, PartyBase.MainParty) &&
+                        ReferenceEquals(MobileParty.MainParty?.MapEvent, mapEvent))
+                    {
+                        network.SendAll(new NetworkRequestLeaveBattle(reply.PartyId, finishLocalMenus: false, breakSiege: false));
+                    }
+                    return;
+                }
 
                 siegeJoinMenuDeferralTracker.Clear(reply.RequestId);
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
@@ -313,69 +293,6 @@ internal class BattleJoinLeaveHandler : IHandler
                 RefreshOpenJoinMenu();
             }
         }, context: nameof(Handle_NetworkJoinBattleReply));
-    }
-
-    private void ExpirePendingJoinRequest(string requestId)
-    {
-        if (Volatile.Read(ref disposed) != 0) return;
-
-        GameThread.RunSafe(() =>
-        {
-            CancelJoinReplyDeadline(requestId);
-            if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent)) return;
-
-            expiredJoinRequestIds.TryAdd(requestId, 0);
-            Logger.Warning("Timed out waiting for battle join reply for request {RequestId}; restoring join options", requestId);
-
-            // A late authoritative add after this deadline is handled by MapEventSideDataHandler.SwitchVillageMenuToEncounterIfNeeded.
-            try
-            {
-                RollbackUnattachedJoin(party, mapEvent);
-            }
-            finally
-            {
-                RefreshOpenJoinMenu();
-            }
-        }, context: nameof(ExpirePendingJoinRequest));
-    }
-
-    private void ScheduleJoinReplyDeadline(string requestId)
-    {
-        if (Volatile.Read(ref disposed) != 0) return;
-
-        var timer = new System.Threading.Timer(_ => ExpirePendingJoinRequest(requestId), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        if (!pendingReplyTimers.TryAdd(requestId, timer))
-        {
-            timer.Dispose();
-            return;
-        }
-
-        if (Volatile.Read(ref disposed) != 0)
-        {
-            CancelJoinReplyDeadline(requestId);
-            return;
-        }
-
-        try
-        {
-            timer.Change(ClientJoinReplyTimeout, Timeout.InfiniteTimeSpan);
-        }
-        catch (ObjectDisposedException)
-        {
-            // Completed and disposed before the initial arm ran.
-        }
-    }
-
-    private void CancelJoinReplyDeadline(string requestId)
-    {
-        if (!string.IsNullOrEmpty(requestId) && pendingReplyTimers.TryRemove(requestId, out var timer))
-            timer.Dispose();
-    }
-
-    private void CancelAllJoinReplyDeadlines()
-    {
-        foreach (var requestId in pendingReplyTimers.Keys)
-            CancelJoinReplyDeadline(requestId);
     }
 
     private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent)

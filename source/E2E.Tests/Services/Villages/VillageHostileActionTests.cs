@@ -3828,167 +3828,91 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void VillageJoinEncounter_ReplyDeadlineExpires_ReenablesMenuAndLateAddStillOpensEncounter()
+    public void VillageJoinEncounter_AddArrivesWithClearedEncounterBattle_RestoresBattleAndIsJoinedBattle()
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.Raid, defended: true);
         var client = join.Client;
-        var joinHandler = client.Resolve<BattleJoinLeaveHandler>();
-        var previousTimeout = joinHandler.ClientJoinReplyTimeout;
-        Assert.Equal(TimeSpan.FromTicks(GameThread.BlockingTimeout.Ticks * 2) + TimeSpan.FromSeconds(15), previousTimeout);
-        Assert.True(previousTimeout > TimeSpan.FromTicks(GameThread.BlockingTimeout.Ticks * 2));
-        joinHandler.ClientJoinReplyTimeout = TimeSpan.FromMilliseconds(50);
 
-        var refreshes = 0;
-        var handlerMock = new Mock<IMenuContextHandler>();
-        handlerMock.Setup(handler => handler.OnMenuRefresh()).Callback(() =>
+        client.Call(() =>
         {
-            refreshes++;
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext);
-        });
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+        }, WithoutNetworkDelivery());
 
-        try
+        var mapEventPartyId = TestEnvironment.CreateRegisteredObject<MapEventParty>();
+        string? defenderSideId = null;
+        string? partyBaseId = null;
+        client.Call(() =>
         {
-            client.NetworkSentMessages.Clear();
-            client.Call(() =>
-            {
-                var menuContext = Campaign.Current.CurrentMenuContext;
-                menuContext.Handler = handlerMock.Object;
-                Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-                var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-                join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
-                Assert.False(helpDefenders.IsEnabled);
-            }, WithoutNetworkDelivery());
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            Assert.True(client.ObjectManager.TryGetId(mapEvent.DefenderSide, out defenderSideId));
+            Assert.True(client.ObjectManager.TryGetId(MobileParty.MainParty.Party, out partyBaseId));
+        }, WithoutNetworkDelivery());
 
-            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        client.SimulateMessage(Server.NetPeer, new NetworkAddBattleParty(defenderSideId!, mapEventPartyId, partyBaseId!));
+        client.PumpGameThread();
 
-            // Wait for the client-side deadline to expire and drain the game thread without any server reply.
-            Assert.True(SpinWait.SpinUntil(() =>
-            {
-                client.PumpGameThread();
-                return refreshes >= 2;
-            }, TimeSpan.FromSeconds(5)), "join-reply deadline did not refresh the open menu");
-
-            client.Call(() =>
-            {
-                var menuContext = Campaign.Current.CurrentMenuContext;
-                var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-                var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
-                Assert.True(helpDefenders.IsEnabled);
-                Assert.True(leaveOption.IsEnabled);
-                Assert.Null(PlayerEncounter.Battle);
-            }, WithoutNetworkDelivery());
-
-            // A late authoritative add after the deadline still switches join_encounter to encounter.
-            var mapEventPartyId = TestEnvironment.CreateRegisteredObject<MapEventParty>();
-            string? defenderSideId = null;
-            client.Call(() =>
-            {
-                var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
-                Assert.True(client.ObjectManager.TryGetId(mapEvent.DefenderSide, out defenderSideId));
-            }, WithoutNetworkDelivery());
-
-            client.SimulateMessage(Server.NetPeer, new NetworkAddBattleParty(defenderSideId!, mapEventPartyId, request.PartyId));
-            client.PumpGameThread();
-
-            client.Call(() =>
-            {
-                Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
-                Assert.Equal(1, join.EncounterInits);
-                Assert.Same(client.GetRegisteredObject<MapEvent>(join.MapEventId), PlayerEncounter.Battle);
-                Assert.True(PlayerEncounter.Current.IsJoinedBattle);
-            }, WithoutNetworkDelivery());
-        }
-        finally
+        client.Call(() =>
         {
-            joinHandler.ClientJoinReplyTimeout = previousTimeout;
-        }
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+            Assert.Equal(1, join.EncounterInits);
+            Assert.Same(client.GetRegisteredObject<MapEvent>(join.MapEventId), PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+        }, WithoutNetworkDelivery());
     }
 
     [Fact]
-    public void VillageJoinEncounter_LeaveAfterDeadlineExpiryThenLateAddAndReply_DoesNotFinalizeAndLeavesCleanly()
+    public void VillageJoinEncounter_EncounterClosesWhileWaitingThenLateAddAndAcceptedReply_SendsLeaveAndDoesNotFinalize()
     {
         var join = OpenVillageJoinEncounter(VillageHostileAction.Raid, defended: true);
         var client = join.Client;
-        var joinHandler = client.Resolve<BattleJoinLeaveHandler>();
-        var previousTimeout = joinHandler.ClientJoinReplyTimeout;
-        joinHandler.ClientJoinReplyTimeout = TimeSpan.FromMilliseconds(50);
 
-        var refreshes = 0;
-        var handlerMock = new Mock<IMenuContextHandler>();
-        handlerMock.Setup(handler => handler.OnMenuRefresh()).Callback(() =>
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
         {
-            refreshes++;
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext);
-        });
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
+            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
+        }, WithoutNetworkDelivery());
 
-        try
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+
+        // Encounter closes before the server's add and accepted reply arrive.
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
         {
-            client.NetworkSentMessages.Clear();
-            client.Call(() =>
-            {
-                var menuContext = Campaign.Current.CurrentMenuContext;
-                menuContext.Handler = handlerMock.Object;
-                Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-                var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-                join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
-            }, WithoutNetworkDelivery());
+            Campaign.Current.PlayerEncounter = null;
+        }, WithoutNetworkDelivery());
 
-            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
-
-            Assert.True(SpinWait.SpinUntil(() =>
-            {
-                client.PumpGameThread();
-                return refreshes >= 2;
-            }, TimeSpan.FromSeconds(5)), "join-reply deadline did not refresh the open menu");
-
-            // Player leaves cleanly after expiry without finalizing the raid.
-            client.NetworkSentMessages.Clear();
-            client.Call(() =>
-            {
-                var menuContext = Campaign.Current.CurrentMenuContext;
-                var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
-                Assert.True(leaveOption.IsEnabled);
-                ClickDontGetInvolved();
-                Assert.Null(PlayerEncounter.Current);
-                Assert.Null(Campaign.Current.CurrentMenuContext);
-            }, WithoutNetworkDelivery());
-            Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
-
-            // A late server add and accepted reply arrive after Leave: client requests an authoritative leave instead
-            // of staying attached with no encounter, and the raid stays unfinalized.
-            var mapEventPartyId = TestEnvironment.CreateRegisteredObject<MapEventParty>();
-            string? defenderSideId = null;
-            client.Call(() =>
-            {
-                var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
-                Assert.True(client.ObjectManager.TryGetId(mapEvent.DefenderSide, out defenderSideId));
-            }, WithoutNetworkDelivery());
-
-            client.SimulateMessage(Server.NetPeer, new NetworkAddBattleParty(defenderSideId!, mapEventPartyId, request.PartyId));
-            client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true));
-            client.PumpGameThread();
-
-            var leaveRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
-            Assert.Equal(request.PartyId, leaveRequest.PartyId);
-            Assert.False(leaveRequest.FinishLocalMenus);
-            Assert.False(leaveRequest.BreakSiege);
-            Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
-
-            // Server applies the late leave and broadcasts NetworkPartyLeftBattle back to detach the party cleanly.
-            client.SimulateMessage(Server.NetPeer, new NetworkPartyLeftBattle(request.PartyId, leaveSiege: false, finishLocalMenus: false));
-            client.PumpGameThread();
-
-            client.Call(() =>
-            {
-                Assert.Null(MobileParty.MainParty.MapEvent);
-                Assert.Null(PlayerEncounter.Current);
-                Assert.False(client.GetRegisteredObject<MapEvent>(join.MapEventId).IsFinalized);
-            }, WithoutNetworkDelivery());
-        }
-        finally
+        var mapEventPartyId = TestEnvironment.CreateRegisteredObject<MapEventParty>();
+        string? defenderSideId = null;
+        client.Call(() =>
         {
-            joinHandler.ClientJoinReplyTimeout = previousTimeout;
-        }
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            Assert.True(client.ObjectManager.TryGetId(mapEvent.DefenderSide, out defenderSideId));
+        }, WithoutNetworkDelivery());
+
+        client.SimulateMessage(Server.NetPeer, new NetworkAddBattleParty(defenderSideId!, mapEventPartyId, request.PartyId));
+        client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true));
+        client.PumpGameThread();
+
+        // Client requests an authoritative leave instead of staying attached with no open encounter, and does not finalize the raid.
+        var leaveRequest = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+        Assert.Equal(request.PartyId, leaveRequest.PartyId);
+        Assert.False(leaveRequest.FinishLocalMenus);
+        Assert.False(leaveRequest.BreakSiege);
+        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
+
+        // Server broadcasts NetworkPartyLeftBattle back to detach the party cleanly.
+        client.SimulateMessage(Server.NetPeer, new NetworkPartyLeftBattle(request.PartyId, leaveSiege: false, finishLocalMenus: false));
+        client.PumpGameThread();
+
+        client.Call(() =>
+        {
+            Assert.Null(MobileParty.MainParty.MapEvent);
+            Assert.Null(PlayerEncounter.Current);
+            Assert.False(client.GetRegisteredObject<MapEvent>(join.MapEventId).IsFinalized);
+        }, WithoutNetworkDelivery());
     }
 
     [Fact]

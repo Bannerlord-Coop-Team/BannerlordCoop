@@ -215,7 +215,7 @@ internal class MapEventSideDataHandler : IHandler
         var joinerWaits = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
         if (raiderWaits || joinerWaits)
         {
-            // A late add after a client join-reply deadline rollback can find _mapEvent cleared; restore it before encounter init reads PlayerEncounter.Battle.
+            // Restore encounter battle attachment if _mapEvent was cleared before the authoritative add arrived.
             if (joinerWaits && encounter._mapEvent == null)
             {
                 encounter._mapEvent = mapEvent;

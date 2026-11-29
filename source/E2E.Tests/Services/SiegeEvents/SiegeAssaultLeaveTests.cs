@@ -708,43 +708,6 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     }
 
     [Fact]
-    public void JoinActiveSiege_PastVillageReplyDeadline_KeepsDeferredActivationAndOpensEncounter()
-    {
-        var client = Clients.First();
-        var joinHandler = client.Resolve<BattleJoinLeaveHandler>();
-        var previousTimeout = joinHandler.ClientJoinReplyTimeout;
-        joinHandler.ClientJoinReplyTimeout = TimeSpan.FromMilliseconds(50);
-
-        using var menuActivationRecorder = CreateMenuActivationRecorder();
-        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
-
-        try
-        {
-            var (_, involvedParties, joinReply) = StageDeferredSiegeJoin(client);
-            Assert.Empty(menuActivationRecorder.MenusFor(client));
-
-            // Wait well past the short village deadline; siege joins must not arm or expire that timer.
-            Thread.Sleep(150);
-            client.PumpGameThread();
-
-            client.Call(() =>
-            {
-                var tracker = client.Resolve<IBattleJoinRequestTracker>();
-                Assert.True(tracker.TryGetWaiting(MobileParty.MainParty.Party, out _, out _));
-            });
-
-            client.SimulateMessage(Server.NetPeer, involvedParties);
-            Assert.Equal(new[] { "join_siege_event" }, menuActivationRecorder.MenusFor(client));
-            Assert.Equal(new[] { "encounter" }, menuSwitchRecorder.MenusFor(client));
-            client.SimulateMessage(Server.NetPeer, joinReply);
-        }
-        finally
-        {
-            joinHandler.ClientJoinReplyTimeout = previousTimeout;
-        }
-    }
-
-    [Fact]
     public void DeferredJoinMenu_WhenEncounterChanges_SnapshotSkipsActivationAndEncounterSwitch()
     {
         var client = Clients.First();
