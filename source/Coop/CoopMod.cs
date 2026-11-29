@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using Autofac;
+using Common;
 using Common.Logging;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
@@ -23,6 +24,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
 using Serilog;
@@ -74,6 +76,8 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
+        private IContainer mainMenuNoticesContainer;
+        private IMainMenuNoticesPanel mainMenuNotices;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -631,6 +635,35 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
+            StartMainMenuNotices();
+        }
+
+        // Built into its own container, because the session container only exists once co-op starts.
+        private void StartMainMenuNotices()
+        {
+            if (isServer || mainMenuNotices != null) return;
+
+            var builder = new ContainerBuilder();
+            builder.RegisterModule(new MainMenuNoticesModule(GetMainMenuNoticesManifestUrl()));
+            mainMenuNoticesContainer = builder.Build();
+            mainMenuNotices = mainMenuNoticesContainer.Resolve<IMainMenuNoticesPanel>();
+        }
+
+        private static Uri GetMainMenuNoticesManifestUrl()
+        {
+#if DEBUG
+            // Lets a test point the notices at a preview deployment or a local copy of the website's files.
+            var args = Environment.GetCommandLineArgs();
+            var index = Array.FindIndex(args, arg => arg.Equals("/coopnoticesurl", StringComparison.OrdinalIgnoreCase));
+            if (index >= 0 && index + 1 < args.Length &&
+                Uri.TryCreate(args[index + 1], UriKind.Absolute, out var url) &&
+                (url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)))
+            {
+                Logger.Information("Main menu notices use the debug manifest {Url}", url);
+                return url;
+            }
+#endif
+            return MainMenuNoticeSource.DefaultManifestUrl;
         }
 
         public override void OnGameEnd(Game game)
@@ -648,6 +681,7 @@ namespace Coop
         {
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
+            mainMenuNoticesContainer?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
@@ -677,6 +711,7 @@ namespace Coop
             TryShowCrashReportingConsent(isAtMainMenu);
             TryShowBugReportConsent(isAtMainMenu);
             TryInitializeBugReportOverlay();
+            mainMenuNotices?.Tick(dt);
 
             // Boot Steam services once the main menu is up, so a +connect_lobby launch resolves while joining is possible.
             if (!steamBootAttempted && isAtMainMenu)

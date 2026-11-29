@@ -1,0 +1,98 @@
+<Prefab>
+  <Constants>
+    <Constant Name="Card.Width" Value="480"/>
+    <Constant Name="Card.Height" Value="270"/>
+  </Constants>
+  <Window>
+    <!-- Full screen root stays click-through so the main menu underneath keeps its input. -->
+    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true">
+      <Children>
+        <ListPanel WidthSizePolicy="Fixed" SuggestedWidth="!Card.Width" HeightSizePolicy="CoverChildren"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom" MarginRight="60" MarginBottom="80"
+                   StackLayout.LayoutMethod="VerticalTopToBottom" IsVisible="@IsVisible">
+          <Children>
+
+            <!-- Card: the selected notice's image, click opens its link. -->
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Card.Height">
+              <Children>
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                        MarginLeft="-10" MarginRight="-10" MarginTop="-6" MarginBottom="-14"
+                        Sprite="rounded_frame_shadow_9" Color="#000000FF" AlphaFactor="0.7" DoNotAcceptEvents="true"/>
+
+                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                              DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenLink">
+                  <Children>
+                    <Widget DataSource="{Notices}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
+                      <ItemTemplate>
+                        <CoopMainMenuNoticeImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                                       ImageFile="@ImageFile" IsVisible="@IsSelected"/>
+                      </ItemTemplate>
+                    </Widget>
+                  </Children>
+                </ButtonWidget>
+
+                <!-- Previous / next. Visuals are plain Widgets because a ButtonWidget ignores Color on its own sprite. -->
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="10"
+                              DoNotPassEventsToChildren="true" Command.Click="ExecutePrevious" IsVisible="@HasMultipleNotices">
+                  <Children>
+                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                            Sprite="BlankWhiteCircle" Color="#070806FF" AlphaFactor="0.75"/>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="12" SuggestedHeight="16"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" PositionXOffset="-1"
+                            Sprite="StdAssets\arrow_pointing_left" Color="#E8E4DAFF"/>
+                  </Children>
+                </ButtonWidget>
+
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
+                              HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="10"
+                              DoNotPassEventsToChildren="true" Command.Click="ExecuteNext" IsVisible="@HasMultipleNotices">
+                  <Children>
+                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                            Sprite="BlankWhiteCircle" Color="#070806FF" AlphaFactor="0.75"/>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="12" SuggestedHeight="16"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" PositionXOffset="1"
+                            Sprite="StdAssets\arrow_pointing_left" HorizontalFlip="true" Color="#E8E4DAFF"/>
+                  </Children>
+                </ButtonWidget>
+              </Children>
+            </Widget>
+
+            <!-- Caption on a dark plate so it reads over the menu's background video. -->
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginTop="10">
+              <Children>
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                        Sprite="rounded_canvas_9" Color="#070806FF" AlphaFactor="0.7"/>
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                            MarginLeft="12" MarginRight="12" MarginTop="6" MarginBottom="6"
+                            Brush="InitialMenuButtonBrush" Brush.FontSize="24"
+                            Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
+                            Text="@Caption"/>
+              </Children>
+            </Widget>
+
+            <!-- A dot per notice, the selected one drawn as a wider gold pill. -->
+            <ListPanel DataSource="{Notices}" WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren"
+                       HorizontalAlignment="Center" MarginTop="8"
+                       StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@HasMultipleNotices">
+              <ItemTemplate>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="28" SuggestedHeight="16"
+                              DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect">
+                  <Children>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="22" SuggestedHeight="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Sprite="rounded_canvas_9" Color="#AA9760FF" IsVisible="@IsSelected"/>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Sprite="BlankWhiteCircle" Color="#E8E4DAFF" AlphaFactor="0.6" IsHidden="@IsSelected"/>
+                  </Children>
+                </ButtonWidget>
+              </ItemTemplate>
+            </ListPanel>
+
+          </Children>
+        </ListPanel>
+      </Children>
+    </Widget>
+  </Window>
+</Prefab>
