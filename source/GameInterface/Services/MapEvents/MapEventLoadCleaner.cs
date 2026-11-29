@@ -99,8 +99,11 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 
         TryStage(mapEvent, "party release", () =>
         {
-            foreach (var party in parties)
-                ResetReleasedPartyNavigation(party);
+            foreach (var mobileParty in parties)
+            {
+                if (mobileParty.IsActive && !mobileParty.IsPlayerParty())
+                    mobileParty.ResetNavigationToHold();
+            }
         });
     }
 
@@ -141,23 +144,6 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .Where(party => party != null);
 
         return linkedParties.Concat(sideParties).Distinct().ToArray();
-    }
-
-    private static void ResetReleasedPartyNavigation(MobileParty party)
-    {
-        if (party == null || !party.IsActive || party.IsPlayerParty())
-            return;
-
-        // A player-led army is kept like a parked leader's army, so its attached and gathering members keep following the leader
-        var leader = party.Army?.LeaderParty;
-        if (leader != null && leader.IsPlayerParty() &&
-            (party.AttachedTo == leader ||
-             (party.DefaultBehavior == AiBehavior.EscortParty && party.TargetParty == leader)))
-        {
-            return;
-        }
-
-        party.ResetNavigationToHold();
     }
 
     // A save can hold parties still linked to a battle that already ended (finalized, or no longer
@@ -261,7 +247,11 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             string.Join(", ", released.Select(party => party.Id)));
 
         foreach (var party in released)
-            ResetReleasedPartyNavigation(party.MobileParty);
+        {
+            var mobileParty = party.MobileParty;
+            if (mobileParty != null && mobileParty.IsActive && !mobileParty.IsPlayerParty())
+                mobileParty.ResetNavigationToHold();
+        }
 
         return released;
     }

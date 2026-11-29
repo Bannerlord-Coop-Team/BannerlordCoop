@@ -381,13 +381,25 @@ public class MapEventLoadCleanerTests : MapEventTestBase
             if (halfFinalized)
                 mapEvent.State = MapEventState.WaitingRemoval;
 
+            // At boot every player is offline, so the leader is parked once its battle ends
+            Server.Resolve<IMessageBroker>().Publish(this, new SavedPlayerRegistrationsRestored());
             Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            TestEnvironment.FlushCoalescer();
 
             Assert.Equal(MapEventState.WaitingRemoval, mapEvent.State);
             Assert.Null(attacker.Party.MapEventSide);
             Assert.Null(defender.Party.MapEventSide);
             Assert.Null(follower.Party.MapEventSide);
+        }, MapEventDisabledMethods);
+
+        TestEnvironment.PumpAndFlush();
+
+        Server.Call(() =>
+        {
+            var attacker = Server.GetRegisteredObject<MobileParty>(mapEventContext.AttackerPartyId);
+            var follower = Server.GetRegisteredObject<MobileParty>(followerId);
+            var gatheringFollower = Server.GetRegisteredObject<MobileParty>(gatheringFollowerId);
+            var army = Server.GetRegisteredObject<Army>(armyId);
+            Assert.False(attacker.IsActive);
             Assert.Same(army, attacker.Army);
             Assert.Same(army, follower.Army);
             Assert.Same(attacker, follower.AttachedTo);
@@ -397,8 +409,6 @@ public class MapEventLoadCleanerTests : MapEventTestBase
             Assert.Equal(AiBehavior.EscortParty, gatheringFollower.DefaultBehavior);
             Assert.Equal(3, army.Parties.Count);
             Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out _));
-            Assert.True(Server.ObjectManager.TryGetObject<Army>(armyId, out var registeredArmy));
-            Assert.Same(army, registeredArmy);
         }, MapEventDisabledMethods);
 
         foreach (var client in Clients)
