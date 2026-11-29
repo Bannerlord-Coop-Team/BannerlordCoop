@@ -33,6 +33,14 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **The owner's dialog and quest listeners only run on the owner's client.** State a consequence or listener sets
+  (`_isPayingForGoods`) stays at vanilla's default on the server, so a server check on it always fails, and a payment
+  in it is never charged because `GiveGoldAction` is blocked on clients. Send the choice as a request the server
+  checks and applies as the owner, then reply to the owner, like `GangLeaderGoodsService`. Evidence the client sends
+  right before its own branch request can't tell a stale request from a fresh one. (#4025)
+- **`RunAsOwners` keeps the caller's `MainParty` for an owner without a party.** `MainHeroSubstitutionScope` only
+  swaps it when the owner has one, so a captured owner reads the party of whoever started the battle. Compare with
+  the owner's `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
 
 ### Server authority
 
@@ -89,3 +97,6 @@ it once the user agrees:
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
+- **Test a finalization proof with the real quest type.** `QuestScenario`'s `UnstartedQuest` fails the proof's quest
+  type check, so the checks after it never run. Attach an uninitialized real quest with the fields its constructor
+  sets, like `GangLeaderNeedsToOffloadStolenGoodsTests`. (#4025)
