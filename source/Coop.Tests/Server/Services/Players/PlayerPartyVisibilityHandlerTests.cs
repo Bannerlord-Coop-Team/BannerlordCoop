@@ -378,53 +378,23 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void OfflinePlayerPartyParkingRequested_SynchronizedPlayer_LeavesPartyActive()
+    public void OfflinePlayerPartyParkingRequested_ConnectedPlayer_LeavesPartyActive()
     {
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
         var party = CreateParty();
         var playerManager = new Mock<IPlayerManager>();
         playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
         playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out peer)).Returns(true);
-
-        var connections = new Mock<IConnectionCollection>();
-        connections.Setup(collection => collection.HasCompletedCampaignSynchronization(peer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
 
         var broker = new TestMessageBroker();
-        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object, connections: connections.Object);
+        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
 
         broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "late rejoin repair"));
 
         Assert.True(party.IsActive);
-    }
-
-    [Fact]
-    public void OfflinePlayerPartyParkingRequested_ConnectedButStillSynchronizing_ParksParty()
-    {
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        var player = CreatePlayer();
-        var party = CreateParty();
-        var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out peer)).Returns(true);
-
-        var connections = new Mock<IConnectionCollection>();
-        connections.Setup(collection => collection.HasCompletedCampaignSynchronization(peer)).Returns(false);
-
-        var objectManager = new Mock<IObjectManager>();
-        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-
-        var broker = new TestMessageBroker();
-        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object, connections: connections.Object);
-
-        broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "replaced on rejoin"));
-
-        Assert.False(party.IsActive);
     }
 
     private static PlayerPartyVisibilityHandler CreateHandler(

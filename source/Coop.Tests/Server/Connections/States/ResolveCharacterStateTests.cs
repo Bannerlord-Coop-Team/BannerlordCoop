@@ -490,79 +490,6 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkClientValidate_PreviousConnectionWentSilent_DropsItAndValidates()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManager = SetupRegisteredPlayer(player);
-            var previousPeer = differentPeer;
-            playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out previousPeer)).Returns(true);
-
-            // The old connection of a crashed client lingers until its timeout and answers nothing.
-            differentPeer.SetTimeSinceLastPacket(RejoinSilenceMs() * 2);
-
-            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                playerPeer,
-                new NetworkClientValidate(player.ControllerId)));
-
-            Assert.Equal(ConnectionState.ShutdownRequested, differentPeer.ConnectionState);
-            Assert.Equal(ConnectionState.Connected, playerPeer.ConnectionState);
-            playerManager.Verify(manager => manager.ClearPeer(previousPeer), Times.Once);
-            playerManager.Verify(manager => manager.TrySetPeer(player, IsPeer(playerPeer)), Times.Once);
-            var validation = Assert.Single(
-                serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
-            Assert.True(validation.HeroExists);
-        }
-
-        [Fact]
-        public void NetworkClientValidate_PreviousConnectionStillActive_RefusesTheNewConnection()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManager = SetupRegisteredPlayer(player);
-            var previousPeer = differentPeer;
-            playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out previousPeer)).Returns(true);
-            differentPeer.SetTimeSinceLastPacket(RejoinSilenceMs() / 10);
-
-            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                playerPeer,
-                new NetworkClientValidate(player.ControllerId)));
-
-            Assert.Equal(ConnectionState.Connected, differentPeer.ConnectionState);
-            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-            playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
-            serverComponent.Container.Resolve<Mock<IPlayerPartyRestorer>>().Verify(
-                restorer => restorer.TryRestore(It.IsAny<Player>(), out It.Ref<Player>.IsAny), Times.Never);
-            var messages = serverComponent.TestNetwork.SentNetworkMessages
-                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-            Assert.Empty(messages.OfType<NetworkClientValidated>());
-        }
-
-        [Fact]
-        public void NetworkClientValidate_PreviousConnectionAlreadyClosing_Validates()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManager = SetupRegisteredPlayer(player);
-            var previousPeer = differentPeer;
-            playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out previousPeer)).Returns(true);
-
-            // A player who just left the normal way and rejoins before its disconnect cleanup ran.
-            differentPeer.SetTimeSinceLastPacket(RejoinSilenceMs() / 10);
-            differentPeer.Disconnect();
-
-            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                playerPeer,
-                new NetworkClientValidate(player.ControllerId)));
-
-            Assert.Equal(ConnectionState.Connected, playerPeer.ConnectionState);
-            playerManager.Verify(manager => manager.TrySetPeer(player, IsPeer(playerPeer)), Times.Once);
-            var validation = Assert.Single(
-                serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
-            Assert.True(validation.HeroExists);
-        }
-
-        [Fact]
         public void NetworkClientValidate_RetiredWithAnHeirBeforeTheRepair_DisconnectsWithoutRestoringOrValidating()
         {
             // The retirement lands on the game thread right after the poll thread read the registration. The retired
@@ -1191,8 +1118,7 @@ namespace Coop.Tests.Server.Connections.States
                 context.ModuleNameProvider,
                 context.ExistingPlayerSender,
                 context.SteamBanList,
-                context.JoinValidationDenialLog,
-                context.NetworkConfig);
+                context.JoinValidationDenialLog);
             var message = new MessagePayload<NetworkModuleVersionsValidate>(
                 playerPeer, new NetworkModuleVersionsValidate(modules, "9.9.9+deadbeef"));
 
@@ -1258,9 +1184,6 @@ namespace Coop.Tests.Server.Connections.States
 
         // NetPeer compares by endpoint, and both test peers share one.
         private static NetPeer IsPeer(NetPeer peer) => It.Is<NetPeer>(candidate => ReferenceEquals(candidate, peer));
-
-        private float RejoinSilenceMs() =>
-            (float)serverComponent.Container.Resolve<INetworkConfig>().RejoinSilenceTimeout.TotalMilliseconds;
 
         // A registered player whose hero exists and whose party needs no repair. Its peer stays bound once it joins.
         private Mock<IPlayerManager> SetupRegisteredPlayer(Player player)

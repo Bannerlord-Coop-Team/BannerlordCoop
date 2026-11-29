@@ -95,18 +95,13 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var player = payload.What.Player;
-        if (player == null || !playerManager.IsCurrentRegistration(player) || IsPlayerSynchronizedInCampaign(player))
+        if (player == null || !playerManager.IsCurrentRegistration(player) || playerManager.IsConnected(player))
             return;
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return;
 
         ParkParty(player, party, payload.What.Reason, queueArmyLeave: false);
     }
-
-    private bool IsPlayerSynchronizedInCampaign(Player player) =>
-        playerManager.IsConnected(player) &&
-        playerManager.TryGetPeer(player.ControllerId, out var currentPeer) &&
-        connectionCollection.HasCompletedCampaignSynchronization(currentPeer);
 
     private void Handle_SavedPlayerRegistrationsRestored(
         MessagePayload<SavedPlayerRegistrationsRestored> payload)

@@ -2,7 +2,6 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using Common.Network.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Messages;
@@ -52,7 +51,6 @@ public class ResolveCharacterState : ConnectionStateBase
     private readonly IExistingPlayerSender existingPlayerSender;
     private readonly ISteamBanList steamBanList;
     private readonly IJoinValidationDenialLog denialLog;
-    private readonly INetworkConfig networkConfig;
 
     // Refused validations on this connection; only the first is logged.
     private int denials;
@@ -68,8 +66,7 @@ public class ResolveCharacterState : ConnectionStateBase
         IModuleNameProvider moduleNameProvider,
         IExistingPlayerSender existingPlayerSender,
         ISteamBanList steamBanList,
-        IJoinValidationDenialLog denialLog,
-        INetworkConfig networkConfig)
+        IJoinValidationDenialLog denialLog)
         : base(connectionLogic)
     {
         this.messageBroker = messageBroker;
@@ -83,7 +80,6 @@ public class ResolveCharacterState : ConnectionStateBase
         this.existingPlayerSender = existingPlayerSender;
         this.steamBanList = steamBanList;
         this.denialLog = denialLog;
-        this.networkConfig = networkConfig;
 
         messageBroker.Subscribe<NetworkClientValidate>(Handle_ClientValidate);
         messageBroker.Subscribe<NetworkModuleVersionsValidate>(Handle_ModuleVersionsValidate);
@@ -237,8 +233,6 @@ public class ResolveCharacterState : ConnectionStateBase
             RouteToCharacterCreation(peer);
             return;
         }
-
-        if (!TryTakeOverPreviousConnection(peer, controllerId, player)) return;
 
         var outcome = RunRepairOnGameThread(peer, player);
 
@@ -417,43 +411,6 @@ public class ResolveCharacterState : ConnectionStateBase
 
         public RejoinRepair Repair { get; }
         public Player Registration { get; }
-    }
-
-    // One connection per player. A quiet old connection is this player back from a crash, so drop its mapping,
-    // park its party while the replacement loads, and disconnect it; one still talking keeps playing instead.
-    private bool TryTakeOverPreviousConnection(NetPeer peer, string controllerId, Player player)
-    {
-        if (!playerManager.TryGetPeer(controllerId, out var previousPeer)) return true;
-        if (ReferenceEquals(previousPeer, peer)) return true;
-        if (previousPeer.ConnectionState != ConnectionState.Connected)
-        {
-            DropSupersededPeer(player, previousPeer, $"peer {previousPeer.Id} was already closing on rejoin");
-            return true;
-        }
-
-        if (previousPeer.TimeSinceLastPacket < networkConfig.RejoinSilenceTimeout.TotalMilliseconds)
-        {
-            Logger.Warning(
-                "Hero {HeroId} is still played from peer {PreviousPeer}; refusing the second connection from peer {Peer}",
-                player.HeroId, previousPeer.Id, peer.Id);
-            peer.Disconnect();
-            return false;
-        }
-
-        Logger.Warning(
-            "Hero {HeroId} rejoined from peer {Peer}; dropping its silent old connection, peer {PreviousPeer}",
-            player.HeroId, peer.Id, previousPeer.Id);
-        // Drop the old peer's mapping immediately so no queued or same-batch packet from it can authorize after takeover.
-        DropSupersededPeer(player, previousPeer, $"peer {previousPeer.Id} was replaced on rejoin");
-        previousPeer.Disconnect();
-        return true;
-    }
-
-    private void DropSupersededPeer(Player player, NetPeer previousPeer, string reason)
-    {
-        playerManager.ClearPeer(previousPeer);
-        messageBroker.Publish(this, new PlayerConnectionStateChanged());
-        ScheduleOfflineParking(player, reason);
     }
 
     public override void CreateCharacter()

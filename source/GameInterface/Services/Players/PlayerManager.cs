@@ -140,16 +140,8 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
-    // Keyed by peer identity rather than endpoint so a reconnecting peer never collides with a superseded instance.
-    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(PeerReferenceComparer.Instance);
+    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new();
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
-
-    private sealed class PeerReferenceComparer : IEqualityComparer<NetPeer>
-    {
-        public static readonly PeerReferenceComparer Instance = new();
-        public bool Equals(NetPeer x, NetPeer y) => ReferenceEquals(x, y);
-        public int GetHashCode(NetPeer obj) => RuntimeHelpers.GetHashCode(obj);
-    }
 
     // Guards _players and controllerToPeer: registrations mutate on the game thread (e.g. a
     // player deletion) while join handlers read them on the network thread.
@@ -384,11 +376,6 @@ public class PlayerManager : IPlayerManager
         {
             // Checked under the same lock as the write, so a removal or replacement can't slip in between
             if (!IsCurrentRegistration(player)) return false;
-
-            // Drop any superseded peer immediately so queued or same-batch packets from it cannot authorize requests.
-            if (controllerToPeer.TryGetValue(player.ControllerId, out var previousPeer) &&
-                !ReferenceEquals(previousPeer, peer))
-                peerToPlayer.TryRemove(previousPeer, out _);
 
             peerToPlayer[peer] = player;
             controllerToPeer[player.ControllerId] = peer;

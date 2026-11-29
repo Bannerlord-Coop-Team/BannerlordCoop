@@ -234,9 +234,7 @@ public class PlayerManagerTests
         Assert.True(playerManager.TryGetPeer(ControllerId, out var resolvedPeer));
         Assert.Same(secondPeer, resolvedPeer);
 
-        // Re-associating the controller drops the superseded peer immediately so stale connections cannot authorize
-        // requests, and ClearPeer on the superseded peer remains a safe no-op.
-        Assert.False(playerManager.TryGetPlayer(firstPeer, out _));
+        // Clearing the stale peer must not disturb the current peer mapping.
         Assert.False(playerManager.TryGetCurrentPlayer(firstPeer, out _));
 
         playerManager.ClearPeer(firstPeer);

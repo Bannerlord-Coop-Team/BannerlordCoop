@@ -38,15 +38,13 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     private sealed class PendingChallenge
     {
         public readonly NetPeer InitiatorPeer;
-        public readonly NetPeer TargetPeer;
         public readonly string InitiatorControllerId;
         public readonly string TargetControllerId;
         public readonly int BoardGameType;
 
-        public PendingChallenge(NetPeer initiatorPeer, NetPeer targetPeer, string initiatorControllerId, string targetControllerId, int boardGameType)
+        public PendingChallenge(NetPeer initiatorPeer, string initiatorControllerId, string targetControllerId, int boardGameType)
         {
             InitiatorPeer = initiatorPeer;
-            TargetPeer = targetPeer;
             InitiatorControllerId = initiatorControllerId;
             TargetControllerId = targetControllerId;
             BoardGameType = boardGameType;
@@ -55,37 +53,17 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
     private sealed class ServerGame
     {
-        public readonly NetPeer InitiatorPeer;
-        public readonly NetPeer ResponderPeer;
         public readonly string InitiatorControllerId;
         public readonly string ResponderControllerId;
 
-        public ServerGame(NetPeer initiatorPeer, NetPeer responderPeer, string initiatorControllerId, string responderControllerId)
+        public ServerGame(string initiatorControllerId, string responderControllerId)
         {
-            InitiatorPeer = initiatorPeer;
-            ResponderPeer = responderPeer;
             InitiatorControllerId = initiatorControllerId;
             ResponderControllerId = responderControllerId;
         }
 
         public bool Contains(string controllerId)
             => controllerId == InitiatorControllerId || controllerId == ResponderControllerId;
-
-        public bool TryGetControllerId(NetPeer peer, out string controllerId)
-        {
-            if (ReferenceEquals(peer, InitiatorPeer))
-            {
-                controllerId = InitiatorControllerId;
-                return true;
-            }
-            if (ReferenceEquals(peer, ResponderPeer))
-            {
-                controllerId = ResponderControllerId;
-                return true;
-            }
-            controllerId = null;
-            return false;
-        }
     }
 
     private sealed class ClientGame
@@ -252,7 +230,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         if (!playerManager.TryGetPlayer(payload.What.TargetControllerId, out var target) ||
             target.ControllerId == initiator.ControllerId ||
             !playerManager.IsConnected(target) ||
-            !playerManager.TryGetPeer(target.ControllerId, out var targetPeer) ||
             !IsSupportedPlayerBoardGame(payload.What.BoardGameType))
         {
             network.Send(initiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(string.Empty, initiator.ControllerId));
@@ -273,7 +250,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         var challengeId = Guid.NewGuid().ToString("N");
         var challenge = new PendingChallenge(
             initiatorPeer,
-            targetPeer,
             initiator.ControllerId,
             target.ControllerId,
             payload.What.BoardGameType);
@@ -341,7 +317,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         }
 
         var gameId = Guid.NewGuid().ToString("N");
-        if (!serverGames.TryAdd(gameId, new ServerGame(challenge.InitiatorPeer, responderPeer, challenge.InitiatorControllerId, challenge.TargetControllerId))) return;
+        if (!serverGames.TryAdd(gameId, new ServerGame(challenge.InitiatorControllerId, challenge.TargetControllerId))) return;
 
         network.SendAll(new NetworkPlayerBoardGameStarted(
             gameId,
@@ -455,23 +431,23 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (!ModInformation.IsServer) return;
 
-        var disconnectedPeer = payload.What.PlayerId;
-        foreach (var pending in pendingChallenges.Where(pair => ReferenceEquals(pair.Value.InitiatorPeer, disconnectedPeer)).ToArray())
+        foreach (var pending in pendingChallenges.Where(pair => ReferenceEquals(pair.Value.InitiatorPeer, payload.What.PlayerId)).ToArray())
         {
             pendingChallenges.TryRemove(pending.Key, out _);
         }
 
-        foreach (var pending in pendingChallenges.Where(pair => ReferenceEquals(pair.Value.TargetPeer, disconnectedPeer)).ToArray())
+        if (!playerManager.TryGetPlayer(payload.What.PlayerId, out var player)) return;
+
+        foreach (var pending in pendingChallenges.Where(pair => pair.Value.TargetControllerId == player.ControllerId).ToArray())
         {
             if (!pendingChallenges.TryRemove(pending.Key, out var removed)) continue;
             network.Send(removed.InitiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(pending.Key, removed.InitiatorControllerId));
         }
 
-        foreach (var game in serverGames.ToArray())
+        foreach (var game in serverGames.Where(pair => pair.Value.Contains(player.ControllerId)).ToArray())
         {
-            if (!game.Value.TryGetControllerId(disconnectedPeer, out var disconnectedControllerId)) continue;
             if (!serverGames.TryRemove(game.Key, out _)) continue;
-            network.SendAll(new NetworkPlayerBoardGameCancelled(game.Key, disconnectedControllerId));
+            network.SendAll(new NetworkPlayerBoardGameCancelled(game.Key, player.ControllerId));
         }
     }
 

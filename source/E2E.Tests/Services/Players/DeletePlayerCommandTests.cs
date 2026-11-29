@@ -277,7 +277,7 @@ public class DeletePlayerCommandTests : IDisposable
     }
 
     [Fact]
-    public void ServerDeleteRequest_FromSupersededPeerAfterTakeover_IsDeniedWithoutDeletingPlayer()
+    public void ServerDeleteRequest_FromSupersededPeerAfterReconnect_IsDeniedWithoutDeletingPlayer()
     {
         var fixture = SetupRegisteredPlayer();
         Server.Call(() =>
@@ -285,7 +285,7 @@ public class DeletePlayerCommandTests : IDisposable
             var players = Server.Resolve<IPlayerManager>();
             Assert.True(players.TryGetPlayer(fixture.ControllerId, out var player));
             Assert.True(players.TrySetPeer(player, OtherClient.NetPeer));
-            Assert.False(players.TryGetPlayer(Client.NetPeer, out _));
+            Assert.True(players.TryGetPlayer(Client.NetPeer, out _));
             Assert.False(players.TryGetCurrentPlayer(Client.NetPeer, out _));
         });
 
@@ -307,7 +307,7 @@ public class DeletePlayerCommandTests : IDisposable
     }
 
     [Fact]
-    public void ServerRetirementRequest_FromSupersededPeerAfterTakeover_IsIgnoredWithoutRetiringPlayer()
+    public void ServerRetirementRequest_FromSupersededPeerAfterReconnect_IsIgnoredWithoutRetiringPlayer()
     {
         var fixture = SetupRegisteredPlayer();
         var playerStatistics = Server.Resolve<ICoopSessionProvider>().CoopSession.StatisticsPlayerData.PlayerStatistics;
