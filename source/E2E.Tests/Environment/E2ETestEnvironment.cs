@@ -144,10 +144,8 @@ public class E2ETestEnvironment : IDisposable
     }
 
     /// <summary>
-    /// Runs a returning client's connect and validate handshake against the server, verifying registration lookup,
-    /// party restoration and peer binding without running join save transfer (covered separately by
-    /// <c>TransferSaveSnapshotTests</c>). Asserts the saved hero was found and the connection remains in
-    /// <see cref="ResolveCharacterState"/>.
+    /// Runs a returning client's connect and validate handshake without join save transfer (covered by
+    /// <c>TransferSaveSnapshotTests</c>), asserting the saved hero resolves in <see cref="ResolveCharacterState"/>.
     /// </summary>
     public NetworkClientValidated ConnectReturningClient(EnvironmentInstance client, string controllerId)
     {

@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using Common.Util;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
@@ -154,8 +155,12 @@ public class CreateCharacterState : ConnectionStateBase
     {
         GameThread.RunCleanupSafe(() =>
         {
-            var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-            playerCreationRollback.Rollback(player, registrationIds);
+            // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
+            using (new AllowedThread())
+            {
+                var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
+                playerCreationRollback.Rollback(player, registrationIds);
+            }
         }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
     }
 
