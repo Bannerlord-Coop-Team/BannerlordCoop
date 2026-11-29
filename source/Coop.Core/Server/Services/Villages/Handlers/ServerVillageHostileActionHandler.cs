@@ -17,7 +17,6 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;

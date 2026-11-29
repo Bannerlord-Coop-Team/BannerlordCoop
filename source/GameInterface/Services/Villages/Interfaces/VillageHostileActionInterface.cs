@@ -359,13 +359,19 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         }
 
         if (!mapEvent.IsOpen())
+        {
+            Logger.Debug("Ignoring force-action Continue for closed battle {MapEventId} ({BattleState})", mapEventId, mapEvent.BattleState);
             return ForceActionConclusionDecision.Ignore;
+        }
 
-        // Help Attackers puts an army leader in encounter even without defenders. Its init can open the force-action menu for that joiner.
+        // A joiner who picked Help Attackers can also reach Continue, so any attacking party may conclude.
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
             .Any(party => party.Party == requesterParty);
         if (!requesterIsAttacker)
+        {
+            Logger.Debug("Ignoring force-action Continue from {PartyId}, not an attacker in battle {MapEventId}", requesterParty.Id, mapEventId);
             return ForceActionConclusionDecision.Ignore;
+        }
 
         if (!HasNoHealthyDefenders(mapEvent) || ServerBattleModeArbiter.IsClaimed(mapEventId))
             return ForceActionConclusionDecision.Deny;

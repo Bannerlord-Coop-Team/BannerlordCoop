@@ -1,6 +1,6 @@
 ﻿namespace GameInterface.Services.Villages.Data;
 
-/// <summary>Decides whether to conclude, deny or ignore a village force-action Continue.</summary>
+/// <summary>Server outcome of a village force-action Continue request.</summary>
 public enum ForceActionConclusionDecision
 {
     Ignore,

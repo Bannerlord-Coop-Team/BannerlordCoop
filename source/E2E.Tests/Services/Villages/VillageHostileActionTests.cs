@@ -2030,35 +2030,41 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ForceSuppliesContinue_ServerConcludesOnlyForAnAttackingParty(bool requesterIsAttacker)
+    [Fact]
+    public void ForceSuppliesContinue_FromJoinedNonLeaderAttacker_ServerConcludes()
     {
         var requester = Clients.Last();
-        var context = requesterIsAttacker
-            ? CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies)
-            : CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
-        if (!requesterIsAttacker)
-        {
-            CreatePlayerHeroParty("PlayerTwo");
-            TestEnvironment.ConnectRegisteredPlayer(requester, "PlayerTwo");
-        }
+        var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
+
+        RequestConcludeOnServer(requester, context.MapEventId);
+
+        var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Equal(context.MapEventId, conclusion.MapEventId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
+    }
+
+    [Fact]
+    public void ForceSuppliesContinue_FromPartyOutsideTheBattle_IsIgnoredByServer()
+    {
+        var requester = Clients.Last();
+        var context = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
+        // The healthy defender turns a dropped attacker check into a visible Deny.
+        CreatePlayerHeroParty("PlayerTwo");
+        TestEnvironment.ConnectRegisteredPlayer(requester, "PlayerTwo");
+
+        RequestConcludeOnServer(requester, context.MapEventId);
+
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        AssertServerBattleStillOpen(context.MapEventId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
+    }
+
+    private void RequestConcludeOnServer(EnvironmentInstance requester, string mapEventId)
+    {
         Server.InternalMessages.Clear();
         Server.NetworkSentMessages.Clear();
-
         Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
-            new NetworkRequestConcludeForceAction(context.MapEventId)), MapEventDisabledMethods);
-
-        var conclusions = Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>();
-        if (requesterIsAttacker)
-            Assert.Equal(context.MapEventId, Assert.Single(conclusions).MapEventId);
-        else
-        {
-            Assert.Empty(conclusions);
-            AssertServerBattleStillOpen(context.MapEventId);
-        }
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
+            new NetworkRequestConcludeForceAction(mapEventId)), MapEventDisabledMethods);
     }
 
     [Fact]
