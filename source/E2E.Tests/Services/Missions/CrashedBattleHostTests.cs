@@ -24,6 +24,8 @@ public class CrashedBattleHostTests : MissionTestEnvironment
     private readonly Guid npcTroopId = Guid.NewGuid();
     private readonly Dictionary<EnvironmentInstance, CoopBattleController> controllers = new();
 
+    private Guid[] TroopIds => new[] { ownTroopId, npcTroopId };
+
     public CrashedBattleHostTests(ITestOutputHelper output) : base(output) { }
 
     // The crashed host's own troop and the enemy it ran are frame-locked on the last pose it sent, and their follow targets
@@ -36,7 +38,6 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         var clients = Clients.ToArray();
         SetControllerId(clients[1], "B");
         var (a, b) = (clients[0], clients[1]);
-        var troopIds = new[] { ownTroopId, npcTroopId };
         string characterId = CreateRegisteredObject<CharacterObject>();
 
         try
@@ -48,27 +49,27 @@ public class CrashedBattleHostTests : MissionTestEnvironment
                     Publish(client, new NetworkMissionPeerEntered(id, mapEventId));
             foreach (var client in clients)
                 SpawnHostTroops(client, characterId, partyIds[0], partyIds[1]);
-            SendHostMovement(a, b, "B");
+            SendMovement(a, "A", b, "B");
 
             a.Call(a.Resolve<MockBattleNetwork>().Stop);
             b.Call(() =>
             {
                 var interpolator = controllers[b].AgentMovementHandler.Interpolator;
                 interpolator.Tick(2f);
-                Assert.All(troopIds, id =>
+                Assert.All(TroopIds, id =>
                 {
                     Assert.False(interpolator.TryGetTargetFrame(Info(b, id).Agent, out _, out _, out _));
                     Assert.Equal(AgentMovementLockedState.FrameLocked, Mirror(b, id).MovementLockedState);
                 });
             });
             Publish(b, new MissionPeerDisconnected("A", mapEventId));
-            Publish(b, new NetworkBattleHostAssigned(mapEventId, "B", Array.Empty<string>(), 2));
+            Publish(b, new NetworkBattleHostAssigned(mapEventId, "B", Array.Empty<string>(), epoch: 2));
 
             b.Call(() =>
             {
                 AssertFormation(b, ownTroopId, FormationClass.Ranged);
                 AssertFormation(b, npcTroopId, FormationClass.Cavalry);
-                Assert.All(troopIds, id => Assert.Equal(AgentMovementLockedState.None, Mirror(b, id).MovementLockedState));
+                Assert.All(TroopIds, id => Assert.Equal(AgentMovementLockedState.None, Mirror(b, id).MovementLockedState));
             });
         }
         finally
@@ -93,7 +94,7 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         controller.Session.TryBegin(mapEventId);
         controllers[client] = controller;
         BattleSpawnGate.BeginBattle(mapEventId);
-        client.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("A", new[] { "B" }, 1));
+        client.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("A", new[] { "B" }, epoch: 1));
     });
 
     // The records A broadcast for a troop of its own party and an enemy troop it ran, as every client applies them.
@@ -118,19 +119,18 @@ public class CrashedBattleHostTests : MissionTestEnvironment
             new Equipment(), default, null, formationIndex: (int)formation, movementId: movementId, authorityRevision: 1);
     }
 
-    // A reports both troops where they stand, and the observer's follow moves its puppets toward that pose.
-    private void SendHostMovement(EnvironmentInstance host, EnvironmentInstance observer, string observerId)
+    // The sender reports both troops where they stand, and the receiver's follow moves its puppets toward that pose.
+    private void SendMovement(EnvironmentInstance sender, string senderId, EnvironmentInstance receiver, string receiverId)
     {
-        var ids = new[] { ownTroopId, npcTroopId };
         MovementPacket packet = default;
-        host.Call(() =>
+        sender.Call(() =>
         {
-            var infos = ids.Select(id => Info(host, id)).ToArray();
-            packet = new MovementPacket(ids, infos.Select(info => new AgentData(info.Agent)).ToArray(), "A",
+            var infos = TroopIds.Select(id => Info(sender, id)).ToArray();
+            packet = new MovementPacket(TroopIds, infos.Select(info => new AgentData(info.Agent)).ToArray(), senderId,
                 infos.Select(info => info.AuthorityRevision).ToArray());
         });
-        host.Call(() => host.Resolve<MockBattleNetwork>().Send(observerId, packet));
-        observer.Call(() => controllers[observer].AgentMovementHandler.Interpolator.Tick(1f / 60f));
+        sender.Call(() => sender.Resolve<MockBattleNetwork>().Send(receiverId, packet));
+        receiver.Call(() => controllers[receiver].AgentMovementHandler.Interpolator.Tick(1f / 60f));
     }
 
     private static void AssertFormation(EnvironmentInstance client, Guid agentId, FormationClass formationClass)
