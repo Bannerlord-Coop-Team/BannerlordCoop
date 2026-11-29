@@ -164,7 +164,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         try
         {
             if (disconnectInfo.Reason != DisconnectReason.RemoteConnectionClose) return null;
-            string reason = data.GetString(128);
+            string reason = data.GetString(PeerTerminator.MaxReasonLength);
             return data.EndOfData ? reason : null;
         }
         catch (Exception)
