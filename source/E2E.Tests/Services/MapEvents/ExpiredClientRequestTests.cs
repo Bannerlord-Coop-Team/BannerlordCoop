@@ -97,6 +97,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
+        Assert.False(reply.MayAttach);
         Assert.Empty(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
 
         // The rejection reached the client and cleared its pending join, so the next attempt reaches the server.

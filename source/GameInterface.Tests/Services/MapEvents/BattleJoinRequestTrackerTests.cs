@@ -1,5 +1,6 @@
 ﻿using Common.Util;
 using GameInterface.Services.MapEvents;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit;
@@ -24,14 +25,34 @@ public class BattleJoinRequestTrackerTests
         Assert.False(tracker.IsWaitingFor(party, otherEvent));
         Assert.True(tracker.IsWaiting(party));
 
-        Assert.False(tracker.TryComplete("other-request", out _, out _));
+        Assert.False(tracker.TryComplete("other-request", out _, out _, out _));
         Assert.True(tracker.IsWaitingFor(party, joinedEvent));
 
-        Assert.True(tracker.TryComplete("request", out var completedParty, out var completedEvent));
+        Assert.True(tracker.TryComplete("request", out var completedParty, out var completedEvent, out _));
         Assert.Same(party, completedParty);
         Assert.Same(joinedEvent, completedEvent);
         Assert.False(tracker.IsWaitingFor(party, joinedEvent));
         Assert.False(tracker.IsWaiting(party));
         Assert.True(tracker.TryStart(party, joinedEvent, "next-request"));
+    }
+
+    [Fact]
+    public void TryConsumeRejectedJoin_RequiresOriginalRequestAndMembershipAndConsumesOnce()
+    {
+        var original = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        var retry = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        var otherParty = ObjectHelper.SkipConstructor<PartyBase>();
+        var otherEvent = ObjectHelper.SkipConstructor<MapEvent>();
+        Assert.True(tracker.TryStart(party, joinedEvent, "original-request", original));
+        Assert.True(tracker.TryComplete("original-request", out _, out _, out _, mayAttach: true));
+        Assert.True(tracker.TryStart(party, joinedEvent, "retry-request", retry));
+
+        Assert.False(tracker.TryConsumeRejectedJoin("retry-request", party, joinedEvent, out _));
+        Assert.False(tracker.TryConsumeRejectedJoin("original-request", otherParty, joinedEvent, out _));
+        Assert.False(tracker.TryConsumeRejectedJoin("original-request", party, otherEvent, out _));
+        Assert.True(tracker.TryConsumeRejectedJoin("original-request", party, joinedEvent, out var rejectedEncounter));
+        Assert.Same(original, rejectedEncounter);
+        Assert.False(tracker.TryConsumeRejectedJoin("original-request", party, joinedEvent, out _));
+        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
     }
 }

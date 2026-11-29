@@ -221,7 +221,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(data.JoiningParty, out var partyId)) return;
 
         var requestId = Guid.NewGuid().ToString();
-        if (!joinRequests.TryStart(data.JoiningParty, data.MapEvent, requestId))
+        if (!joinRequests.TryStart(data.JoiningParty, data.MapEvent, requestId, PlayerEncounter.Current))
         {
             mapEventLogger.DebugMapEvent(data.MapEvent, "Battle join is already pending for PartyId={PartyId}", partyId);
             return;
@@ -254,7 +254,7 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (CompleteJoinRequest(reply.RequestId, reply.Accepted) && !reply.Accepted)
+            if (CompleteJoinRequest(reply.RequestId, reply.Accepted, reply.MayAttach) && !reply.Accepted)
             {
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                     reply.PartyId, reply.MapEventId);
@@ -262,16 +262,17 @@ internal class BattleJoinLeaveHandler : IHandler
         }, context: nameof(Handle_NetworkJoinBattleReply));
     }
 
-    private bool CompleteJoinRequest(string requestId, bool accepted)
+    private bool CompleteJoinRequest(string requestId, bool accepted, bool mayAttach = false)
     {
-        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent)) return false;
+        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent, out var encounter, mayAttach))
+            return false;
 
         try
         {
             if (!accepted)
             {
                 siegeJoinMenuDeferralTracker.Clear();
-                RollbackUnattachedJoin(party, mapEvent);
+                RollbackUnattachedJoin(party, mapEvent, encounter);
             }
         }
         finally
@@ -282,15 +283,14 @@ internal class BattleJoinLeaveHandler : IHandler
         return true;
     }
 
-    private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent)
+    private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent, PlayerEncounter encounter)
     {
         if (Campaign.Current == null) return;
 
-        var encounter = PlayerEncounter.Current;
         if (!ReferenceEquals(party, PartyBase.MainParty) ||
             party.MapEventSide != null ||
             mapEvent.FindMapEventParty(party) != null ||
-            encounter == null ||
+            encounter == null || !ReferenceEquals(PlayerEncounter.Current, encounter) ||
             !encounter.IsJoinedBattle ||
             !ReferenceEquals(encounter._mapEvent, mapEvent))
             return;
@@ -316,7 +316,8 @@ internal class BattleJoinLeaveHandler : IHandler
         var data = payload.What;
         var requestingPeer = payload.Who as NetPeer;
 
-        bool requestTimedOut = false;
+        const int waiting = 0, attaching = 1, expired = 2;
+        int joinProgress = waiting;
         bool joined = false;
 
         try
@@ -324,7 +325,7 @@ internal class BattleJoinLeaveHandler : IHandler
             GameThread.RunSafe(
                 () =>
                 {
-                    if (Volatile.Read(ref requestTimedOut)) return;
+                    if (Volatile.Read(ref joinProgress) == expired) return;
                     var reservationId = Guid.NewGuid();
                     string reservedControllerId = null;
                     try
@@ -355,8 +356,8 @@ internal class BattleJoinLeaveHandler : IHandler
                             return;
                         }
 
-                        // A deadline during validation gives the client its exits back without starting a late join.
-                        if (Volatile.Read(ref requestTimedOut)) return;
+                        // Admission and timeout compete before the first attachment side effect.
+                        if (Interlocked.CompareExchange(ref joinProgress, attaching, waiting) != waiting) return;
 
                         var mobileParty = party.MobileParty;
                         if (data.Side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
@@ -369,7 +370,8 @@ internal class BattleJoinLeaveHandler : IHandler
 
                         // The setter runs the native MapEventSide.AddPartyInternal on the server (NOT under AllowedThread), so the
                         // AddIntercept publishes the battle-party add and it replicates to every client through the map-event sync.
-                        party.MapEventSide = side;
+                        using (new BattleJoinAttachment(mapEvent, party, data.RequestId))
+                            party.MapEventSide = side;
                         bool attached = mapEvent.FindMapEventParty(party) != null;
                         Volatile.Write(ref joined, attached);
                         if (!attached)
@@ -413,15 +415,19 @@ internal class BattleJoinLeaveHandler : IHandler
         }
         catch (TimeoutException)
         {
-            Volatile.Write(ref requestTimedOut, true);
+            Interlocked.CompareExchange(ref joinProgress, expired, waiting);
             throw;
         }
         finally
         {
             // The receiver replies even if the game thread stalled. An attach already in progress still replicates.
             if (requestingPeer != null)
+            {
+                bool mayAttach = Volatile.Read(ref joinProgress) == attaching;
+                bool accepted = Volatile.Read(ref joined);
                 network.Send(requestingPeer, new NetworkJoinBattleReply(
-                    data.RequestId, data.MapEventId, data.PartyId, Volatile.Read(ref joined)));
+                    data.RequestId, data.MapEventId, data.PartyId, accepted, !accepted && mayAttach));
+            }
         }
     }
 
@@ -445,7 +451,8 @@ internal class BattleJoinLeaveHandler : IHandler
             payload.What.PartyId,
             payload.What.FinishLocalMenus,
             payload.Who as NetPeer,
-            payload.What.BreakSiege);
+            payload.What.BreakSiege,
+            payload.What.ExpectedMapEventPartyId);
     }
 
     // Single-party removal does not auto-replicate (RemovePartyInternal uses RemoveAt, bypassing the
@@ -455,12 +462,15 @@ internal class BattleJoinLeaveHandler : IHandler
         string partyId,
         bool finishLocalMenus = true,
         NetPeer requestingPeer = null,
-        bool breakSiege = false)
+        bool breakSiege = false,
+        string expectedMapEventPartyId = null)
     {
         GameThread.RunCleanupSafe(
             () =>
             {
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(partyId, out var party)) return;
+
+                if (!MatchesBattleMembership(party, expectedMapEventPartyId)) return;
 
                 var mapEvent = party.MapEvent;
                 bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
@@ -469,7 +479,8 @@ internal class BattleJoinLeaveHandler : IHandler
                 network.SendAll(new NetworkPartyLeftBattle(
                     partyId,
                     leaveSiege,
-                    finishLocalMenus));
+                    finishLocalMenus,
+                    expectedMapEventPartyId));
 
                 if (leaveSiege && party.MobileParty?.BesiegerCamp != null)
                     party.MobileParty.BesiegerCamp = null;
@@ -496,6 +507,7 @@ internal class BattleJoinLeaveHandler : IHandler
             {
                 if (Campaign.Current == null) return;
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.PartyId, out var party)) return;
+                if (!MatchesBattleMembership(party, message.ExpectedMapEventPartyId)) return;
 
                 ApplyNetworkLeave(
                     party,
@@ -503,6 +515,15 @@ internal class BattleJoinLeaveHandler : IHandler
                     message.FinishLocalMenus);
             },
             context: nameof(Handle_NetworkPartyLeftBattle));
+    }
+
+    private bool MatchesBattleMembership(PartyBase party, string expectedMapEventPartyId)
+    {
+        if (expectedMapEventPartyId == null) return true;
+
+        var membership = party.MapEvent?.FindMapEventParty(party);
+        return membership != null && objectManager.TryGetId(membership, out var actualId) &&
+            actualId == expectedMapEventPartyId;
     }
 
     // Authoritative campaign logic runs with patches live so removal, finalization, and replication stay ordered.

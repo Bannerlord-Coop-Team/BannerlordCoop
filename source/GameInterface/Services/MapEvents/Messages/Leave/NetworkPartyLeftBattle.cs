@@ -14,13 +14,18 @@ public readonly struct NetworkPartyLeftBattle : ICommand
     [ProtoMember(3)]
     public readonly bool FinishLocalMenus;
 
+    [ProtoMember(4)]
+    public readonly string ExpectedMapEventPartyId;
+
     public NetworkPartyLeftBattle(
         string partyId,
         bool leaveSiege = false,
-        bool finishLocalMenus = true)
+        bool finishLocalMenus = true,
+        string expectedMapEventPartyId = null)
     {
         PartyId = partyId;
         LeaveSiege = leaveSiege;
         FinishLocalMenus = finishLocalMenus;
+        ExpectedMapEventPartyId = expectedMapEventPartyId;
     }
 }

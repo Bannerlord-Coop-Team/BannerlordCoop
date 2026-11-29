@@ -7,6 +7,7 @@ using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -15,6 +16,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEventSides.Handlers;
 internal class MapEventSideDataHandler : IHandler
@@ -24,6 +26,7 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
+    private readonly IBattleJoinRequestTracker joinRequests;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -32,13 +35,15 @@ internal class MapEventSideDataHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IEncounterMenuConditionRefresher encounterMenuConditionRefresher)
+        IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
+        IBattleJoinRequestTracker joinRequests)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
+        this.joinRequests = joinRequests;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -144,14 +149,17 @@ internal class MapEventSideDataHandler : IHandler
 
     private void Handle_MapEventPartyBattlePartyAdded(MessagePayload<MapEventPartyBattlePartyAdded> payload)
     {
-        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventParty, out var mapEventPartyId))
+        var data = payload.What;
+        var party = data.MapEventParty.Party;
+        if (!objectManager.TryGetIdWithLogging(data.MapEventParty, out var mapEventPartyId))
             return;
-        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventSide, out var mapEventSideId))
+        if (!objectManager.TryGetIdWithLogging(data.MapEventSide, out var mapEventSideId))
             return;
-        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventParty.Party, out var partyId))
+        if (!objectManager.TryGetIdWithLogging(party, out var partyId))
             return;
 
-        var message = new NetworkAddBattleParty(mapEventSideId, mapEventPartyId, partyId);
+        var requestId = BattleJoinAttachment.GetRequestId(data.MapEventSide.MapEvent, party);
+        var message = new NetworkAddBattleParty(mapEventSideId, mapEventPartyId, partyId, requestId);
         network.SendAll(message);
     }
 
@@ -177,7 +185,7 @@ internal class MapEventSideDataHandler : IHandler
                 initializationBarrier.AttachClient(
                     mapEventSide,
                     mapEventParty,
-                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party));
+                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party, data));
             }
             catch (Exception e)
             {
@@ -186,21 +194,27 @@ internal class MapEventSideDataHandler : IHandler
         });
     }
 
-    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party)
+    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party, NetworkAddBattleParty data)
     {
-        if (ModInformation.IsServer)
-            return;
+        if (ModInformation.IsServer) return;
 
-        var encounter = PlayerEncounter.Current;
-        var waitingInJoinMenu = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "join_encounter";
-        if (party == PartyBase.MainParty && waitingInJoinMenu &&
-            encounter is { _mapEvent: null } && encounter.GetEncounteredBattleOrNull() == mapEvent)
+        if (party == PartyBase.MainParty &&
+            joinRequests.TryConsumeRejectedJoin(data.JoinRequestId, party, mapEvent, out var originalEncounter))
         {
-            // A rejected join can clear the battle before its authoritative add arrives.
-            // Field, siege and sally-out joins all enter the encounter once their party is attached.
-            encounter._mapEvent = mapEvent;
-            encounter.IsJoinedBattle = true;
-            GameMenu.SwitchToMenu("encounter");
+            if (!ReferenceEquals(PlayerEncounter.Current, originalEncounter) ||
+                !ReferenceEquals(originalEncounter.GetEncounteredBattleOrNull(), mapEvent))
+            {
+                // Leave already closed the original encounter. Remove only this membership and leave the current menu alone.
+                bool breakSiege = mapEvent.IsSallyOut && party.Side == BattleSideEnum.Defender;
+                network.SendAll(new NetworkRequestLeaveBattle(data.PartyId, finishLocalMenus: false, breakSiege,
+                    expectedMapEventPartyId: data.MapEventPartyId));
+                return;
+            }
+
+            originalEncounter._mapEvent = mapEvent;
+            originalEncounter.IsJoinedBattle = true;
+            if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "join_encounter")
+                GameMenu.SwitchToMenu("encounter");
         }
         else
         {

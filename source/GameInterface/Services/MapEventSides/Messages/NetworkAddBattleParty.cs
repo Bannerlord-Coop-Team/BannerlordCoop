@@ -13,10 +13,14 @@ public readonly struct NetworkAddBattleParty : ICommand
     [ProtoMember(3)]
     public readonly string PartyId;
 
-    public NetworkAddBattleParty(string mapEventSideId, string mapEventPartyId, string partyId)
+    [ProtoMember(4)]
+    public readonly string JoinRequestId;
+
+    public NetworkAddBattleParty(string mapEventSideId, string mapEventPartyId, string partyId, string joinRequestId = null)
     {
         MapEventSideId = mapEventSideId;
         MapEventPartyId = mapEventPartyId;
         PartyId = partyId;
+        JoinRequestId = joinRequestId;
     }
 }

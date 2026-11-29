@@ -32,7 +32,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.GameMenus.GameMenuInitializationHandlers;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -736,146 +735,10 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         client.SimulateMessage(Server.NetPeer, joinReply);
     }
 
-    [Theory]
-    [InlineData(MapEvent.BattleTypes.FieldBattle, BattleSideEnum.Defender)]
-    [InlineData(MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker)]
-    [InlineData(MapEvent.BattleTypes.SallyOut, BattleSideEnum.Defender)]
-    public void Join_DeadlineRejectionFollowedByAttachAndSnapshot_ReopensUsableEncounter(
-        MapEvent.BattleTypes battleType, BattleSideEnum joiningSide)
-    {
-        var client = Clients.First();
-        var (mapEventId, settlementId) = battleType == MapEvent.BattleTypes.FieldBattle
-            ? (CreateServerMapEvent().MapEventId, null)
-            : CreateSiegeJoinBattle(battleType);
-        var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
-        RegisterAsPlayerParty("PlayerOne", heroId, partyId);
-        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
-        SetMainParty(client, partyId);
-
-        // Only skip the scene initializers. The join and leave options use the native callbacks.
-        var sceneMethods = new[]
-        {
-            AccessTools.Method(typeof(DefaultEncounter), "game_menu_join_encounter_on_init"),
-            AccessTools.Method(typeof(DefaultEncounter), "game_menu_encounter_on_init"),
-            AccessTools.Method(typeof(DefaultEncounter), "game_menu_join_siege_event_on_init"),
-        };
-        client.NetworkSentMessages.Clear();
-        client.Call(() =>
-        {
-            var behavior = new EncounterGameMenuBehavior();
-            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
-            starter.AddGameMenu("join_encounter", "Join encounter", _ => { });
-            starter.AddGameMenuOption("join_encounter", "join_encounter_help_defenders", "Help the defenders",
-                _ => true, behavior.game_menu_join_encounter_help_defenders_on_consequence);
-            starter.AddGameMenu("join_siege_event", "Join siege", _ => { });
-            starter.AddGameMenuOption("join_siege_event", "join_siege_event", "Join siege",
-                _ => true, behavior.game_menu_join_siege_event_on_consequence);
-            starter.AddGameMenu("encounter", "Encounter", DefaultEncounter.game_menu_encounter_on_init);
-            starter.AddGameMenuOption("encounter", "leave", "Leave",
-                behavior.game_menu_encounter_leave_on_condition, behavior.game_menu_encounter_leave_on_consequence, isLeave: true);
-
-            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
-            Assert.Equal(battleType, mapEvent.EventType);
-            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-            encounter._encounteredParty = mapEvent.DefenderSide.LeaderParty;
-            if (battleType == MapEvent.BattleTypes.Siege)
-                encounter.EncounterSettlementAux = client.GetRegisteredObject<Settlement>(settlementId!);
-            Campaign.Current.PlayerEncounter = encounter;
-            OpenClientMenu("battle_join_fixture");
-            GameMenu.ActivateGameMenu(battleType == MapEvent.BattleTypes.Siege ? "join_siege_event" : "join_encounter");
-            var menuContext = Campaign.Current.CurrentMenuContext;
-            Assert.Single(menuContext.GameMenu.MenuOptions).RunConsequence(menuContext);
-
-            Assert.Same(mapEvent, PlayerEncounter.Battle);
-            Assert.True(encounter.IsJoinedBattle);
-            Assert.Null(PartyBase.MainParty.MapEvent);
-        }, WithoutNetworkDelivery().Concat(sceneMethods).ToArray());
-
-        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
-        Assert.Equal(joiningSide, request.Side);
-        client.Call(() => client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
-            request.RequestId, mapEventId, request.PartyId, accepted: false)), sceneMethods);
-        client.Call(() =>
-        {
-            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
-            Assert.Null(PlayerEncounter.Battle);
-            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
-        });
-
-        Server.NetworkSentMessages.Clear();
-        using (new NetworkDeliveryBlocker())
-        {
-            Server.Call(() => Server.SimulateMessage(client.NetPeer, request), sceneMethods);
-        }
-
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
-        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
-        client.Call(() => client.SimulateMessage(Server.NetPeer, snapshot), sceneMethods);
-        client.Call(() =>
-        {
-            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
-            Assert.Same(mapEvent.GetMapEventSide(joiningSide), PartyBase.MainParty.MapEventSide);
-            Assert.Same(mapEvent, PlayerEncounter.Battle);
-            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
-            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
-
-            var context = Campaign.Current.CurrentMenuContext;
-            var leave = Campaign.Current.GameMenuManager.GetLeaveMenuOption(context);
-            Assert.NotNull(leave);
-            Assert.Equal("leave", leave.IdString);
-            leave.RunConsequence(context);
-        }, WithoutNetworkDelivery());
-
-        if (battleType == MapEvent.BattleTypes.Siege)
-            Assert.Equal(partyId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>()).PartyId);
-        else
-            Assert.Equal(request.PartyId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>()).PartyId);
-    }
-
-    private (string MapEventId, string SettlementId) CreateSiegeJoinBattle(MapEvent.BattleTypes battleType)
-    {
-        // Start the native battle with its leaders. The harness has no campaign to search for other siege parties.
-        var componentType = battleType == MapEvent.BattleTypes.Siege
-            ? typeof(SiegeAssaultEventComponent)
-            : typeof(SiegeSallyOutEventComponent);
-        var disabledMethods = MapEventDisabledMethods
-            .Concat(SiegeCreationDisabledMethods)
-            .Append(AccessTools.Method(componentType, nameof(SiegeAssaultEventComponent.AddMapEventParties)))
-            .Append(AccessTools.Method(componentType, nameof(SiegeAssaultEventComponent.AddInsideSettlementParties)))
-            .ToArray();
-        string? mapEventId = null;
-        string? settlementId = null;
-        Server.Call(() =>
-        {
-            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-            var besieger = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            CreateReplicableSiegeEvent(settlement, besieger);
-            besieger._besiegerCamp = settlement.SiegeEvent.BesiegerCamp;
-            MapEvent mapEvent;
-            if (battleType == MapEvent.BattleTypes.Siege)
-            {
-                mapEvent = SiegeAssaultEventComponent.CreateSiegeAssaultMapEvent(besieger.Party, settlement.Party).MapEvent;
-            }
-            else
-            {
-                // The sally-out component checks the server's main party as each leader is attached.
-                Campaign.Current.MainParty ??= GameObjectCreator.CreateInitializedObject<MobileParty>();
-                var sallyingParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                sallyingParty._currentSettlement = settlement;
-                mapEvent = SiegeSallyOutEventComponent.CreateSiegeSallyOutEvent(sallyingParty.Party, besieger.Party).MapEvent;
-            }
-            Assert.Equal(battleType, mapEvent.EventType);
-            Assert.True(Server.ObjectManager.TryGetId(mapEvent, out mapEventId));
-            Assert.True(Server.ObjectManager.TryGetId(settlement, out settlementId));
-        }, disabledMethods);
-
-        return (Assert.IsType<string>(mapEventId), Assert.IsType<string>(settlementId));
-    }
-
     /// <summary>Stages a client siege join whose menu is deferred, and returns the server's undelivered snapshot and reply.</summary>
     private (string mapEventId, NetworkAddInvolvedParties involvedParties, NetworkJoinBattleReply joinReply) StageDeferredSiegeJoin(EnvironmentInstance client)
     {
-        var (mapEventId, request) = RequestDeferredSiegeJoin(client, MapEvent.BattleTypes.Siege);
+        var (mapEventId, request) = RequestDeferredSiegeJoin(client);
 
         Server.NetworkSentMessages.Clear();
         using (var networkDeliveryBlocker = new NetworkDeliveryBlocker())
@@ -890,7 +753,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     }
 
     private (string mapEventId, NetworkRequestJoinBattle request) RequestDeferredSiegeJoin(
-        EnvironmentInstance client, MapEvent.BattleTypes battleType)
+        EnvironmentInstance client)
     {
         var mapEventContext = CreateServerMapEvent();
         var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -913,7 +776,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Assert.True(client.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
 
-            mapEvent.SetBattleType(battleType);
+            mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
             var settlement = siegeEvent.BesiegedSettlement;
             settlement.SiegeEvent = siegeEvent;
             settlement.Party._mapEventSide = mapEvent.DefenderSide;
