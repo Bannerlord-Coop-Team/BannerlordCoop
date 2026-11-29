@@ -1833,7 +1833,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ActivateForceActionMenu(client, "force_supplies_village");
+        StageMenuContext(client, "force_supplies_village");
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
 
@@ -1866,7 +1866,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, encounter) = ArrangeForcedVillageEncounter(client, action);
         ClearDefenderRosters(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
-        ActivateForceActionMenu(client, menuId);
+        StageMenuContext(client, menuId);
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
 
@@ -1889,7 +1889,7 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void UndefendedForceSuppliesContinue_ByJoiningAttacker_ReentersVillageForLeaderAndClosesJoiner()
+    public void UndefendedForceSuppliesFinish_ReentersVillageForLeaderAndClosesJoiner()
     {
         var clients = Clients.ToArray();
         var leader = clients[0];
@@ -1911,7 +1911,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var joinerEncounter = SetMockPlayerEncounter(joiner, encounteredPartyId: context.AttackerMobilePartyId);
         EnableHeadlessEncounterFinish(joiner);
         RegisterRealEncounterMenu(joiner);
-        ActivateForceActionMenu(joiner, "join_encounter");
+        StageMenuContext(joiner, "join_encounter");
+        using var menus = RecordMenuSwitches();
         joiner.Call(() =>
         {
             var joinerParty = joiner.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
@@ -1934,19 +1935,18 @@ public class VillageHostileActionTests : MapEventTestBase
                 mapEvent.AttackerSide.LeaderParty = joinerParty.Party;
                 joinerParty.CurrentSettlement = joiner.GetRegisteredObject<Settlement>(context.SettlementId);
             }
-        }, MapEventDisabledMethods.Append(
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) })));
+        }, MapEventDisabledMethods);
 
-        RegisterRealVillageHostileActionMenus(joiner);
-        ActivateForceActionMenu(leader, "force_supplies_village");
-        ActivateForceActionMenu(joiner, "force_supplies_village");
-        using var menus = RecordMenuSwitches();
+        Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
+        menus.Clear();
+        RegisterRealVillageHostileActionMenus(leader);
+        StageMenuContext(leader, "force_supplies_village");
         leader.NetworkSentMessages.Clear();
         joiner.NetworkSentMessages.Clear();
 
-        InvokeRegisteredForceActionContinueOption(joiner, "force_supplies_village");
+        InvokeRegisteredForceActionContinueOption(leader, "force_supplies_village");
 
-        var request = Assert.Single(joiner.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
+        var request = Assert.Single(leader.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Equal(context.MapEventId, request.MapEventId);
         AssertServerForceActionConcluded(context);
         Assert.Empty(joiner.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
@@ -1980,7 +1980,7 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
-        ActivateForceActionMenu(client, "force_supplies_village");
+        StageMenuContext(client, "force_supplies_village");
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2005,7 +2005,7 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
-        ActivateForceActionMenu(client, "force_supplies_village");
+        StageMenuContext(client, "force_supplies_village");
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2080,7 +2080,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         ClearDefenderRosters(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
-        ActivateForceActionMenu(client, "force_supplies_village");
+        StageMenuContext(client, "force_supplies_village");
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
         Server.InternalMessages.Clear();
@@ -2244,7 +2244,7 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    private void ActivateForceActionMenu(EnvironmentInstance client, string menuId)
+    private void StageMenuContext(EnvironmentInstance client, string menuId)
     {
         client.Call(() =>
         {
