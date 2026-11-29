@@ -6,6 +6,7 @@ using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Villages.Messages;
 using Serilog;
 using System;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -51,8 +52,9 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
     // The encounter a continuation request opened, finished if the server denies it.
     private PlayerEncounter continuationEncounter;
     private MapEvent rejectedForceActionEncounterReturn;
-    // On a two-attacker force action, teardown can promote the joiner before Finish runs; keep the original leader and village.
-    private (PlayerEncounter Encounter, MapEvent MapEvent, Settlement Settlement, PartyBase LeaderParty) forceActionBeforeTeardown;
+    // On a two-attacker force action, teardown can promote the joiner before Finish runs; bind the original leader and village to the encounter lifetime.
+    private readonly ConditionalWeakTable<PlayerEncounter, ForceActionLeaderSnapshot> forceActionLeadersBeforeTeardown =
+        new ConditionalWeakTable<PlayerEncounter, ForceActionLeaderSnapshot>();
     private bool pending;
 
     public ClientVillageHostileActionTracker(IMessageBroker messageBroker)
@@ -67,7 +69,6 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         pending = false;
         parkedRaidContinuation = null;
         continuationEncounter = null;
-        forceActionBeforeTeardown = default;
     }
 
     internal static MapEvent GetActiveClientMapEvent() => PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
@@ -78,15 +79,16 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
 
         var encounter = PlayerEncounter.Current;
         if (encounter == null || !ReferenceEquals(encounter._mapEvent, mapEvent)) return;
-        if (ReferenceEquals(forceActionBeforeTeardown.Encounter, encounter) &&
-            ReferenceEquals(forceActionBeforeTeardown.MapEvent, mapEvent))
+        if (forceActionLeadersBeforeTeardown.TryGetValue(encounter, out var existing) &&
+            ReferenceEquals(existing.MapEvent, mapEvent))
             return;
 
         var leaderParty = mapEvent.AttackerSide?.LeaderParty;
         var settlement = mapEvent.MapEventSettlement;
         if (leaderParty == null || settlement == null) return;
 
-        forceActionBeforeTeardown = (encounter, mapEvent, settlement, leaderParty);
+        forceActionLeadersBeforeTeardown.Remove(encounter);
+        forceActionLeadersBeforeTeardown.Add(encounter, new ForceActionLeaderSnapshot(mapEvent, settlement, leaderParty));
     }
 
     public bool TryConsumeForceActionLeaderBeforeTeardown(
@@ -95,13 +97,16 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         out PartyBase leaderParty,
         out Settlement settlement)
     {
-        var captured = forceActionBeforeTeardown;
-        if (ReferenceEquals(captured.Encounter, encounter) && ReferenceEquals(captured.MapEvent, mapEvent))
+        if (encounter != null &&
+            forceActionLeadersBeforeTeardown.TryGetValue(encounter, out var captured))
         {
-            forceActionBeforeTeardown = default;
-            leaderParty = captured.LeaderParty;
-            settlement = captured.Settlement;
-            return true;
+            forceActionLeadersBeforeTeardown.Remove(encounter);
+            if (ReferenceEquals(captured.MapEvent, mapEvent))
+            {
+                leaderParty = captured.LeaderParty;
+                settlement = captured.Settlement;
+                return true;
+            }
         }
 
         leaderParty = null;
@@ -233,5 +238,19 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
 
         public Settlement Settlement { get; }
         public PlayerEncounter Encounter { get; }
+    }
+
+    private sealed class ForceActionLeaderSnapshot
+    {
+        public ForceActionLeaderSnapshot(MapEvent mapEvent, Settlement settlement, PartyBase leaderParty)
+        {
+            MapEvent = mapEvent;
+            Settlement = settlement;
+            LeaderParty = leaderParty;
+        }
+
+        public MapEvent MapEvent { get; }
+        public Settlement Settlement { get; }
+        public PartyBase LeaderParty { get; }
     }
 }

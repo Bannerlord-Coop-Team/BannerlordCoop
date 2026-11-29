@@ -18,10 +18,12 @@ internal class EncounterGameMenuBehaviorPatches
     [HarmonyPrefix]
     private static bool UpdateVillageHostileActionEncounterPrefix()
     {
+        if (ModInformation.IsServer) return true;
+
         var battle = PlayerEncounter.Battle;
 
-        // The client waits for authoritative surrender instead of detaching defenders or setting an override winner on its replica.
-        if (battle.IsVillageHostileAction() && battle.DefenderSide.TroopCount != 0)
+        // The owner waits for authoritative surrender instead of detaching defenders from its replica.
+        if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
             return false;
 
         // Suppress reopening the force-action menu once while returning from a rejected Continue.

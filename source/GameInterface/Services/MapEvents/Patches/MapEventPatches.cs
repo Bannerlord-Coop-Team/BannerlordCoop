@@ -254,7 +254,6 @@ internal class MapEventPatches
 
         if (ModInformation.IsClient &&
             isVictory &&
-            __instance.IsForceHostileAction() &&
             ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker))
             tracker.CaptureForceActionLeaderBeforeTeardown(__instance);
 

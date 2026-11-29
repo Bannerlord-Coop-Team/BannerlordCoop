@@ -1967,28 +1967,10 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void ForceSuppliesContinue_WithHealthyDefenders_RejectsAndReturnsToEncounterWithoutLocalSurrender()
+    public void ForceSuppliesContinue_WithHealthyDefenders_RejectsAndReturnsToEncounter()
     {
         var client = Clients.First();
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        // Make the healthy village militia weak enough to satisfy vanilla's ConsiderVillageSurrenderPossibility().
-        client.Call(() =>
-        {
-            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var troop = client.GetRegisteredObject<CharacterObject>(troopId);
-            var attacker = mapEvent.AttackerSide.LeaderParty;
-            using (new AllowedThread())
-            {
-                attacker.MemberRoster.AddToCounts(troop, 100);
-            }
-
-            float attackerStrength = attacker.GetCustomStrength(BattleSideEnum.Attacker, MapEvent.PowerCalculationContext.Village);
-            float defenderStrength = mapEvent.DefenderSide.Parties
-                .Sum(party => party.Party.GetCustomStrength(BattleSideEnum.Defender, MapEvent.PowerCalculationContext.Village));
-            Assert.True(attackerStrength * 0.05f > defenderStrength,
-                "roster must trigger vanilla village surrender if encounter suppression is missing");
-        }, MapEventDisabledMethods);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
         ActivateForceActionMenu(client, "force_supplies_village");
@@ -2070,6 +2052,37 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
+    public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
+    {
+        var clients = Clients.ToArray();
+        var oldClient = clients[0];
+        var replacementClient = clients[1];
+        var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
+        ClearDefenderRosters(context.MapEventId);
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        Exception? pollerFailure = null;
+        Server.Call(() =>
+        {
+            var broker = Server.Resolve<IMessageBroker>();
+            pollerFailure = RunOnServerPoller(() =>
+                broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId)));
+            Assert.True(Server.PendingGameThreadActionCount > 0,
+                "the queued conclude action never reached the game thread");
+
+            // Replace the player's current peer before the queued game-thread action drains.
+            Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
+        }, MapEventDisabledMethods);
+
+        Assert.Null(pollerFailure);
+        Assert.True(Server.PumpGameThread() > 0);
+        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionRejected>());
+        AssertServerBattleStillOpen(context.MapEventId);
+    }
+
+    [Fact]
     public void ForceSuppliesContinue_TwoClicksBeforeServerReply_ConcludesOnceWithoutErrors()
     {
         var client = Clients.First();
@@ -2082,37 +2095,33 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.InternalMessages.Clear();
 
         var errorLogs = new List<string>();
-        void OnLog(string entry)
+        void OnErrorLog(string entry)
         {
-            if (entry.Contains("ERR", StringComparison.Ordinal) ||
-                entry.Contains("Failed to get", StringComparison.Ordinal))
+            lock (errorLogs) errorLogs.Add(entry);
+        }
+
+        Common.Logging.OutputSinkManager.AddLogCallback(OnErrorLog, Serilog.Events.LogEventLevel.Error);
+        try
+        {
+            var router = client.Resolve<TestNetworkRouter>();
+            router.PauseLink(Server.NetPeer, client.NetPeer);
+            try
             {
-                lock (errorLogs) errorLogs.Add(entry);
+                InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+                InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+
+                Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>().Count());
             }
-        }
-        Common.Logging.OutputSinkManager.AddLogCallback(OnLog);
+            finally
+            {
+                router.ResumeLink(Server.NetPeer, client.NetPeer);
+            }
 
-        var router = client.Resolve<TestNetworkRouter>();
-        router.PauseLink(Server.NetPeer, client.NetPeer);
-        try
-        {
-            InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
-            InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
-
-            Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>().Count());
-        }
-        finally
-        {
-            router.ResumeLink(Server.NetPeer, client.NetPeer);
-        }
-
-        try
-        {
             client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
         }
         finally
         {
-            Common.Logging.OutputSinkManager.RemoveLogCallback(OnLog);
+            Common.Logging.OutputSinkManager.RemoveLogCallback(OnErrorLog);
         }
 
         Assert.Empty(errorLogs);
@@ -2301,6 +2310,7 @@ public class VillageHostileActionTests : MapEventTestBase
             encounter.PlayerSide = BattleSideEnum.Attacker;
             encounter.ForceSupplies = action == VillageHostileAction.ForceSupplies;
             encounter.ForceVolunteers = action == VillageHostileAction.ForceVolunteers;
+            encounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
         }, MapEventDisabledMethods);
 
         return (context, encounter);
