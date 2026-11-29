@@ -167,14 +167,23 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void EndAfterThrowDisposesOwnerAndReturnsExceptionWhenNoThrowOrNoOwnerScope()
+    public void EndAfterThrow_WithNoException_DisposesOwnerAndReturnsNull()
     {
         var owner = new Mock<IDisposable>();
-        var boom = new InvalidOperationException("boom");
 
         Assert.Null(coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, owner.Object, null));
+
         owner.Verify(value => value.Dispose(), Times.Once);
-        Assert.Same(boom, coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, null, boom));
+        Assert.Empty(steps);
+    }
+
+    [Fact]
+    public void EndAfterThrow_WithoutOwnerScope_ReturnsOriginalException()
+    {
+        var exception = new InvalidOperationException("boom");
+
+        Assert.Same(exception, coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, null, exception));
+
         Assert.Empty(steps);
     }
 

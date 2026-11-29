@@ -365,16 +365,29 @@ public class IssueCancellationTests : IDisposable
     }
 
     [Fact]
-    public void MissingOwnerDismissesAcceptedIssueInsteadOfLeavingARetryForever()
+    public void GiverDeathAfterOwnershipIsLost_SendsOneQuestJournalToAcceptingPeerAndEndsIssue()
     {
-        scenario.Accept(scenario.ClientA);
+        scenario.Accept(scenario.ClientA, JournalTextLinks);
+        environment.FlushCoalescer();
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
+        scenario.Server.NetworkSentMessages.Clear();
+        scenario.ClientA.InternalMessages.Clear();
+        scenario.ClientB.InternalMessages.Clear();
+
         scenario.Server.Call(() =>
         {
             scenario.Server.Resolve<IIssueOwnershipRegistry>().Remove(scenario.NotableId);
             using (new AllowedThread()) Giver().ChangeState(Hero.CharacterStates.Dead);
             Campaign.Current.IssueManager.OnHeroKilled(Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false);
-        });
+        }, JournalTextLinks);
+        environment.FlushCoalescer();
+
         AssertFinalizedEverywhere();
+        var snapshot = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
+        Assert.True(snapshot.IsQuestJournal);
+        Assert.Equal(QuestScenario.IssueId, snapshot.IssueId);
+        Assert.Single(scenario.ClientA.InternalMessages.GetMessages<NetworkIssueJournal>());
+        Assert.Empty(scenario.ClientB.InternalMessages.GetMessages<NetworkIssueJournal>());
     }
 
     [Theory]

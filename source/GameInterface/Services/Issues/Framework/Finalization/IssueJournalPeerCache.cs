@@ -13,6 +13,7 @@ internal interface IIssueJournalPeerCache
     bool TryGetPeer(IssueBase issue, string ownerControllerId, out NetPeer peer);
 }
 
+/// <summary>Retains each accepting peer for the lifetime of its issue.</summary>
 internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
 {
     private readonly IPlayerManager players;
@@ -60,6 +61,7 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
                ReferenceEquals(current, accepted.Player);
     }
 
+    /// <summary>Identifies the exact registration and peer that accepted the issue.</summary>
     private sealed class AcceptedRecipient
     {
         public Player Player { get; }
