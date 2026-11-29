@@ -374,6 +374,20 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
+    public void RefusedIntroductionIsOfferedAgainOnTheOwnersClient()
+    {
+        Accept();
+        Server.Call(() =>
+        {
+            using (new AllowedThread()) Get<Hero>(Server, heroIds[0]).ChangeState(Hero.CharacterStates.Prisoner);
+        });
+        Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
+        environment.FlushCoalescer();
+        Server.Call(() => Assert.False(QuestOf(Server)._firstConversationInitialized));
+        Owner.Call(() => Assert.False(QuestOf(Owner)._firstConversationInitialized));
+    }
+
+    [Fact]
     public void EarlySuccessRequestDoesNotRewardOrEndTheQuest()
     {
         Accept();

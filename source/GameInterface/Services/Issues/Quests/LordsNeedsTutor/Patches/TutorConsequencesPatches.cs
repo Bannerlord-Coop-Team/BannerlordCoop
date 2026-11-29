@@ -44,9 +44,10 @@ internal class TutorConsequencesPatches
     {
         __state = null;
         if (ModInformation.IsClient) return false;
+        // Nothing was given to the pupil before the quest was accepted
+        if (__instance._startQuestLog == null) return false;
         if (!ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) return true;
         tutor.SendJournal(__instance);
-        if (__instance._startQuestLog == null) return false;
         __state = tutor.EnterFinalizeScope(__instance);
         return true;
     }

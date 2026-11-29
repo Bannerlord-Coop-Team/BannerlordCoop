@@ -33,6 +33,11 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **A capture listener runs after the owner left their party.** Native `TakePrisonerAction` takes the hero out of
+  their party before it raises `OnHeroPrisonerTaken`, so `IOutcomeDispatcher.RunAsOwners` swaps in no `MainParty`
+  and a vanilla `MobileParty.MainParty` check reads the server's. Run it with the owner's registered party, which
+  `IIssueOwnerResolver.TryResolveOwnerParty` returns while the hero is captive, like
+  `LordsNeedsTutorService.RunListener`. (#3951)
 
 ### Server authority
 
@@ -81,6 +86,9 @@ it once the user agrees:
 - **Per quest handlers apply at once.** `*PartyCreatedHandler`, `*JournalHandler`, `ScoutEnemyGarrisonsTargetsHandler`
   and `MerchantOutlawsProgressHandler` resolve the issue by giver and id without the guard, so behind held work for
   that giver they can miss an issue that hasn't arrived yet. Route a new one through `RunInOrder`. (#4162)
+- **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
+  confirms it stays stuck when the server refuses, and the step is never offered again. Log the skip and send the
+  owner the server's journal, like `LordsNeedsTutorFinalizationProofStrategy`. (#3951)
 
 ## Review learnings
 
