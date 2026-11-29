@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Issues.Framework.Finalization;
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
@@ -19,8 +20,14 @@ public interface IIssueEndingCoordinator
     // Disposes owner and returns exception unchanged when nothing threw or no owner scope was opened; returns null once handled.
     Exception EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception);
 
+    // Daily tick: captures the failed endings already queued before vanilla's DailyTick runs so new failures wait for the next tick
+    IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> SnapshotFailedEndings();
+
     // Daily tick: tries again to take every issue whose ending threw out of the manager, deactivating it if that throws
     void RetryFailedEndings();
+
+    // Daily tick: retries only the failed endings captured before vanilla's DailyTick ran
+    void RetryFailedEndings(IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> candidates);
 
     // Before every server troop return, notes the return on the issue's claim so an ending never returns the troops again,
     // leaves behind sent companions whose death already ran, and returns whether vanilla's troop return should still run

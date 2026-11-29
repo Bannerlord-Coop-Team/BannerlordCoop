@@ -98,11 +98,19 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         return null;
     }
 
-    public void RetryFailedEndings()
+    public IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> SnapshotFailedEndings() => failedEndings.ToList();
+
+    public void RetryFailedEndings() => RetryFailedEndings(SnapshotFailedEndings());
+
+    public void RetryFailedEndings(IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> candidates)
     {
+        if (candidates == null) return;
+
         // The ending already ran, so the retry only takes the issue out of the manager
-        foreach (var failed in failedEndings.ToList())
+        foreach (var failed in candidates)
         {
+            if (!failedEndings.ContainsKey(failed.Key)) continue;
+
             RunOnce(failed.Key, () =>
                 FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true));
         }

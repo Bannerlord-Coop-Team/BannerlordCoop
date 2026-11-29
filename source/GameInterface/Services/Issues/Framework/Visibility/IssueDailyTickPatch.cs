@@ -1,10 +1,12 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
@@ -20,9 +22,16 @@ internal class IssueDailyTickPatch
     private static readonly ILogger Logger = LogManager.GetLogger<IssueDailyTickPatch>();
 
     [HarmonyPrefix]
-    private static bool Prefix(IssueManager __instance)
+    private static bool Prefix(IssueManager __instance, out IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> __state)
     {
-        if (ModInformation.IsServer) return true;
+        __state = null;
+        if (ModInformation.IsServer)
+        {
+            // Snapshot before vanilla's DailyTick runs so failures queued during this tick wait for the next day.
+            if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+                __state = endings.SnapshotFailedEndings();
+            return true;
+        }
         if (!ContainerProvider.TryResolve<IClientIssueDailyTickService>(out var service))
         {
             Logger.Warning("Client issue daily tick service is unavailable, running the vanilla tick");
@@ -33,14 +42,17 @@ internal class IssueDailyTickPatch
         return false;
     }
 
-    // Void finalizer preserves any exception from DailyTick while still retrying failed endings.
+    // Void finalizer preserves any exception from DailyTick while still retrying failed endings queued before this tick.
     [HarmonyFinalizer]
-    private static void Finalizer(IssueManager __instance, Exception __exception)
+    private static void Finalizer(
+        IssueManager __instance,
+        Exception __exception,
+        IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> __state)
     {
         if (ModInformation.IsClient) return;
 
-        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
-            endings.RetryFailedEndings();
+        if (__state != null && __state.Count > 0 && ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            endings.RetryFailedEndings(__state);
 
         if (__exception == null)
             MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked());

@@ -223,7 +223,7 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
-    public void OwnerRequestBetweenThrowingListenerAndDailyRetry_IsRejectedAndDailyRetryAnnouncesTimeout()
+    public void OwnerFailRequestBetweenThrowingListenerAndDailyRetry_IsRejectedAndDailyRetryAnnouncesTimeout()
     {
         serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
         var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
@@ -237,14 +237,11 @@ public class NestedQuestEndingTests : IDisposable
             Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
         });
 
-        // Owner still has an active client quest before daily retry and sends normal outcome and proof branch requests.
-        scenario.ClientA.Call(() => ownerQuest.CompleteQuestWithSuccess());
-        Pump();
-        scenario.Server.SimulateMessage(scenario.ClientA.NetPeer,
-            new RequestQuestBranch(scenario.NotableId, QuestScenario.IssueId, proof: 1));
+        // Owner still has an active client quest before daily retry; a fail outcome would otherwise reach CompleteQuestWithFail.
+        scenario.ClientA.Call(() => ownerQuest.CompleteQuestWithFail());
         Pump();
 
-        Assert.Equal(0, serverQuest.SuccessCalls);
+        Assert.Equal(0, serverQuest.FailureCalls);
         Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
 

@@ -150,6 +150,22 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
+    public void RetryFailedEndingsWithSnapshotSkipsIssuesQueuedAfterSnapshot()
+    {
+        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
+
+        var snapshotBeforeTick = coordinator.SnapshotFailedEndings();
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
+        steps.Clear();
+
+        coordinator.RetryFailedEndings(snapshotBeforeTick);
+        Assert.Empty(steps);
+
+        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
+        Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
+    }
+
+    [Fact]
     public void EndAfterThrowReturnsNullAndDismissesWhenOwnerScopeWasOpened()
     {
         var owner = new Mock<IDisposable>();

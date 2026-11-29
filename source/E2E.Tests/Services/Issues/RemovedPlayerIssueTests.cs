@@ -245,7 +245,7 @@ public class RemovedPlayerIssueTests : IDisposable
     }
 
     [Fact]
-    public void LateAnnouncementOfOldIssueKeepsReplacementIssuesOwner()
+    public void LateAnnouncementOfOldIssueKeepsServerReplacementIssuesOwner()
     {
         TakeQuestAsPlayerA();
         var oldIssue = issues[scenario.Server];

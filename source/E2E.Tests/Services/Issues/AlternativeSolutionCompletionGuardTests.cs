@@ -132,7 +132,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     [Theory]
     [InlineData(1, Hero.CharacterStates.Active)]
     [InlineData(int.MaxValue, Hero.CharacterStates.Disabled)]
-    public void CompanionReleaseThatThrowsWaitsForTheDailyRetryAndTheIssueIsAnnouncedOnce(int throwingTeleports,
+    public void DirectCompletion_CompanionReleaseThatThrowsWaitsForTheDailyRetry(int throwingTeleports,
         Hero.CharacterStates companionAfterRetry)
     {
         var teleports = scenario.FailCompanionTeleports(this, throwingTeleports);
@@ -143,6 +143,27 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertCompanionState(Hero.CharacterStates.Disabled);
 
         Assert.Empty(TickThreeDays(TroopReturnMethod));
+        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
+        AssertEndedOnce();
+        AssertCompanionState(companionAfterRetry);
+        Assert.Equal(2, teleports());
+    }
+
+    // A due troop mission failing inside DailyTick must wait for the next day instead of force-removing on the same tick
+    [Theory]
+    [InlineData(1, Hero.CharacterStates.Active)]
+    [InlineData(int.MaxValue, Hero.CharacterStates.Disabled)]
+    public void DueMissionInDailyTick_CompanionReleaseThatThrowsWaitsForNextDailyTick(int throwingTeleports,
+        Hero.CharacterStates companionAfterRetry)
+    {
+        var teleports = scenario.FailCompanionTeleports(this, throwingTeleports);
+
+        Assert.Empty(TickDays(1, TroopReturnMethod));
+        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
+        AssertCompanionState(Hero.CharacterStates.Disabled);
+        Assert.Equal(1, teleports());
+
+        Assert.Empty(TickDays(1, TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertEndedOnce();
         AssertCompanionState(companionAfterRetry);
@@ -227,14 +248,16 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         }
     }
 
-    private List<Exception> TickThreeDays(params MethodBase[] throwing)
+    private List<Exception> TickThreeDays(params MethodBase[] throwing) => TickDays(3, throwing);
+
+    private List<Exception> TickDays(int days, params MethodBase[] throwing)
     {
         var errors = new List<Exception>();
         scenario.Server.Call(() =>
         {
             using var throwingMethods = new ThrowingMethodsScope(throwing);
             ListenForUpdates();
-            for (var day = 0; day < 3; day++)
+            for (var day = 0; day < days; day++)
             {
                 try
                 {
