@@ -7,6 +7,7 @@ using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventParties.Messages;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -72,27 +73,61 @@ internal class MapEventPatches
         leaderHero == null || leaderHero.Clan != null;
 
     [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
+    [HarmonyPrefix]
+    private static void Prefix_AddInvolvedPartyInternal(out bool __state) => __state = false;
+
+    [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
     [HarmonyPostfix]
-    private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
+    private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty, ref bool __state)
+    {
+        __state = true;
+        PublishInvolvedParties(__instance, mapEventParty);
+    }
+
+    [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
+    [HarmonyFinalizer]
+    private static Exception Finalizer_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty,
+        bool __state, Exception __exception)
+    {
+        if (__exception == null || __state || !ModInformation.IsServer) return __exception;
+
+        // The native add broadcasts membership before its listeners run. An attached party still needs its snapshot.
+        var party = mapEventParty?.Party;
+        if (party == null || !ReferenceEquals(party.MapEvent, __instance)) return __exception;
+        if (!ReferenceEquals(__instance.FindMapEventParty(party), mapEventParty)) return __exception;
+
+        try
+        {
+            PublishInvolvedParties(__instance, mapEventParty);
+        }
+        catch (Exception snapshotError)
+        {
+            Logger.Error(snapshotError, "Failed to publish the involved parties after a native battle join failed");
+        }
+
+        return __exception;
+    }
+
+    private static void PublishInvolvedParties(MapEvent mapEvent, MapEventParty mapEventParty)
     {
         // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
         // reinforcement while the join window is still open (InteractionPatches.IsWithinAiJoinWindow). Parties
         // not controlled by the server are player parties. The window is only ever populated on the server, so
         // an AI join broadcast stays server-driven; AI joins after the window simply aren't propagated.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(__instance))
+        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(mapEvent))
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
-            __instance,
-            __instance._sides.SelectMany(side => side.Parties).ToList());
-        MessageBroker.Instance.Publish(__instance, message);
+            mapEvent,
+            mapEvent._sides.SelectMany(side => side.Parties).ToList());
+        MessageBroker.Instance.Publish(mapEvent, message);
 
-        if (isPlayerJoin && !InteractionPatches.IsInitializingBattle(__instance))
+        if (isPlayerJoin && !InteractionPatches.IsInitializingBattle(mapEvent))
         {
             InteractionPatches.OpenAiJoinWindowAndPublish(
-                __instance,
-                () => MessageBroker.Instance.Publish(__instance, new PlayerJoinedBattle()));
+                mapEvent,
+                () => MessageBroker.Instance.Publish(mapEvent, new PlayerJoinedBattle()));
         }
     }
 

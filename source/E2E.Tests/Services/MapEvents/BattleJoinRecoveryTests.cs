@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
+using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEventSides.Messages;
@@ -58,6 +59,88 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         Assert.True(reply.AwaitingAttachment);
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
 
+        AssertEncounterCanLeave(join, battleType, joiningSide);
+    }
+
+    [Fact]
+    public void SiegeJoin_WhileCommittedAttachmentIsPending_BlocksJoinAndLeave()
+    {
+        var join = BeginJoin(MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker);
+        Exception? menuFailure = null;
+        RunJoin(join, beforeAttach: waitForDeadline =>
+        {
+            waitForDeadline();
+            join.Client.PumpGameThread();
+            menuFailure = Record.Exception(() => join.Client.Call(() =>
+            {
+                var original = PlayerEncounter.Current;
+                var context = Campaign.Current.CurrentMenuContext;
+                Assert.Equal("join_siege_event", context.GameMenu.StringId);
+                Assert.Null(PartyBase.MainParty.MapEventSide);
+                var options = context.GameMenu.MenuOptions;
+                var siegeJoin = options.Single(option => option.IdString == "join_siege_event");
+                var leave = options.Single(option => option.IdString == "join_encounter_leave");
+                var args = new MenuCallbackArgs(context, siegeJoin.Text);
+                siegeJoin.OnCondition(args);
+                Assert.False(args.IsEnabled);
+                Assert.False(leave.GetConditionsHold(Game.Current, context));
+
+                // A cached action can reach the consequence before the menu builds again.
+                leave.RunConsequence(context);
+                siegeJoin.RunConsequence(context);
+                Assert.Same(original, PlayerEncounter.Current);
+                Assert.Same(context, Campaign.Current.CurrentMenuContext);
+                Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+                Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
+                Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>());
+                Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>());
+            }, WithoutNetworkDelivery()));
+        });
+
+        Assert.Null(menuFailure);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        AssertEncounterCanLeave(join, MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker);
+    }
+
+    [Fact]
+    public void SiegeJoin_NativeListenerThrowsAfterMembershipAdd_SendsSnapshotAndOpensUsableEncounter()
+    {
+        var join = BeginJoin(MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker);
+        var listener = new object();
+        bool addPublishedBeforeFault = false;
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId).Party;
+            // Vanilla dispatches this after the side inserts and replicates membership, before the snapshot postfix.
+            CampaignEvents.OnPartyAddedToMapEventEvent.AddNonSerializedListener(listener, added =>
+            {
+                if (!ReferenceEquals(added, party)) return;
+                addPublishedBeforeFault = Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count() == 1 &&
+                    !Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>().Any();
+                throw new InvalidOperationException("Injected party-added listener failure");
+            });
+        });
+
+        try
+        {
+            RunJoin(join, beforeAttach: _ => { });
+        }
+        finally
+        {
+            Server.Call(() => Campaign.Current.CampaignEvents.RemoveListeners(listener));
+        }
+
+        Assert.True(addPublishedBeforeFault);
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.True(reply.Accepted);
+        Assert.False(reply.AwaitingAttachment);
+        AssertEncounterCanLeave(join, MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker);
+    }
+
+    private void AssertEncounterCanLeave(PendingJoin join, MapEvent.BattleTypes battleType, BattleSideEnum joiningSide)
+    {
         join.Client.Call(() =>
         {
             var mapEvent = join.Client.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
@@ -164,8 +247,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         var (mapEventId, settlementId) = battleType == MapEvent.BattleTypes.FieldBattle
             ? (CreateServerMapEvent().MapEventId, null)
             : CreateSiegeJoinBattle(battleType);
-        var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
-        RegisterAsPlayerParty("PlayerOne", heroId, partyId);
+        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         client.NetworkSentMessages.Clear();
         client.Call(() =>
@@ -178,7 +260,15 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             encounter._encounteredParty = mapEvent.DefenderSide.LeaderParty;
             if (battleType == MapEvent.BattleTypes.Siege)
-                encounter.EncounterSettlementAux = client.GetRegisteredObject<Settlement>(settlementId!);
+            {
+                var settlement = client.GetRegisteredObject<Settlement>(settlementId!);
+                encounter.EncounterSettlementAux = settlement;
+                // The native Join condition reads the town's faction before checking which side is eligible.
+                using var allowed = new AllowedThread();
+                var town = new Town();
+                town._ownerClan = mapEvent.AttackerSide.LeaderParty.MobileParty.ActualClan;
+                settlement.SetSettlementComponent(town);
+            }
             Campaign.Current.PlayerEncounter = encounter;
             RegisterMenus();
 
@@ -191,7 +281,8 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             {
                 GameMenu.ActivateGameMenu("join_siege_event");
                 var menuContext = Campaign.Current.CurrentMenuContext;
-                Assert.Single(menuContext.GameMenu.MenuOptions).RunConsequence(menuContext);
+                var joinSiege = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_siege_event");
+                joinSiege.RunConsequence(menuContext);
             }
             else
             {
@@ -219,6 +310,9 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         var joinOptions = vanillaMenus.GetGameMenu("join_encounter").MenuOptions;
         var vanillaLeave = joinOptions.Single(o => o.IdString == "join_encounter_leave");
         var vanillaHelp = joinOptions.Single(o => o.IdString == "join_encounter_help_defenders");
+        var siegeOptions = vanillaMenus.GetGameMenu("join_siege_event").MenuOptions;
+        var vanillaJoinSiege = siegeOptions.Single(o => o.IdString == "join_siege_event");
+        var vanillaLeaveSiege = siegeOptions.Single(o => o.IdString == "join_encounter_leave");
 
         var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
         starter.AddGameMenu("join_encounter", "Join encounter", _ => { });
@@ -227,8 +321,10 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         starter.AddGameMenuOption("join_encounter", vanillaHelp.IdString, "Help defenders",
             vanillaHelp.OnCondition, vanillaHelp.OnConsequence);
         starter.AddGameMenu("join_siege_event", "Join siege", _ => { });
-        starter.AddGameMenuOption("join_siege_event", "join_siege_event", "Join siege",
-            _ => true, behavior.game_menu_join_siege_event_on_consequence);
+        starter.AddGameMenuOption("join_siege_event", vanillaJoinSiege.IdString, "Join siege",
+            vanillaJoinSiege.OnCondition, vanillaJoinSiege.OnConsequence);
+        starter.AddGameMenuOption("join_siege_event", vanillaLeaveSiege.IdString, "Don't get involved.",
+            vanillaLeaveSiege.OnCondition, vanillaLeaveSiege.OnConsequence, isLeave: true);
         starter.AddGameMenu("encounter", "Encounter", behavior.game_menu_encounter_on_init);
         starter.AddGameMenuOption("encounter", "leave", "Leave",
             behavior.game_menu_encounter_leave_on_condition, behavior.game_menu_encounter_leave_on_consequence, isLeave: true);

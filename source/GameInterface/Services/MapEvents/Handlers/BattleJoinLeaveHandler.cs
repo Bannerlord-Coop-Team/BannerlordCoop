@@ -268,16 +268,19 @@ internal class BattleJoinLeaveHandler : IHandler
         encounter.IsJoinedBattle = false;
         encounter._mapEvent = null;
         var menuContext = Campaign.Current.CurrentMenuContext;
-        if (menuContext != null && menuContext.GameMenu?.StringId != "join_encounter")
+        if (menuContext != null && !IsJoinMenu(menuContext.GameMenu?.StringId))
             GameMenu.SwitchToMenu("join_encounter");
     }
 
     private void RefreshOpenJoinMenu()
     {
         var menuContext = Campaign.Current?.CurrentMenuContext;
-        if (menuContext?.GameMenu?.StringId == "join_encounter")
+        if (IsJoinMenu(menuContext?.GameMenu?.StringId))
             menuOptionsRefresher.RefreshMenuOptions(menuContext);
     }
+
+    private static bool IsJoinMenu(string menuId) =>
+        menuId is "join_encounter" or "join_siege_event";
 
     /// <summary>[Server] Perform the authoritative join; the native add replicates to all clients.</summary>
     private void Handle_NetworkRequestJoinBattle(MessagePayload<NetworkRequestJoinBattle> payload)

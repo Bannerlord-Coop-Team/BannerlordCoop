@@ -44,7 +44,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
         if (mapEvent == null || !mapEvent.IsSiegeStyleJoin())
             return false;
 
-        if (!joinRequests.IsWaitingFor(mainParty, mapEvent))
+        if (!joinRequests.IsWaitingForEncounter(mainParty, mapEvent, currentEncounter))
             return false;
 
         if (ReferenceEquals(mainParty.MapEvent, mapEvent))
