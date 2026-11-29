@@ -1,0 +1,86 @@
+{
+  "pr": 3948,
+  "head": "40f2cbe15f58f5d86b8999cf96b694a0ec0e8346",
+  "tree": "2f8231525029759a61c326f9cf288c979afda28b",
+  "runToken": "watchdog4823-prlive3948-20261129T205948Z-r4",
+  "outcome": "passed",
+  "steps": [
+    {
+      "step": "setup",
+      "result": "PASS",
+      "detail": "the registered clients reached the dedicated campaign with the pinned build"
+    },
+    {
+      "step": "setup",
+      "result": "PASS",
+      "detail": "the owner is in Polisia with Phelenos of Polisia (Hero_CharacterObject_2109)"
+    },
+    {
+      "step": "buy",
+      "result": "PASS",
+      "detail": "the server ran the purchase as the owner, paid 264"
+    },
+    {
+      "step": "proceeds",
+      "result": "PASS",
+      "detail": "commission sold 12 for 564, the owner paid 264"
+    },
+    {
+      "step": "agreed",
+      "result": "PASS",
+      "detail": "undersold for 10, the owner paid the agreed 264"
+    },
+    {
+      "step": "broken",
+      "result": "PASS",
+      "detail": "the owner kept all but the 10 gathered denars and the quest failed"
+    }
+  ],
+  "frames": [
+    {
+      "file": "40f2cbe-offer-buy-or-commission.png",
+      "sha256": "5de9bb62570abdd203dd454f523bde8e78761bafbcc4769a4fc154ef9974a709",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.MapState"
+    },
+    {
+      "file": "40f2cbe-bought-journal.png",
+      "sha256": "2ec2b25063eca9d10f82174fcfd3600f2bff856b09a15ea23f943e8bd40c0d36",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.QuestsState"
+    },
+    {
+      "file": "40f2cbe-commission-journal.png",
+      "sha256": "b866ae495d0879e237eefef25062681df5eedb55e3bff3813a1bd37e74f00792",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.QuestsState"
+    },
+    {
+      "file": "40f2cbe-sold-journal.png",
+      "sha256": "fe1edb73ac8a01daaa0ada640b45044eb323658e955f0659bb1917e3ed82faa0",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.QuestsState"
+    },
+    {
+      "file": "40f2cbe-proceeds-paid.png",
+      "sha256": "6c34225658314f531a3afc68eb6eeecdb5d690b142355b82f9d8a07f0e7a1329",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.MapState"
+    },
+    {
+      "file": "40f2cbe-undersold-choices.png",
+      "sha256": "5a551e3c3ac88c081dbc472d04bb869a74be98b3c8c9101e968627085c026738",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.MapState"
+    },
+    {
+      "file": "40f2cbe-agreed-sum-journal.png",
+      "sha256": "7614687ce84ab6decd44b08a3a63b9173871cdd94193e2e2409b272f476e1ab4",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.QuestsState"
+    },
+    {
+      "file": "40f2cbe-agreement-broken.png",
+      "sha256": "668f7bcd31358a8111ff9e78fc72bc40b96e7ab6534554932fe56c9f3f6dc779",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.MapState"
+    },
+    {
+      "file": "40f2cbe-broken-journal.png",
+      "sha256": "5da9ecbacd1e8aa7acf02a27bcdccd94d2bb01be5b6cd7ae1d018b240966af90",
+      "activeState": "TaleWorlds.CampaignSystem.GameState.QuestsState"
+    }
+  ]
+}
