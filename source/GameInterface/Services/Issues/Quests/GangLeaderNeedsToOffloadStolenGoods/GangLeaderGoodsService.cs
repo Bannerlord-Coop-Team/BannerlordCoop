@@ -2,9 +2,9 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
@@ -29,8 +29,8 @@ internal interface IGangLeaderGoodsService
     // Client: the owner picked a deal line in the hideout leader's dialog
     void RequestDeal(Quest quest, bool fight);
 
-    // Server: records the owners fighting a hideout battle, before a defeat takes their party out of it
-    void ObserveBattle(MapEvent mapEvent);
+    // Server: records an owner whose party joins a hideout battle, at its start or later
+    void PartyJoinedBattle(MapEvent mapEvent, PartyBase party);
 
     // Server: vanilla's OnHideoutBattleCompleted for the owners who fought it
     void HideoutBattleCompleted(BattleSideEnum winnerSide, MapEvent mapEvent);
@@ -48,7 +48,7 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
     private readonly IPlayerManager playerManager;
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IIssueConversationGuard conversationGuard;
-    private readonly Dictionary<MapEvent, Dictionary<Quest, BattleSideEnum>> fighters = new();
+    private readonly Dictionary<MapEvent, HashSet<Quest>> fighters = new();
 
     public GangLeaderGoodsService(
         IMessageBroker messageBroker,
@@ -72,6 +72,7 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         messageBroker.Subscribe<RequestGangLeaderDeal>(Handle_RequestGangLeaderDeal);
         messageBroker.Subscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
         messageBroker.Subscribe<NetworkGangLeaderGoodsTaken>(Handle_NetworkGangLeaderGoodsTaken);
+        messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
     }
 
     public void Dispose()
@@ -79,6 +80,8 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         messageBroker.Unsubscribe<RequestGangLeaderDeal>(Handle_RequestGangLeaderDeal);
         messageBroker.Unsubscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
         messageBroker.Unsubscribe<NetworkGangLeaderGoodsTaken>(Handle_NetworkGangLeaderGoodsTaken);
+        messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
+        fighters.Clear();
     }
 
     public void RequestDeal(Quest quest, bool fight)
@@ -126,7 +129,14 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
 
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest)) ApplyDeal(quest, data.Fight);
+            if (!TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest)) return;
+
+            ApplyDeal(quest, data.Fight);
+
+            // The hideout menu came back before the reply, so its meeting option still shows
+            var menu = Campaign.Current.CurrentMenuContext;
+            if (menu?.GameMenu.StringId == "hideout_place")
+                Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menu);
         }, data.IssueOwnerId), context: nameof(GangLeaderGoodsService));
     }
 
@@ -144,21 +154,21 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         quest._playerHasTheGoods = true;
     }
 
-    public void ObserveBattle(MapEvent mapEvent)
+    public void PartyJoinedBattle(MapEvent mapEvent, PartyBase party)
     {
         if (!mapEvent.IsHideoutBattle) return;
 
         dispatcher.RunAsOwners<Quest>(quest =>
         {
-            var party = PartyBase.MainParty;
-            if (party == null || party.MapEvent != mapEvent) return;
+            // MainParty keeps the caller's party for an owner without one, so compare the owner's own party
+            if (Hero.MainHero.PartyBelongedTo?.Party != party) return;
 
             if (!fighters.TryGetValue(mapEvent, out var quests))
             {
-                quests = new Dictionary<Quest, BattleSideEnum>();
+                quests = new HashSet<Quest>();
                 fighters.Add(mapEvent, quests);
             }
-            quests[quest] = party.Side;
+            quests.Add(quest);
 
             // Vanilla's OnMapEventStarted, attacking the quest's hideout takes the goods by force
             if (mapEvent.MapEventSettlement == quest._questHideout && party.Side == BattleSideEnum.Attacker)
@@ -173,8 +183,11 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
 
         dispatcher.RunAsOwners<Quest>(quest =>
         {
-            if (!quests.TryGetValue(quest, out var side)) return;
+            if (!quests.Contains(quest)) return;
 
+            // Vanilla reads the player's side now, so an owner who left or whose defeat removed the party fails
+            var party = Hero.MainHero.PartyBelongedTo?.Party;
+            var side = party != null && party.MapEvent == mapEvent ? party.Side : BattleSideEnum.None;
             if (side != winnerSide)
             {
                 quest.FailQuestByLosingHideoutBattle();
@@ -187,6 +200,8 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
             SendGoodsTaken(quest);
         });
     }
+
+    private void Handle_MapEventFinalized(MessagePayload<MapEventFinalized> payload) => fighters.Remove(payload.What.MapEvent);
 
     private void SendGoodsTaken(Quest quest)
     {

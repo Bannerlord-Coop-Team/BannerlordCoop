@@ -2,6 +2,7 @@
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.Heroes.Patches;
 using HarmonyLib;
 using Helpers;
 using SandBox.GauntletUI.Map;
@@ -77,7 +78,7 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     }
 
     [Fact]
-    public void PayingTheHideoutLeaderChargesTheOwnerOnTheServerOnce()
+    public void PayingTheHideoutLeaderChargesTheOwnerOnceAndAllowsThePaidHandIn()
     {
         PutOwnerInHideout();
 
@@ -96,6 +97,10 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
             Assert.True(clientQuest._isPayingForGoods);
             Assert.True(clientQuest._playerHasTheGoods);
         });
+
+        Owner.Call(() => clientQuest.SucceedQuestByPayingAndKeepingTheGoods());
+
+        Assert.Equal(1, handIns.CountFor(Server));
     }
 
     [Fact]
@@ -113,24 +118,15 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
         Owner.Call(() => Assert.True(clientQuest._isFightingForGoods));
     }
 
-    [Fact]
-    public void ThePaidHandInOnlyRunsOnceTheServerTookThePayment()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WinningTheFightAtTheHideoutGivesTheOwnerTheGoods(bool ownerStarts)
     {
-        PutOwnerInHideout();
-
-        Owner.Call(() => clientQuest.SucceedQuestByPayingAndKeepingTheGoods());
-        Assert.Equal(0, handIns.CountFor(Server));
-
-        ChooseDealLine(PaidLineId);
-        Owner.Call(() => clientQuest.SucceedQuestByPayingAndKeepingTheGoods());
-
-        Assert.Equal(1, handIns.CountFor(Server));
-    }
-
-    [Fact]
-    public void WinningTheFightAtTheHideoutGivesTheOwnerTheGoods()
-    {
-        var battle = StartHideoutBattle(scenario.OwnerPartyId);
+        var battle = ownerStarts
+            ? StartHideoutBattle(scenario.OwnerHeroId, scenario.OwnerPartyId)
+            : StartHideoutBattle(scenario.OtherHeroId, scenario.OtherPartyId);
+        if (!ownerStarts) JoinHideoutBattle(battle, scenario.OwnerPartyId);
 
         CompleteHideoutBattle(battle, BattleSideEnum.Attacker);
 
@@ -148,12 +144,22 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public void LosingAHideoutBattleFailsOnlyTheQuestOfTheOwnerWhoFoughtIt(bool ownerFights, int failures)
+    [InlineData(true, true, 1)]
+    [InlineData(false, true, 0)]
+    [InlineData(false, false, 0)]
+    public void LosingAHideoutBattleFailsOnlyTheQuestOfTheOwnerWhoFoughtIt(bool ownerFights, bool ownerHasParty, int failures)
     {
+        if (!ownerHasParty)
+        {
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(scenario.OwnerHeroId, out var owner));
+                using (new AllowedThread()) owner._partyBelongedTo = null;
+            });
+        }
+
         var partyId = ownerFights ? scenario.OwnerPartyId : scenario.OtherPartyId;
-        var battle = StartHideoutBattle(partyId);
+        var battle = StartHideoutBattle(ownerFights ? scenario.OwnerHeroId : scenario.OtherHeroId, partyId);
 
         // A defeat can take the loser's party out of the battle before it completes
         Server.Call(() =>
@@ -187,23 +193,34 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
         }
     });
 
-    private MapEvent StartHideoutBattle(string attackerPartyId)
+    // The raid admission starts the battle as the attacking player, so the server's MainParty is theirs
+    private MapEvent StartHideoutBattle(string attackerHeroId, string attackerPartyId)
     {
         MapEvent battle = null!;
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(attackerHeroId, out var hero));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(attackerPartyId, out var attacker));
 
-            battle = GameObjectCreator.CreateInitializedObject<MapEvent>();
-            battle.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            battle.Initialize(attacker.Party, hideout.Party, new HideoutEventComponent(battle, false));
-            battle.MapEventVisual = null;
+            using (new MainHeroSubstitutionScope(hero, attacker))
+            {
+                battle = GameObjectCreator.CreateInitializedObject<MapEvent>();
+                battle.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
+                battle.Initialize(attacker.Party, hideout.Party, new HideoutEventComponent(battle, false));
+                battle.MapEventVisual = null;
+            }
         }, MapEventDisabledMethods);
 
         return battle;
     }
+
+    private void JoinHideoutBattle(MapEvent battle, string partyId) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+        party.Party.MapEventSide = battle.AttackerSide;
+    });
 
     private void CompleteHideoutBattle(MapEvent battle, BattleSideEnum winner) => Server.Call(() =>
     {

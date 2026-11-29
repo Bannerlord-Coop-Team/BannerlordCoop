@@ -35,15 +35,14 @@ internal class GangLeaderGoodsPatches
         }
     }
 
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventStarted))]
+    // Every party joining a battle passes here, at the start or later, before a defeat can take it out
+    [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.AddInvolvedPartyInternal))]
     [HarmonyPostfix]
-    private static void MapEventStartedPostfix(MapEvent mapEvent) => ObserveBattle(mapEvent);
-
-    // Catches an owner who joined after the start, before the defeated side is taken out of the battle
-    [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.OnBattleWon))]
-    [HarmonyPrefix]
-    [HarmonyPriority(Priority.First)]
-    private static void BattleWonPrefix(MapEvent __instance) => ObserveBattle(__instance);
+    private static void PartyJoinedBattlePostfix(MapEvent __instance, MapEventParty mapEventParty)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IGangLeaderGoodsService>(out var goods))
+            goods.PartyJoinedBattle(__instance, mapEventParty.Party);
+    }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHideoutBattleCompleted))]
     [HarmonyPostfix]
@@ -51,11 +50,5 @@ internal class GangLeaderGoodsPatches
     {
         if (ModInformation.IsServer && ContainerProvider.TryResolve<IGangLeaderGoodsService>(out var goods))
             goods.HideoutBattleCompleted(winnerSide, hideoutEventComponent.MapEvent);
-    }
-
-    private static void ObserveBattle(MapEvent mapEvent)
-    {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<IGangLeaderGoodsService>(out var goods))
-            goods.ObserveBattle(mapEvent);
     }
 }
