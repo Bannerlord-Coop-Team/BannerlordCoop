@@ -10,23 +10,24 @@ namespace Coop.UI.MainMenuNotices
     /// </summary>
     public class CoopMainMenuNoticeImageWidget : TextureWidget
     {
-        private string imageFile;
+        private string imagePath;
 
         public CoopMainMenuNoticeImageWidget(UIContext context) : base(context)
         {
             TextureProviderName = nameof(CoopMainMenuNoticeTextureProvider);
         }
 
+        /// <summary>The image file relative to the game's user folder.</summary>
         [Editor(false)]
-        public string ImageFile
+        public string ImagePath
         {
-            get => imageFile;
+            get => imagePath;
             set
             {
-                if (value == imageFile) return;
-                imageFile = value;
-                OnPropertyChanged(value, nameof(ImageFile));
-                SetTextureProviderProperty(nameof(CoopMainMenuNoticeTextureProvider.ImageFile), value);
+                if (value == imagePath) return;
+                imagePath = value;
+                OnPropertyChanged(value, nameof(ImagePath));
+                SetTextureProviderProperty(nameof(CoopMainMenuNoticeTextureProvider.ImagePath), value);
             }
         }
     }

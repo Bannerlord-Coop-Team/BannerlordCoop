@@ -31,6 +31,7 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticesPanel>();
 
     private readonly IMainMenuNoticeSource source;
+    private readonly IMainMenuNoticeCache cache;
     private readonly CancellationTokenSource disposed = new CancellationTokenSource();
     private Task<IReadOnlyList<MainMenuNotice>> loading;
     private ScreenBase screen;
@@ -39,9 +40,10 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
     private bool noticesShown;
     private bool failed;
 
-    public MainMenuNoticesPanel(IMainMenuNoticeSource source)
+    public MainMenuNoticesPanel(IMainMenuNoticeSource source, IMainMenuNoticeCache cache)
     {
         this.source = source;
+        this.cache = cache;
     }
 
     public void Tick(float dt)
@@ -83,7 +85,7 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
     private void Attach(ScreenBase mainMenu)
     {
         Release();
-        dataSource = new MainMenuNoticesVM(OpenLink);
+        dataSource = new MainMenuNoticesVM(cache.FolderPath, OpenLink);
         layer = new GauntletLayer("CoopMainMenuNotices", LayerOrder);
         // Mouse input reaches the card, while the full screen root stays click-through to the main menu.
         layer.InputRestrictions.SetInputRestrictions(isMouseVisible: true, mask: InputUsageMask.Mouse);

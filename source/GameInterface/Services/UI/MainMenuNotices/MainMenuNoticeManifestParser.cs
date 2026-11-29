@@ -12,8 +12,9 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 public interface IMainMenuNoticeManifestParser
 {
     /// <summary>
-    /// Returns false when the manifest itself is unusable. Otherwise returns its valid notices in display
-    /// order, skipping single notices with a bad field or a link outside our own sites.
+    /// Returns false when the manifest itself is unusable, including one whose notices are all invalid. Otherwise
+    /// returns its valid notices in display order, skipping single notices with a bad field or a link outside our
+    /// own sites. An empty notices list is valid and means there is nothing to show.
     /// </summary>
     bool TryParse(string json, Uri manifestUrl, out IReadOnlyList<MainMenuNotice> notices);
 }
@@ -34,6 +35,9 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
     {
         notices = Array.Empty<MainMenuNotice>();
         if (string.IsNullOrWhiteSpace(json)) return false;
+
+        // A byte order mark from the site's tooling would otherwise fail the parse on every launch.
+        json = json.TrimStart('\uFEFF');
 
         JsonDocument document;
         try
@@ -72,6 +76,14 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
                 }
 
                 Logger.Warning("Skipped an invalid main menu notice: {Notice}", element.GetRawText());
+            }
+
+            // Every notice failing (a renamed field, images on another host) is a broken manifest, so the last good
+            // cache stays instead of being replaced by nothing.
+            if (parsed.Count == 0 && noticesElement.GetArrayLength() > 0)
+            {
+                Logger.Warning("Every main menu notice in the manifest was invalid");
+                return false;
             }
 
             notices = parsed

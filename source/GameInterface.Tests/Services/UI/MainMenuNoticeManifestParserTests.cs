@@ -58,11 +58,13 @@ public class MainMenuNoticeManifestParserTests
     [InlineData("/hosting", false)]
     public void TryParse_OnlyKeepsLinksToOurSiteAndTheModDbPage(string link, bool kept)
     {
-        var json = Manifest(Notice("notice", 1, "/notices/notice.png", "Caption", link));
+        var json = Manifest(
+            Notice("notice", 1, "/notices/notice.png", "Caption", link),
+            Notice("valid", 2, "/notices/valid.png", "Valid", "https://bannerlordcoop.com/hosting"));
 
         Assert.True(parser.TryParse(json, ManifestUrl, out var notices));
 
-        Assert.Equal(kept, notices.Count == 1);
+        Assert.Equal(kept, notices.Any(notice => notice.Id == "notice"));
     }
 
     [Theory]
@@ -89,11 +91,34 @@ public class MainMenuNoticeManifestParserTests
     public void TryParse_TooLongCaption_SkipsTheNotice()
     {
         var caption = new string('a', MainMenuNoticeManifestParser.MaxCaptionLength + 1);
-        var json = Manifest(Notice("a", 1, "/notices/a.png", caption, "https://bannerlordcoop.com/"));
+        var json = Manifest(
+            Notice("a", 1, "/notices/a.png", caption, "https://bannerlordcoop.com/"),
+            Notice("valid", 2, "/notices/valid.png", "Valid", "https://bannerlordcoop.com/hosting"));
 
         Assert.True(parser.TryParse(json, ManifestUrl, out var notices));
 
+        Assert.Equal("valid", Assert.Single(notices).Id);
+    }
+
+    [Fact]
+    public void TryParse_EveryNoticeInvalid_IsAnUnusableManifest()
+    {
+        var json = Manifest(
+            Notice("a", 1, "https://www.bannerlordcoop.com/notices/a.png", "A", "https://bannerlordcoop.com/"),
+            Notice("b", 2, "/notices/b.jpg", "B", "https://bannerlordcoop.com/"));
+
+        Assert.False(parser.TryParse(json, ManifestUrl, out var notices));
         Assert.Empty(notices);
+    }
+
+    [Fact]
+    public void TryParse_ManifestWithAByteOrderMark_StillParses()
+    {
+        var json = "\uFEFF" + Manifest(Notice("a", 1, "/notices/a.png", "A", "https://bannerlordcoop.com/"));
+
+        Assert.True(parser.TryParse(json, ManifestUrl, out var notices));
+
+        Assert.Equal("a", Assert.Single(notices).Id);
     }
 
     [Fact]

@@ -10,16 +10,20 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 public sealed class MainMenuNoticesModule : Module
 {
     private readonly Uri manifestUrl;
+    private readonly string cacheFolderPath;
 
-    public MainMenuNoticesModule(Uri manifestUrl)
+    public MainMenuNoticesModule(Uri manifestUrl, string cacheFolderPath)
     {
         this.manifestUrl = manifestUrl;
+        this.cacheFolderPath = cacheFolderPath;
     }
 
     protected override void Load(ContainerBuilder builder)
     {
         builder.RegisterType<MainMenuNoticeManifestParser>().As<IMainMenuNoticeManifestParser>().InstancePerDependency();
-        builder.RegisterType<MainMenuNoticeCache>().As<IMainMenuNoticeCache>().InstancePerDependency();
+        builder.RegisterType<MainMenuNoticeCache>().As<IMainMenuNoticeCache>()
+            .WithParameter(TypedParameter.From(cacheFolderPath))
+            .InstancePerDependency();
         builder.RegisterType<MainMenuNoticeSource>().As<IMainMenuNoticeSource>()
             .WithParameter(TypedParameter.From(manifestUrl))
             .SingleInstance();

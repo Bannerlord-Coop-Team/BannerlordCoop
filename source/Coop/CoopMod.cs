@@ -645,8 +645,13 @@ namespace Coop
 
             try
             {
+                var manifestUrl = GetMainMenuNoticesManifestUrl();
+                // A test manifest gets its own cache, so it never replaces the cached production notices.
+                var cacheFolder = manifestUrl == MainMenuNoticeSource.DefaultManifestUrl
+                    ? MainMenuNoticeCache.DefaultFolderPath
+                    : MainMenuNoticeCache.DefaultFolderPath + "Debug";
                 var builder = new ContainerBuilder();
-                builder.RegisterModule(new MainMenuNoticesModule(GetMainMenuNoticesManifestUrl()));
+                builder.RegisterModule(new MainMenuNoticesModule(manifestUrl, cacheFolder));
                 mainMenuNoticesContainer = builder.Build();
                 mainMenuNotices = mainMenuNoticesContainer.Resolve<IMainMenuNoticesPanel>();
             }

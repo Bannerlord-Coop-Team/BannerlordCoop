@@ -15,8 +15,9 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 public interface IMainMenuNoticeSource
 {
     /// <summary>
-    /// Downloads the manifest and images and refreshes the cache. A network failure, a slow site or a bad
-    /// manifest falls back to the cached notices, or none. Only notices whose image is on disk are returned.
+    /// Downloads the manifest and images and refreshes the cache, within one overall time budget. A network
+    /// failure, a slow site or a bad manifest falls back to the cached notices, or none. Only notices whose image
+    /// is on disk are returned.
     /// </summary>
     Task<IReadOnlyList<MainMenuNotice>> LoadAsync(CancellationToken cancellationToken);
 }
@@ -32,6 +33,8 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
 
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeSource>();
     private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(5);
+    // The card stays hidden until the load ends, so a site that is up but slow can't keep it hidden for long.
+    private static readonly TimeSpan DefaultLoadBudget = TimeSpan.FromSeconds(15);
     private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
 
     private readonly IMainMenuNoticeManifestParser parser;
@@ -39,10 +42,11 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
     private readonly Uri manifestUrl;
     private readonly HttpClient httpClient;
     private readonly TimeSpan requestTimeout;
+    private readonly TimeSpan loadBudget;
     private readonly bool ownsClient;
 
     public MainMenuNoticeSource(IMainMenuNoticeManifestParser parser, IMainMenuNoticeCache cache, Uri manifestUrl)
-        : this(parser, cache, manifestUrl, CreateHttpClient(), DefaultRequestTimeout, true)
+        : this(parser, cache, manifestUrl, CreateHttpClient(), DefaultRequestTimeout, DefaultLoadBudget, true)
     {
     }
 
@@ -52,6 +56,7 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
         Uri manifestUrl,
         HttpClient httpClient,
         TimeSpan requestTimeout,
+        TimeSpan loadBudget,
         bool ownsClient = false)
     {
         this.parser = parser;
@@ -59,18 +64,21 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
         this.manifestUrl = manifestUrl;
         this.httpClient = httpClient;
         this.requestTimeout = requestTimeout;
+        this.loadBudget = loadBudget;
         this.ownsClient = ownsClient;
     }
 
     public async Task<IReadOnlyList<MainMenuNotice>> LoadAsync(CancellationToken cancellationToken)
     {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(loadBudget);
         try
         {
             var json = Encoding.UTF8.GetString(
-                await DownloadAsync(manifestUrl, MaxManifestBytes, cancellationToken).ConfigureAwait(false));
+                await DownloadAsync(manifestUrl, MaxManifestBytes, budget.Token).ConfigureAwait(false));
             if (parser.TryParse(json, manifestUrl, out var notices))
             {
-                return await RefreshCacheAsync(json, notices, cancellationToken).ConfigureAwait(false);
+                return await RefreshCacheAsync(json, notices, budget.Token, cancellationToken).ConfigureAwait(false);
             }
 
             Logger.Warning("Main menu notices manifest from {Url} was invalid, using the cached notices", manifestUrl);
@@ -96,13 +104,23 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
     private async Task<IReadOnlyList<MainMenuNotice>> RefreshCacheAsync(
         string json,
         IReadOnlyList<MainMenuNotice> notices,
+        CancellationToken budgetToken,
         CancellationToken cancellationToken)
     {
         foreach (var notice in notices)
         {
-            var image = await TryDownloadImageAsync(notice, cancellationToken).ConfigureAwait(false);
-            // A failed download keeps the cached image for that notice, if there is one.
-            if (image != null) cache.SaveImage(notice.ImageFileName, image);
+            // A failed download or write keeps the cached image for that notice, if there is one.
+            var image = await TryDownloadImageAsync(notice, budgetToken, cancellationToken).ConfigureAwait(false);
+            if (image == null) continue;
+
+            try
+            {
+                cache.SaveImage(notice.ImageFileName, image);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Logger.Warning(exception, "Could not cache main menu notice image {File}", notice.ImageFileName);
+            }
         }
 
         cache.SaveManifest(json);
@@ -110,11 +128,14 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource, IDisposable
         return notices.Where(notice => cache.HasImage(notice.ImageFileName)).ToList();
     }
 
-    private async Task<byte[]> TryDownloadImageAsync(MainMenuNotice notice, CancellationToken cancellationToken)
+    private async Task<byte[]> TryDownloadImageAsync(
+        MainMenuNotice notice,
+        CancellationToken budgetToken,
+        CancellationToken cancellationToken)
     {
         try
         {
-            var data = await DownloadAsync(notice.ImageUrl, MaxImageBytes, cancellationToken).ConfigureAwait(false);
+            var data = await DownloadAsync(notice.ImageUrl, MaxImageBytes, budgetToken).ConfigureAwait(false);
             if (IsUsablePng(data)) return data;
 
             Logger.Warning("Main menu notice image {Url} is not a png up to {Size}px", notice.ImageUrl, MaxImageDimension);

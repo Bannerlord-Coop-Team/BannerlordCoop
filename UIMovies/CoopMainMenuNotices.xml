@@ -25,7 +25,7 @@
                     <Widget DataSource="{Notices}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
                       <ItemTemplate>
                         <CoopMainMenuNoticeImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
-                                                       ImageFile="@ImageFile" IsVisible="@IsSelected"/>
+                                                       ImagePath="@ImagePath" IsVisible="@IsSelected"/>
                       </ItemTemplate>
                     </Widget>
                   </Children>

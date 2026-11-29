@@ -1,4 +1,6 @@
-﻿using System;
+﻿using Common.Logging;
+using Serilog;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,6 +12,8 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 /// <summary>Keeps the last good notices manifest and its images on disk for when the website can't be reached.</summary>
 public interface IMainMenuNoticeCache
 {
+    /// <summary>The cache folder relative to the game's user folder, which is what the texture loader takes.</summary>
+    string FolderPath { get; }
     bool TryLoadManifest(out string json);
     void SaveManifest(string json);
     bool HasImage(string fileName);
@@ -21,21 +25,26 @@ public interface IMainMenuNoticeCache
 /// <inheritdoc />
 public class MainMenuNoticeCache : IMainMenuNoticeCache
 {
-    // Relative to the game's user folder, the same place CoopOptionsStore keeps coop_options.json.
-    public const string FolderPath = "Configs/BannerlordCoop/Notices";
+    // Beside CoopOptionsStore's coop_options.json in the game's user folder.
+    public const string DefaultFolderPath = "Configs/BannerlordCoop/Notices";
 
     private const string ManifestFileName = "notices.json";
 
+    private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeCache>();
+
     private readonly string directory;
 
-    public MainMenuNoticeCache() : this(GetDefaultDirectory())
+    public MainMenuNoticeCache(string folderPath) : this(folderPath, GetDirectory(folderPath))
     {
     }
 
-    internal MainMenuNoticeCache(string directory)
+    internal MainMenuNoticeCache(string folderPath, string directory)
     {
+        FolderPath = folderPath;
         this.directory = directory;
     }
+
+    public string FolderPath { get; }
 
     public bool TryLoadManifest(out string json)
     {
@@ -60,25 +69,41 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
         var keep = new HashSet<string>(fileNames, StringComparer.OrdinalIgnoreCase);
         foreach (var path in Directory.GetFiles(directory, "*.png").Where(path => !keep.Contains(Path.GetFileName(path))))
         {
-            File.Delete(path);
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                // Another game instance on this machine can still have it open; the next refresh tries again.
+                Logger.Debug(exception, "Could not delete old main menu notice image {Path}", path);
+            }
         }
     }
 
-    // Writes beside the target first, so a crash mid-write never leaves a half written file under the real name.
+    // Written beside the target under a unique name and swapped in, so a crash or a second game instance writing
+    // the same file never leaves a half written file under the real name.
     private void WriteReplacing(string fileName, byte[] data)
     {
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, fileName);
-        var temporaryPath = path + ".tmp";
-        File.WriteAllBytes(temporaryPath, data);
-        if (File.Exists(path)) File.Delete(path);
-        File.Move(temporaryPath, path);
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temporaryPath, data);
+            if (File.Exists(path)) File.Replace(temporaryPath, path, null);
+            else File.Move(temporaryPath, path);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
     }
 
-    // Resolved through the game's file helper so the texture loader, which takes a user folder relative path, reads the same files.
-    private static string GetDefaultDirectory()
+    // Resolved through the game's file helper so it matches the folder the texture loader reads.
+    private static string GetDirectory(string folderPath)
     {
-        var folder = new PlatformDirectoryPath(PlatformFileType.User, FolderPath);
+        var folder = new PlatformDirectoryPath(PlatformFileType.User, folderPath);
         var probe = TaleWorlds.Library.Common.PlatformFileHelper.GetFileFullPath(new PlatformFilePath(folder, ManifestFileName));
         return Path.GetDirectoryName(probe);
     }

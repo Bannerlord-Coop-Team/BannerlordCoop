@@ -50,6 +50,7 @@ public class MainMenuNoticeSourceTests : IDisposable
     [Theory]
     [InlineData("<html>Bad gateway</html>")]
     [InlineData("{\"version\":2,\"notices\":[]}")]
+    [InlineData("{\"version\":1,\"notices\":[{\"id\":\"a\",\"order\":1,\"imageUrl\":\"https://www.bannerlordcoop.com/notices/a.png\",\"caption\":\"A\",\"linkUrl\":\"https://bannerlordcoop.com/\"}]}")]
     public async Task LoadAsync_BadManifest_ShowsTheCachedNoticesAndKeepsThem(string badManifest)
     {
         await PrimeCacheWithTwoNotices();
@@ -85,6 +86,20 @@ public class MainMenuNoticeSourceTests : IDisposable
         var notices = await CreateSource(TimeSpan.FromMilliseconds(200)).LoadAsync(CancellationToken.None);
 
         Assert.Equal("vote-moddb", Assert.Single(notices).Id);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task LoadAsync_SlowImagesPastTheLoadBudget_GivesUpWithoutWaitingForEveryRequestTimeout()
+    {
+        website.Serve(ManifestUrl, TwoNotices);
+        website.ServeNeverEndingBody(VoteImageUrl);
+        website.ServeNeverEndingBody(ServerImageUrl);
+        var stopwatch = Stopwatch.StartNew();
+
+        var notices = await CreateSource(TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(300)).LoadAsync(CancellationToken.None);
+
+        Assert.Empty(notices);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
     }
 
@@ -141,14 +156,15 @@ public class MainMenuNoticeSourceTests : IDisposable
         Assert.Equal(2, (await CreateSource().LoadAsync(CancellationToken.None)).Count);
     }
 
-    private MainMenuNoticeSource CreateSource(TimeSpan? timeout = null)
+    private MainMenuNoticeSource CreateSource(TimeSpan? timeout = null, TimeSpan? loadBudget = null)
     {
         return new MainMenuNoticeSource(
             new MainMenuNoticeManifestParser(),
-            new MainMenuNoticeCache(cacheDirectory),
+            new MainMenuNoticeCache(MainMenuNoticeCache.DefaultFolderPath, cacheDirectory),
             ManifestUrl,
             new HttpClient(website),
-            timeout ?? TimeSpan.FromSeconds(5));
+            timeout ?? TimeSpan.FromSeconds(5),
+            loadBudget ?? TimeSpan.FromSeconds(30));
     }
 
     // A PNG header is all the source checks: the signature, then the IHDR chunk with width and height.
@@ -189,9 +205,11 @@ public class MainMenuNoticeSourceTests : IDisposable
         }
     }
 
-    // Sends the PNG signature and then stalls, like a connection that stops mid-body.
+    // Sends one byte and then stalls like a .NET Framework connection that stops mid-body: the read ignores its
+    // cancellation token and only ends when the response is disposed.
     private sealed class NeverEndingStream : Stream
     {
+        private readonly TaskCompletionSource<int> disposed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool sentFirstChunk;
 
         public override bool CanRead => true;
@@ -209,8 +227,13 @@ public class MainMenuNoticeSourceTests : IDisposable
                 return 1;
             }
 
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            return 0;
+            return await disposed.Task;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            disposed.TrySetException(new ObjectDisposedException(nameof(NeverEndingStream)));
+            base.Dispose(disposing);
         }
 
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
