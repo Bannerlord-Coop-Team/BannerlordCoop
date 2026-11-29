@@ -33,6 +33,10 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **A patched listener can skip the journal mirror.** Patching a quest listener that updates a progress log can
+  inline the `JournalLog` progress setter, so `QuestJournalProgressPatch` never sees the change and the server's
+  mirror and the ending journal keep the old progress. Publish `QuestJournalChanged` from a postfix on that
+  listener, like `ArtOfTradeBranchPatches.SaleJournal`. (#3948)
 
 ### Server authority
 
@@ -58,6 +62,10 @@ it once the user agrees:
   lets the companion go out when the owner's gold dropped after the dialog. (#3834)
 - **Don't be stricter than vanilla.** A server check vanilla doesn't have (a 120 skill companion when vanilla only
   checks the roster) rejects every client accept. Copy vanilla's condition exactly. (#3795)
+- **The owner's checks can run before the server's grant arrives.** When the owner starts the quest and the server
+  hands out the goods after the branch, vanilla's hourly tick on the owner reads the roster before the update lands
+  and logs the goods as lost. Hold such checks until the grant reaches the owner's party, like
+  `ArtOfTradeLoanTracker`. (#3948)
 
 ### Persistence and rejoin
 
