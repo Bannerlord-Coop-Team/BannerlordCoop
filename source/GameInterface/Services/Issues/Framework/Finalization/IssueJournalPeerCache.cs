@@ -7,7 +7,13 @@ using TaleWorlds.CampaignSystem.Issues;
 namespace GameInterface.Services.Issues.Framework.Finalization;
 
 /// <summary>Finds the owner of an issue journal after vanilla drops the issue's ownership.</summary>
-internal sealed class IssueJournalPeerCache
+internal interface IIssueJournalPeerCache
+{
+    void Remember(IssueBase issue, string controllerId);
+    bool TryGetPeer(IssueBase issue, string ownerControllerId, out NetPeer peer);
+}
+
+internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
 {
     private readonly IPlayerManager players;
     private readonly ConditionalWeakTable<IssueBase, AcceptedRecipient> recipients = new();
@@ -37,10 +43,16 @@ internal sealed class IssueJournalPeerCache
 
         AcceptedRecipient accepted;
         lock (sync)
-            recipients.TryGetValue(issue, out accepted);
+        {
+            if (!recipients.TryGetValue(issue, out accepted))
+            {
+                peer = null;
+                return false;
+            }
+        }
 
-        peer = accepted?.Peer;
-        if (peer == null || peer.ConnectionState != ConnectionState.Connected) return false;
+        peer = accepted.Peer;
+        if (peer.ConnectionState != ConnectionState.Connected) return false;
 
         // Game over can remove the registration while keeping the connection open for character creation.
         return players.TryGetCurrentController(peer, out var controllerId) &&

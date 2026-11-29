@@ -38,6 +38,7 @@ internal class IssuesModule : Module
         builder.RegisterType<QuestTypeRegistry>().As<IQuestTypeRegistry>().SingleInstance();
         builder.RegisterType<IssueResolver>().As<IIssueResolver>().SingleInstance();
         builder.RegisterType<IssueOwnerResolver>().As<IIssueOwnerResolver>().SingleInstance();
+        builder.RegisterType<IssueJournalPeerCache>().As<IIssueJournalPeerCache>().InstancePerLifetimeScope();
         builder.RegisterType<IssueOwnershipRegistry>().As<IIssueOwnershipRegistry>().SingleInstance();
         builder.RegisterType<IssueEndingClaimRegistry>().As<IIssueEndingClaimRegistry>().SingleInstance();
         builder.RegisterType<IssueEndingCoordinator>().As<IIssueEndingCoordinator>().SingleInstance();

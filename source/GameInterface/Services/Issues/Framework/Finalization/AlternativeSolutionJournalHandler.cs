@@ -3,10 +3,8 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Services.Entity;
-using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
 using Helpers;
 using System;
 using System.Linq;
@@ -42,12 +40,12 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IIssueResolver resolver;
     private readonly IIssueOwnerResolver owners;
     private readonly IControllerIdProvider controller;
-    private readonly IssueJournalPeerCache journalPeers;
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionJournalHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnerResolver owners,
-        IControllerIdProvider controller, IPlayerManager players, IIssueConversationGuard conversationGuard)
+        IControllerIdProvider controller, IIssueJournalPeerCache journalPeers, IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
         this.network = network;
@@ -55,29 +53,16 @@ internal class AlternativeSolutionJournalHandler : IHandler
         this.resolver = resolver;
         this.owners = owners;
         this.controller = controller;
-        journalPeers = new IssueJournalPeerCache(players);
+        this.journalPeers = journalPeers;
         this.conversationGuard = conversationGuard;
         broker.Subscribe<AlternativeSolutionEndingObserved>(HandleObserved);
-        broker.Subscribe<AlternativeSolutionAcceptedOnServer>(RememberOwnerPeer);
         broker.Subscribe<NetworkAlternativeSolutionJournal>(HandleJournal);
     }
 
     public void Dispose()
     {
         broker.Unsubscribe<AlternativeSolutionEndingObserved>(HandleObserved);
-        broker.Unsubscribe<AlternativeSolutionAcceptedOnServer>(RememberOwnerPeer);
         broker.Unsubscribe<NetworkAlternativeSolutionJournal>(HandleJournal);
-    }
-
-    private void RememberOwnerPeer(MessagePayload<AlternativeSolutionAcceptedOnServer> payload)
-    {
-        if (ModInformation.IsClient) return;
-        var data = payload.What;
-        GameThread.RunSafe(() =>
-        {
-            if (resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
-                journalPeers.Remember(issue, data.ControllerId);
-        }, context: nameof(AlternativeSolutionJournalHandler));
     }
 
     private void HandleObserved(MessagePayload<AlternativeSolutionEndingObserved> payload)
@@ -90,7 +75,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         if (payload.What.Ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
             report != null && issue.AlternativeSolutionHero != null)
             StringHelpers.SetCharacterProperties("COMPANION", issue.AlternativeSolutionHero.CharacterObject, report);
-        owners.TryGetOwnerControllerId(issue, out var owner);
+        var owner = owners.TryGetOwnerControllerId(issue, out var controllerId) ? controllerId : null;
         if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
 
         var entries = issue.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray();

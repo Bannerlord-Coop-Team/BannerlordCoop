@@ -40,7 +40,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IAlternativeSolutionCommitments commitments;
     private readonly ConditionalWeakTable<IssueBase, OwnerIdentity> ownerIdentities = new();
     private readonly object ownerIdentitiesLock = new();
-    private readonly IssueJournalPeerCache journalPeers;
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
     private readonly ITextObjectComparer textComparer;
@@ -52,6 +52,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         IIssueResolver issueResolver,
         IIssueOwnershipRegistry ownership,
         IPlayerManager playerManager,
+        IIssueJournalPeerCache journalPeers,
         IControllerIdProvider controller,
         IAlternativeSolutionCommitments commitments,
         IIssueConversationGuard conversationGuard,
@@ -64,7 +65,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.issueResolver = issueResolver;
         this.ownership = ownership;
         this.playerManager = playerManager;
-        journalPeers = new IssueJournalPeerCache(playerManager);
+        this.journalPeers = journalPeers;
         this.controller = controller;
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
@@ -232,7 +233,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (issue.IsSolvingWithAlternative) return;
         var giverId = TryGetRememberedOwnerId(issue);
         if (string.IsNullOrEmpty(giverId) && !objectManager.TryGetIdWithLogging(issue.IssueOwner, out giverId)) return;
-        ownership.TryGetOwner(giverId, issue.StringId, out var owner);
+        var owner = ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) ? controllerId : null;
         if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
         if (issue.IssueQuest != null && issueResolver.TryResolve(giverId, issue.StringId,
             out _, out _, out var descriptor) && descriptor is ISuppressEndingJournalSnapshotDescriptor)
