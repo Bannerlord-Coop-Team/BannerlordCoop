@@ -567,7 +567,7 @@ internal class BattleFinalizeHandler : IHandler
                 battleId != payload.What.MapEventId)
                 return;
 
-            // A late finalize reply has no battle id and must leave the pending capture choice open.
+            // The matching reply must still leave the pending capture choice open.
             if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
 
