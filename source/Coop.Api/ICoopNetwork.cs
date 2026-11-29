@@ -13,4 +13,9 @@ public interface ICoopNetwork
     /// as <paramref name="sender"/>.
     /// </summary>
     void SendTo(object sender, IMessage message);
+
+    /// <summary>
+    /// On the server, sends to the client of the player who owns the hero. False when that player isn't connected.
+    /// </summary>
+    bool SendToPlayer(string heroId, IMessage message);
 }

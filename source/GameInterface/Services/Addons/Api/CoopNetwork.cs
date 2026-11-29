@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using Common.Network;
 using Coop.Api;
+using GameInterface.Services.Players;
 using LiteNetLib;
 using System;
 
@@ -10,10 +11,12 @@ namespace GameInterface.Services.Addons.Api;
 internal class CoopNetwork : ICoopNetwork
 {
     private readonly INetwork network;
+    private readonly IPlayerManager playerManager;
 
-    public CoopNetwork(INetwork network)
+    public CoopNetwork(INetwork network, IPlayerManager playerManager)
     {
         this.network = network;
+        this.playerManager = playerManager;
     }
 
     public void SendAll(IMessage message)
@@ -28,5 +31,13 @@ internal class CoopNetwork : ICoopNetwork
             throw new ArgumentException($"{nameof(sender)} must be the Who of a message received from the network.", nameof(sender));
 
         network.Send(peer, message);
+    }
+
+    public bool SendToPlayer(string heroId, IMessage message)
+    {
+        if (!playerManager.TryGetPeerOfHero(heroId, out var peer)) return false;
+
+        network.Send(peer, message);
+        return true;
     }
 }

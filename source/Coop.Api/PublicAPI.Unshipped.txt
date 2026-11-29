@@ -103,3 +103,4 @@ Coop.Api.ICoopLogger.Warning(System.Exception exception, string messageTemplate,
 Coop.Api.ICoopLogger.Warning(string messageTemplate, params object[] args) -> void
 static Coop.Api.CoopLogManager.GetLogger(System.Type type) -> Coop.Api.ICoopLogger
 static Coop.Api.CoopLogManager.GetLogger<T>() -> Coop.Api.ICoopLogger
+Coop.Api.ICoopNetwork.SendToPlayer(string heroId, Common.Messaging.IMessage message) -> bool

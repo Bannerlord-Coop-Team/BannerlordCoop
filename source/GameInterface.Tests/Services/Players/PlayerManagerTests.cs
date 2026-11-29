@@ -205,6 +205,36 @@ public class PlayerManagerTests
     }
 
     [Fact]
+    public void TryGetPeerOfHero_AfterReconnect_ReturnsCurrentPeer()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var network = new TestNetwork();
+        var stalePeer = network.CreatePeer();
+        var currentPeer = network.CreatePeer();
+
+        Assert.True(playerManager.AddPlayer(new Player(ControllerId, HeroId, string.Empty, string.Empty, string.Empty)));
+        playerManager.SetPeer(ControllerId, stalePeer);
+        playerManager.SetPeer(ControllerId, currentPeer);
+
+        Assert.True(playerManager.TryGetPeerOfHero(HeroId, out var resolvedPeer));
+        Assert.Same(currentPeer, resolvedPeer);
+    }
+
+    [Fact]
+    public void TryGetPeerOfHero_DisconnectedOrUnknownHero_ReturnsFalse()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var peer = new TestNetwork().CreatePeer();
+
+        Assert.True(playerManager.AddPlayer(new Player(ControllerId, HeroId, string.Empty, string.Empty, string.Empty)));
+        playerManager.SetPeer(ControllerId, peer);
+        playerManager.ClearPeer(peer);
+
+        Assert.False(playerManager.TryGetPeerOfHero(HeroId, out _));
+        Assert.False(playerManager.TryGetPeerOfHero("UnknownHero", out _));
+    }
+
+    [Fact]
     public void TryGetCurrentController_CurrentPeer_ReturnsController()
     {
         var playerManager = CreatePlayerManager(out _);
