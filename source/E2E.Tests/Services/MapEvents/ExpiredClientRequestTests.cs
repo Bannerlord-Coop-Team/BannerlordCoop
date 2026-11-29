@@ -4,6 +4,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using HarmonyLib;
@@ -107,7 +108,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
     }
 
     [Fact]
-    public void ClientJoin_TimingOutWhileItRuns_RepliesOnceWithTheJoinResult()
+    public void ClientJoin_TimingOutDuringNativeAttach_RejectsOnceAndKeepsMembership()
     {
         var mapEventCtx = CreateServerMapEvent();
         var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -119,13 +120,22 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.Call(() =>
         {
             using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
-            RunHeldUntilThePollerGivesUp<NetworkRequestJoinBattle, BattleJoinAccepted>(client, request).AssertTimedOut();
+            RunHeldUntilThePollerGivesUp<NetworkRequestJoinBattle, MapEventPartyBattlePartyAdded>(client, request).AssertTimedOut();
         }, MapEventDisabledMethods);
         Server.PumpGameThread();
 
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
-        Assert.True(reply.Accepted);
+        Assert.False(reply.Accepted);
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId);
+                var party = instance.GetRegisteredObject<MobileParty>(partyId);
+                Assert.Same(mapEvent.AttackerSide, party.Party.MapEventSide);
+            });
+        }
     }
 
     [Fact]

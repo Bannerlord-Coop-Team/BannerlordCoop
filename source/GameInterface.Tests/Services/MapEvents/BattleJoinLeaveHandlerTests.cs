@@ -15,6 +15,7 @@ using GameInterface.Services.SiegeEvents.Interfaces;
 using LiteNetLib;
 using Moq;
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using TaleWorlds.Core;
@@ -49,11 +50,11 @@ public class BattleJoinLeaveHandlerTests : IDisposable
             .Setup(m => m.TryGetPlayer(peer, out It.Ref<Player>.IsAny))
             .Throws(new InvalidOperationException("reservation lookup failed"));
 
-        NetworkJoinBattleReply? sentReply = null;
+        var replies = new List<NetworkJoinBattleReply>();
         var network = new Mock<INetwork>();
         network
             .Setup(n => n.Send(peer, It.IsAny<NetworkJoinBattleReply>()))
-            .Callback<NetPeer, IMessage>((_, message) => sentReply = (NetworkJoinBattleReply)message);
+            .Callback<NetPeer, IMessage>((_, message) => replies.Add((NetworkJoinBattleReply)message));
 
         using var broker = new MessageBroker();
         using var handler = CreateHandler(
@@ -66,9 +67,9 @@ public class BattleJoinLeaveHandlerTests : IDisposable
 
         broker.Publish(peer, new NetworkRequestJoinBattle("req-1", "map-event-1", "party-1", BattleSideEnum.Defender));
 
-        Assert.NotNull(sentReply);
-        Assert.Equal("req-1", sentReply!.Value.RequestId);
-        Assert.False(sentReply.Value.Accepted);
+        var reply = Assert.Single(replies);
+        Assert.Equal("req-1", reply.RequestId);
+        Assert.False(reply.Accepted);
     }
 
     private static BattleJoinLeaveHandler CreateHandler(

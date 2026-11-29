@@ -177,7 +177,7 @@ internal class MapEventSideDataHandler : IHandler
                 initializationBarrier.AttachClient(
                     mapEventSide,
                     mapEventParty,
-                    () => AfterClientPartyAttached(mapEventSide.MapEvent));
+                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party));
             }
             catch (Exception e)
             {
@@ -186,10 +186,20 @@ internal class MapEventSideDataHandler : IHandler
         });
     }
 
-    private void AfterClientPartyAttached(MapEvent mapEvent)
+    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party)
     {
         if (ModInformation.IsServer)
             return;
+
+        var encounter = PlayerEncounter.Current;
+        var waitingInJoinMenu = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "join_encounter";
+        if (party == PartyBase.MainParty && waitingInJoinMenu &&
+            encounter is { _mapEvent: null } && encounter.GetEncounteredBattleOrNull() == mapEvent)
+        {
+            // The deadline can clear the local join before the authoritative add arrives.
+            encounter._mapEvent = mapEvent;
+            encounter.IsJoinedBattle = true;
+        }
 
         SwitchVillageMenuToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);

@@ -315,14 +315,20 @@ internal class BattleJoinLeaveHandler : IHandler
         var data = payload.What;
         var requestingPeer = payload.Who as NetPeer;
 
-        // The join and the timeout rejection below claim the one reply the client waits for.
-        int replyClaim = 0;
+        int replySent = 0;
+
+        void ReplyOnce(bool accepted)
+        {
+            if (requestingPeer != null && Interlocked.Exchange(ref replySent, 1) == 0)
+                network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
+        }
+
         try
         {
             GameThread.RunSafe(
                 () =>
                 {
-                    if (Interlocked.Exchange(ref replyClaim, 1) != 0) return;
+                    if (Volatile.Read(ref replySent) != 0) return;
 
                     bool joined = false;
                     var reservationId = Guid.NewGuid();
@@ -354,6 +360,9 @@ internal class BattleJoinLeaveHandler : IHandler
                             Logger.Warning("Ignoring join request: map event {MapEventId} has no side {Side}", data.MapEventId, data.Side);
                             return;
                         }
+
+                        // A deadline during validation gives the client its exits back without starting a late join.
+                        if (Volatile.Read(ref replySent) != 0) return;
 
                         var mobileParty = party.MobileParty;
                         if (data.Side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
@@ -402,14 +411,7 @@ internal class BattleJoinLeaveHandler : IHandler
                         if (!joined && reservedControllerId != null)
                             PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
 
-                        if (requestingPeer != null)
-                        {
-                            network.Send(requestingPeer, new NetworkJoinBattleReply(
-                                data.RequestId,
-                                data.MapEventId,
-                                data.PartyId,
-                                joined));
-                        }
+                        ReplyOnce(joined);
                     }
                 },
                 blocking: true,
@@ -417,9 +419,8 @@ internal class BattleJoinLeaveHandler : IHandler
         }
         catch (TimeoutException)
         {
-            // Reject a join that never ran, otherwise the client keeps the request pending and refuses every later join.
-            if (Interlocked.Exchange(ref replyClaim, 1) == 0 && requestingPeer != null)
-                network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, false));
+            // A running action can stall too. Any native attach already in progress still replicates to the client.
+            ReplyOnce(accepted: false);
             throw;
         }
     }
