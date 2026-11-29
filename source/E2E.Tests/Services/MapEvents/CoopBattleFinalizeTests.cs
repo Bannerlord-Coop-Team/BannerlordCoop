@@ -205,6 +205,31 @@ public class CoopBattleFinalizeTests : MapEventTestBase
     }
 
     [Fact]
+    public void ActiveMission_FinalizedReplyAfterDestroy_KeepsTheEncounter()
+    {
+        var (ctx, _, _, _) = SetupTwoAlliedPlayersInBattle();
+        var successor = Clients.Last();
+        MockMission mission = null;
+
+        using (var fixture = new MissionEngineFixture())
+        {
+            successor.Call(() => mission = fixture.CreateMission(successor));
+            var encounter = SetMockPlayerEncounter(successor, mapEventId: ctx.MapEventId);
+
+            // The server sends the battle's destroy before its finalized reply, on the same ordered channel.
+            successor.SimulateMessage(Server, new NetworkDestroyInstance<MapEvent>(
+                successor.GetHandle<MapEvent>(ctx.MapEventId)));
+            successor.SimulateMessage(Server, new NetworkMapEventFinalized(ctx.MapEventId));
+
+            successor.Call(() =>
+            {
+                Assert.False(mission.EndMissionCalled);
+                Assert.Same(encounter, PlayerEncounter.Current);
+            });
+        }
+    }
+
+    [Fact]
     public void BothPlayersLeave_PvpBattleExitsEncounterMenuForBothPlayers()
     {
         var (ctx, _, _, _) = SetupTwoAlliedPlayersInBattle();

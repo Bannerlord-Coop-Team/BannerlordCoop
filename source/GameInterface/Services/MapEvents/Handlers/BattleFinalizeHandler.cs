@@ -167,8 +167,6 @@ internal class BattleFinalizeHandler : IHandler
         {
             if (requester != null)
                 network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
-            else
-                messageBroker.Publish(this, new NetworkMapEventFinalized(payload.What.MapEventId));
 
             return;
         }
@@ -560,9 +558,13 @@ internal class BattleFinalizeHandler : IHandler
         {
             if (Campaign.Current == null) return;
 
+            // The battle has ended, so clear its recorded mode even when the encounter below is left alone.
+            BattleModeRegistry.End(payload.What.MapEventId);
+
             var mainParty = MobileParty.MainParty;
             var battle = PlayerEncounter.Battle;
-            // A delayed reply must only close the encounter for the battle it finalized.
+            // The battle's destroy arrives first and owns its encounter close, so only an encounter whose battle is
+            // still registered here is closed. That also drops a delayed reply for an earlier battle.
             if (battle == null || !objectManager.TryGetId(battle, out var battleId) ||
                 battleId != payload.What.MapEventId)
             {
@@ -573,10 +575,6 @@ internal class BattleFinalizeHandler : IHandler
             // The matching reply must still leave the pending capture choice open.
             if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
-
-            // The local player's battle has ended — clear the recorded mode so the encounter-menu gate
-            // (BattleModeEncounterOptionsPatch) no longer treats this event as claimed.
-            BattleModeRegistry.End();
 
             // When this battle ended with the local player captured, the captivity flow owns the UI:
             // PlayerCaptivityClientHandler has switched to the prisoner menu and leaves the encounter
