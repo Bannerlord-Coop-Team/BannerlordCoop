@@ -1877,11 +1877,12 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, action);
         ClearDefenderRosters(context.MapEventId);
+        RegisterRealVillageHostileActionMenus(client);
         ActivateForceActionMenu(client, menuId);
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
 
-        InvokeForceActionSuccessContinue(client, action);
+        InvokeRegisteredForceActionContinueOption(client, menuId);
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Equal(context.MapEventId, request.MapEventId);
@@ -2207,12 +2208,15 @@ public class VillageHostileActionTests : MapEventTestBase
                 mapEvent._battleState = BattleState.None;
 
             var weakOldEncounter = CaptureSnapshotThenReplaceEncounterWithoutFinish(mapEvent);
+            var liveEncounter = PlayerEncounter.Current;
+            Assert.NotNull(liveEncounter);
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
 
             Assert.False(weakOldEncounter.IsAlive);
+            GC.KeepAlive(liveEncounter);
             GC.KeepAlive(hostileActions);
         }, MapEventDisabledMethods);
     }
@@ -2469,6 +2473,37 @@ public class VillageHostileActionTests : MapEventTestBase
             joinerEncounter.PlayerSide = BattleSideEnum.Attacker;
             joinerEncounter.IsJoinedBattle = true;
             joinerEncounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
+        }, MapEventDisabledMethods);
+    }
+
+    private void RegisterRealVillageHostileActionMenus(EnvironmentInstance client)
+    {
+        client.Call(() =>
+        {
+            var gameMenus = Campaign.Current.GameMenuManager;
+            if (gameMenus.GetGameMenu("force_supplies_village") == null ||
+                gameMenus.GetGameMenu("force_volunteers_village") == null)
+            {
+                using (new AllowedThread())
+                {
+                    new VillageHostileActionCampaignBehavior().AddGameMenus(
+                        new CampaignGameStarter(gameMenus, Campaign.Current.ConversationManager));
+                }
+            }
+        }, MapEventDisabledMethods);
+    }
+
+    private void InvokeRegisteredForceActionContinueOption(EnvironmentInstance client, string menuId)
+    {
+        client.Call(() =>
+        {
+            var menuContext = Game.Current.GameStateManager.GameStates.OfType<MapState>().Single()._menuContext;
+            Assert.Equal(menuId, menuContext.GameMenu.StringId);
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var continueOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "force_supplies_village_continue");
+            Assert.True(continueOption.OnCondition(new MenuCallbackArgs(menuContext, continueOption.Text)));
+            Assert.True(continueOption.IsEnabled);
+            continueOption.RunConsequence(menuContext);
         }, MapEventDisabledMethods);
     }
 

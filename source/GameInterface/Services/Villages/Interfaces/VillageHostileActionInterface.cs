@@ -473,18 +473,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         return true;
     }
 
-    private sealed class ForceActionReentrySnapshot
-    {
-        public ForceActionReentrySnapshot(MapEvent mapEvent, Settlement settlement)
-        {
-            MapEvent = mapEvent;
-            Settlement = settlement;
-        }
-
-        public MapEvent MapEvent { get; }
-        public Settlement Settlement { get; }
-    }
-
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {
         GameThread.RunSafe(
