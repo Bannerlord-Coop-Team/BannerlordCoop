@@ -97,7 +97,11 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             FinalizeOrRepairEvent(mapEvent);
         });
 
-        TryStage(mapEvent, "party release", () => ReleasePlayerMapEventParties(parties));
+        TryStage(mapEvent, "party release", () =>
+        {
+            foreach (var party in parties)
+                ResetReleasedPartyNavigation(party);
+        });
     }
 
     // Runs one cleanup stage of a loaded player battle and logs its failure instead of throwing.
@@ -119,7 +123,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
     private bool TryStage(MapEvent mapEvent, string stage, Action action) =>
         TryStage(mapEvent, stage, () => { action(); return true; }, out _);
 
-    // Collected before finalization detaches the parties from the battle.
+    // Collected before the finalize detaches the parties, so the release still knows which ones fought.
     private static MobileParty[] CollectPlayerMapEventParties(MapEvent mapEvent) =>
         mapEvent.InvolvedParties
             .Where(party => party.IsMobile && party.MobileParty.IsActive)
@@ -139,18 +143,12 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         return linkedParties.Concat(sideParties).Distinct().ToArray();
     }
 
-    private static void ReleasePlayerMapEventParties(IEnumerable<MobileParty> parties)
-    {
-        foreach (var party in parties)
-            ResetReleasedPartyNavigation(party);
-    }
-
     private static void ResetReleasedPartyNavigation(MobileParty party)
     {
         if (party == null || !party.IsActive || party.IsPlayerParty())
             return;
 
-        // Keep existing army attachments and orders to gather at the player leader.
+        // A player-led army is kept like a parked leader's army, so its attached and gathering members keep following the leader
         var leader = party.Army?.LeaderParty;
         if (leader != null && leader.IsPlayerParty() &&
             (party.AttachedTo == leader ||

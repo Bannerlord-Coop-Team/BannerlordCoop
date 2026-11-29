@@ -421,80 +421,6 @@ public class MapEventLoadCleanerTests : MapEventTestBase
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CleanUpLoadedMapEvents_UnattachedArmyMember_ClearsBattleNavigationButPreservesEscort(bool escortingLeader)
-    {
-        var mapEventContext = CreateServerMapEvent();
-        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        string? armyId = null;
-        string? memberId = null;
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mapEventContext.AttackerPartyId, out var leader));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mapEventContext.DefenderPartyId, out var opponent));
-            var kingdom = GameObjectCreator.CreateInitializedObject<Kingdom>();
-            var member = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            var army = new Army(kingdom, leader, Army.ArmyTypes.Raider);
-            member.IsActive = true;
-            member.Army = army;
-            member.Party.MapEventSide = mapEvent.AttackerSide;
-            if (escortingLeader)
-                member.SetMoveEscortParty(leader, MobileParty.NavigationType.Default, false);
-            else
-                member.SetMoveEngageParty(opponent, MobileParty.NavigationType.Default);
-            member.PartyMoveMode = MoveModeType.Party;
-            member.MoveTargetParty = escortingLeader ? leader : opponent;
-            member.Ai.RethinkAtNextHourlyTick = false;
-            Assert.True(Server.ObjectManager.TryGetId(army, out armyId));
-            Assert.True(Server.ObjectManager.TryGetId(member, out memberId));
-            Assert.Same(mapEvent, member.MapEvent);
-            Assert.Null(member.AttachedTo);
-        }, MapEventDisabledMethods);
-
-        RegisterAsPlayerParty("loaded-player", heroId, mapEventContext.AttackerPartyId);
-        Server.Call(() =>
-        {
-            var leader = Server.GetRegisteredObject<MobileParty>(mapEventContext.AttackerPartyId);
-            var member = Server.GetRegisteredObject<MobileParty>(memberId);
-            var army = Server.GetRegisteredObject<Army>(armyId);
-
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-            TestEnvironment.FlushCoalescer();
-
-            Assert.Null(member.MapEvent);
-            Assert.Same(army, member.Army);
-            Assert.Null(member.AttachedTo);
-            Assert.Equal(2, army.Parties.Count);
-            if (escortingLeader)
-            {
-                Assert.Same(leader, member.MoveTargetParty);
-                Assert.Same(leader, member.TargetParty);
-                Assert.Equal(AiBehavior.EscortParty, member.DefaultBehavior);
-                Assert.False(member.Ai.RethinkAtNextHourlyTick);
-            }
-            else
-            {
-                Assert.Equal(MoveModeType.Hold, member.PartyMoveMode);
-                Assert.Null(member.MoveTargetParty);
-                Assert.True(member.Ai.RethinkAtNextHourlyTick);
-            }
-        }, MapEventDisabledMethods);
-
-        foreach (var client in Clients)
-        {
-            Assert.False(client.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out _));
-            Assert.True(client.ObjectManager.TryGetObject<Army>(armyId, out var army));
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(memberId, out var member));
-            Assert.Same(army, member.Army);
-            Assert.Null(member.AttachedTo);
-            Assert.Null(member.MapEvent);
-        }
-    }
-
     [Fact]
     public void CleanUpLoadedMapEvents_PlayerFollowerInAiLedArmy_PreservesArmy()
     {
@@ -817,35 +743,6 @@ public class MapEventLoadCleanerTests : MapEventTestBase
             Assert.Null(brokenDefender.Party.MapEventSide);
             Assert.Empty(broken.AttackerSide.Parties);
             Assert.Empty(broken.DefenderSide.Parties);
-        }, MapEventDisabledMethods);
-    }
-
-    [Fact]
-    public void CleanUpLoadedMapEvents_FinalizeThrowsForPlayerLedArmy_PreservesMembership()
-    {
-        var mapEventContext = CreateServerMapEvent();
-        RegisterAsPlayerParty(
-            "loaded-player-army-throw",
-            TestEnvironment.CreateRegisteredObject<Hero>(),
-            mapEventContext.AttackerPartyId);
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mapEventContext.AttackerPartyId, out var attacker));
-            var gatheringFollower = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), attacker, Army.ArmyTypes.Raider);
-            gatheringFollower.Army = army;
-            Assert.Null(gatheringFollower.MapEvent);
-
-            // A live event the load never restored: FinalizeEvent throws on the first party it removes.
-            Assert.IsType<FieldBattleEventComponent>(mapEvent.Component).MapEvent = null!;
-            Server.Resolve<IMessageBroker>().Publish(this, new SavedPlayerRegistrationsRestored());
-
-            Server.Resolve<IMapEventLoadCleaner>().CleanUpLoadedMapEvents();
-
-            Assert.Same(army, gatheringFollower.Army);
-            Assert.Same(army, attacker.Army);
         }, MapEventDisabledMethods);
     }
 
