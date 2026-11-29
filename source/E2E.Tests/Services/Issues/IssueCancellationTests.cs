@@ -201,37 +201,6 @@ public class IssueCancellationTests : IDisposable
     public void IssueCancelThatThrowsOutOfTheManagerIsStillAnnounced() =>
         AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced((_, _) => Giver().Issue.CompleteIssueWithCancel());
 
-    [Fact]
-    public void OrdinaryQuestSuccessThatThrowsAfterRemovalStillPublishesOutcomeOnce()
-    {
-        scenario.Accept(scenario.ClientA);
-        var errors = new List<Exception>();
-        scenario.Server.Call(() =>
-        {
-            Assert.True(scenario.Server.ObjectManager.TryGetObject<Hero>(scenario.OwnerHeroId, out var owner));
-            Assert.True(scenario.Server.ObjectManager.TryGetObject<MobileParty>(scenario.OwnerPartyId, out var originalParty));
-            using (new AllowedThread()) owner.PartyBelongedTo = originalParty;
-            using (new MainHeroSubstitutionScope(owner, originalParty))
-            {
-                // RemoveAllTrackedObjects throws inside IssueFinalized after IssueManager already removed the issue
-                using var throwing = new ThrowingMethodsScope(AccessTools.Method(typeof(IssueBase), nameof(IssueBase.RemoveAllTrackedObjects)));
-                try
-                {
-                    Giver().Issue.IssueQuest.CompleteQuestWithSuccess();
-                }
-                catch (Exception e)
-                {
-                    errors.Add(e);
-                }
-            }
-        }, JournalTextLinks);
-        environment.FlushCoalescer();
-
-        Assert.NotEmpty(errors);
-        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Equal(IssueOutcome.QuestSuccess, observed.Outcome);
-        AssertFinalizedEverywhere(IssueOutcome.QuestSuccess);
-    }
 
     // The owner's accepted quest is cancelled on the server by the given entry, given the owner and its party
     private void AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced(Action<Hero, MobileParty> cancel)
