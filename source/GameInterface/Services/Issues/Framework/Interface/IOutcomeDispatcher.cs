@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.Issues.Framework.Dispatch;
-using GameInterface.Services.Issues.Framework.Finalization;
+﻿using GameInterface.Services.Issues.Framework.Finalization;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -26,12 +25,8 @@ public interface IOutcomeDispatcher
 
     void After(IssueBase observed, IssueOutcome outcome);
 
-    // Captures the quest's issue and last recorded completion sequence before vanilla dispatches quest completion.
-    QuestCompletionDispatchSnapshot BeforeQuestCompletionDispatch(QuestBase quest);
-
-    // Records vanilla's actual completion detail; when the dispatch threw, records only if this dispatch removed the issue.
-    void AfterQuestCompletionDispatch(QuestBase quest, QuestBase.QuestCompleteDetails detail,
-        QuestCompletionDispatchSnapshot snapshot, Exception exception);
+    // Records vanilla's actual completion detail, which may differ from the method that began the ending.
+    void ObserveQuestCompletion(QuestBase quest, QuestBase.QuestCompleteDetails detail);
 
     // Unwinds one quest completion call, announcing only after its outermost successful return.
     void AfterQuestOutcome(QuestBase quest, IssueBase observed, Exception exception);

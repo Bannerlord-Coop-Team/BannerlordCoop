@@ -32,7 +32,6 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private sealed class QuestOutcomeObservation
     {
         public int Depth;
-        public int Sequence;
         public IssueOutcome? Outcome;
     }
 
@@ -173,38 +172,20 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         return true;
     }
 
-    public QuestCompletionDispatchSnapshot BeforeQuestCompletionDispatch(QuestBase quest)
-    {
-        if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return default;
-
-        return new QuestCompletionDispatchSnapshot(IssueManager.GetIssueOfQuest(quest), observation.Sequence);
-    }
-
-    public void AfterQuestCompletionDispatch(QuestBase quest, QuestBase.QuestCompleteDetails detail,
-        QuestCompletionDispatchSnapshot snapshot, Exception exception)
+    public void ObserveQuestCompletion(QuestBase quest, QuestBase.QuestCompleteDetails detail)
     {
         if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return;
 
-        // A throwing outer dispatch must not overwrite a completed inner ending; AnnounceIfEnded gates on manager removal.
-        bool innerEndingRan = snapshot.Issue == null || observation.Sequence != snapshot.Sequence;
-        if (exception != null && innerEndingRan) return;
-
-        var outcome = MapQuestCompletionDetail(detail);
-        if (!outcome.HasValue) return;
-
-        observation.Outcome = outcome;
-        observation.Sequence++;
+        observation.Outcome = detail switch
+        {
+            QuestBase.QuestCompleteDetails.Success => IssueOutcome.QuestSuccess,
+            QuestBase.QuestCompleteDetails.Fail => IssueOutcome.QuestFail,
+            QuestBase.QuestCompleteDetails.Cancel => IssueOutcome.QuestCancel,
+            QuestBase.QuestCompleteDetails.Timeout => IssueOutcome.QuestTimeOut,
+            QuestBase.QuestCompleteDetails.FailWithBetrayal => IssueOutcome.QuestBetrayal,
+            _ => (IssueOutcome?)null,
+        };
     }
-
-    private static IssueOutcome? MapQuestCompletionDetail(QuestBase.QuestCompleteDetails detail) => detail switch
-    {
-        QuestBase.QuestCompleteDetails.Success => IssueOutcome.QuestSuccess,
-        QuestBase.QuestCompleteDetails.Fail => IssueOutcome.QuestFail,
-        QuestBase.QuestCompleteDetails.Cancel => IssueOutcome.QuestCancel,
-        QuestBase.QuestCompleteDetails.Timeout => IssueOutcome.QuestTimeOut,
-        QuestBase.QuestCompleteDetails.FailWithBetrayal => IssueOutcome.QuestBetrayal,
-        _ => null,
-    };
 
     public void AfterQuestOutcome(QuestBase quest, IssueBase observed, Exception exception)
     {
@@ -215,13 +196,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         questOutcomes.Remove(quest);
 
         // A completed inner ending still applies if an outer callback later throws.
-        if (!observation.Outcome.HasValue) return;
-
-        // Vanilla already finalized the quest and removed it from QuestManager before OnQuestCompleted ran,
-        // so if a throwing listener kept IssueManager from detaching the issue, queue issue-only removal.
-        if (exception != null && quest.IsFinalized)
-            endings.AnnounceOrQueueIssueRemoval(observed, observation.Outcome.Value);
-        else
+        if (observation.Outcome.HasValue)
             After(observed, observation.Outcome.Value);
     }
 

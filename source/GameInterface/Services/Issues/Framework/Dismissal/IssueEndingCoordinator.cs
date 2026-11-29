@@ -100,12 +100,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
     public IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> SnapshotFailedEndings() => failedEndings.ToList();
 
-    public void RetryFailedEndings() => RetryFailedEndings(SnapshotFailedEndings());
-
     public void RetryFailedEndings(IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> candidates)
     {
-        if (candidates == null) return;
-
         // The ending already ran, so the retry only takes the issue out of the manager
         foreach (var failed in candidates)
         {
@@ -141,21 +137,6 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (issue == null || issueDismisser.IsInManager(issue) || !TryClaimAnnouncement(issue)) return;
 
         messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
-    }
-
-    public void AnnounceOrQueueIssueRemoval(IssueBase issue, IssueOutcome outcome)
-    {
-        if (issue == null) return;
-        if (!issueDismisser.IsInManager(issue))
-        {
-            AnnounceIfEnded(issue, outcome);
-            return;
-        }
-
-        if (failedEndings.ContainsKey(issue)) return;
-
-        Logger.Warning("{issue} is still in the manager after its quest finalized, it is removed after the next daily tick", issue.StringId);
-        failedEndings[issue] = outcome;
     }
 
     private bool TryClaimAnnouncement(IssueBase issue)

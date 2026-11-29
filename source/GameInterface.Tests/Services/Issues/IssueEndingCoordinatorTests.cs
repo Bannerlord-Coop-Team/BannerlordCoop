@@ -127,26 +127,11 @@ public class IssueEndingCoordinatorTests
         Assert.DoesNotContain("announce", steps);
 
         steps.Clear();
-        coordinator.RetryFailedEndings();
-        coordinator.RetryFailedEndings();
+        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
+        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
 
         // The retry takes it out without running the ending again, and only the first retry finds it
         Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
-    }
-
-    [Fact]
-    public void AnnounceOrQueueIssueRemovalQueuesDailyRetryWhenIssueStaysInManager()
-    {
-        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
-
-        coordinator.AnnounceOrQueueIssueRemoval(issue, IssueOutcome.QuestTimeOut);
-        Assert.Empty(steps);
-
-        coordinator.RetryFailedEndings();
-        coordinator.RetryFailedEndings();
-
-        Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
-        broker.Verify(value => value.Publish(issue, It.Is<IssueOutcomeObserved>(observed => observed.Outcome == IssueOutcome.QuestTimeOut)), Times.Once);
     }
 
     [Fact]

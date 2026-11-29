@@ -515,12 +515,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return false;
         }
 
-        if (issue.IssueQuest?.IsFinalized == true)
-        {
-            Logger.Warning("Ignoring request for {issue}; its quest is already finalized", issueId);
-            return false;
-        }
-
         if (!ownership.TryGetOwner(issueOwnerId, issueId, out var ownerControllerId) || ownerControllerId != player.ControllerId)
         {
             Logger.Warning("{controller} does not own {issue}", player.ControllerId, issueId);

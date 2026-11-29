@@ -1,28 +1,18 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
-using System;
 using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
-/// <summary>Forwards vanilla's quest completion dispatch to the outcome dispatcher.</summary>
+/// <summary>Retains vanilla's last completion detail until the quest's outer completion call returns.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnQuestCompleted))]
 internal class QuestCompletedDispatchPatch
 {
-    [HarmonyPrefix]
-    private static void Prefix(QuestBase quest, out QuestCompletionDispatchSnapshot __state)
-    {
-        __state = ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)
-            ? dispatcher.BeforeQuestCompletionDispatch(quest)
-            : default;
-    }
-
-    [HarmonyFinalizer]
-    private static void Finalizer(QuestBase quest, QuestBase.QuestCompleteDetails detail,
-        QuestCompletionDispatchSnapshot __state, Exception __exception)
+    [HarmonyPostfix]
+    private static void Postfix(QuestBase quest, QuestBase.QuestCompleteDetails detail)
     {
         if (ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
-            dispatcher.AfterQuestCompletionDispatch(quest, detail, __state, __exception);
+            dispatcher.ObserveQuestCompletion(quest, detail);
     }
 }

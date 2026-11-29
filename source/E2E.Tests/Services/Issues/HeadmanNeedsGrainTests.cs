@@ -277,68 +277,6 @@ public class HeadmanNeedsGrainTests : IDisposable
         ClientA.Call(() => Assert.Single(ownerQuest.JournalEntries.Where(log => log.LogText.Value == ownerQuest.QuestTimeoutLogText.Value)));
     }
 
-    [Fact]
-    public void DeliveryBranchBetweenThrowingListenerAndDailyRetry_IsRejectedWithoutTakingGrainOrPaying()
-    {
-        Accept();
-        StageDelivery(true, true);
-        int grainBefore = 0;
-        int goldBefore = 0;
-        var listenerFailure = new InvalidOperationException("listener threw before issue removal");
-        Server.Call(() =>
-        {
-            var owner = Get<Hero>(Server, scenario.PlayerA.HeroId);
-            grainBefore = owner.PartyBelongedTo.ItemRoster.GetItemNumber(DefaultItems.Grain);
-            goldBefore = owner.Gold;
-
-            var serverQuest = QuestHere(Server);
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
-            {
-                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                    throw listenerFailure;
-            });
-            try
-            {
-                Assert.Same(listenerFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
-                Assert.True(serverQuest.IsFinalized);
-                Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
-            }
-            finally
-            {
-                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
-            }
-        }, Texts);
-        environment.FlushCoalescer();
-        Server.InternalMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-
-        // Owner still holds a running client quest and delivers grain before the daily retry removes the issue.
-        ClientA.Call(() => QuestHere(ClientA).Success(), Texts);
-        environment.FlushCoalescer();
-
-        Server.Call(() =>
-        {
-            var owner = Get<Hero>(Server, scenario.PlayerA.HeroId);
-            Assert.Equal(grainBefore, owner.PartyBelongedTo.ItemRoster.GetItemNumber(DefaultItems.Grain));
-            Assert.Equal(goldBefore, owner.Gold);
-        });
-        Assert.Empty(Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-
-        Server.Call(() => Campaign.Current.IssueManager.DailyTick(), Texts);
-        environment.FlushCoalescer();
-
-        Server.Call(() =>
-        {
-            Assert.Null(Get<Hero>(Server, scenario.NotableId).Issue);
-            var owner = Get<Hero>(Server, scenario.PlayerA.HeroId);
-            Assert.Equal(grainBefore, owner.PartyBelongedTo.ItemRoster.GetItemNumber(DefaultItems.Grain));
-            Assert.Equal(goldBefore, owner.Gold);
-        });
-        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
-    }
-
     [Theory]
     [InlineData(20)]
     [InlineData(-20)]

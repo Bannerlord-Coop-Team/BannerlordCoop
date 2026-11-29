@@ -23,9 +23,6 @@ public interface IIssueEndingCoordinator
     // Daily tick: captures the failed endings already queued before vanilla's DailyTick runs so new failures wait for the next tick
     IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> SnapshotFailedEndings();
 
-    // Daily tick: tries again to take every issue whose ending threw out of the manager, deactivating it if that throws
-    void RetryFailedEndings();
-
     // Daily tick: retries only the failed endings captured before vanilla's DailyTick ran
     void RetryFailedEndings(IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> candidates);
 
@@ -38,8 +35,4 @@ public interface IIssueEndingCoordinator
 
     // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice
     void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
-
-    // Publishes IssueOutcomeObserved when the issue already left the manager, or queues issue-only removal on the next
-    // daily tick when the issue stayed attached after its quest finalized
-    void AnnounceOrQueueIssueRemoval(IssueBase issue, IssueOutcome outcome);
 }

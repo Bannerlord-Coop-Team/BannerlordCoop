@@ -150,132 +150,6 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
-    public void InnerFailureThenOuterDispatchThrow_AnnouncesSingleQuestFail()
-    {
-        var outerDispatchFailure = new InvalidOperationException("outer dispatch listener failed");
-        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
-        {
-            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                throw outerDispatchFailure;
-        }, outerDispatchFailure);
-
-        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
-        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
-        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Fail, TimeoutText().ToString());
-    }
-
-    [Fact]
-    public void CampaignEventsListenerFiresInnerFailThenThrows_AnnouncesSingleQuestFail()
-    {
-        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
-        var outerDispatchFailure = new InvalidOperationException("listener threw after inner fail");
-        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
-        {
-            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-            {
-                serverQuest.CompleteQuestWithFail();
-                throw outerDispatchFailure;
-            }
-        }, outerDispatchFailure, () => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
-
-        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
-        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
-        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Fail, TimeoutText().ToString());
-    }
-
-    [Fact]
-    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_RemovesIssueOnDailyRetryAndAnnouncesOnce()
-    {
-        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
-        var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
-        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
-        {
-            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                throw outerDispatchFailure;
-        }, outerDispatchFailure, () =>
-        {
-            Assert.True(serverQuest.IsFinalized);
-            Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
-        });
-
-        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-
-        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
-        Pump();
-
-        scenario.Server.Call(() => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
-        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Equal(IssueOutcome.QuestTimeOut, observed.Outcome);
-        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
-        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Timeout, TimeoutText().ToString());
-
-        // A second daily tick must not duplicate the observation or announcement.
-        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
-        Pump();
-        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-    }
-
-    [Fact]
-    public void OwnerFailRequestBetweenThrowingListenerAndDailyRetry_IsRejectedAndDailyRetryAnnouncesTimeout()
-    {
-        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
-        var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
-        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
-        {
-            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                throw outerDispatchFailure;
-        }, outerDispatchFailure, () =>
-        {
-            Assert.True(serverQuest.IsFinalized);
-            Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
-        });
-
-        // Owner still has an active client quest before daily retry; a fail outcome would otherwise reach CompleteQuestWithFail.
-        scenario.ClientA.Call(() => ownerQuest.CompleteQuestWithFail());
-        Pump();
-
-        Assert.Equal(0, serverQuest.FailureCalls);
-        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-
-        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
-        Pump();
-
-        scenario.Server.Call(() => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
-        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
-        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Timeout, TimeoutText().ToString());
-    }
-
-    private void CompleteTimeoutWithThrowingCompletionListener(
-        Action<QuestBase, QuestBase.QuestCompleteDetails> listener,
-        Exception expectedFailure,
-        Action? afterThrow = null)
-    {
-        scenario.Server.Call(() =>
-        {
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, listener);
-            try
-            {
-                Assert.Same(expectedFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
-                afterThrow?.Invoke();
-            }
-            finally
-            {
-                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
-            }
-        });
-        Pump();
-    }
-
-    [Fact]
     public void AnotherOwnersCancellationInsideTimeout_RemainsAnIndependentEnding()
     {
         var giverId = environment.CreateRegisteredObject<Hero>();
@@ -371,7 +245,7 @@ public class NestedQuestEndingTests : IDisposable
     private static TextObject SuccessText() => new TextObject("{=3985-nested-success}The task succeeded before its deadline.");
     private static TextObject CancelText() => new TextObject("{=3985-independent-cancel}An independent agreement ended.");
 
-    private enum TimeoutBehavior { Failure, PlainTimeout, Success, Defer, Throw }
+    private enum TimeoutBehavior { Failure, Success, Defer, Throw }
 
     /// <summary>Models vanilla's nested failure and its explicit before-timeout redirect flags.</summary>
     private sealed class NestedTimeoutQuest : UnstartedQuest
@@ -398,8 +272,7 @@ public class NestedQuestEndingTests : IDisposable
             TimeoutCalls++;
             AddLog(TimeoutText());
             DuringTimeout?.Invoke();
-            if (Behavior != TimeoutBehavior.PlainTimeout)
-                CompleteQuestWithFail();
+            CompleteQuestWithFail();
         }
 
         public override void OnFailed()
