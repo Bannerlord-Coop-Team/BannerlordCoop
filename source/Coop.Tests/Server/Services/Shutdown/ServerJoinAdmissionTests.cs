@@ -41,6 +41,7 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
+using Coop.Core.Common.Network;
 
 namespace Coop.Tests.Server.Services.Shutdown;
 
@@ -207,12 +208,12 @@ public class ServerJoinAdmissionTests
         race.Register();
         // Refused inside the registration call, before any pump.
         Assert.DoesNotContain("registered", race.ServerEvents);
-        Assert.Empty(race.Connections);
+        Assert.Empty(race.Connections.GetSnapshot());
         race.PumpUntil(() => race.ClientDisconnectReason != null);
 
-        Assert.Equal(ServerShutdownCoordinator.DisconnectReason, race.ClientDisconnectReason);
+        Assert.Equal(DisconnectReasons.ServerRestarting, race.ClientDisconnectReason);
         Assert.Equal(new[] { "save queued", "disconnected" }, race.ServerEvents);
-        Assert.Empty(race.Connections);
+        Assert.Empty(race.Connections.GetSnapshot());
         Assert.Equal(ended, race.Coordinator.Phase);
     }
 
@@ -250,13 +251,13 @@ public class ServerJoinAdmissionTests
         }
         await Task.WhenAll(registration, shutdown).WaitAsync(TimeSpan.FromSeconds(5));
 
-        race.PumpUntil(() => race.ClientDisconnectReason != null && !race.Connections.Any());
+        race.PumpUntil(() => race.ClientDisconnectReason != null && race.Connections.GetSnapshot().Count == 0);
         // Starts the save if the server only saw the disconnect during the pump.
         race.Coordinator.Tick();
         race.CompleteSave();
 
         Assert.Equal(ServerShutdownPhase.Completed, race.Coordinator.Phase);
-        Assert.Equal(ServerShutdownCoordinator.DisconnectReason, race.ClientDisconnectReason);
+        Assert.Equal(DisconnectReasons.ServerRestarting, race.ClientDisconnectReason);
         Assert.Equal(new[] { "registered", "disconnected", "save queued" }, race.ServerEvents);
         GC.KeepAlive(pause);
     }
@@ -297,10 +298,11 @@ public class ServerJoinAdmissionTests
         Mock.Of<IMessagePacketHandler>(),
         Mock.Of<IConnectionMessageQueue>(),
         admission,
-        new JoinPeerTerminator(),
+        new PeerTerminator(),
         Mock.Of<IControllerIdProvider>(),
         Mock.Of<IMissionManager>(),
         new Lazy<IOverloadedPeerManager>(() => Mock.Of<IOverloadedPeerManager>()),
+        Mock.Of<IUnresponsiveBattleHostManager>(),
         Mock.Of<ISendCoalescer>(),
         new UdpBindDiagnostics(),
         Mock.Of<ICommonSerializer>(),
@@ -409,7 +411,7 @@ public class ServerJoinAdmissionTests
                 ServerBroker,
                 Mock.Of<INetwork>(),
                 Connections,
-                new JoinPeerTerminator(),
+                new PeerTerminator(),
                 Admission,
                 saves.Object,
                 Mock.Of<IMissionManager>(),

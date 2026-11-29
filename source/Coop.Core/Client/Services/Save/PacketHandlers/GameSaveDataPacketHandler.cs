@@ -16,6 +16,7 @@ using GameInterface.Services.NavalDLC;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
+using GameInterface.Services.ViewData;
 using GameInterface.Services.Workshops;
 using LiteNetLib;
 using Serilog;
@@ -41,12 +42,17 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         this.packetManager = packetManager;
         this.messageBroker = messageBroker;
         packetManager.RegisterPacketHandler(this);
+        messageBroker.Subscribe<NetworkDisconnected>(HandleDisconnected);
     }
 
     public void Dispose()
     {
         packetManager.RemovePacketHandler(this);
+        messageBroker.Unsubscribe<NetworkDisconnected>(HandleDisconnected);
+        currentTransfer = null;
     }
+
+    private void HandleDisconnected(MessagePayload<NetworkDisconnected> payload) => currentTransfer = null;
 
     public void HandlePacket(NetPeer peer, IPacket packet)
     {
@@ -123,7 +129,8 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.ServerOptions,
             completedTransfer.ClanFinance,
             completedTransfer.OrderOfBattlePlayerData,
-            completedTransfer.HeldLootShipIds));
+            completedTransfer.HeldLootShipIds,
+            completedTransfer.ViewDataPlayerData));
     }
 
     private sealed class PendingTransfer
@@ -152,6 +159,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             ClanFinance = firstChunk.ClanFinance;
             OrderOfBattlePlayerData = firstChunk.OrderOfBattlePlayerData;
             HeldLootShipIds = firstChunk.HeldLootShipIds;
+            ViewDataPlayerData = firstChunk.ViewDataPlayerData;
         }
 
         public int TransferId { get; }
@@ -173,6 +181,7 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         public Dictionary<string, ClanFinanceSettings> ClanFinance { get; }
         public OrderOfBattlePlayerData OrderOfBattlePlayerData { get; }
         public string[] HeldLootShipIds { get; }
+        public ViewDataPlayerData ViewDataPlayerData { get; }
 
         public bool TryAdd(GameSaveDataChunkPacket chunk)
         {

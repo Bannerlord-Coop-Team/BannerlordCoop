@@ -104,12 +104,55 @@ departures and the end of the battle. Campaign ships, ports, storms, rafts and l
 
 ### AI hulls follow the battle host
 
-- The battle host fields the AI fleet late, once the NPC reserve reached it and its deployment is over
-  (`Missions.Naval/NavalNpcFleetSpawner.cs`, enemy side only).
+- The battle host fields each side's AI fleet late, once the NPC reserve reached it and its deployment is over. The
+  attempt, its outcome (`NetworkNpcFleetAttempted.Side`), the relay to entrants and the take-back are the spawner's
+  (`Missions.Naval/NavalNpcFleetSpawner.cs`); the fielding itself is the fielder's (`NavalNpcFleetFielder.cs`). The launcher
+  builds a spawner for both sides, so an enemy fleet and an allied fleet (AI lords on the players' side) each have their
+  own. A side with no AI party in the reserve just waits, so one that joins later (`add_allied_ai_party`) is still fielded.
+  The fielder:
+  - Team: the hulls go where every peer puts their copies (`BattleTeamResolver.ResolveAiFleetTeam(side)`):
+    the side's main team, or its ally team on the host's own side. The ally team also holds the other players' copies,
+    so its crew share, troop assignment and off-ship crew never reach a copy (`NavalCopyCrewPatches`).
+  - Slot: the host's own allies are planned alone, a gap ahead of the side's front-most player fleet (Allied AI fleet slot in
+    section 6); an enemy fleet takes vanilla's late plan for its side.
+  - Ships: the AI parties get what the players leave of the side's 8 ships, at most vanilla's limit for them
+    (`NavalShipBudget`). Each player's share is the one its launcher fields, from campaign data every client holds: vanilla's
+    player/ally split taken against the side's other players only, with the AI parties left out, so an AI party joining after
+    the players opened never shrinks a share they already fielded. The cost is that players present with allies from the
+    start take more than vanilla gives (one player with 6 ships and a 6-ship lord: 6 and 2). When the players take all 8,
+    the side just has no AI fleet (logged as information, settled like a failed attempt).
+  - Recorded attempt: the attempt (`NetworkNpcFleetAttempted`) carries the AI hulls it left, the players' hulls its share
+    counted and those players' party ids. The host also reports it to the server (`ServerNavalNpcFleetAttemptHandler`),
+    which keeps the side's first one per mission instance (`INavalNpcFleetAttemptTracker`) and sends it to every client as
+    `NetworkNpcFleetAttemptRecorded`, and to a client entering the campaign later. Clients keep it the same way
+    (`NavalNpcFleetAttemptHandler`); the spawner's own latch stays the mission's, set at once on the host. It travels on
+    the server's ordered channel ahead of any later join reply, so a later joiner holds it before its launcher picks ships.
+    When the instance empties (BR-017) the battle's attempts are forgotten on every machine: the server drops them as it
+    publishes the departure and sends `NetworkNpcFleetAttemptsForgotten` ahead of any reply to a re-engaging player, so the
+    new mission's launchers and host read no old attempt.
+  - Late joiners: a player the attempt didn't count fields at most what the side's 8 leave after the attempt's hulls and
+    every uncounted player before it in the side's party order, at the most that player can field (its ships, capped by its
+    party's ship limit, which casualties never lower), and always its own ship. Players who start together keep the
+    players-only split; a promoted host only latches the attempt, so nothing is fielded again.
+  - Crew: troops are pulled only up to the crew capacity of the hulls that field; the rest stay in the reserve.
+  - Reserve: at sea every AI party on a side belongs to the battle host, a player-led army's members included
+    (`BattleTroopReserveBuilder.GetOwnedReserves`; on land they go to the army leader). The host gets it with the
+    election at mission-ready, after vanilla's one-time troop pull, so only the fielder fields it.
   An attempt that fails after spawning takes back its own hulls, crew and waiting troops before it reports the failure
   (`NavalNpcFleetRollback`); its pulled troops stay supplied, since the server's supply ledger never rewinds.
   A take-back that throws is retried every tick, resuming each hull where it stopped, and the failure is reported only once
-  it went through.
+  it went through. The taken-back hulls go out as `ShipRemovalReason.Retracted`, which no client counts as a departure from
+  the side, so a side whose allies failed after spawning hulls never reads as retreating because of them.
+- A failed allied attempt (M11 A5), `NoShipsLeft` included, only means the side has no allies. The end hold doesn't change
+  on the players' side because the players fielded. Depletion and retreat read the hulls and crew that remain, and the
+  taken-back fleet isn't among them. D2 (a failed AI fleet as the players' victory) follows from the enemy side's
+  depletion, so it only applies there.
+- Every human of a side leaving while its allies fight (M11 A4) is the land behaviour: their hulls leave as departures but
+  the allied hulls stay, so the side keeps no retreat and the allies fight on under the battle host's AI. With no human
+  left in the mission the server destroys the instance and the map event stays unresolved at its last state (BR-017),
+  as vanilla returns a player who leaves a battle to the encounter menu with the map event alive: Attack opens a new
+  mission (fresh reserves, a new host election, the AI fleets fielded again) and Send ships simulates it. The staging
+  presets refuse a player still in that map event.
 - Only AI hulls nobody captured have `FollowsBattleHost`. On every host change all clients move them to the new host at the
   same ordered event (`TransferHostHulls`), and their samples carry the host epoch so a stale host's traffic is dropped. A
   player's hull never changes owner unless it is captured: it stays with its player or leaves with it.
@@ -135,7 +178,7 @@ departures and the end of the battle. Campaign ships, ports, storms, rafts and l
   `Missions.Naval`/`Coop.Naval` compile and ship. When it's false they build empty and `Coop`/`Coop.Core`/`Coop.Tests`
   skip them.
 - `ModInformation.IsNavalEnabled` is set once at startup, like `IsServer`. `CoopMod` turns it on when NavalDLC is enabled
-  and `NavalFeatureFlag` says this build can run it: a `TESTER` build with the naval code and both naval assemblies loading.
+  and `NavalFeatureFlag` says this build can run it: a build with the naval code and both naval assemblies loading.
   The dedicated server sets it from its own `warSails` setting and refuses to start when this build can't run it. Nothing
   in Coop reads `warSails`. The
   module validator, the host warning and the server's naval battle gate all read it, so a build without the naval code
@@ -149,8 +192,7 @@ departures and the end of the battle. Campaign ships, ports, storms, rafts and l
 - The mission never spawns the party's campaign `Ship`. `CoopShipSnapshotBuilder` builds a detached copy (same owner, hull,
   pieces and damage) and the mission damages that (`Missions.Naval/CoopShipSnapshotBuilder.cs`).
 - `CoopShipSnapshotPatches` keeps snapshot HP writes out of Jordan's campaign ship sync, keeps `DestroyShipAction` from
-  running on a snapshot at 0 HP, and grants no Boatswain XP for snapshot damage; it sums the damage the ship's upgrades
-  mitigated instead, for the fate report.
+  running on a snapshot at 0 HP.
 - So the mission never writes a campaign ship. What happened to it reaches the campaign only through the ship fates the
   server applies; see section 3.
 - Each hull's spawn record carries the object-manager id of the campaign ship it stands for (`CampaignShipId`,
@@ -343,6 +385,16 @@ Co-op runs vanilla's timer on the captor's view and lets the hull's current auth
   path above; no client code tells a naval drop apart. The server's own `MissionMemberDeparted` still says it was no
   retreat, and it withdraws the party's reserve (`WithdrawPartyReserves`), so the host never gets it. A disconnected
   host's AI hulls move to its successor with the migration; its own hull leaves.
+- **Crashed host:** every link waits 60 s before it calls a silent peer gone (`NetworkConfig.DisconnectTimeout`, the mesh
+  and the Steam tunnel alike), and nobody simulates the AI meanwhile. So the server drops a battle host it hasn't heard
+  from for 15 s (`BattleHostDisconnectTimeout`, `UnresponsiveBattleHostManager`, checked every server update from
+  LiteNetLib's `TimeSinceLastPacket`), if a successor is waiting. That is an ordinary disconnect, so the departure and
+  promotion above follow (`Disconnecting battle host ... nothing heard for` in the server log). LiteNetLib pings every
+  second off the game thread, so a loading screen or a frame hitch never counts as silence; a frozen process or a route
+  stall does. Every other peer keeps the 60 s, and the check reads only the host registry, so it covers land battle
+  hosts the same way. Cost: a live host whose route stalled 15 s is dropped from the campaign, not just the battle, and
+  comes back as a late joiner (D4). The mesh links drop on their own timeout and change nothing (`NavalDepartureScenarioTests`
+  `CrashedHost_...`, either order).
 - **Reconnect:** a late join. The returning player lands in the encounter menu and re-enters through Attack (BR-054); its
   launcher fields fresh hulls from a fresh, casualty-reduced reserve, announced like any late joiner's. Nothing of its old
   hulls comes back.
@@ -393,6 +445,12 @@ A removal breaks only the ropes with an end on the removed hull. Vanilla's `Miss
 any removal and breaks every rope and plank in the battle (R49 B4: one player leaving cut three unrelated boarding ropes);
 `RopeShipRemovalPatch` filters its two rope loops by `NavalRopeRemoval.BreaksOnRemoval` in a coop naval battle.
 
+A weapon breaks a rope in War Sails by destroying the fabric part at the rope's attachment point
+(`ShipAttachmentPointMachine.OnDestructableHitTakenWithImpact`). A client that does not own the rope's source hull would
+cut only its own replica, so `RopeReplicaHitPatch` drops that hit, as vanilla drops a hit on a disabled part (#4597). An
+owned rope still breaks from its owner's hits, and the break replicates as an owner state. Routing a hit on a replica
+rope to its owner is #4607.
+
 Agents may be parked during the removal itself. The swap holds them for the fresh hull, and a removal unparks the ones
 it doesn't withdraw in the same step.
 
@@ -412,7 +470,9 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
 
 - **Detection is host-only.** `CoopNavalBattleEndLogic` (`Missions.Naval/CoopNavalBattleEndLogic.cs`) runs vanilla
   `NavalBattleEndLogic`, but only the battle host checks the end, and only once both sides fielded troops. That hold is
-  latched on every client, so a successor starts released.
+  latched on every client, so a successor starts released. Vanilla moves its "since" timers (the contested-island wait
+  for hulls out of action, the retreat waits) only while it checks, so a client that doesn't check keeps them at now; a
+  promoted host otherwise read the AI hulls, crewless for the ticks of their swap, as out of action for 20 s and won at once.
 - **Tally.** Side depletion and hulls out of action are counted by `NavalSideTally` (`Missions/Battles/NavalSideTally.cs`)
   with vanilla's rules, over the hulls `NavalSideTallyReader` gathers through the engine (the E2E scenarios count through
   the same reader):
@@ -458,7 +518,7 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
 - **Written back (M6).** Vanilla writes naval damage into the campaign ship on every hit and destroys a ship at 0 HP
   (`Ship.OnShipDamaged`). Coop reports it and applies it at fixed points instead:
   - The client that simulates a hull (its owner, or the battle host for AI hulls) reports the campaign ship's fate: HP,
-    sail HP, sunk (sinking or 0 HP) and the damage mitigated since its last report (`BattleShipFateReporter`,
+    sail HP and sunk, meaning sinking or at 0 HP (`BattleShipFateReporter`,
     `NetworkBattleShipFates` over the relay). A sinking hull reports at once, other changes at most every 2 s, and a
     removed hull, the mission's end (`NavalShipsLogic.MissionEndEvent`, before `MissionLeft`) and every result report
     (the committer publishes `BattleResultReporting` just before `NetworkBattleResultReady`) flush the rest;
@@ -469,8 +529,8 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
     first one replaces the held fate; an owner taking its own ship back clears the record. The newest by host epoch then
     revision wins, a sunk ship stays sunk, and fates are dropped once the results were calculated.
   - `IBattleShipFateApplier` writes them with patches live, never under `AllowedThread`, so every write replicates:
-    the owner's Boatswain gets the summed mitigated damage once (vanilla's 0.1 XP per point), then a sunk ship goes
-    through `DestroyShipAction` and any other ship takes its battle HP and sail HP. `OnShipDamaged` is not called again.
+    a sunk ship goes through `DestroyShipAction` and any other ship takes its battle HP and sail HP. `OnShipDamaged` is
+    not called again; War Sails v1.3.7 grants no Boatswain XP from ship damage, so there is nothing to forward.
   - It applies at a member's departure (its party's ships and the ships it captured, so a rejoin reads them; a ship of its
     party that another player captured stays held, since a capture changes no campaign owner and the prize leaves with its
     captor, R46), when the
@@ -491,8 +551,8 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
   the rest (`LootShipsHandler`) work after the finalize. The same handler then releases the hold; a held ship nobody
   took is destroyed when its looter disconnects or its party is removed, or after a 2 hour fallback for a loot screen that
   never closes (the ship screen comes after the troop and item loot and any conversations).
-- **Server log (Information, `[NavalSync]`, one line per ship).** The applier logs `Ship <id> of <party> grants its Boatswain
-  XP for <n> mitigated damage`, `Ship <id> of <party> sank in battle; destroying it (hp, sail)` and `Ship <id> of <party>
+- **Server log (Information, `[NavalSync]`, one line per ship).** The applier logs
+  `Ship <id> of <party> sank in battle; destroying it (hp, sail)` and `Ship <id> of <party>
   keeps its battle condition: hp <old> -> <new>, sail <old> -> <new>`. The loot path logs `Loot ship <id> of <loser> went to no
   winner; destroying it` (at the destroy in `MapEventResultsInterface.LootDefeatedPartyShips`), and the hold logs
   `Holding loot ship`, `Released loot ship <id> held for <looter>: taken by <party> | discarded ...` and
@@ -507,9 +567,9 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
 | G1 Beat a pirate fleet to a natural end, with ship weapons | Natural end done and live-passed (R40 A, B1, B2). Weapons live-passed in R41a-2 W1 (ballistas for 156 s, no crash). | `vs_pirates`, `sinking`, `fleet`, `migration`, `weapons=n`; `NavalNaturalEndScenarioTests`, `NavalShipWeaponScenarioTests`, `NavalVsPiratesScenarioTests` |
 | G2 Ramming and boarding between any two hulls | In progress (M10a): copies are steered dynamic bodies (D3 option B) and collide with own hulls; contact and ram damage route to the owner, and only the rammer's owner runs the ram's damage tick. Not live yet. | `ramming`, `boarding`; `NavalCopySteeringTests`, `NavalDamageRoundTripScenarioTests` |
 | G3 Retreat, leave or disconnect without breaking the battle | Retreat and leave live-passed in R41a (A, B, C). Disconnect is a leave (D4); hard drops of a non-host and of the host live-passed in R41a-2 (D, E). Done: the R41a-2 W2 and S fixes and the departure order (parked N of N, then withdrew N) live-passed in R41a-3. | `retreat`, `migration who=nonhost`; `NavalDepartureScenarioTests`, `BattleReserveReconnectScopeTests` |
-| G4 Results match vanilla | Done in code (M6), not live yet (R45): battle HP, sail HP, sunk ships and Boatswain XP are written back, and loot ships survive the losing party's finalize. In-mission capture replicates (authority-confirmed, in place, PvP included), not live yet (R46). Disengage loot (M6c) is pending. | `NavalShipFateScenarioTests`, `NavalCaptureScenarioTests`, `LootShipHoldTests`, `BattleShipFateReporterTests`, `BattleShipFateLedgerTests`, `BattleShipCaptureReplicatorTests` |
+| G4 Results match vanilla | Done in code (M6), not live yet (R45): battle HP, sail HP and sunk ships are written back, and loot ships survive the losing party's finalize. In-mission capture replicates (authority-confirmed, in place, PvP included), not live yet (R46). Disengage loot (M6c) is pending. | `NavalShipFateScenarioTests`, `NavalCaptureScenarioTests`, `LootShipHoldTests`, `BattleShipFateReporterTests`, `BattleShipFateLedgerTests`, `BattleShipCaptureReplicatorTests` |
 | G5 Battles from real campaign play | Presets done (WP4), never live. | `encounter`, `blockade`; preset unit tests |
-| G6 AI allies, 3+ players per side | Allies pending (M11): the launcher passes empty ally lists and the spawner fields the enemy side only. 3 players are E2E-covered; live runs had 2 clients. | `allied_npc`; 3-client E2E scenarios |
+| G6 AI allies, 3+ players per side | Allied AI fleets done in code (M11 phase 1), not live yet: the battle host fields them on the ally team with what the players leave of the side's 8 ships, and a player who joins after the attempt caps its fleet against the recorded attempt (phase 2). 3 players are E2E-covered; live runs had 2 clients. | `allied_npc`; 3-client E2E scenarios |
 | G7 Join or rejoin mid-battle shows the true state | Late-join catch-up done (records, condition, weapon, seats); `late_join` live-passed in R39. A rejoin is a late join with a fresh reserve (D4), live-passed in R41a-2 (D, E) and R41a-3 (W2, D, E); a late joiner's dropped host hull record (R41a-2 E) is fixed in E2E, its member hold not hit live yet. | `late_join`, `migration`; `NavalLateJoinScenarioTests`, `NavalDepartureScenarioTests` |
 
 ### Milestones
@@ -538,10 +598,10 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
 | M10a ram and contact (steered copies) | in progress, R42 next |
 | M10w water clock sync (shared battle wave time) | done, live-verified in R45 |
 | M10b plank crossing and melee | pending, needs M10a |
-| M6 results parity (fates, Boatswain XP, loot hold) | done in code, R45 next |
+| M6 results parity (fates, loot hold) | done in code, R45 next |
 | M6 in-mission capture | done in code, R46 next |
 | M6c disengage parity | pending |
-| M11 allied fleets | pending |
+| M11 allied fleets | phase 1 done in code, not live yet |
 
 ## 5. Live-run log
 
@@ -576,7 +636,8 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
   deleted: hand-back could not work live (the returner's reserve is empty after an absence and vanilla assigns no ship
   to a team with no troops) and was never exercised live. Cost: a side whose only hull belonged to the disconnected
   player can lose the battle while the player is away. This differs from land, where the host adopts a disconnected
-  player's troops and hands them back (BR-031, BR-033).
+  player's troops and hands them back (BR-031, BR-033). A battle host is called disconnected after 15 s of silence
+  instead of 60 s (Crashed host in section 2), so a host whose connection stalls that long also leaves the campaign.
 - **D3, contact model (decided 2026-10-20): option B, steered copies.** A copy keeps its dynamic body and is steered
   toward the owner's samples, so hulls of different owners touch. R41b measured steered copies at 0.16 to 0.26 m mean
   drift with contact damage routed to the owner and identical HP on both clients; option C (static collider) could not
@@ -665,9 +726,8 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
   - the PvP loser's ships vanish (R39).
 - **Ship fate limits (M6).** A hard drop loses up to 2 s of HP changes (a sink always goes out at once). The ships of an
   AI party that a non-host player fields with its own team are refused, since only the host may report AI ships. A
-  fate that arrives after the results were calculated is dropped. A reporter counts a fate's mitigated damage as sent, so
-  the Boatswain XP of a fate the server refuses (an old host's at a stale epoch, a sender already out of the battle) is
-  lost; its HP and sunk state come back with the next fate, since those are absolute.
+  fate that arrives after the results were calculated is dropped. A fate the server refuses (an old host's at a stale
+  epoch, a sender already out of the battle) comes back with the next one, since HP and sunk state are absolute.
 - **A client that joins while loot ships are held lacks them.** A held ship has no owner, and the save reaches ships only
   through a party's ships, so a client joining or rejoining while someone's loot screen is open never loads it. If the
   looter then takes it, the `Owner` write can't resolve there and the looter's fleet is one ship short on that client
@@ -699,26 +759,48 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
   - an old host that applies a hit just before its own move keeps it only if its next condition goes out first;
   - hits still in the arrivals queue at `Dispose` are cleared. Fates are flushed from the applied state, so results never
     see them.
-- **Allied fleets.** An AI lord on the players' side fields no hulls. Agents refused by a formation with no hull are not
-  re-assigned. The launcher still counts AI allies in vanilla's 8-ship side cap split, so their unfielded share is lost: a
-  player with 6 ships next to an AI lord with 6 fields about 4.
+- **Allied fleets.** Agents refused by a formation with no hull are not re-assigned.
+- **Late joiners past the side's 8 ships.** The cap still lets a side pass 8 in three cases, each dropping copies on the
+  older clients' ally team (`BattleShipReplicator`):
+  - a party that joined the side after the host's attempt and opened its mission before the attempt reached it (about one
+    round trip through the server) fields its full share: up to that share less one copy over on the older clients;
+  - every player fields its own ship, so a second player joining a full side is one copy over;
+  - players who start together keep the players-only split, whose rounding can pass 8: three players with 3 ships each
+    field 9, as before M11.
 - **Saved Order of Battle layout.** Co-op skips `NavalOrderOfBattleVM.LoadConfigurationShips`, so the player's saved ship
   and formation layout never applies, while vanilla's `SaveConfiguration` still stores the snapshot ships into the
   client's `NavalOrderOfBattleCampaignBehavior` after each battle.
-- **Player deployment slots.** When a side has more than one player, every client lays out all the side's player fleets
-  with vanilla's `ComputeTeamDeploymentOffsets`, each fleet as deep as the deepest possible one (1.1 times the longest
-  ship deployment length in the game data) with vanilla's 32 m gap, and takes its own rank's slot
-  (`NavalPlayerDeploymentSlot.SlotFor`). The side base comes from vanilla's `ComputeDeploymentBaseOffsets` fed with the
-  small-battle offset (-min(path, 400) / 2 + 1), not with `NavalShipsLogic.ComputeSpawnPathDeploymentOffset`, which deepens
-  with the ships this client assigned (only its own fleet) and so differed between players with more than two hulls. So
-  every client derives the same layout, blocked segments are skipped, and when nothing fits behind the side base (R49: the
-  spawn point sat near the path start) the fleets are packed forward from the path start as vanilla does. A Warning is
-  logged only when even that doesn't fit; the `Deployment slot` Information line logs the base and the slot on each client.
-  Known limits (M11, 3+ players per side):
-  - the forward packing of three or more fleets can reach the enemy's line (four 74 m fleets put the front one 5 m from
-    the opposing base), and the fit check doesn't look at the opposing base;
-  - the player count is the side's registered player parties when each client opens the mission, so a late joiner counts
-    one more party than the clients that opened before it, and in the forward packing every slot moves with that count.
+- **Player deployment slots.** When a side has more than one player, every client takes its own rank's slot on the side's
+  spawn path (`NavalSideDeploymentSlots.Layout`), each fleet as deep as the deepest possible one (1.1 times the longest
+  ship deployment length in the game data) with vanilla's 32 m gap. The side base comes from vanilla's
+  `ComputeDeploymentBaseOffsets` fed with the small-battle offset (-min(path, 400) / 2 + 1), not with
+  `NavalShipsLogic.ComputeSpawnPathDeploymentOffset`, which deepens with the ships this client assigned (only its own fleet)
+  and so differed between players with more than two hulls. Rank 0 takes vanilla's slot at the base, the next ranks go
+  behind it, and once the path runs out behind they go ahead of rank 0, one after another, instead of vanilla's forward
+  packing from the path start. When nothing fits behind the base (R49: the spawn point sat near the path start),
+  rank 0 takes the first room from the path start. Each slot is one call of vanilla's `TryPlaceTeamsOneSide` for one team,
+  so a slot depends only on its rank: a client that counts a late joiner, or misses a player that left, still agrees on
+  every earlier rank (R49 C3). No slot goes past the opposing base less a fleet and the gap (R49 C2). A slot that had no
+  free room, or was held short of the opposing base, logs a Warning naming which. The `Deployment slot` Information line
+  logs the slot and the opposing base on each client. A single player keeps vanilla's own plan.
+- **Allied AI fleet slot.** Vanilla puts the allies' team at the side base and the player team its depth and a gap behind,
+  and keeps the allies in front when nothing fits behind the base too: `CollectSortedBattleSideTeamsData` sorts the allies
+  first and the player team last, and `TryPlaceTeamsOneSide`'s forward packing places from the last team at the path start
+  to the first, so the allies end up front-most. Here the battle host plans the allied AI fleet its own depth and a gap
+  ahead of the front-most player fleet among the side's player parties when it fields them (`NavalSideDeploymentSlots.AllySlot`, from
+  `NavalNpcFleetFielder`), with rank 0 on the host's own plan when it is rank 0 (a lone player's is vanilla's, which
+  deepens with its ships). With room behind the base that is rank 0; with the base at the path start (live M11 phase 3
+  check 2) it is the last rank, which went ahead of rank 0. So a lone player keeps vanilla's spot and the allies sit where
+  vanilla's layout puts them relative to it, and the player slots don't move: no client has to know whether the side has
+  allies when it opens the mission, and an AI party that joins later (`add_allied_ai_party`, a nearby lord) still lands
+  clear of every player fleet. The plan holds the AI hulls only (`INavalLateDeploymentPlanTracker.MakeForAllyTeam`); the
+  ally team's copies of other players' hulls stay out of it and keep their owners' positions. The cost is that the side
+  starts the allies' depth and a gap closer to the enemy than vanilla's layout; the slot stops short of the opposing base
+  like the player slots.
+- Known limits: a player who leaves shifts the ranks of the players after it in the side's party order, so a joiner
+  that arrives after a departure can take the slot of a player still in the battle. With no room behind the base, a
+  player who joins after the allies were fielded goes ahead of the player fleets the side had when the allies were fielded,
+  where the allies are.
 - **R49 freeze (native, no managed guard).** Client1 crashed 29 s into `vs_pirates hulls=1 weapons=1` with an
   AccessViolation in native `Mission.GetNearbyAgentsAux`, called from vanilla `NavalPhysicsAgentCollisionSolver.OnParallelFixedTick`
   on the fixed-tick thread; the watchdog then held the process frozen. The dumps show valid inputs (a finite centre and a
@@ -798,11 +880,10 @@ vanilla removing an owner's own hull calls `VanillaOwnerRemoveShipForTest` inste
     (`NavalEngageResetTracer` and `NavalEngageResetTracePatch`) once the `encounter` preset passes live (G5);
   - the next cut of `NavalShipEngine` is the hull-swap trio (`ParkHullAgents`, `ReplaceHull`, `BoardHullAgents`).
 - **Boarding.** Ropes and bridges replicate, but plank crossing and melee on a foreign deck were never seen live, and a
-  rope cut from the target side isn't replicated.
+  rope cut from the target side isn't replicated. A weapon hit on another owner's rope does nothing yet (#4607).
 - **Sea raids** still open the land raid scene.
-- **CI** has NavalDLC, so its builds compile and ship `Missions.Naval.dll` and `Coop.Naval.dll`. Release builds still reject
-  NavalDLC clients, because only `TESTER` builds turn War Sails on. What ships follows the CI image; pass `-p:CoopNavalDlc=`
-  in the release workflows to make it explicit.
+- **CI** has NavalDLC, so its builds compile and ship `Missions.Naval.dll` and `Coop.Naval.dll`. The release workflow
+  passes `-p:CoopNavalDlc=true`, so a release fails to build instead of shipping without War Sails.
 
 ## 7. Debug surface
 
@@ -864,14 +945,16 @@ For item 25, pair only the same instance, full ship id and unchanged authority, 
 | `weapon_probe start <at-water-seconds> [seconds]`, `weapon_probe status`, `weapon_probe stop` | client | DEBUG read-only shared-clock samples of every ship weapon across migration, plus successful replay, applied state and actual animation-call events. Default duration 60 s, maximum 300 s; emits `NAVAL_WEAPON` JSON. |
 | `roll start <ship-id-prefix> <at-water-seconds> [seconds]`, `roll status`, `roll stop` | client | DEBUG read-only paired roll probe. Run on both clients for the same hull and future interval. Default duration 60 s, maximum 300 s. Logs `NAVAL_ROLL` JSON header/sample/end records; status retains the stop reason and local means. |
 | `scenario_status` | client | Preset steps, knobs (`entry`, `ram`, `reserve` and `drop` included) and `battle.hulls[]` with owner, AI flag, weapon and ram. |
-| `server_hp` | server and client | Prints `NAVAL_SERVER_HP` JSON with each retained battle instance and campaign ship id, pending hull/sail HP, sunk flag, mitigated damage, report host epoch/revision, captor and capture sequence. Read-only and needs no server mission or party. `awaitingCaptureReport=true` means the retained HP predates the new authority's first accepted report; epoch/revision are null then. Null HP means no pending fate for that capture, not zero HP; `awaitingCaptureReport` is also null because an applied fate is no longer retained. An empty array means no retained reports or captures. These are accepted reports waiting for campaign apply, not instantaneous mission HP: routed hits and `shipDamage.drops`/`deferred` exist only on the battle clients. On a client prints `NAVAL_CLIENT_HP` with instance, network ship id, campaign ship id, local HP and authority, so reports can be matched across all machines. Compare after the 2 s fate-report interval and delivery using campaign ship ids; applied fates leave this ledger. |
+| `server_hp` | server and client | Prints `NAVAL_SERVER_HP` JSON with each retained battle instance and campaign ship id, pending hull/sail HP, sunk flag, report host epoch/revision, captor and capture sequence. Read-only and needs no server mission or party. `awaitingCaptureReport=true` means the retained HP predates the new authority's first accepted report; epoch/revision are null then. Null HP means no pending fate for that capture, not zero HP; `awaitingCaptureReport` is also null because an applied fate is no longer retained. An empty array means no retained reports or captures. These are accepted reports waiting for campaign apply, not instantaneous mission HP: routed hits and `shipDamage.drops`/`deferred` exist only on the battle clients. On a client prints `NAVAL_CLIENT_HP` with instance, network ship id, campaign ship id, local HP and authority, so reports can be matched across all machines. Compare after the 2 s fate-report interval and delivery using campaign ship ids; applied fates leave this ledger. |
 | `inspect [summary\|brief]` | client | `summary` (or `brief`) prints a `NAVAL_INSPECT_SUMMARY` header (instance, own id, host, epoch, deployment, hull count, the deck puppets' last/max deck error, DEBUG `copyOnCopy`) and one line per hull: the 8-digit id that the hull commands take, hull type, owner (`(npc)` for an AI hull), authority, HP, sail HP, `afloat`/`sinking`/`sunk`, `copy=own\|steered\|written`, and in DEBUG the copy's drift mean/max and `fatesSent`. Without it, the full JSON: session, host epoch, hull streams (per hull `followsHost`, `captor`, `captureSequence`, `orphan`, `side`, `formation`), `shipCapture` (`captureRequests`, `captureRejections` by reason, `captureExpired`, `pendingRequests` with `waitedSeconds`, and `applied`: `capturesApplied`, `recordsApplied`, `confirmsDropped`, `duplicateConfirms`, `captureConflicts`, `heldConfirms`), `ships[].captureTimer`, damage, weapons, decks, stations, AI fleet, end tally, agents, ships; DEBUG adds `copyProbe`: steering knobs, drift (against the owner's estimated current pose, the latest sample moved on by its age without the lead) and correction per copy, `oscillations10s`/`oscillationsTotal` (sign changes of the along-heading position error to the target, low-passed over the steering's `tau`, outside a 0.1 m deadband; the raw error flips at each sample arrival as the target jumps by the owner's frame-time jitter times its speed, R43), `targetJump` (how far the target moved at each sample arrival), steering cost (`steerMeanMs`, `steerP99Ms`, `steerMaxMs`) with `gcCollections10s` per generation, contact counters, the deck puppets' `maxDeckError` (the largest hull-frame puppet-to-target error, skipping a teleport's or a new deck placement's sample, counted in `deckSamplesSkipped`), `rams[]` (`hasRam` per hull) and the ram counters (`ramDropped`, `ramPuppetsSpared`); and `ships[].fatesSent`, the campaign ship fates this client sent for the hull (M6). |
-| `fleet [party]` | server and client | Lists each ship of a party on this machine: its id, HP, sail HP and owner. `party` is a controller id, a `MobileParty`/`PartyBase` id, or a party or leader name or id (`Player`, `Player3325`; player parties first, then lord parties), on clients too; without it, the main party on a client and every player's party on the server. Run it before and after a battle on every machine. |
+| `fleet [party]` | server and client | Lists each ship of a party on this machine: its id, HP, sail HP, owner and unlocked upgrade pieces (`can_unlock`, `unlocked`). `party` is a controller id, a `MobileParty`/`PartyBase` id, or a party or leader name or id (`Player`, `Player3325`; player parties first, then lord parties), on clients too; without it, the main party on a client and every player's party on the server. Run it before and after a battle on every machine. |
+| `set_sail <controller>` | server | Sets sail from the port a player's party is in, with vanilla's set sail rule (ships anchored there, not following an army). Runs the same leave and set sail steps as the port menu's Set sail, so the owner's port menu closes and the party is at sea in front of the port. |
+| `sail_to <controller> <settlement>` | server | Gives a player's party at sea the same `SetMoveGoToSettlement` order a map click on a port gives, and sends it to every client so the owner sails it. The party enters the settlement when it arrives. |
 | `finish_loot [take=<ship>[,<ship>...]\|none\|all]` | client | Finishes the open post-battle loot screens with their own buttons: the party screen takes every troop and prisoner then Done, the inventory takes every item then Done, the ship screen selects and takes each chosen ship (a `Ship_...` id, with or without `Ship_`, or a unique prefix of one) then Confirm, leaving the rest (`take` defaults to `none`). Each confirmation is answered yes. So `PortScreenChangesHandler` takes the ships and `OnPlayerLootShipEnd` sends `NetworkDiscardLootShips`, which releases the M6 loot hold. The next screen usually opens on a later frame, so run it again until it reports no loot screen. Still manual: the captured-lord conversation (`FreeOrCapturePrisonerHeroes`) before the party screen. |
 | `result_silence [on \| off]` | non-host client, DEBUG only | `on` withholds this mission's result-ready event/report/snapshot and retreat/mission-left announcements; relay and mesh keep running while the mission is open. No argument prints `NAVAL_RESULT_SILENCE enabled=true/false instance=...`. `off` resumes reporting a retained result once deployment is committed. The flag belongs to the mission, so a later mission starts unsilenced; outside a mission `off` confirms `enabled=false instance=none`. This client owns its outgoing announcements, so run here rather than on the server. Arm before the host runs `win`; it cannot retract an earlier report. Local mission teardown still clears registries and stops its mesh, but keeps the server relay connected and withholds departure. |
-| `fleet_fail [before\|after_hull\|crewing]` | battle host | Before Ready, arms the next eligible AI fleet spawn attempt in this mission to throw through its normal failure path: before anything spawns (default), right after the first hull registered, or inside the crewing after its first batch spawned. Refuses after an attempt or on another client. `NAVAL_FLEET_FAIL armed` confirms arming; `inspect` then shows `npcFleet.spawner.state=failed`, `npcFleet.spawner.failure` containing `DEBUG fleet_fail` and `npcFleet.spawner.hullsRetracted`, the hulls the failed attempt took back (every client drops them and their crew within two ticks). Mission-scoped, no retry after migration. |
+| `fleet_fail [enemy\|ally] [before\|after_hull\|crewing]` | battle host | Before Ready, arms the next eligible AI fleet spawn attempt of the enemy side (default) or of the host's own side (`ally`) in this mission to throw through its normal failure path: before anything spawns (default), right after the first hull registered, or inside the crewing after its first batch spawned. Refuses after an attempt or on another client. `NAVAL_FLEET_FAIL armed` confirms arming; `inspect` then shows `npcFleet.spawners.<side>.state=failed`, `npcFleet.spawners.<side>.failure` containing `DEBUG fleet_fail` and `npcFleet.spawners.<side>.hullsRetracted`, the hulls the failed attempt took back (every client drops them and their crew within two ticks). Mission-scoped, no retry after migration. |
 | `win`, `lose` | battle host | Ends the battle as a victory or defeat for the host's side; peers follow. |
-| `boatswain <partyId> [prepare]` | both; prepare server only | DEBUG. Reads the effective First Mate hero id, Boatswain level, XP and learning rate, plus campaign ship ids, hull/sail HP and a read-only 100-damage model probe. `prepare` sets that hero to Boatswain 100 (resetting its skill XP baseline) and raises focus to 5 before any map event, through normal replicated skill APIs. Capture the XP baseline after preparation. |
+| `boatswain <partyId> [prepare]` | both; prepare server only | DEBUG. Reads the effective First Mate hero id and Boatswain level, plus campaign ship ids, hull/sail HP and a read-only 100-damage model probe. `prepare` sets that hero to Boatswain 100 before any map event, through normal replicated skill APIs, to stage the damage reduction, which comes from that skill, not a hull upgrade (`NavalDLCCampaignShipDamageModel.GetShipDamage`, `NavalSkillEffects.ShipDamageReduction`). |
 | `damage <ship> <amount>`, `sink <ship>` | client | Hits a hull as a ship weapon would; another owner's hull takes it through its owner. |
 | `reswap <ship>` | battle host | Replaces an AI hull without a migration. |
 | `edge_retreat <shipId-prefix>` | selected hull authority client | DEBUG: stages an active, afloat, unroped owned hull 0.25 m inside the nearest mission boundary facing outward, clears helm/anchor/velocity, turns off AI on the selected formation so its naval behavior cannot overwrite the order, and issues vanilla retreat plus cut-loose. The hull controller and crew AI remain active; other formations are unchanged. `ShipRetreatLogic` alone removes it on its next five-second check. Prints `NAVAL_EDGE_RETREAT ship=... authority=... order=Retreat inside=0.25 formationAI=False; staged, vanilla removal pending...`. Resolve the id and authority with `inspect summary`; copies and pre-deployment calls are refused. For F6 test a player hull and an enemy AI hull separately, leaving other hulls fighting. Sample `late_hull` on the surviving armed hull authority at removal T0 and T0+1 mission second: `ballista.selectedHullId` is the current target and `ballista.cachedHullIds` is its potential-target cache (`inspect` alone does not expose the selected target). Inspect every client for 5 s after removal and confirm immediate AI retargeting and continued ballista fire. |
@@ -879,7 +962,7 @@ For item 25, pair only the same instance, full ship id and unchanged authority, 
 | `helm <rudder> <row> <sail> [seconds]` | client | Drives the own hull. |
 | `try_helm <ship> [force]` | client | Has the main agent try a hull's helm as the use key would: vanilla's `CanUseObject` (the helm's `IsDisabledForPlayers`), a free seat and `IsAbleToUseMachine`, then `HandleStartUsingAction`, where `ForeignHelmUsePatch` refuses a copy's helm unless the copy is an enemy (to capture it; an orphan has no team, so it stays refused). One `NAVAL_TRY_HELM` line with `enemy`, `copy`, `canUseObject`, `vacant`, `ableToUse` and `result=REFUSED_BY_VANILLA\|BLOCKED\|ALLOWED`. An enemy helm is only offered once vanilla would allow a capture (the hull vacant and connected), so `force` skips vanilla's gates to test the co-op block directly (a friendly copy or an orphan reads `BLOCKED`). An allowed seat is released again. |
 | `rope_list`, `rope_throw`, `rope_status` | client | Lists, throws and shows ropes. `rope_status` retains each generation's `lastIncludedSampleUtc`, `samplesOmittedUtc`, `removedRepeatSamples`, `lastAcceptedSampleUtc`, `replicaRemovalAppliedUtc`, `replicaRemovalPreviousSampleUtc`, and `replicaRemovalReason` (`omitted`, `removed_state`, or `broken_state`). Times are local UTC; removal apply marks the rope broken, and vanilla destroys it on the next station tick (`state: null` confirms destruction). |
-| `rope_cut <source_station_index>` | source hull authority client | Uses the same own-hull station indices as `rope_list` / `rope_throw`. Calls vanilla `DisconnectAttachment` with patches live, including both hulls' disconnect notifications. Requires a rope in `RopesPulling`, `BridgeThrown` or `BridgeConnected` with a target; refuses hooks still in flight. Prints `NAVAL_ROPE_CUT` JSON with `shipId`, `sourceIndex`, `key`, `before`, `state`, and `cutUtc`. |
+| `rope_cut <source_station_index>` | source hull authority client | Uses the same own-hull station indices as `rope_list` / `rope_throw`. Calls vanilla `DisconnectAttachment` with patches live, including both hulls' disconnect notifications. Requires a rope in `RopesPulling`, `BridgeThrown` or `BridgeConnected` with a target; refuses hooks still in flight, and refuses while an enemy is on the hull or one of its bridges, the same check that blocks vanilla's cut loose. Prints `NAVAL_ROPE_CUT` JSON with `shipId`, `sourceIndex`, `key`, `before`, `state`, and `cutUtc`. |
 | `late_hull [ship [climb\|rope\|oar\|release agent-index [station-index]]]` | client | DEBUG: emits `NAVAL_LATE_HULL` JSON with station setup, climbers, hook equipment and cached/selected ballista target hull ids. No arguments lists all hulls and active human agents, including survivors after a hull leaves. Station indices default to zero. Actions require the agent's authority client; rope/oar staging also requires an AI agent and hull authority. |
 | `copy_steer [key=value...]` | client | Shows or tunes the steered copies' knobs here (`gain window softzone clamp tau lead snap roll`; `roll=0` leaves a roped copy's roll to its buoyancy), live; a tuning holds across battles until this client leaves the session. |
 | `water_clock` | client | DEBUG: one `NAVAL_WATER_CLOCK` line with the water clock patch status, the written and vanilla water time and their offset; in a naval battle also the host role, host samples and the offset estimate. |
@@ -920,29 +1003,6 @@ Run `coop.debug.naval.scenario vs_pirates hulls=3 weapons=1 testclient1 testclie
 `solo`, `vs_pirates`, `boarding`, `ramming`, `sinking`, `migration`, `late_join`, `fleet`, `duel`, `allied_npc`,
 `retreat`, `encounter`, `blockade` (`GameInterface/Services/MapEvents/NavalScenarios/NavalScenarioPresets.cs`).
 
-For R53 item 34, damage reduction comes from the effective First Mate's Boatswain skill, not a hull upgrade
-(`NavalDLCCampaignShipDamageModel.GetShipDamage` and `NavalSkillEffects.ShipDamageReduction`). Vanilla grants
-`0.1 * max(rawDamage - finalDamage, 0)` base XP to that hero; learning rate changes the observed XP increase.
-The mission accumulates this mitigation and the server awards it through M6 when applying the battle's fates.
-
-1. On the server, use `coop.debug.mobileparty.list` to find the player's registered party id. The R52 fixture used
-   `MobileParty_Player` and `MobileParty_Player563`; substitute the id returned by that lookup if the save differs.
-2. Before staging, run `coop.debug.naval.boatswain MobileParty_Player prepare` on the server. It prepares the
-   effective First Mate, which may be a companion, and prints that hero's registry id. Also run
-   `coop.debug.naval.boatswain MobileParty_Player563 prepare` for the second player. Record both XP baselines.
-3. Run `coop.debug.naval.scenario migration delay=60 reconnect=10 who=nonhost` on the server. When deployed,
-   run `coop.debug.naval.inspect summary` on the nonhost player's client, then `coop.debug.naval.damage` with
-   that client's own hull id and amount `100`. At the staged skill of 100, the damage probe reports 75 final
-   damage and 25 mitigated damage. Record the actual hull HP before the scenario disconnects the nonhost.
-4. After rejoin, run `coop.debug.naval.inspect summary` on both clients. The rejoined hull must retain its recorded
-   damaged HP; damage it again with `100` on its current authority to exercise the second fate report too.
-5. Run `coop.debug.naval.win` on the current battle host and finish the post-battle screens on every client.
-   Run `coop.debug.naval.boatswain MobileParty_Player` and `coop.debug.naval.boatswain MobileParty_Player563` on the server and their owning clients.
-   Compare the same hero's
-   XP against step 2 and campaign ship HP against its last mission HP. Expect an XP increase on both machines,
-   matching ship HP, and one server `grants its Boatswain XP` log for the summed mitigation. Read again without
-   fighting or repairing: XP must stay unchanged. Do not run `prepare` between the baseline and final readings.
-
 `encounter` takes scenario players off a raft first (a player released at sea is on one, and `PlayerRaftVisibilityPatches`
 turns an engage order on a player's raft into `GoToPoint`; R41b P4), as landing would: the raft ends, the raft's `DisableAi`
 is undone with no server-side behavior recalculation, and the fleet cached at the stranding comes back
@@ -966,9 +1026,10 @@ free lord of a third faction and declares the missing wars with `DeclareWarActio
 
 Knobs (`NavalScenarioResolver.Usage`):
 
-- `fleet_fail=1` arms the battle host's AI fleet failure before the scenario presses Ready (default `0`). Use
-  `coop.debug.naval.scenario vs_pirates hulls=3 fleet_fail=1` for item 17; after a host change, a late entrant's
-  `inspect` must still show `npcFleet.spawner.state=failed` (or `fielded` if an earlier attempt won the race).
+- `fleet_fail=1` arms the battle host's AI fleet failure, on every side with AI parties, before the scenario presses Ready
+  (default `0`). Use `coop.debug.naval.scenario vs_pirates hulls=3 fleet_fail=1` for item 17; after a host change, a late
+  entrant's `inspect` must still show `npcFleet.spawners.Defender.state=failed` (or `fielded` if an earlier attempt won the
+  race).
   The forced exception is caught by the normal spawn attempt, broadcasts its outcome and releases the failed side's hold;
 - `hulls=n` AI hulls;
 - `hull=id` hull type;
@@ -999,6 +1060,23 @@ Knobs (`NavalScenarioResolver.Usage`):
   carry their whole crew on deck, so the stager swaps plain roomless ships for an `empire_heavy_ship` (40 places below
   deck) until n fit, then tops the healthy troops (wounded don't count) up to the deck crew plus n. A ballista or ram hull
   is never swapped, so `hulls=1 weapons=1 reserve=20` has no room and logs a Warning; add a hull.
+- `allies=n` (1 to 8, `allied_npc` only, default 1) tops the allied lord up to n ships.
+- `ignore_limits=1` lets every party of the scenario's battle field 8 ships, vanilla's `IgnoreDeploymentLimits` base limit
+  before perks, on every client (`CoopNavalBattleLauncher` turns the switch on for that battle). Staged with `allied_npc
+  ships=4 ignore_limits=1 reserve=40 testclient1 testclient2`, the reserve swaps one hull of each player for an
+  `empire_heavy_ship` and tops its troops up to 216, past the 68 skeletal crew of its 4 ships. A player's net limit is the
+  smallest of its parties, skeletal crew and battle limits, here 4, and its ally team is the other players only, so 4+4 fits
+  the side's 8 without a split. The allies then settle on `NoShipsLeft` (`inspect` shows the Defender spawner `failed` with
+  that reason and the host logs it as Information). Without `ignore_limits=1` each player's party limit of 3 gives 3+3 and
+  the allies 2.
+- `army=1` (`allied_npc` only) has the first player's clan join the allied lord's kingdom and lead an army with the lord as
+  its member, through the vanilla actions the clan and army syncs replicate (M11 A1: at sea the member's reserve goes to
+  the battle host).
+
+`allied_npc` already fields AI on both sides (the allied lord's fleet and the enemy pirates), so it stages both spawners in
+one battle. To sink an allied hull, run `coop.debug.naval.sink <shipId>` on the battle host, which simulates the allied
+hulls; read the lord's ships and casualties on the server before and after with `coop.debug.party.list_ships <party>` and
+`coop.debug.mobile_party.character_ids <lord hero>` (each troop's number and wounded). The scenario's AI targets (`sink`, boarding, ramming) are enemy AI hulls only.
 
 A scenario client whose Ready press throws (R42 crash 2's first symptom) logs the exception, fails the `ready` step with
 `deployment half-finished` and runs no further steps in that battle.

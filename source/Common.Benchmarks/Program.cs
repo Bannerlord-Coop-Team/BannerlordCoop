@@ -58,7 +58,7 @@ internal static class Program
         }
 
         Console.WriteLine();
-        Console.WriteLine("## movement frame: candidate search, LZ4 attempt and envelope per packet; median ns/frame of 7 rounds");
+        Console.WriteLine("## movement frame with protobuf snapshots: candidate search, LZ4 attempt and envelope per packet; median ns/frame of 7 rounds");
         Console.WriteLine("workload | serializer | ns/frame | serialize ns | lz4 ns | other ns | B/frame | gen0/1k | gen1/1k | candidates | envelopes | packets | wire bytes | wire hash");
         foreach ((string name, int agents, bool compactIds, bool compressible) in new[]
         {

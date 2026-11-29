@@ -1,4 +1,5 @@
 ﻿using SandBox.Conversation.MissionLogics;
+using HarmonyLib;
 using SandBox;
 using SandBox.Missions;
 using SandBox.Missions.MissionLogics;
@@ -146,6 +147,11 @@ internal sealed class CoopHideoutAssaultController : HideoutMissionController, I
 internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionController, ICoopHideoutNativeController, IMissionAgentSpawnLogic
 {
     internal const float StealthFailCounterSeconds = 15f;
+    // These base fields are readonly (set by the constructor); co-op fills them once it knows the battle.
+    private static readonly AccessTools.FieldRef<HideoutAmbushMissionController, int> InitialHideoutPopulation =
+        AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_initialHideoutPopulation));
+    private static readonly AccessTools.FieldRef<HideoutAmbushMissionController, int> PlayerTroopCount =
+        AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_playerTroopCount));
     private readonly CoopHideoutMissionLogic coop;
     private bool locationListenerRegistered;
 
@@ -166,6 +172,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         _ => HideoutPhase.BossBattle,
     };
 
+    internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
+
+    private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
+        => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
+
+    internal bool IsSentry(Agent agent)
+        => _stealthAreaData.Any(area => area.StealthAreaMarkers.Values.Any(sentries => sentries.Contains(agent)));
+
     public Agent Boss => _bossAgent;
     public BattleSideEnum PlayerSide => BattleSideEnum.Attacker;
     public void StartSpawner(BattleSideEnum side) { }
@@ -178,6 +192,10 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     public int GetNumberOfPlayerControllableTroops() => coop.Attacker.GetNumberOfPlayerControllableTroops();
     public override void OnCreated() => Mission.DoesMissionRequireCivilianEquipment = false;
     public override void AfterStart() { }
+    // Vanilla calls Mission.OnInitialSpawnCompleted here, which finishes deployment during mission loading,
+    // before the session has a host.
+    // CoopHideoutMissionLogic.OnMissionTick stays the single deployment finisher, after the session is ready.
+    public override void OnAfterMissionLoadingFinished() { }
     public override void OnMissionTick(float dt) { }
 
     public void Initialize(bool authority, bool migration)
@@ -190,10 +208,10 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
             InitializeMission();
         _isMissionInitialized = true;
         _troopsInitialized = true;
-        _initialHideoutPopulation = coop.InitialPopulation;
+        InitialHideoutPopulation(this) = coop.InitialPopulation;
         if (!authority) return;
 
-        _playerTroopCount = coop.Attacker.NumTroopsNotSupplied;
+        PlayerTroopCount(this) = coop.Attacker.NumTroopsNotSupplied;
         InitializeTroops();
         if (!locationListenerRegistered)
         {
@@ -245,7 +263,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     {
         _bossAgent = boss;
         _enemyTeam = Mission.DefenderTeam;
-        _initialHideoutPopulation = initialPopulation;
+        InitialHideoutPopulation(this) = initialPopulation;
         _battleResolved = phase == HideoutPhase.Resolved;
         _currentHideoutMissionState = phase switch
         {
@@ -281,11 +299,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     {
         var area = _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
         if (area == null || Phase != HideoutPhase.Stealth) return;
-        if (area.StealthAreaMarkers.Values.Any(agents => agents.Any(agent => agent.IsActive()))) return;
         var areas = Mission.GetMissionBehavior<CoopHideoutStealthAreaLogic>();
         if (areas == null || !areas.CallReinforcements(Mission.MainAgent, area.StealthAreaUsePoint)) return;
         foreach (var agent in _stealthAreaData.SelectMany(value => value.StealthAreaMarkers.Values).SelectMany(agents => agents))
             coop.RecordHidden(agent);
+        // Native lets the fire be lit with sentries still alive, and this fades them out.
         base.OnObjectUsed(Mission.MainAgent, area.StealthAreaUsePoint);
     }
 
@@ -336,6 +354,9 @@ internal sealed class CoopHideoutStealthAreaLogic : StealthAreaMissionLogic
         base.OnObjectUsed(userAgent, point);
         return area.IsReinforcementCalled;
     }
+
+    public bool IsReinforcementCalled(StealthAreaUsePoint point)
+        => _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint == point)?.IsReinforcementCalled == true;
 
     public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
     {

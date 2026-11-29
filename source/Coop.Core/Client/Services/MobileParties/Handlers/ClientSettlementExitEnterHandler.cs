@@ -3,7 +3,9 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
+using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
+using GameInterface.Services.Ferries.Interfaces;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -32,7 +34,8 @@ public class ClientSettlementExitEnterHandler : IHandler
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly ISettlementInterface settlementInterface;
-    private readonly IHideoutResultEncounter hideoutResultEncounter;
+    private readonly IHideoutEncounterHold hideoutEncounterHold;
+    private readonly IPlayerFerryInterface playerFerryInterface;
     // Local attempts and all response transitions run on the game thread.
     private PendingStart pendingStart;
     private uint pendingLeavePartyId;
@@ -44,13 +47,16 @@ public class ClientSettlementExitEnterHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         ISettlementInterface settlementInterface,
-        IHideoutResultEncounter hideoutResultEncounter)
+        IHideoutEncounterHold hideoutEncounterHold,
+        IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.settlementInterface = settlementInterface;
-        this.hideoutResultEncounter = hideoutResultEncounter;
+        this.hideoutEncounterHold = hideoutEncounterHold;
+        // Only registered while War Sails is on, which is the only time a ferry leave comes back
+        this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<StartSettlementEncounterAttempted>(Handle);
         messageBroker.Subscribe<EndSettlementEncounterAttempted>(Handle);
         messageBroker.Subscribe<NetworkSettlementEncounterLeaveResult>(Handle);
@@ -274,7 +280,12 @@ public class ClientSettlementExitEnterHandler : IHandler
 
         using (new AllowedThread())
         {
+            // The server's leave already cleared CurrentSettlement, so this is usually the encounter's settlement
+            var leftSettlement = MobileParty.MainParty.CurrentSettlement ?? Settlement.CurrentSettlement;
             settlementInterface.EndSettlementEncounter(leaveType);
+
+            if (leaveType == SettlementLeaveType.Ferry && leftSettlement != null)
+                playerFerryInterface?.BoardLocally(leftSettlement);
         }
     }
 
@@ -314,8 +325,8 @@ public class ClientSettlementExitEnterHandler : IHandler
                 settlementInterface.PartyLeaveSettlement(party);
             }
 
-            // Staged hideout loot lives on the encounter, so closing it here would discard the loot.
-            if (hideoutResultEncounter.TryKeepThroughLeave(party))
+            // Hideout flows that still use the encounter finish it themselves.
+            if (hideoutEncounterHold.TryKeepThroughLeave(party))
                 return;
 
             CloseStaleMainPartyEncounter(payload.PartyId);
@@ -328,6 +339,10 @@ public class ClientSettlementExitEnterHandler : IHandler
     private void CloseStaleMainPartyEncounter(uint partyId)
     {
         if (!IsMainParty(partyId))
+            return;
+
+        // A leave this client asked for is closed by its reply with the pending leave type, which a ferry needs to board
+        if (pendingLeavePartyId != 0 && pendingLeavePartyId == partyId)
             return;
 
         lastAutomaticRecovery = default;

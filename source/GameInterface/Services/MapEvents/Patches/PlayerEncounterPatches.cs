@@ -20,6 +20,8 @@ using SandBox.View.Map;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -98,6 +100,9 @@ internal class PlayerEncounterPatches
     {
         // The server is authoritative and creates the MapEvent locally.
         if (ModInformation.IsServer) return true;
+
+        // The previous round's result is cleared here, not in ContinueBattle.
+        __instance._campaignBattleResult = null;
 
         // Approved restarts run under AllowedThread, but clients must still adopt the same server-authoritative
         // MapEvent and id instead of creating an unregistered local copy.
@@ -242,12 +247,7 @@ internal class PlayerEncounterPatches
             return false;
         }
 
-        var encounteredParty = encounter._encounteredParty;
-        var encounteredBattle = encounteredParty?.MapEvent;
-        if (encounteredBattle == null && encounteredParty?.IsSettlement == true)
-            encounteredBattle = encounteredParty.SiegeEvent?.BesiegerCamp?.LeaderParty?.MapEvent;
-
-        if (encounter._mapEvent != null || encounteredBattle != null)
+        if (encounter._mapEvent != null || encounter.GetEncounteredBattleOrNull() != null)
             return true;
 
         var mainParty = MobileParty.MainParty;
@@ -259,9 +259,14 @@ internal class PlayerEncounterPatches
             mainParty._besiegerCamp = null;
         }
 
-        RecoverEncounterWithoutMapEvent(
-            encounter,
-            forcePlayerOutFromSettlement: mainParty.CurrentSettlement == null);
+        // Same as vanilla, leave a village but stay in a fortification, then restart the settlement encounter
+        var currentSettlement = mainParty.CurrentSettlement;
+        bool isInVillage = currentSettlement != null && !currentSettlement.IsFortification;
+        bool recovered = RecoverEncounterWithoutMapEvent(encounter, forcePlayerOutFromSettlement: isInVillage);
+        if (recovered && currentSettlement != null)
+        {
+            EncounterManager.StartSettlementEncounter(mainParty, currentSettlement);
+        }
         return false;
     }
 
@@ -323,13 +328,6 @@ internal class PlayerEncounterPatches
                objectManager.TryGetId(mapEvent, out _);
     }
 
-    [HarmonyPatch(nameof(PlayerEncounter.CheckNearbyPartiesToJoinPlayerMapEvent))]
-    [HarmonyPrefix]
-    private static bool PrefixCheckNearbyPartiesToJoinPlayerMapEvent()
-    {
-        return false;
-    }
-
     // Vanilla looks up MainParty's MapEventParty via PartiesOnSide(PlayerSide), which indexes _sides by
     // (int)PlayerSide and throws once a teardown nulls MainParty's MapEventSide (PlayerSide becomes
     // BattleSideEnum.None). Search both sides for MainParty directly, and read its loot rate off the side it's
@@ -370,8 +368,11 @@ internal class PlayerEncounterPatches
 
     [HarmonyPatch(nameof(PlayerEncounter.Finish))]
     [HarmonyPrefix]
-    private static bool FinishPrefix()
+    private static bool FinishPrefix(out string __state)
     {
+        // Finish clears the battle, so the postfix's notice reads which one ended from here.
+        __state = PlayerEncounter.Battle?.StringId;
+
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
@@ -396,12 +397,12 @@ internal class PlayerEncounterPatches
     // SetMoveModeHold to disengage; do the same here so the party stops engaging and the loop ends.
     [HarmonyPatch(nameof(PlayerEncounter.Finish))]
     [HarmonyPostfix]
-    private static void FinishPostfix(bool __runOriginal)
+    private static void FinishPostfix(bool __runOriginal, string __state)
     {
         if (!__runOriginal || ModInformation.IsServer) return;
 
         // The server holds the AI party this player was conversing with; tell it the encounter is over.
-        MessageBroker.Instance.Publish(null, new ConversationEnded());
+        MessageBroker.Instance.Publish(null, new ConversationEnded(__state));
 
         // Skip our own server-approved restart: RestartPlayerEncounter calls Finish internally, and we run that
         // under an AllowedThread. Holding there would fight the restart we just asked the server to authorize.
@@ -426,12 +427,14 @@ internal class PlayerEncounterPatches
     }
 
     // Native blocks defender-side parties from leaving; allow a joiner (a non-leader of its side) to leave,
-    // since it is neither the aggressor nor the attacked target.
+    // since it is neither the aggressor nor the attacked target. A party inside the settlement keeps native's answer,
+    // because EncounterLeavePrefix hands a settlement Leave click to native, which only finishes the encounter locally.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), "game_menu_encounter_leave_on_condition")]
     [HarmonyPostfix]
     private static void EncounterLeaveConditionPostfix(MenuCallbackArgs args, ref bool __result)
     {
         if (__result) return;
+        if (MobileParty.MainParty.CurrentSettlement != null) return;
         if (!IsBattleJoiner()) return;
 
         args.optionLeaveType = GameMenuOption.LeaveType.Leave;
@@ -441,7 +444,8 @@ internal class PlayerEncounterPatches
     // Open-field "encounter" Leave runs local-only on the client (teleport out, local auto-sim, side leave), so the
     // server keeps the party engaged and pulls it back. A side leader leaving ends the event: route the authoritative
     // finalize round-trip. A joiner only removes itself (battle continues): replicate the removal, then let native do
-    // the local teardown. Both clear the engage order. Settlements/sieges keep their own synced flows.
+    // the local teardown. Both clear the engage order. Settlements/sieges keep their own synced flows, and a defender
+    // inside a settlement never sees this Leave because EncounterLeaveConditionPostfix keeps native's hidden answer.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), "game_menu_encounter_leave_on_consequence")]
     [HarmonyPrefix]
     private static bool EncounterLeavePrefix()
@@ -511,20 +515,7 @@ internal class PlayerEncounterPatches
 
     private static MapEvent GetCurrentMapEventForTrace()
     {
-        var encounter = PlayerEncounter.Current;
-        return encounter?._mapEvent ?? GetPlayerEncounterBattleForTrace() ?? MobileParty.MainParty?.MapEvent;
-    }
-
-    private static MapEvent GetPlayerEncounterBattleForTrace()
-    {
-        try
-        {
-            return PlayerEncounter.Battle;
-        }
-        catch (NullReferenceException)
-        {
-            return null;
-        }
+        return PlayerEncounter.Current?._mapEvent ?? MobileParty.MainParty?.MapEvent;
     }
 
     private static string DescribePartyForTrace(PartyBase party)
@@ -564,12 +555,17 @@ internal class PlayerEncounterPatches
         __instance._helpedHeroes?.RemoveAll(hero => hero.IsPlayerHero());
     }
 
+    // A member back on the map before the server concluded waits for the server's loot, which advances this encounter;
+    // native would generate it again locally.
     [HarmonyPatch(nameof(PlayerEncounter.DoApplyMapEventResults))]
     [HarmonyPrefix]
-    private static bool WaitForHideoutResults(PlayerEncounter __instance)
+    private static bool WaitForServerResults(PlayerEncounter __instance)
     {
-        if (ModInformation.IsServer || __instance._mapEvent?.IsHideoutBattle != true) return true;
-        // The server advances this encounter after delivering its loot; native would generate it again locally.
+        if (ModInformation.IsServer) return true;
+        var mapEvent = __instance._mapEvent;
+        if (mapEvent == null) return true;
+        if (!mapEvent.WaitsForServerResults()) return true;
+
         __instance._stateHandled = true;
         return false;
     }
@@ -611,4 +607,21 @@ internal class PlayerEncounterPatches
         // Wait for the previous loot screen to finish leaving before opening the next one.
         return activeState is PartyState or InventoryState || !isMapScreenTop;
     }
+}
+
+/// <summary>
+/// StartBattleInternal calls <see cref="MapEventComponent.AddNearbyPartiesToPlayerMapEvent"/>, which
+/// each component type overrides. Co-op keeps skipping the local nearby-party pull, so every override is patched.
+/// </summary>
+[HarmonyPatch]
+internal class SkipAddNearbyPartiesToPlayerMapEventPatch
+{
+    private static IEnumerable<MethodBase> TargetMethods() =>
+        typeof(MapEventComponent).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && type.IsSubclassOf(typeof(MapEventComponent)))
+            .Select(type => AccessTools.DeclaredMethod(type, nameof(MapEventComponent.AddNearbyPartiesToPlayerMapEvent)))
+            .Where(method => method != null);
+
+    [HarmonyPrefix]
+    private static bool Prefix() => false;
 }

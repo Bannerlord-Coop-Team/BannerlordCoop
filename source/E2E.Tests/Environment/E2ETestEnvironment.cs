@@ -13,7 +13,9 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface;
 using GameInterface.AutoSync;
+using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.Players;
 using GameInterface.Tests.Bootstrap;
@@ -21,6 +23,7 @@ using GameInterface.Utils;
 using HarmonyLib;
 using Moq;
 using Newtonsoft.Json;
+using System.Net;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
@@ -66,7 +69,6 @@ public class E2ETestEnvironment : IDisposable
 
         // Process-wide interaction state must not leak between E2E test environments.
         PlayerPartyInteractionDialogState.Clear();
-        PlayerPartyTradeContext.End();
         ResetBattleModeState();
 
         IntegrationEnvironment = new TestEnvironment(output, numClients, registerGameInterface: true, configureDependencies);
@@ -139,6 +141,41 @@ public class E2ETestEnvironment : IDisposable
                 playerManager.IsConnected(player),
                 $"Player '{controllerId}' was not connected to the supplied client peer.");
         });
+    }
+
+    /// <summary>
+    /// Runs a returning client's connect and validate handshake against the server, which resolves its saved
+    /// hero and restores its party, and returns the server's single validation reply. Asserts the saved hero was
+    /// found and the connection is in <see cref="ResolveCharacterState"/>.
+    /// </summary>
+    public NetworkClientValidated ConnectReturningClient(EnvironmentInstance client, string controllerId)
+    {
+        var endPoint = (IPEndPoint)client.NetPeer;
+        if (endPoint.Address == null)
+        {
+            endPoint.Address = IPAddress.Loopback;
+            endPoint.Port = 4200;
+        }
+
+        client.Resolve<IControllerIdProvider>().SetControllerId(controllerId);
+
+        // The join save transfer after resolution needs a real SaveHandler, which the harness campaign lacks.
+        var disabledMethods = new MethodBase[]
+        {
+            AccessTools.Method(typeof(ResolveCharacterState), nameof(ResolveCharacterState.TransferSave)),
+        };
+
+        Server.NetworkSentImmediateMessages.Clear();
+        Server.Call(() =>
+        {
+            Server.SimulateMessage(this, new PlayerConnected(client.NetPeer));
+            Server.SimulateMessage(client.NetPeer, new NetworkClientValidate(controllerId));
+        }, disabledMethods);
+
+        var validated = Assert.Single(Server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
+        Assert.True(validated.HeroExists, "The returning player was sent to character creation.");
+        Assert.IsType<ResolveCharacterState>(Server.Resolve<ConnectionCollection>().ConnectionStates[client.NetPeer].State);
+        return validated;
     }
 
     public void Dispose()
@@ -313,6 +350,21 @@ public class E2ETestEnvironment : IDisposable
     }
 
     /// <summary>
+    /// Registers the objects <typeparamref name="TRegistry"/> picks up after a save loads, on the server and every client.
+    /// </summary>
+    /// <remarks>
+    /// A live game runs this for every registry after loading, but the test campaign doesn't, so game-defined objects such as
+    /// the default <see cref="CharacterAttribute"/>s have no network id until a test registers them.
+    /// </remarks>
+    public void RegisterLoadedObjects<TRegistry, T>() where TRegistry : AutoRegistryBase<T> where T : class
+    {
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() => instance.Resolve<TRegistry>().RegisterAllObjects());
+        }
+    }
+
+    /// <summary>
     /// Gets the field changed intercept from the given <paramref name="field"/>
     /// </summary>
     /// <param name="field">Field to get intercept from</param>
@@ -449,6 +501,20 @@ public class E2ETestEnvironment : IDisposable
     public void FlushCoalescer()
     {
         Server.Call(() => Server.Resolve<ISendCoalescer>().Flush(Server.Resolve<INetwork>()));
+    }
+
+    /// <summary>
+    /// Pumps the server, flushes its coalesced sends and pumps every client, twice, so a reply the server sends from a
+    /// game-thread action reaches the clients too.
+    /// </summary>
+    public void PumpAndFlush()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            Server.PumpGameThread();
+            FlushCoalescer();
+            foreach (var client in Clients) client.PumpGameThread();
+        }
     }
 
     /// <summary>

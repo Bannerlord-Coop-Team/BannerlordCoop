@@ -8,18 +8,23 @@ using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using Missions.Battles;
 using Missions.Messages;
+using Moq;
 using SandBox.GauntletUI.Map;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
@@ -47,6 +52,15 @@ public class MissionTestEnvironment : E2ETestEnvironment
             // The real map-event visual needs a live render context; the mocked visual NREs in Initialize.
             AccessTools.Method(typeof(GauntletMapEventVisual), nameof(GauntletMapEventVisual.Initialize)),
         };
+    }
+
+    protected static void PollReadingEachActionTypeOnce(MirrorAgent mirror, Action poll)
+    {
+        mirror.Action0TypeReads = 0;
+        mirror.Action1TypeReads = 0;
+        poll();
+        Assert.Equal(1, mirror.Action0TypeReads);
+        Assert.Equal(1, mirror.Action1TypeReads);
     }
 
     /// <summary>
@@ -98,6 +112,19 @@ public class MissionTestEnvironment : E2ETestEnvironment
         return mission;
     }
 
+    /// <summary>Attaches the real battle end logic with a headless troop spawner.</summary>
+    protected static BattleEndLogic AttachBattleEndLogic(MockMission mission, CoopBattleController controller)
+    {
+        var endLogic = new BattleEndLogic
+        {
+            Mission = mission.Shell,
+            _missionAgentSpawnLogic = Mock.Of<IMissionAgentSpawnLogic>(),
+        };
+        mission.Shell.MissionBehaviors.Add(endLogic);
+        controller.Mission = mission.Shell;
+        return endLogic;
+    }
+
     /// <summary>Decodes a received battle-agent batch from its actual wire payload.</summary>
     protected static BattleAgentSpawnData[] DecodeSpawnBatch(
         EnvironmentInstance instance,
@@ -138,7 +165,7 @@ public class MissionTestEnvironment : E2ETestEnvironment
 
             var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
             mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            mapEvent.Initialize(parties[0].Party, parties[1].Party);
+            mapEvent.Initialize(parties[0].Party, parties[1].Party, new FieldBattleEventComponent(mapEvent));
 
             // Any additional players reinforce the attacker side (coop allies).
             for (int i = 2; i < parties.Length; i++)
@@ -161,8 +188,17 @@ public class MissionTestEnvironment : E2ETestEnvironment
             RegisterAsPlayerParty(controllerIds[i], heroIds[i], partyIds[i]);
         }
 
+        OpenAiJoinWindow(mapEventId!);
+
         return (mapEventId!, partyIds, heroIds);
     }
+
+    /// <summary>
+    /// Opens the AI join window a live player battle opens when it starts. Fixtures that register their players after
+    /// <see cref="MapEvent.Initialize"/> never get one, so the server would block their later AI joins.
+    /// </summary>
+    protected void OpenAiJoinWindow(string mapEventId) =>
+        Server.Call(() => InteractionPatches.OpenAiJoinWindowAndPublish(Server.GetRegisteredObject<MapEvent>(mapEventId), () => { }));
 
     /// <summary>Registers a hero/party pair as a player on every instance (controller id → party).</summary>
     protected void RegisterAsPlayerParty(
@@ -272,5 +308,54 @@ public class MissionTestEnvironment : E2ETestEnvironment
             var registry = instance.Resolve<IBattleHostRegistry>();
             Assert.Equal(expected, registry.IsHost(mapEventId));
         });
+    }
+
+    /// <summary>
+    /// The harness boots a <see cref="Campaign"/> without the campaign-start flow that would populate
+    /// <c>Campaign.Models</c>, so give the server the models the native scorer runs through
+    /// (xp-from-hit, troop power and max hitpoints), with every hit worth <paramref name="xpPerHit"/>. Clients never run the scorer.
+    /// </summary>
+    protected void EnsureServerCampaignModels(int xpPerHit)
+    {
+        Server.Call(() =>
+        {
+            var gameModels = new GameModels(new List<GameModel>
+            {
+                new FixedCombatXpModel(xpPerHit),
+                new DefaultMilitaryPowerModel(),
+                new DefaultCharacterStatsModel(),
+            });
+            Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
+            Campaign.Current._gameModels = gameModels;
+        });
+    }
+
+    protected sealed class FixedCombatXpModel : CombatXpModel
+    {
+        private readonly int xpPerHit;
+
+        /// <summary>The captain of the last hit, which v1.5.7 hands to the model for the captain perk bonus.</summary>
+        public CharacterObject? LastCaptain { get; private set; }
+
+        public FixedCombatXpModel(int xpPerHit) => this.xpPerHit = xpPerHit;
+
+        public override float CaptainRadius => 0f;
+
+        public override SkillObject GetSkillForWeapon(WeaponComponentData weapon, bool isSiegeEngineHit) => null;
+
+        public override ExplainedNumber GetXpFromHit(
+            CharacterObject attackerTroop,
+            CharacterObject captain,
+            CharacterObject attackedTroop,
+            PartyBase attackerParty,
+            int damage,
+            bool isFatal,
+            MissionTypeEnum missionType)
+        {
+            LastCaptain = captain;
+            return new ExplainedNumber(xpPerHit);
+        }
+
+        public override float GetXpMultiplierFromShotDifficulty(float shotDifficulty) => 1f;
     }
 }

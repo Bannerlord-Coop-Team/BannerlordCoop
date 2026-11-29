@@ -11,6 +11,7 @@ using LiteNetLib;
 using Missions.Agents.Handlers;
 using Missions.Battles;
 using Missions.Messages;
+using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using TaleWorlds.Core;
@@ -56,7 +57,11 @@ public sealed class BattleSpawnSendOrderingTests
 
         var codec = new BattleAgentSpawnBatchCodec();
         NetworkSpawnBattleAgents spawn = CreateSpawn(codec);
-        Assert.True(fixture.Serializer.Serialize(spawn).Length < ReliableMessageBatcher<string>.DefaultBudgetBytes);
+        int relayBatchBytes = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
+            fixture.Serializer, "spawn-ordering-battle", FirstController, LiteNetP2PClient.SafeSinglePacketBytes)
+            - ReliableMessageBatcher<string>.EnvelopeHeaderBytes;
+        // Small enough to batch, so a bare spawn proves the immediate path rather than the size fallback.
+        Assert.True(fixture.Serializer.Serialize(spawn).Length < relayBatchBytes);
 
         switch (sendPath)
         {
@@ -184,7 +189,7 @@ public sealed class BattleSpawnSendOrderingTests
                 config.Object, relay.Object, context.Object, Serializer,
                 new Mock<IMessageBroker>().Object, new Mock<IPacketManager>().Object,
                 new Mock<IMessagePacketHandler>().Object, new Mock<IControllerIdProvider>().Object,
-                new Mock<ISteamMissionBridge>().Object, new MovementPacketCompressor(Serializer),
+                new Mock<ISteamMissionBridge>().Object, new MovementPacketCompressor(Serializer, new MovementSnapshotCodec()),
                 new ReliableMessageBatcher<string>(Serializer), () => new ReceivePathDiagnostics());
             Client.ConnectToInstance("spawn-ordering-battle");
         }
