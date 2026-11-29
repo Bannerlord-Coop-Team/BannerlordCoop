@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Network.Messages;
 using Common.Tests.Utils;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Handlers;
@@ -330,7 +331,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void PlayerDisconnected_AfterClearingPeer_PublishesConnectionStateChanged()
+    public void PlayerDisconnected_ClearsPeerAndPublishesConnectionStateAndPlayerLeft()
     {
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
@@ -349,9 +350,32 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
 
         broker.Publish(this, new PlayerDisconnected(peer, default));
+        GameThread.Run(() => { }, blocking: true);
 
         playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        var playerLeft = Assert.Single(broker.GetMessagesFromType<PlayerLeft>());
+        Assert.Equal(player.HeroId, playerLeft.HeroId);
+    }
+
+    [Fact]
+    public void PlayerDisconnected_PartyMissing_StillPublishesPlayerLeft()
+    {
+        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var player = CreatePlayer();
+        var playerManager = new Mock<IPlayerManager>();
+        playerManager
+            .Setup(manager => manager.TryGetPlayer(peer, out player))
+            .Returns(true);
+
+        var broker = new TestMessageBroker();
+        using var handler = CreateHandler(broker, playerManager.Object, new Mock<IObjectManager>().Object);
+
+        broker.Publish(this, new PlayerDisconnected(peer, default));
+        GameThread.Run(() => { }, blocking: true);
+
+        var playerLeft = Assert.Single(broker.GetMessagesFromType<PlayerLeft>());
+        Assert.Equal(player.HeroId, playerLeft.HeroId);
     }
 
     private static PlayerPartyVisibilityHandler CreateHandler(

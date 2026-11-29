@@ -107,3 +107,6 @@ Coop.Api.ICoopNetwork.SendToPlayer(string heroId, Common.Messaging.IMessage mess
 Coop.Api.ICoopPlayers.Disconnect(string heroId, string reason) -> bool
 Coop.Api.ICoopPlayers.ShowMessage(string heroId, string text) -> bool
 Coop.Api.ICoopPlayers.TryActAsPlayer(string heroId, out System.IDisposable scope) -> bool
+Coop.Api.PlayerLeft
+Coop.Api.PlayerLeft.HeroId.get -> string
+Coop.Api.PlayerLeft.PlayerLeft(string heroId) -> void

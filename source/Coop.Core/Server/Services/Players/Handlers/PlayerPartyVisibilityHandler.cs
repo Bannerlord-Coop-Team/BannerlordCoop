@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network.Messages;
 using Common.Util;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Save.Messages;
@@ -121,11 +122,13 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         var peer = payload.What.PlayerId;
 
-        if (!TryResolveParty(peer, out var player, out var party))
-        {
-            // Not every disconnect belongs to a player mid-campaign so a miss can be expected, not an error
-            return;
-        }
+        // Not every disconnect belongs to a player mid-campaign so a miss can be expected, not an error
+        if (!playerManager.TryGetPlayer(peer, out var player)) return;
+
+        // Published from here because this handler clears the peer link the player was just resolved from.
+        GameThread.RunSafe(() => messageBroker.Publish(this, new PlayerLeft(player.HeroId)));
+
+        if (!objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty party)) return;
 
         // playerManager's peer link is only needed to resolve the party above, drop it now regardless
         // of what happens below, so a stale peer never resolves to the wrong party
@@ -396,15 +399,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         // A party whose player went offline has no client to open the slink away menu, so a town at war with it ejects it
         diplomaticHandler.CheckSettlementSuitability(party);
-    }
-
-    private bool TryResolveParty(NetPeer peer, out Player player, out MobileParty party)
-    {
-        player = null;
-        party = null;
-
-        return playerManager.TryGetPlayer(peer, out player) &&
-            objectManager.TryGetObjectWithLogging(player.MobilePartyId, out party);
     }
 
     private bool TryGetPlayer(MobileParty party, out Player player)
