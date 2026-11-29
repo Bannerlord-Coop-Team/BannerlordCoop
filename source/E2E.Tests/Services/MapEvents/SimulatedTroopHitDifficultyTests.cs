@@ -54,11 +54,12 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            var (mapEvent, attackerHero, _) = ArrangeSimulatedHit(context, attackerHeroId, defenderHeroId);
+            var (mapEvent, attackerHero, defenderHero) = ArrangeSimulatedHit(context, attackerHeroId, defenderHeroId);
             var attackerParty = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
             // Assign MainParty after SimulateBattleSetup so headless setup skips BannerlordConfig.
             using (new AllowedThread()) Campaign.Current.MainParty = attackerParty;
             int attackerHitPoints = attackerHero.HitPoints;
+            int defenderHitPoints = defenderHero.HitPoints;
 
             Assert.True(ContainerProvider.TryGetContainer(out var activeScope));
             ContainerProvider.Clear();
@@ -73,7 +74,10 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
                     mapEvent.IsPlayerSimulation = true;
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
                     Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
-                    Assert.Equal(new[] { 10, 5 }, hitDamage);
+
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
+                    Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
+                    Assert.Equal(new[] { 10, 5, 10 }, hitDamage);
                 });
             }
             finally
