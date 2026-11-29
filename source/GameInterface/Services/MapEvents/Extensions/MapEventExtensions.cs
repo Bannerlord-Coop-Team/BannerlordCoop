@@ -9,6 +9,10 @@ namespace GameInterface.Services.MapEvents.Extensions;
 
 public static class MapEventExtensions
 {
+    /// <summary>Whether the map event is still live and undecided.</summary>
+    public static bool IsOpen(this MapEvent mapEvent)
+        => mapEvent != null && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
+
     /// <summary>Whether this map event uses the siege-style join flow.</summary>
     public static bool IsSiegeStyleJoin(this MapEvent mapEvent)
         => mapEvent.IsSiegeAssault || mapEvent.IsSallyOut;

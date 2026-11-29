@@ -6,6 +6,7 @@ using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
@@ -112,7 +113,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return;
 
         var defenders = mapEvent.DefenderSide.Parties;
-        bool emptyDefenders = defenders.All(party => party.Party.MemberRoster.TotalHealthyCount == 0);
+        bool emptyDefenders = HasNoHealthyDefenders(mapEvent);
         if (!emptyDefenders)
         {
             // Match EncounterGameMenuBehavior.ConsiderVillageSurrenderPossibility without a host encounter.
@@ -349,10 +350,9 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
         MapEvent mapEvent,
-        string mapEventId,
         PartyBase requesterParty)
     {
-        if (!mapEvent.IsOpenMapEvent())
+        if (!mapEvent.IsOpen())
             return ForceActionConclusionDecision.Ignore;
 
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
@@ -360,16 +360,17 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         if (!requesterIsAttacker)
             return ForceActionConclusionDecision.Ignore;
 
-        bool hasHealthyDefenders = mapEvent.PartiesOnSide(BattleSideEnum.Defender)
-            .Any(party => party.Party.NumberOfHealthyMembers > 0);
-        bool battleActiveOnServer =
-            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
-            mapEvent.HasActiveServerSimulation();
-        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders || battleActiveOnServer)
+        if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
+            return ForceActionConclusionDecision.Ignore;
+
+        if (!HasNoHealthyDefenders(mapEvent) || ServerBattleModeArbiter.IsClaimed(mapEventId))
             return ForceActionConclusionDecision.ReturnToEncounter;
 
         return ForceActionConclusionDecision.Conclude;
     }
+
+    private static bool HasNoHealthyDefenders(MapEvent mapEvent) =>
+        mapEvent.DefenderSide.Parties.All(party => party.Party.MemberRoster.TotalHealthyCount == 0);
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {

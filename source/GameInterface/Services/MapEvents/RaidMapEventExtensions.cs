@@ -1,18 +1,10 @@
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MobileParties.Extensions;
 using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents;
 
 public static class RaidMapEventExtensions
 {
-    public static bool IsOpenMapEvent(this MapEvent mapEvent) =>
-        mapEvent != null && !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
-
-    public static bool HasActiveServerSimulation(this MapEvent mapEvent) =>
-        mapEvent.BattleObserver is ForwardingBattleObserver;
-
     public static bool HasMultiplePlayerParties(this MapEvent mapEvent)
     {
         if (mapEvent?.AttackerSide == null || mapEvent.DefenderSide == null)

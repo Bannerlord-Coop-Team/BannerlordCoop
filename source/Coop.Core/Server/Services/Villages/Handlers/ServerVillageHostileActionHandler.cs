@@ -119,7 +119,6 @@ internal class ServerVillageHostileActionHandler : IHandler
 
         var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(
             mapEvent,
-            mapEventId,
             requesterParty.Party);
         if (decision == ForceActionConclusionDecision.Ignore)
         {
@@ -133,9 +132,10 @@ internal class ServerVillageHostileActionHandler : IHandler
         if (decision == ForceActionConclusionDecision.ReturnToEncounter)
         {
             Logger.Information(
-                "Rejected undefended force action conclusion for {MapEventId}: defenders or active battle present",
-                mapEventId);
-            network.Send(peer, new NetworkConcludeForceActionRejected(mapEventId));
+                "Denied undefended force action conclusion for {MapEventId} from {ControllerId}: defenders or active battle present",
+                mapEventId,
+                controllerId);
+            network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
             return;
         }
 

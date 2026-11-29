@@ -1,11 +1,10 @@
 ﻿using Common;
-using GameInterface.Services.Villages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -25,43 +24,20 @@ internal class SettlementBattleFinishEncounterPatch
 
         var encounter = PlayerEncounter.Current;
         var mapEvent = encounter?._mapEvent;
-        if (mapEvent == null) return;
+        // v1.5 reads the battle type from the component, which a client's map event can lack
+        if (mapEvent?.Component == null) return;
 
         // Finish only calls LeaveSettlement for a party that isn't attached to an army
-        var mainParty = MobileParty.MainParty;
-        if (mainParty.AttachedTo != null) return;
-
-        if (TryResolveReentrySettlement(encounter, mapEvent, mainParty, out var settlement))
-            __state = settlement;
-    }
-
-    private static bool TryResolveReentrySettlement(
-        PlayerEncounter encounter,
-        MapEvent mapEvent,
-        MobileParty mainParty,
-        out Settlement settlement)
-    {
-        settlement = null;
-
-        PartyBase capturedLeader = null;
-        Settlement capturedSettlement = null;
-        bool hasCaptured =
-            ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker) &&
-            tracker.TryConsumeForceActionLeaderBeforeTeardown(encounter, mapEvent, out capturedLeader, out capturedSettlement);
-
-        // v1.5 reads the battle type from the component, which a client's map event can lack
-        if (mapEvent.Component == null) return false;
+        if (MobileParty.MainParty.AttachedTo != null) return;
 
         bool isSallyOut = mapEvent.IsSallyOut || mapEvent.IsBlockadeSallyOut;
-        var attackerLeader = hasCaptured ? capturedLeader : mapEvent.AttackerSide?.LeaderParty;
-        // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
-        // before the fight asks for the village again itself
+        // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619); joiners
+        // set IsJoinedBattle and never re-enter, even if teardown already promoted them to AttackerSide.LeaderParty.
         bool ledForceAction = mapEvent.IsForceHostileAction() && mapEvent.HasWinner &&
-            ReferenceEquals(attackerLeader, mainParty.Party);
-        if (!isSallyOut && !ledForceAction) return false;
+            encounter.PlayerSide == BattleSideEnum.Attacker && !encounter.IsJoinedBattle;
+        if (!isSallyOut && !ledForceAction) return;
 
-        settlement = hasCaptured ? capturedSettlement : mapEvent.MapEventSettlement;
-        return settlement != null;
+        __state = mapEvent.MapEventSettlement;
     }
 
     [HarmonyPostfix]

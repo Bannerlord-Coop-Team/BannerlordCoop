@@ -1,11 +1,12 @@
 using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
-using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Villages.Messages;
 using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Encounters;
 
 namespace GameInterface.Services.Villages.Patches;
 
@@ -28,8 +29,8 @@ internal class VillageForceActionSuccessConsequencePatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
-        var mapEvent = ClientVillageHostileActionTracker.GetActiveClientMapEvent();
-        if (mapEvent.IsOpenMapEvent())
+        var mapEvent = PlayerEncounter.Battle;
+        if (mapEvent.IsOpen())
         {
             MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
             return false;

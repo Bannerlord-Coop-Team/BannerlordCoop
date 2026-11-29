@@ -26,10 +26,10 @@ internal class EncounterGameMenuBehaviorPatches
         if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
             return false;
 
-        // Suppress reopening the force-action menu once while returning from a rejected Continue.
+        // Suppress reopening the force-action menu while returning from a denied Continue.
         if (battle.IsForceHostileAction() &&
             ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker) &&
-            tracker.TryConsumeRejectedForceActionEncounterReturn(battle))
+            tracker.ShouldSuppressDeniedForceActionEncounterReturn(battle))
             return false;
 
         return true;
