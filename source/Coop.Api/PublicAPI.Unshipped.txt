@@ -110,3 +110,4 @@ Coop.Api.ICoopPlayers.TryActAsPlayer(string heroId, out System.IDisposable scope
 Coop.Api.PlayerLeft
 Coop.Api.PlayerLeft.HeroId.get -> string
 Coop.Api.PlayerLeft.PlayerLeft(string heroId) -> void
+Coop.Api.ClientJoined
