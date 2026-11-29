@@ -580,7 +580,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
 
                     // No longer a puppet: a kept follow target or frame lock would pin the AI on the old owner's pose.
                     interpolator.Release(agent);
-                    if (agent.MountAgent != null) interpolator.Forget(agent.MountAgent);
+                    if (agent.MountAgent != null) interpolator.Release(agent.MountAgent);
 
                     // An adopted MOUNT only changes authority (damage routing + death broadcast now answer to
                     // us) — it is not a combatant: no AI controller, no formation, no wake.

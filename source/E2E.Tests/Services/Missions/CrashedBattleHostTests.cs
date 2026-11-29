@@ -53,6 +53,13 @@ public class CrashedBattleHostTests : MissionTestEnvironment
 
             // A's process dies: its mesh goes silent, then the server tells the others it disconnected and promotes B.
             a.Call(a.Resolve<MockBattleNetwork>().Stop);
+            // B's follow targets expire long before the server notices, so only the frame lock is left when it adopts.
+            b.Call(() =>
+            {
+                controllers[b].AgentMovementHandler.Interpolator.Tick(2f);
+                Assert.All(new[] { ownTroopId, npcTroopId }, id =>
+                    Assert.Equal(AgentMovementLockedState.FrameLocked, Mirror(b, id).MovementLockedState));
+            });
             foreach (var survivor in new[] { b, c })
             {
                 Publish(survivor, new MissionPeerDisconnected("A", mapEventId));
