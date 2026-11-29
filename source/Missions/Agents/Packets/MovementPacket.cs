@@ -26,6 +26,9 @@ namespace Missions.Agents.Packets
         [ProtoMember(4)]
         public Guid[] AgentGuids { get; }
 
+        // Count the ids because the snapshot array is null while packed.
+        internal int SnapshotCount => AgentIds?.Length ?? AgentGuids?.Length ?? 0;
+
         [ProtoMember(5)]
         public string SenderControllerId { get; }
 
@@ -36,7 +39,15 @@ namespace Missions.Agents.Packets
         [ProtoMember(7)]
         public long SampleSequence { get; }
 
-        public MovementPacket(string identityScopeId, ushort[] agentIds, AgentData[] agents, string senderControllerId = null, long[] authorityRevisions = null, long sampleSequence = 0)
+        /// <summary>The naval hulls this packet's deck poses reference, by <see cref="AgentData.DeckShipIndex"/>.</summary>
+        [ProtoMember(8)]
+        public Guid[] DeckShips { get; }
+
+        /// <summary>Column-packed snapshots inside a <see cref="CompressedMovementPacket"/>. <see cref="Agents"/> is null until restored.</summary>
+        [ProtoMember(9)]
+        internal byte[] PackedSnapshots { get; }
+
+        public MovementPacket(string identityScopeId, ushort[] agentIds, AgentData[] agents, string senderControllerId = null, long[] authorityRevisions = null, long sampleSequence = 0, Guid[] deckShips = null)
         {
             SampleSequence = sampleSequence;
             SenderControllerId = senderControllerId;
@@ -45,9 +56,11 @@ namespace Missions.Agents.Packets
             AgentIds = agentIds;
             Agents = agents;
             AgentGuids = null;
+            DeckShips = deckShips;
+            PackedSnapshots = null;
         }
 
-        public MovementPacket(Guid[] agentGuids, AgentData[] agents, string senderControllerId = null, long[] authorityRevisions = null, long sampleSequence = 0)
+        public MovementPacket(Guid[] agentGuids, AgentData[] agents, string senderControllerId = null, long[] authorityRevisions = null, long sampleSequence = 0, Guid[] deckShips = null)
         {
             SampleSequence = sampleSequence;
             SenderControllerId = senderControllerId;
@@ -56,9 +69,28 @@ namespace Missions.Agents.Packets
             AgentIds = null;
             AgentGuids = agentGuids;
             Agents = agents;
+            DeckShips = deckShips;
+            PackedSnapshots = null;
         }
-        internal MovementPacket WithAuthorityRevisions(long[] revisions) => AgentIds == null
-            ? new MovementPacket(AgentGuids, Agents, SenderControllerId, revisions, SampleSequence)
-            : new MovementPacket(IdentityScopeId, AgentIds, Agents, SenderControllerId, revisions, SampleSequence);
+
+        private MovementPacket(MovementPacket packet, AgentData[] agents, byte[] packedSnapshots)
+        {
+            this = packet;
+            Agents = agents;
+            PackedSnapshots = packedSnapshots;
+        }
+
+        private MovementPacket(MovementPacket packet, long[] authorityRevisions)
+        {
+            this = packet;
+            AuthorityRevisions = authorityRevisions;
+        }
+
+        internal MovementPacket WithPackedSnapshots(byte[] snapshots) =>
+            new MovementPacket(this, agents: null, packedSnapshots: snapshots);
+        internal MovementPacket WithRestoredSnapshots(AgentData[] agents) =>
+            new MovementPacket(this, agents, packedSnapshots: null);
+
+        internal MovementPacket WithAuthorityRevisions(long[] revisions) => new MovementPacket(this, revisions);
     }
 }

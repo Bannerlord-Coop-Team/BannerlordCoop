@@ -10,10 +10,12 @@ using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Configuration;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -23,6 +25,7 @@ using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Interfaces;
+using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
 using Helpers;
 using System.Reflection;
@@ -36,6 +39,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -47,13 +51,8 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     {
     }
 
-    private static List<MethodBase> SiegeCreationDisabledMethods => new()
-    {
-        AccessTools.Method(typeof(MobileParty), nameof(MobileParty.OnPartyJoinedSiegeInternal)),
-        AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
-        AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
-        AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)),
-    };
+    private static IEnumerable<MethodBase> SiegeLeaveDisabledMethods => SiegeCreationDisabledMethods
+        .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat)));
 
     [Theory]
     [InlineData(false)]
@@ -66,7 +65,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         RegisterAsPlayerParty("PlayerOne", heroId, partyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         SetMainParty(client, partyId);
-        var disabledMethods = MapEventDisabledMethods.Concat(SiegeCreationDisabledMethods)
+        var disabledMethods = MapEventDisabledMethods.Concat(SiegeLeaveDisabledMethods)
             .Append(AccessTools.Method(typeof(PartyBaseHelper), nameof(PartyBaseHelper.HasFeat)))
             .ToList();
         var siegeId = TestEnvironment.CreateRegisteredObject<SiegeEvent>(disabledMethods);
@@ -76,8 +75,8 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             {
                 Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
                 Assert.True(instance.ObjectManager.TryGetObject<SiegeEvent>(siegeId, out var siege));
-                mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-                mapEvent.MapEventSettlement = siege.BesiegedSettlement;
+                mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+                mapEvent.SetMapEventSettlement(siege.BesiegedSettlement);
                 siege.BesiegedSettlement.SiegeEvent = siege;
                 siege.BesiegedSettlement.Party._mapEventSide = mapEvent.DefenderSide;
                 mapEvent.DefenderSide.LeaderParty = siege.BesiegedSettlement.Party;
@@ -151,6 +150,18 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 sallyOut ? BattleSideEnum.Defender : BattleSideEnum.Attacker);
         SetMapEventType(mapEvent.MapEventId,
             sallyOut ? MapEvent.BattleTypes.SallyOut : MapEvent.BattleTypes.Siege);
+        if (sallyOut)
+        {
+            // A sally out finalizes through its component, which reads the besieged settlement.
+            var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+            foreach (var instance in Clients.Append(Server))
+                instance.Call(() =>
+                {
+                    Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEvent.MapEventId, out var battle));
+                    Assert.True(instance.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+                    battle.SetMapEventSettlement(settlement);
+                });
+        }
         var leavingClient = Clients.First();
         SetMainParty(leavingClient, partyId);
         var siegeEventId = SetClientOnlyCamp(leavingClient, partyId);
@@ -179,7 +190,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         {
             leavingClient.Resolve<INetwork>().SendAll(new NetworkRequestBreakSiege(partyId, finishLocalMenus: true));
         }, MapEventDisabledMethods
-            .Concat(SiegeCreationDisabledMethods)
+            .Concat(SiegeLeaveDisabledMethods)
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
             .ToList());
 
@@ -199,6 +210,62 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         }
         foreach (var instance in Clients.Append(Server))
             AssertPartyState(instance, mapEvent.AttackerPartyId, expectMapEvent: !lastBesieger, expectCamp: false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LeaveSoldiersBehindAccept_InSiegeBattle_SacrificesBeforeLeaving(bool sallyOut)
+    {
+        var mapEvent = CreateServerMapEvent();
+        var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId,
+            sallyOut ? BattleSideEnum.Defender : BattleSideEnum.Attacker);
+        SetMapEventType(mapEvent.MapEventId,
+            sallyOut ? MapEvent.BattleTypes.SallyOut : MapEvent.BattleTypes.Siege);
+        var leavingClient = Clients.First();
+        SetMainParty(leavingClient, partyId);
+        var heroId = SetMainHero(leavingClient);
+        RegisterAsPlayerParty("PlayerOne", heroId, partyId);
+        TestEnvironment.ConnectRegisteredPlayer(leavingClient, "PlayerOne");
+        var siegeEventId = SetClientOnlyCamp(leavingClient, partyId);
+        SetCamp(Server, partyId, siegeEventId);
+        AddEncounterGameMenuBehavior(Server);
+
+        using var recorder = new LeftSoldiersBehindRecorder();
+        leavingClient.Call(InvokePatchedLeaveSoldiersBehindAccept, LeaveSoldiersBehindDisabledMethods);
+
+        // The sacrifice goes out ahead of the siege break, so the server applies it while the party is still in its battle.
+        var sent = leavingClient.NetworkSentMessages.ToList();
+        int sacrificeIndex = sent.FindIndex(message => message is NetworkPlayerLeftSoldiersBehind);
+        int breakIndex = sent.FindIndex(message => message is NetworkRequestBreakSiege);
+        Assert.NotEqual(-1, sacrificeIndex);
+        Assert.NotEqual(-1, breakIndex);
+        Assert.True(sacrificeIndex < breakIndex);
+
+        Assert.Equal(new[] { true }, recorder.InMapEvent);
+        AssertPartyState(Server, partyId, expectMapEvent: false, expectCamp: false);
+    }
+
+    [Fact]
+    public void RepeatedLeaveSoldiersBehind_SameMapEvent_SacrificesOnce()
+    {
+        var mapEvent = CreateServerMapEvent();
+        var partyId = JoinNewServerPartyToSide(mapEvent.MapEventId, BattleSideEnum.Attacker);
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        AddEncounterGameMenuBehavior(Server);
+        var client = Clients.First();
+        RegisterAsPlayerParty("PlayerOne", heroId, partyId);
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+
+        using var recorder = new LeftSoldiersBehindRecorder();
+        client.Call(() =>
+        {
+            var network = client.Resolve<INetwork>();
+            network.SendAll(new NetworkPlayerLeftSoldiersBehind(heroId, partyId));
+            network.SendAll(new NetworkPlayerLeftSoldiersBehind(heroId, partyId));
+        }, MapEventDisabledMethods);
+
+        Assert.Equal(new[] { true }, recorder.InMapEvent);
     }
 
     [Fact]
@@ -328,10 +395,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 encounter!._encounteredParty = settlement.Party;
             }
 
-            var mapState = Game.Current.GameStateManager.CreateState<MapState>();
-            mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
-            mapState._menuContext.GameMenu = new GameMenu(menuId);
-            Game.Current.GameStateManager._gameStates.Add(mapState);
+            OpenClientMenu(menuId);
             involvedPartyIds = mapEvent._sides.SelectMany(side => side.Parties).Select(party =>
             {
                 Assert.True(client.ObjectManager.TryGetId(party, out var id));
@@ -345,8 +409,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             if (message.Contains("Failed to apply") && message.Contains("NetworkAddInvolvedParties"))
                 Interlocked.Increment(ref applyFailures);
         };
-        using var menuSwitchRecorder = new MethodCallRecorder(Priority.First,
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
         OutputSinkManager.AddLogCallback(captureFailure);
         try
         {
@@ -386,31 +449,21 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 new[] { typeof(LiteNetLib.NetPeer), typeof(LiteNetLib.NetPeer), typeof(byte[]) }))
             .ToList();
 
-        using var menuSwitchRecorder = new MethodCallRecorder(Priority.First,
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Assert.True(client.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
 
-            mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-            var settlement = siegeEvent.BesiegedSettlement;
-            settlement.SiegeEvent = siegeEvent;
-            settlement.Party._mapEventSide = mapEvent.DefenderSide;
-            mapEvent.DefenderSide.LeaderParty = settlement.Party;
-            mapEvent.MapEventSettlement = settlement;
-            party._currentSettlement = settlement;
+            StageSettlementSiege(mapEvent, siegeEvent, party);
 
             var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             encounter._mapEvent = mapEvent;
             encounter._encounteredParty = mapEvent.DefenderSide.LeaderParty;
             Campaign.Current.PlayerEncounter = encounter;
 
-            var mapState = Game.Current.GameStateManager.CreateState<MapState>();
-            mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
-            mapState._menuContext.GameMenu = new GameMenu("join_siege_event");
-            Game.Current.GameStateManager._gameStates.Add(mapState);
+            OpenClientMenu("join_siege_event");
 
             Assert.False(InvokeJoinSiegeConsequencePrefix());
             Assert.Same(mapEvent, PlayerEncounter.Battle);
@@ -494,6 +547,109 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
+    [Fact]
+    public void OrderAttackFallback_PreservesVisibilityLeaveTypeAndText()
+    {
+        var battle = CreateServerMapEvent();
+        var allyId = JoinNewServerPartyToSide(battle.MapEventId, BattleSideEnum.Attacker);
+        var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var client = Clients.First();
+        SetMainParty(client, battle.AttackerPartyId);
+        var disabledMethods = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(MobilePartyHelper), nameof(MobilePartyHelper.CanPartyAttackWithCurrentMorale)))
+            .ToList();
+
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            var attacker = client.GetRegisteredObject<MobileParty>(battle.AttackerPartyId);
+            var defender = client.GetRegisteredObject<MobileParty>(battle.DefenderPartyId);
+            var ally = client.GetRegisteredObject<MobileParty>(allyId);
+            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            encounter._mapEvent = mapEvent;
+            encounter._encounteredParty = defender.Party;
+            encounter.PlayerSide = BattleSideEnum.Attacker;
+            encounter.OpponentSide = BattleSideEnum.Defender;
+            Campaign.Current.PlayerEncounter = encounter;
+
+            var attackerSide = mapEvent.AttackerSide;
+            var defenderSide = mapEvent.DefenderSide;
+            var troop = client.GetRegisteredObject<CharacterObject>(troopId);
+            const string unchanged = "unset order attack text";
+            const string sendTroops = "Send troops.";
+            const string leaveToOthers = "Leave it to the others.";
+            const string originalTooltip = "unset order attack tooltip";
+            const string lowMoraleTooltip = "Your men lack the courage to continue the battle without you. (Low Morale)";
+            var sendType = GameMenuOption.LeaveType.OrderTroopsToAttack;
+            var untouchedType = new MenuCallbackArgs((MenuContext)null, null).optionLeaveType;
+
+            (string Name, bool Attached, bool DefenderRaft, bool DefenderHasTroops, bool HasLeader, bool PlayerOnly, bool Naval, bool AttackerRaft,
+                bool CanOrder, bool Shown, GameMenuOption.LeaveType LeaveType, string Text)[] rows =
+            {
+                (Name: "attached", Attached: true, DefenderRaft: false, DefenderHasTroops: true, HasLeader: true, PlayerOnly: false, Naval: false, AttackerRaft: false,
+                    CanOrder: true, Shown: true, LeaveType: sendType, Text: sendTroops),
+                ("unattached", false, false, true, true, false, false, false, false, false, untouchedType, unchanged),
+                ("opponent in raft", true, true, true, true, false, false, false, false, false, sendType, unchanged),
+                ("opponent in raft with no troops", true, true, false, true, false, false, false, false, false, sendType, unchanged),
+                ("no opposing troops", true, false, false, true, false, false, false, false, true, sendType, sendTroops),
+                ("no opposing leader", true, false, true, false, false, false, false, false, true, sendType, sendTroops),
+                ("no orderable troops", true, false, true, true, true, false, false, false, false, sendType, unchanged),
+                ("player alone with no opposing troops", true, false, false, true, true, false, false, false, false, sendType, unchanged),
+                ("naval", true, false, true, true, false, true, false, true, true, GameMenuOption.LeaveType.OrderShipsToAttack, "Send ships."),
+                ("player in raft with an ally able to fight", true, false, true, true, false, false, true, true, true, sendType, leaveToOthers),
+            };
+
+            using var allowed = new AllowedThread();
+            var orderAttackRule = client.Resolve<IOrderAttackRule>();
+            var defenderFaction = defender.MapFaction;
+            var originalProtection = defenderFaction.NotAttackableByPlayerUntilTime;
+            foreach (var row in rows)
+            {
+                mapEvent.Position = new CampaignVec2(default, isOnLand: !row.Naval);
+                attacker.Party._mapEventSide = row.Attached ? attackerSide : null;
+                // During the join window vanilla hasn't set the party's side or added it to the event.
+                var attackerEntry = Assert.Single(attackerSide.Parties, entry => entry.Party == attacker.Party);
+                if (!row.Attached)
+                    attackerSide._battleParties.Remove(attackerEntry);
+                defender.IsInRaftState = row.DefenderRaft;
+                attacker.IsInRaftState = row.AttackerRaft;
+                defenderSide.LeaderParty = row.HasLeader ? defender.Party : null;
+                attacker.MemberRoster.Clear();
+                defender.MemberRoster.Clear();
+                ally.MemberRoster.Clear();
+                attacker.MemberRoster.AddToCounts(row.PlayerOnly ? CharacterObject.PlayerCharacter : troop, 1);
+                if (row.DefenderHasTroops)
+                    defender.MemberRoster.AddToCounts(troop, 1);
+                if (row.AttackerRaft)
+                    ally.MemberRoster.AddToCounts(troop, 1);
+
+                var tooltip = new TextObject(originalTooltip);
+                // A protected opponent makes the honor check write both fields, even with no orderable troops.
+                if (row.PlayerOnly)
+                {
+                    defenderFaction.NotAttackableByPlayerUntilTime = CampaignTime.DaysFromNow(1f);
+                    var honorArgs = new MenuCallbackArgs((MenuContext)null, null) { IsEnabled = true, Tooltip = tooltip };
+                    MenuHelper.CheckEnemyAttackableHonorably(honorArgs);
+                    Assert.False(honorArgs.IsEnabled);
+                    Assert.NotSame(tooltip, honorArgs.Tooltip);
+                }
+
+                MBTextManager.SetTextVariable("SEND_TROOPS_TEXT", unchanged);
+                var (shown, args) = InvokeSiegeOrderAttackFallback(tooltip);
+                defenderFaction.NotAttackableByPlayerUntilTime = originalProtection;
+                var text = new TextObject("{=!}{SEND_TROOPS_TEXT}").ToString();
+
+                Assert.Equal(
+                    (row.Name, row.CanOrder, row.Shown, row.LeaveType, row.Text,
+                        Enabled: !row.Shown, Tooltip: row.Shown ? lowMoraleTooltip : originalTooltip),
+                    (row.Name, orderAttackRule.CanOrderAttack(mapEvent, attacker, CharacterObject.PlayerCharacter),
+                        shown, args.optionLeaveType, text, args.IsEnabled, args.Tooltip?.ToString()));
+                if (!row.Attached)
+                    attackerSide._battleParties.Add(attackerEntry);
+            }
+        }, disabledMethods);
+    }
+
     private static (bool shown, MenuCallbackArgs args) InvokePatchedEncounterAttackCondition()
     {
         var method = AccessTools.Method(
@@ -520,12 +676,65 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         return (shown, args);
     }
 
+    private static (bool shown, MenuCallbackArgs args) InvokeSiegeOrderAttackFallback(TextObject tooltip)
+    {
+        var method = AccessTools.Method(typeof(BattleModeEncounterOptionsPatch), "TryApplyClientSiegeOrderAttackOptionState");
+        Assert.NotNull(method);
+
+        var args = new MenuCallbackArgs((MenuContext)null, null) { IsEnabled = true, Tooltip = tooltip };
+        var shown = (bool)method.Invoke(null, new object[] { args });
+        return (shown, args);
+    }
+
     [Fact]
     public void JoinActiveSiege_DefersInitialMenuActivationUntilAuthoritativeSnapshot()
     {
+        var client = Clients.First();
+        using var menuActivationRecorder = CreateMenuActivationRecorder();
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
+
+        var (_, involvedParties, joinReply) = StageDeferredSiegeJoin(client);
+        Assert.Empty(menuActivationRecorder.MenusFor(client));
+
+        client.SimulateMessage(Server.NetPeer, involvedParties);
+        Assert.Equal(new[] { "join_siege_event" }, menuActivationRecorder.MenusFor(client));
+        Assert.Equal(new[] { "encounter" }, menuSwitchRecorder.MenusFor(client));
+        client.SimulateMessage(Server.NetPeer, joinReply);
+    }
+
+    [Fact]
+    public void DeferredJoinMenu_WhenEncounterChanges_SnapshotSkipsActivationAndEncounterSwitch()
+    {
+        var client = Clients.First();
+        using var menuActivationRecorder = CreateMenuActivationRecorder();
+        using var menuSwitchRecorder = CreateMenuSwitchRecorder();
+        var (mapEventId, involvedParties, joinReply) = StageDeferredSiegeJoin(client);
+
+        // A new encounter on the same battle with join_siege_event open would otherwise take the encounter-switch fallback.
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            var changedEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            changedEncounter._mapEvent = mapEvent;
+            changedEncounter._encounteredParty = mapEvent.DefenderSide.LeaderParty;
+            Campaign.Current.PlayerEncounter = changedEncounter;
+
+            OpenClientMenu("join_siege_event");
+        });
+        menuActivationRecorder.Clear();
+        menuSwitchRecorder.Clear();
+
+        client.SimulateMessage(Server.NetPeer, involvedParties);
+        Assert.Empty(menuActivationRecorder.MenusFor(client));
+        Assert.Empty(menuSwitchRecorder.MenusFor(client));
+        client.SimulateMessage(Server.NetPeer, joinReply);
+    }
+
+    /// <summary>Stages a client siege join whose menu is deferred, and returns the server's undelivered snapshot and reply.</summary>
+    private (string mapEventId, NetworkAddInvolvedParties involvedParties, NetworkJoinBattleReply joinReply) StageDeferredSiegeJoin(EnvironmentInstance client)
+    {
         var mapEventContext = CreateServerMapEvent();
         var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
-        var client = Clients.First();
         RegisterAsPlayerParty("PlayerOne", heroId, partyId);
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         SetMainParty(client, partyId);
@@ -539,23 +748,13 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 new[] { typeof(LiteNetLib.NetPeer), typeof(LiteNetLib.NetPeer), typeof(byte[]) }))
             .ToList();
 
-        using var menuActivationRecorder = new MethodCallRecorder(Priority.Last,
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
-        using var menuSwitchRecorder = new MethodCallRecorder(Priority.First,
-            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Assert.True(client.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
 
-            mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-            var settlement = siegeEvent.BesiegedSettlement;
-            settlement.SiegeEvent = siegeEvent;
-            settlement.Party._mapEventSide = mapEvent.DefenderSide;
-            mapEvent.DefenderSide.LeaderParty = settlement.Party;
-            mapEvent.MapEventSettlement = settlement;
-            party._currentSettlement = settlement;
+            StageSettlementSiege(mapEvent, siegeEvent, party);
 
             var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             encounter._mapEvent = mapEvent;
@@ -568,7 +767,6 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.Null(party.MapEvent);
         }, disabledMethods);
 
-        Assert.Empty(menuActivationRecorder.MenusFor(client));
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
 
         Server.NetworkSentMessages.Clear();
@@ -577,41 +775,10 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Server.SimulateMessage(client.NetPeer, request);
         }
 
-        Assert.True(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single().Accepted);
+        var joinReply = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single();
+        Assert.True(joinReply.Accepted);
         var involvedParties = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
-        Assert.Empty(menuActivationRecorder.MenusFor(client));
-
-        client.SimulateMessage(Server.NetPeer, involvedParties);
-        Assert.Equal(new[] { "join_siege_event" }, menuActivationRecorder.MenusFor(client));
-        Assert.Equal(new[] { "encounter" }, menuSwitchRecorder.MenusFor(client));
-        client.SimulateMessage(Server.NetPeer, Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single());
-    }
-
-    [Fact]
-    public void DeferredJoinMenu_WhenEncounterChanges_ConsumesSnapshotWithoutActivation()
-    {
-        var mapEventContext = CreateServerMapEvent();
-        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
-        var client = Clients.First();
-        SetMapEventType(mapEventContext.MapEventId, MapEvent.BattleTypes.Siege);
-        SetMainParty(client, partyId);
-
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(mapEventContext.MapEventId, out var mapEvent));
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-
-            var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-            encounter._mapEvent = mapEvent;
-            Campaign.Current.PlayerEncounter = encounter;
-
-            var activationGate = client.Container.Resolve<ISiegeJoinMenuActivationGate>();
-            activationGate.ArmJoinRequest(mapEvent, party.Party);
-            Assert.True(activationGate.TryDeferActivation());
-
-            Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-            Assert.True(activationGate.ResumeAfterSnapshot(mapEvent));
-        }, MapEventDisabledMethods);
+        return (mapEventContext.MapEventId, involvedParties, joinReply);
     }
 
     [Fact]
@@ -632,18 +799,90 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
             var settlement = siegeEvent.BesiegedSettlement;
             settlement.Party._mapEventSide = mapEvent.DefenderSide;
-            mapEvent.MapEventSettlement = settlement;
+            mapEvent.SetMapEventSettlement(settlement);
 
             PlayerEncounter.Start();
             PlayerEncounter.Current._mapEvent = mapEvent;
             var encounter = PlayerEncounter.Current;
 
-            new SiegeEventInterface().PromptSiegeAssault(party, settlement);
+            client.Resolve<ISiegeEventInterface>().PromptSiegeAssault(party, settlement);
 
             Assert.Same(encounter, PlayerEncounter.Current);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Same(mapEvent.AttackerSide, party.Party.MapEventSide);
         });
+    }
+
+    // #4858: the defender's Leave only finished the encounter on the client, so the server kept the party in the
+    // defense and the battle waited on a player that had already left.
+    [Fact]
+    public void AssaultStartsWithPlayerInsideTown_DefenderMenuHasNoLeave()
+    {
+        var battle = CreateServerMapEvent();
+        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        SetMainParty(client, partyId);
+        var disabledMethods = MapEventDisabledMethods.Concat(SiegeLeaveDisabledMethods)
+            .Append(AccessTools.Method(typeof(PartyBaseHelper), nameof(PartyBaseHelper.HasFeat)))
+            .ToList();
+        var siegeId = TestEnvironment.CreateRegisteredObject<SiegeEvent>(disabledMethods);
+        var playerClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        var enemyClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+                Assert.True(instance.ObjectManager.TryGetObject<SiegeEvent>(siegeId, out var siege));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(battle.AttackerPartyId, out var attacker));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(battle.DefenderPartyId, out var defender));
+                Assert.True(instance.ObjectManager.TryGetObject<Clan>(playerClanId, out var playerClan));
+                Assert.True(instance.ObjectManager.TryGetObject<Clan>(enemyClanId, out var enemyClan));
+
+                using (new AllowedThread())
+                {
+                    party.ActualClan = playerClan;
+                    defender.ActualClan = playerClan;
+                    attacker.ActualClan = enemyClan;
+                }
+
+                StageSettlementSiege(mapEvent, siege, party);
+            }, disabledMethods);
+        }
+
+        // Vanilla's Init needs a whole town and its menu models; PromptSiegeDefense still starts the encounter.
+        var withoutEncounterInit = disabledMethods
+            .Append(AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.Init),
+                new[] { typeof(PartyBase), typeof(PartyBase), typeof(Settlement) }))
+            .ToList();
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(battle.AttackerPartyId, out var attacker));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            using (new AllowedThread())
+                FactionManager.DeclareWar(attacker.MapFaction, party.MapFaction);
+            Assert.True(mapEvent.CanPartyJoinBattle(party.Party, BattleSideEnum.Defender));
+
+            Server.Resolve<IMessageBroker>().Publish(this, new SiegeAssaultStarted(attacker, mapEvent.MapEventSettlement));
+
+            Assert.Same(mapEvent.DefenderSide, party.Party.MapEventSide);
+            Assert.Same(mapEvent.MapEventSettlement, party.CurrentSettlement);
+        }, withoutEncounterInit);
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPromptSiegeDefense>());
+
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(battle.MapEventId, out var mapEvent));
+            Assert.Same(mapEvent.DefenderSide, PartyBase.MainParty.MapEventSide);
+            Assert.NotNull(PlayerEncounter.Current);
+
+            var behavior = ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>();
+            Assert.False(behavior.game_menu_encounter_leave_on_condition(new MenuCallbackArgs((MenuContext)null, null)));
+        }, MapEventDisabledMethods);
     }
 
     [Fact]
@@ -701,7 +940,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
-                null!);
+                null!, Server.Resolve<IBattleHostRetentionPolicy>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));
         }, disabledMethods);
@@ -762,7 +1001,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 Server.Resolve<INetwork>(),
                 Server.Resolve<IMapEventLogger>(),
                 Server.Resolve<IBattleMissionInitializerResolver>(),
-                null!);
+                null!, Server.Resolve<IBattleHostRetentionPolicy>());
 
             Assert.True(handler.RemoveWoundedNonInitiatorParties(mapEvent, initiatingPartyId));
         }, disabledMethods);
@@ -783,14 +1022,14 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             instance.Call(() =>
             {
                 Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-                mapEvent._mapEventType = battleType;
+                mapEvent.SetBattleType(battleType);
             });
         }
     }
 
     private string SetClientOnlyCamp(EnvironmentInstance client, string partyId)
     {
-        var disabledMethods = SiegeCreationDisabledMethods
+        var disabledMethods = SiegeLeaveDisabledMethods
             .Append(AccessTools.Method(typeof(PartyBaseHelper), nameof(PartyBaseHelper.HasFeat)))
             .ToList();
         var siegeEventId = TestEnvironment.CreateRegisteredObject<SiegeEvent>(disabledMethods);
@@ -810,6 +1049,17 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         });
     }
 
+    private static void StageSettlementSiege(MapEvent mapEvent, SiegeEvent siege, MobileParty party)
+    {
+        mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+        var settlement = siege.BesiegedSettlement;
+        settlement.SiegeEvent = siege;
+        settlement.Party._mapEventSide = mapEvent.DefenderSide;
+        mapEvent.DefenderSide.LeaderParty = settlement.Party;
+        mapEvent.SetMapEventSettlement(settlement);
+        party._currentSettlement = settlement;
+    }
+
     private static void SetMainParty(EnvironmentInstance instance, string partyId)
     {
         instance.Call(() =>
@@ -817,6 +1067,45 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Campaign.Current.MainParty = party;
         });
+    }
+
+    private List<MethodBase> LeaveSoldiersBehindDisabledMethods => MapEventDisabledMethods
+        .Concat(SiegeLeaveDisabledMethods)
+        .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }))
+        .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }))
+        .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
+        .ToList();
+
+    private string SetMainHero(EnvironmentInstance instance)
+    {
+        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+            Game.Current.PlayerTroop = hero.CharacterObject;
+            Assert.Same(hero, Hero.MainHero);
+        });
+        return heroId;
+    }
+
+    private static void AddEncounterGameMenuBehavior(EnvironmentInstance instance)
+    {
+        instance.Call(() =>
+        {
+            if (Campaign.Current.GetCampaignBehavior<EncounterGameMenuBehavior>() != null) return;
+
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(
+                new CampaignBehaviorBase[] { new EncounterGameMenuBehavior() }));
+        });
+    }
+
+    private static void InvokePatchedLeaveSoldiersBehindAccept()
+    {
+        var method = AccessTools.Method(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_encounter_leave_your_soldiers_behind_accept_on_consequence));
+        Assert.NotNull(method);
+
+        var behavior = ObjectHelper.SkipConstructor<EncounterGameMenuBehavior>();
+        method.Invoke(behavior, new object[] { null! });
     }
 
     private static void AssertPartyState(
@@ -840,6 +1129,23 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         Assert.All(involvedParties, party => Assert.Contains(party, mapEvent.TroopUpgradeTracker._mapEventParties));
     }
 
+    /// <summary>Records menu ids passed to <see cref="GameMenu.ActivateGameMenu(string)"/>.</summary>
+    private static MethodCallRecorder CreateMenuActivationRecorder() => new MethodCallRecorder(Priority.Last,
+        AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+
+    /// <summary>Records menu ids passed to <see cref="GameMenu.SwitchToMenu(string)"/>.</summary>
+    private static MethodCallRecorder CreateMenuSwitchRecorder() => new MethodCallRecorder(Priority.First,
+        AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }));
+
+    /// <summary>Pushes a map state showing <paramref name="menuId"/>; must run inside the client's game call.</summary>
+    private static void OpenClientMenu(string menuId)
+    {
+        var mapState = Game.Current.GameStateManager.CreateState<MapState>();
+        mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+        mapState._menuContext.GameMenu = new GameMenu(menuId);
+        Game.Current.GameStateManager._gameStates.Add(mapState);
+    }
+
     private static bool InvokeJoinSiegeConsequencePrefix()
     {
         var patchType = AccessTools.TypeByName("GameInterface.Services.SiegeEvents.Patches.SiegeEntryFlowPatches");
@@ -856,6 +1162,38 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         Assert.NotNull(prefix);
 
         return (bool)prefix.Invoke(null, new object[] { "join_siege_event" })!;
+    }
+
+    // Records each server sacrifice and whether the party was still in its map event. The body is skipped
+    // because it needs live campaign models.
+    private sealed class LeftSoldiersBehindRecorder : IDisposable
+    {
+        private static readonly MethodInfo ConsequenceMethod = AccessTools.Method(
+            typeof(EncounterGameMenuBehaviorInterface),
+            nameof(EncounterGameMenuBehaviorInterface.LeftSoldiersBehindConsequence));
+
+        private static List<bool> inMapEvent = new();
+
+        private readonly Harmony harmony = new($"leave-soldiers-behind-recorder-{Guid.NewGuid()}");
+
+        public IReadOnlyList<bool> InMapEvent => inMapEvent;
+
+        public LeftSoldiersBehindRecorder()
+        {
+            inMapEvent = new List<bool>();
+            harmony.Patch(ConsequenceMethod, prefix: new HarmonyMethod(typeof(LeftSoldiersBehindRecorder), nameof(Record)));
+        }
+
+        public void Dispose()
+        {
+            harmony.Unpatch(ConsequenceMethod, HarmonyPatchType.Prefix, harmony.Id);
+        }
+
+        private static bool Record(MobileParty mainParty)
+        {
+            inMapEvent.Add(mainParty.MapEvent != null);
+            return false;
+        }
     }
 
     private sealed class NetworkDeliveryBlocker : IDisposable

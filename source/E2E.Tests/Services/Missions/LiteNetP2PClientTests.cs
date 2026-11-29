@@ -14,6 +14,7 @@ using HarmonyLib;
 using LiteNetLib;
 using Missions.Agents.Handlers;
 using Missions.Messages;
+using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using System.Collections.Concurrent;
@@ -52,7 +53,7 @@ public class LiteNetP2PClientTests
             Mock.Of<IMessagePacketHandler>(),
             Mock.Of<IControllerIdProvider>(),
             Mock.Of<ISteamMissionBridge>(),
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             Mock.Of<IReliableMessageBatcher<string>>(),
             () => new ReceivePathDiagnostics());
         var requestField = typeof(LiteNetP2PClient).GetField(
@@ -142,7 +143,7 @@ public class LiteNetP2PClientTests
             messagePacketHandler.Object,
             controllerIdProvider.Object,
             steamBridge.Object,
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             batcher, () => new Common.Logging.ReceivePathDiagnostics());
         NetPeer peer = NetPeerExtensions.CreatePeer(97);
         GetPendingPeerControllers(client)[peer] = controllerId;
@@ -250,7 +251,6 @@ public class LiteNetP2PClientTests
         private readonly object destinationBuffer = new object();
         private readonly ManualResetEventSlim promotionFlushEntered = new ManualResetEventSlim(false);
 
-        public int BudgetBytes => ReliableMessageBatcher<string>.DefaultBudgetBytes;
         public ManualResetEventSlim SendEntered { get; } = new ManualResetEventSlim(false);
         public bool PromotionFlushAcquiredBuffer { get; private set; }
 
@@ -263,6 +263,7 @@ public class LiteNetP2PClientTests
         public void Send(
             string destination,
             byte[] messagePayload,
+            int maxPacketBytes,
             Action<string, byte[]> sendReliableOrdered)
         {
             lock (destinationBuffer)
@@ -280,7 +281,7 @@ public class LiteNetP2PClientTests
             byte[] messagePayload,
             Action<string, byte[]> sendReliableOrdered)
         {
-            Send(destination, messagePayload, sendReliableOrdered);
+            Send(destination, messagePayload, int.MaxValue, sendReliableOrdered);
         }
 
         public void Flush(

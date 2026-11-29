@@ -4,6 +4,8 @@ using Missions;
 using Missions.Agents.Packets;
 using Moq;
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -18,6 +20,24 @@ namespace E2E.Tests.Services.Missions;
 /// </summary>
 public class NetworkAgentRegistryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CosmeticIdentity_SurvivesDeregistrationUntilDeletionOrReset(bool reset)
+    {
+        var (registry, agent, id) = RegisterAgent("owner", "owner");
+        Assert.True(registry.RemoveAgent(id));
+        Assert.False(registry.TryGetAgentInfo(id, out _));
+        Assert.True(registry.TryGetCosmeticAgent(id, out var corpse));
+        Assert.Same(agent, corpse);
+        Assert.True(registry.TryGetCosmeticAgentId(agent, out Guid cosmeticId));
+        Assert.Equal(id, cosmeticId);
+        if (reset) registry.Clear();
+        else registry.ForgetCosmeticAgent(agent);
+        Assert.False(registry.TryGetCosmeticAgent(id, out _));
+        Assert.False(registry.TryGetCosmeticAgentId(agent, out _));
+    }
+
     private static NetworkAgentRegistry NewRegistry(string localControllerId)
     {
         var provider = new Mock<IControllerIdProvider>();
@@ -139,6 +159,33 @@ public class NetworkAgentRegistryTests
 
         Assert.True(registry.IsLocallyControlled(id));
         Assert.True(registry.IsLocallyControlled(agent));
+    }
+
+    [Fact]
+    public void ReturnRetainedPlayer_NotifiesOnceAfterCommittingRiderAndMountTogether()
+    {
+        var (registry, _, riderId) = RegisterAgent("host", "me");
+        Guid mountId = Guid.NewGuid();
+        Assert.True(registry.TryRegisterAgent("host", mountId, ObjectHelper.SkipConstructor<Agent>()));
+        var notified = new List<Guid>();
+        registry.AgentBecameLocallyControlled += info =>
+        {
+            // A separate reader detects a notification made under the reentrant registry lock.
+            bool committed = false;
+            var reader = new Thread(() =>
+                committed = registry.IsLocallyControlled(riderId) && registry.IsLocallyControlled(mountId))
+            {
+                IsBackground = true,
+            };
+            reader.Start();
+            Assert.True(reader.Join(TimeSpan.FromSeconds(5)));
+            Assert.True(committed);
+            notified.Add(info.AgentId);
+        };
+
+        Assert.True(registry.TryReturnRetainedPlayer("host", "me", riderId, 0, mountId, 0));
+        Assert.True(registry.TryReturnRetainedPlayer("host", "me", riderId, 0, mountId, 0));
+        Assert.Equal(new[] { riderId, mountId }, notified);
     }
 
     [Fact]

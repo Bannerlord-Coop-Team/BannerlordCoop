@@ -8,6 +8,7 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Locations;
 using LiteNetLib;
 using Missions;
 using Missions.Agents;
@@ -61,7 +62,7 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
             relay.SetupGet(value => value.ServerEndpoint).Returns(relayPeer);
             using var handler = CreateHandler(observer, relay.Object);
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             void Deliver(IPacket packet)
             {
                 if (compressedRelay)
@@ -243,7 +244,7 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
             relay.SetupGet(value => value.ServerEndpoint).Returns(relayPeer);
             using var handler = CreateHandler(observer, relay.Object);
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             byte[] oldPayload = RelayPayload(state.Packet, serializer, compressor);
 
             observer.SimulatePacket(relayPeer, oldPayload);
@@ -311,7 +312,7 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
         {
             var state = CreateFixture(engine, observer, mount, compact);
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             var network = new Mock<IBattleNetwork>();
             var sent = new List<IPacket>();
             network.Setup(value => value.Send(It.IsAny<string>(), It.IsAny<IPacket>(), It.IsAny<byte[]>()))
@@ -400,7 +401,9 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
         observer.Resolve<IControllerIdProvider>(), observer.Resolve<IAgentEquipmentApplier>(),
         observer.Resolve<IMovementBatchSender>(), observer.Resolve<IPuppetMountStateRepairer>(),
         observer.Resolve<IAgentVisualActionAccessor>(), observer.Resolve<IMovementRateController>(),
-        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMissionContext>(), relay);
+        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMissionContext>(),
+        observer.Resolve<INavalDeckMovementProbe>(),
+        observer.Resolve<ILocationNpcAuthorityState>(), relay);
 
     private static byte[] RelayPayload(IPacket packet, ProtoBufSerializer serializer, MovementPacketCompressor compressor)
     {

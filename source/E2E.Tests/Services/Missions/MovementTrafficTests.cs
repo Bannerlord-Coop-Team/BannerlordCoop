@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Linq;
 using System.Reflection;
+using Common.BattleBenchmark;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Session;
@@ -10,6 +11,7 @@ using Common.Serialization;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Entity;
+using GameInterface.Services.Locations;
 using LiteNetLib;
 using Missions;
 using Missions.Agents;
@@ -215,7 +217,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController,
                 peer.Resolve<IMovementPriorityScheduler>(),
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
             handler.Configure(MovementCadenceProfile.Battle);
 
             PollMovementWindow(handler, framesPerSecond: 20);
@@ -298,13 +302,15 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentEquipmentApplier>(),
                 new MovementBatchSender(
                     network,
-                    new MovementPacketCompressor(serializer),
+                    new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
                     () => new MovementTrafficBudget()),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 peer.Resolve<IMovementPriorityScheduler>(),
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
 
             Agent locallyControlledAgent = SpawnRider(mock);
             Agent remoteControlledAgent = SpawnRider(mock);
@@ -446,7 +452,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
             Assert.True(registry.TryRegisterAgent(
                 "owner", Guid.NewGuid(), 1, SpawnRider(mock)));
 
@@ -525,7 +533,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
             Agent agent = SpawnRider(mock);
             Assert.True(AgentMirror.TryGet(agent, out MirrorAgent mirror));
             Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), 1, agent));
@@ -602,7 +612,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
             Agent mainAgent = SpawnRider(mock);
             Agent formationAgent = SpawnRider(mock);
             mock.MainAgent = mainAgent;
@@ -805,6 +817,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 $"Expected fewer than three-agent batching's 42 packets, got {packets.Length}");
             Assert.Contains(packets, packet => packet.AgentIds.Length > 3);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
             output.WriteLine(
                 $"125 incompressible agents: {packets.Length} packets; batch sizes " +
                 string.Join(",", packets.Select(packet => packet.AgentIds.Length)));
@@ -920,6 +933,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             Assert.NotEmpty(packets);
             Assert.Contains(packets, packet => packet.MountIds.Length > 3);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
             output.WriteLine(
                 $"48 incompressible mounts: {packets.Length} packets; batch sizes " +
                 string.Join(",", packets.Select(packet => packet.MountIds.Length)));
@@ -971,7 +985,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 peer.Resolve<IMovementRateController>(),
                 peer.Resolve<IMovementPriorityScheduler>(),
-                peer.Resolve<IMissionContext>());
+                peer.Resolve<IMissionContext>(),
+                peer.Resolve<INavalDeckMovementProbe>(),
+                peer.Resolve<ILocationNpcAuthorityState>());
             var riderMirrors = new List<MirrorAgent>();
 
             for (int i = 0; i < 18; i++)
@@ -1096,6 +1112,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             Assert.Equal((ushort)2, mountData.MountMovementId);
             Assert.Null(mountData.MountIdentityScopeId);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
         });
     }
 
@@ -1176,7 +1193,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             }
 
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             var movement = new MovementPacket(
                 "76561198000000042",
                 new ushort[] { 1, 2, 3 },
@@ -1246,7 +1263,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             }
 
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             const string senderControllerId = "76561198000000042";
             var authorityRevisions = new long[] { 1, 2, 3 };
             peer.Resolve<IMessageBroker>().Publish(
@@ -1269,6 +1286,51 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 Assert.Equal(mounts[i].MountPosition, restoredMounts.Mounts[i].MountPosition);
                 Assert.Equal(mounts[i].MountLookDirection, restoredMounts.Mounts[i].MountLookDirection);
             }
+        });
+    }
+
+    [Fact]
+    public void CompressedMovement_CountsOnReceiveUnderThePacketItCarriesWithTheWireBytes()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+
+        peer.Call(() =>
+        {
+            var mock = CreateMovementMission(fixture, peer);
+            var ids = new ushort[3];
+            var riders = new AgentData[3];
+            var mounts = new AgentMountData[3];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var rider = SpawnRider(mock);
+                var mount = mock.SpawnMount(rider);
+                Assert.True(AgentMirror.TryGet(rider, out var riderMirror));
+                Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
+                PopulateMovementState(riderMirror, i + 1);
+                PopulateMovementState(mountMirror, i + 1);
+                ids[i] = (ushort)(i + 1);
+                ushort mountId = (ushort)(i + 101);
+                riders[i] = new AgentData(rider, mountId);
+                mounts[i] = new AgentMountData(mount, mountId);
+            }
+
+            var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
+            var recorder = new Mock<IBattleBenchmarkRecorder>();
+            recorder.SetupGet(value => value.IsRecording).Returns(true);
+            using var handler = new CompressedMovementPacketHandler(Mock.Of<IPacketManager>(), compressor, recorder.Object);
+            const string senderControllerId = "76561198000000042";
+            var revisions = new long[] { 1, 2, 3 };
+            byte[] agentWire = compressor.Serialize(new MovementPacket(senderControllerId, ids, riders, senderControllerId, revisions));
+            byte[] mountWire = compressor.Serialize(new MountMovementPacket(senderControllerId, ids, mounts, senderControllerId, revisions));
+
+            foreach (byte[] wire in new[] { agentWire, mountWire })
+                handler.HandlePacket(Server.NetPeer, Assert.IsType<CompressedMovementPacket>(serializer.Deserialize<IPacket>(wire)));
+
+            recorder.Verify(value => value.RecordTypeReceived(typeof(MovementPacket), agentWire.Length), Times.Once);
+            recorder.Verify(value => value.RecordTypeReceived(typeof(MountMovementPacket), mountWire.Length), Times.Once);
+            recorder.Verify(value => value.RecordTypeReceived(It.IsAny<Type>(), It.IsAny<int>()), Times.Exactly(2));
         });
     }
 
@@ -1367,6 +1429,21 @@ public partial class MovementTrafficTests : MissionTestEnvironment
         }
     }
 
+    private static void AssertSendsAreEnvelopesOrUnpacked(
+        ProtoBufSerializer serializer,
+        MockBattleNetwork network)
+    {
+        foreach (SerializedPacketSend send in network.SerializedPacketSends)
+        {
+            IPacket packet = serializer.Deserialize<IPacket>(send.Payload);
+            Assert.True(
+                packet is CompressedMovementPacket or
+                    MovementPacket { PackedSnapshots: null } or
+                    MountMovementPacket { PackedSnapshots: null },
+                "Expected a compressed envelope or unpacked movement snapshots.");
+        }
+    }
+
     private static void PopulateIncompressibleMovementState(MirrorAgent mirror, int seed)
     {
         uint state = unchecked((uint)(seed * 747796405) + 2891336453u);
@@ -1454,6 +1531,8 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             restored = packet;
             return true;
         }
+
+        public int GetSerializedLength(CompressedMovementPacket packet) => throw new NotSupportedException();
     }
 
     private sealed class CountingMovementPacketCompressor : IMovementPacketCompressor
@@ -1477,6 +1556,8 @@ public partial class MovementTrafficTests : MissionTestEnvironment
         {
             return inner.TryRestore(packet, out restored);
         }
+
+        public int GetSerializedLength(CompressedMovementPacket packet) => inner.GetSerializedLength(packet);
 
         public void Reset()
         {
@@ -1520,6 +1601,9 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                     : 0d,
                 traffic,
                 includesAuthoritativeAgents);
+
+        public void ReportRecipientBulkSend(string controllerId) =>
+            inner.ReportRecipientBulkSend(controllerId);
 
         public void ReportReceive(
             double queueMilliseconds,

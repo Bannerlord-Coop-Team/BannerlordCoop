@@ -5,8 +5,12 @@ using Common.Serialization;
 using Common.Util;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.CharacterObjects;
+using GameInterface.Services.Equipments;
 using GameInterface.Services.Heroes.Data;
+using GameInterface.Services.Issues.Framework.Gating;
 using GameInterface.Services.MobileParties;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyBases.Extensions;
@@ -14,6 +18,7 @@ using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Interfaces;
+using GameInterface.Services.Traits.Interfaces;
 using GameInterface.Services.UI.Messages;
 using SandBox.View.Map.Managers;
 using Serilog;
@@ -47,19 +52,22 @@ internal class HeroInterface : IHeroInterface
     private readonly IBinaryPackageFactory binaryPackageFactory;
     private readonly IPartyVisibilitySweep partyVisibilitySweep;
     private readonly IPlayerPartyRestorer playerPartyRestorer;
+    private readonly ITraitLevelingHelperInterface traitLevelingHelperInterface;
 
     public HeroInterface(
         IMessageBroker messageBroker,
         IBinaryPackageFactory binaryPackageFactory,
         IObjectManager objectManager,
         IPartyVisibilitySweep partyVisibilitySweep,
-        IPlayerPartyRestorer playerPartyRestorer)
+        IPlayerPartyRestorer playerPartyRestorer,
+        ITraitLevelingHelperInterface traitLevelingHelperInterface)
     {
         this.objectManager = objectManager;
         this.messageBroker = messageBroker;
         this.binaryPackageFactory = binaryPackageFactory;
         this.partyVisibilitySweep = partyVisibilitySweep;
         this.playerPartyRestorer = playerPartyRestorer;
+        this.traitLevelingHelperInterface = traitLevelingHelperInterface;
     }
 
     public byte[] PackageMainHero()
@@ -117,6 +125,20 @@ internal class HeroInterface : IHeroInterface
             return false;
         }
 
+        // A hero can lack an equipment set, which leaves its handle 0, but a set it has must be registered
+        uint battleEquipmentHandle = 0;
+        uint civilianEquipmentHandle = 0;
+        uint stealthEquipmentHandle = 0;
+        if (hero._battleEquipment != null &&
+            !objectManager.TryGetHandleWithLogging(hero._battleEquipment, out battleEquipmentHandle))
+            return false;
+        if (hero._civilianEquipment != null &&
+            !objectManager.TryGetHandleWithLogging(hero._civilianEquipment, out civilianEquipmentHandle))
+            return false;
+        if (hero._stealthEquipment != null &&
+            !objectManager.TryGetHandleWithLogging(hero._stealthEquipment, out stealthEquipmentHandle))
+            return false;
+
         handles = new PlayerRegistrationHandles(
             heroHandle,
             partyHandle,
@@ -126,7 +148,10 @@ internal class HeroInterface : IHeroInterface
             itemRosterHandle,
             partyBaseHandle,
             memberRosterHandle,
-            prisonRosterHandle);
+            prisonRosterHandle,
+            battleEquipmentHandle,
+            civilianEquipmentHandle,
+            stealthEquipmentHandle);
         return true;
     }
 
@@ -148,6 +173,9 @@ internal class HeroInterface : IHeroInterface
                     hero = BinaryPackageSerializer
                         .DeserializeCompressed<HeroBinaryPackage>(bytes)
                         .Unpack<Hero>(binaryPackageFactory);
+
+                    // Host and client copies get the same template; the host's save carries it for the refill after a load (#4675)
+                    PlayerCharacterTemplate.Link(hero.CharacterObject, PlayerCharacterTemplate.Find());
 
                     assignNetworkIds(hero);
 
@@ -189,6 +217,7 @@ internal class HeroInterface : IHeroInterface
         // reloaded party outside on this client only (the server's save keeps it inside); keep it
         // inside and rebuild the local in-settlement state afterwards.
         LeaveSettlementActionPatches.SuppressForPlayerSwitch = true;
+        PlayerSwitchQuestCancelGatePatch.SuppressForPlayerSwitch = true;
         try
         {
             ChangePlayerCharacterAction.Apply(playerHero);
@@ -196,6 +225,7 @@ internal class HeroInterface : IHeroInterface
         finally
         {
             LeaveSettlementActionPatches.SuppressForPlayerSwitch = false;
+            PlayerSwitchQuestCancelGatePatch.SuppressForPlayerSwitch = false;
         }
 
         LogPlayerSwitchState("after", player, playerHero, playerParty);
@@ -227,11 +257,11 @@ internal class HeroInterface : IHeroInterface
             playerParty.Party.SetAsCameraFollowParty();
         }
 
-        // The transferred host save carries the server's always-visible party state
-        // (PartyVisibilityServerPatches) and the native load path never rebuilds fog of war
-        // (Campaign.GameInitTick only runs for new campaigns), so distant parties and their battle
-        // icons would stay revealed forever. Queued so it runs once the campaign state is entered
-        // and the hero switched to above is the local main party.
+        // On a release client the transferred host save loads with every party hidden
+        // (TransferredPartyVisibilityPatch) and the native load path never rebuilds fog of war
+        // (Campaign.GameInitTick only runs for new campaigns), so nearby parties would stay hidden.
+        // Queued so it runs once the campaign state is entered and the hero switched to above is the
+        // local main party.
         GameThread.RunSafe(partyVisibilitySweep.RebuildAroundMainParty);
         MessageBroker.Instance.Publish(player, new SwitchedPlayer());
     }
@@ -337,6 +367,9 @@ internal class HeroInterface : IHeroInterface
             playerPartyRestorer.Restore(hero, party);
         else
             playerPartyRestorer.RestoreClanMembership(hero);
+
+        // Matches CharacterCreationManager.ApplyFinalEffects setting trait xp from the created hero's levels
+        traitLevelingHelperInterface.InitializeTraitXp(hero);
     }
 
     /// <summary>
@@ -352,9 +385,12 @@ internal class HeroInterface : IHeroInterface
         RegisterPrimary(hero.CharacterObject, hero.StringId);
 
         // HeroDeveloper is not a child of MBObjectBase, can't use RegisterPrimary
-        objectManager.AddExisting($"{nameof(HeroDeveloper)}_{hero.StringId}", hero.HeroDeveloper); 
+        objectManager.AddExisting($"{nameof(HeroDeveloper)}_{hero.StringId}", hero.HeroDeveloper);
 
         RegisterPartyChildren(party);
+
+        // The unpack runs under AllowedThread, so the equipment constructors registered nothing and slot writes couldn't sync
+        RegisterHeroEquipment(hero);
     }
 
     /// <summary>
@@ -380,10 +416,15 @@ internal class HeroInterface : IHeroInterface
             handles.HeroDeveloper);
 
         RegisterPartyChildren(party, handles);
+
+        RegisterHeroEquipment(hero, handles);
     }
 
+    /// <summary>The id prefix the host gives every joined player's hero, and so its character.</summary>
+    internal const string JoinedPlayerIdPrefix = "Player";
+
     private string NewServerStringId<T>(T obj) where T : MBObjectBase
-        => Campaign.Current.CampaignObjectManager.FindNextUniqueStringId<T>("Player");
+        => Campaign.Current.CampaignObjectManager.FindNextUniqueStringId<T>(JoinedPlayerIdPrefix);
 
     private void RegisterPrimary<T>(T obj, string stringId) where T : MBObjectBase
     {
@@ -419,6 +460,42 @@ internal class HeroInterface : IHeroInterface
             party.PrisonRoster,
             $"{nameof(MobileParty.PrisonRoster)}_{party.StringId}",
             handles.PrisonRoster);
+    }
+
+    private void RegisterHeroEquipment(Hero hero)
+    {
+        if (hero._battleEquipment != null)
+            RegisterChild(
+                hero._battleEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Battle));
+        if (hero._civilianEquipment != null)
+            RegisterChild(
+                hero._civilianEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Civilian));
+        if (hero._stealthEquipment != null)
+            RegisterChild(
+                hero._stealthEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Stealth));
+    }
+
+    // A 0 handle means the host's hero had no equipment of that type
+    private void RegisterHeroEquipment(Hero hero, PlayerRegistrationHandles handles)
+    {
+        if (handles.BattleEquipment != 0)
+            RegisterChild(
+                hero._battleEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Battle),
+                handles.BattleEquipment);
+        if (handles.CivilianEquipment != 0)
+            RegisterChild(
+                hero._civilianEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Civilian),
+                handles.CivilianEquipment);
+        if (handles.StealthEquipment != 0)
+            RegisterChild(
+                hero._stealthEquipment,
+                EquipmentRegistry.GetHeroEquipmentId(hero, Equipment.EquipmentType.Stealth),
+                handles.StealthEquipment);
     }
 
     private void RegisterChild(object obj, string suffix)

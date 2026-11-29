@@ -4,11 +4,13 @@ using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
+using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using LiteNetLib;
@@ -16,6 +18,7 @@ using Serilog;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
@@ -31,7 +34,8 @@ namespace GameInterface.Services.MapEvents.Handlers;
 /// Server: validates the request and replies with <see cref="NetworkAllowConversation"/>, or rejects it silently when
 /// both parties are players or either party is already in a <see cref="TaleWorlds.CampaignSystem.MapEvents.MapEvent"/>.
 /// Client (on approval): re-runs <c>PlayerEncounter.RestartPlayerEncounter</c> with the same parameters under an
-/// <see cref="AllowedThread"/> so the now-approved original executes.
+/// <see cref="AllowedThread"/> so the now-approved original executes, or, for an <c>EncounterManager</c> restart behind
+/// a screen or mission, on the first campaign tick back on the map.
 /// Server (additionally): while a conversation is open, the AI party is held in place for exactly one player. A
 /// second player is refused the hold rather than sharing it, hostile or not. Simultaneous attackers still converge
 /// on one MapEvent, but by retrying rather than by sharing: once the holder has started the battle, the map-event
@@ -50,6 +54,7 @@ internal class ConversationRequestHandler : IHandler
     private readonly IConversationRestartContextTracker restartContextTracker;
     private readonly PlayerPartyInteractionHandler playerPartyInteractionHandler;
     private readonly IPlayerManager playerManager;
+    private readonly IMapStateInterface mapStateInterface;
     private readonly object pvpInteractionSync = new object();
 
     // Client request state is game-thread-only; patch publishers run there and receive handlers use GameThread.RunSafe.
@@ -59,6 +64,8 @@ internal class ConversationRequestHandler : IHandler
     private bool hasActiveConversationRequest;
     private long conversationActivationVersion;
     private int approvedRestartDepth;
+    private Action<bool> pendingRestartContinuation;
+    private NetworkAllowConversation? approvalWaitingForMap;
 
     // [Server] Player-vs-player interactions in progress, keyed by the attacking player's peer -> the defending
     // player's party id. Lets the defender be told when the interaction ends (the attacker has no AI party to hold,
@@ -87,7 +94,8 @@ internal class ConversationRequestHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         IConversationRestartContextTracker restartContextTracker,
         PlayerPartyInteractionHandler playerPartyInteractionHandler,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IMapStateInterface mapStateInterface)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -96,6 +104,7 @@ internal class ConversationRequestHandler : IHandler
         this.restartContextTracker = restartContextTracker;
         this.playerPartyInteractionHandler = playerPartyInteractionHandler;
         this.playerManager = playerManager;
+        this.mapStateInterface = mapStateInterface;
 
         messageBroker.Subscribe<ConversationRequested>(Handle_ConversationRequested);
         messageBroker.Subscribe<NetworkRequestConversation>(Handle_NetworkRequestConversation);
@@ -105,10 +114,12 @@ internal class ConversationRequestHandler : IHandler
         messageBroker.Subscribe<NetworkConversationDenied>(Handle_NetworkConversationDenied);
         messageBroker.Subscribe<NetworkPvpDefenderShown>(Handle_NetworkPvpDefenderShown);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
+        messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
     }
 
     public void Dispose()
     {
+        ClearPendingConversationRequest(pendingConversationRequestId);
         messageBroker.Unsubscribe<ConversationRequested>(Handle_ConversationRequested);
         messageBroker.Unsubscribe<NetworkRequestConversation>(Handle_NetworkRequestConversation);
         messageBroker.Unsubscribe<NetworkAllowConversation>(Handle_NetworkAllowConversation);
@@ -117,6 +128,7 @@ internal class ConversationRequestHandler : IHandler
         messageBroker.Unsubscribe<NetworkConversationDenied>(Handle_NetworkConversationDenied);
         messageBroker.Unsubscribe<NetworkPvpDefenderShown>(Handle_NetworkPvpDefenderShown);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
+        messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
     }
 
     /// <summary>Route a local encounter request to the server-side approval flow.</summary>
@@ -131,18 +143,30 @@ internal class ConversationRequestHandler : IHandler
         }
 
         if (PlayerPartyInteractionDialogState.HasActiveState)
+        {
+            request.OnRestartResolved?.Invoke(false);
             return;
+        }
 
         var now = DateTime.UtcNow;
         if (now - lastRequestSentUtc < RequestCooldown)
+        {
+            request.OnRestartResolved?.Invoke(false);
             return; // drop: at most one request per cooldown window
+        }
 
-        if (!objectManager.TryGetIdWithLogging(request.DefenderParty, out var defenderId)) return;
-        if (!objectManager.TryGetIdWithLogging(request.AttackerParty, out var attackerId)) return;
+        if (!objectManager.TryGetIdWithLogging(request.DefenderParty, out var defenderId) ||
+            !objectManager.TryGetIdWithLogging(request.AttackerParty, out var attackerId))
+        {
+            request.OnRestartResolved?.Invoke(false);
+            return;
+        }
 
         lastRequestSentUtc = now;
         var requestId = restartContextTracker.Capture(PlayerEncounter.Current);
+        ClearPendingConversationRequest(pendingConversationRequestId);
         pendingConversationRequestId = requestId;
+        pendingRestartContinuation = request.OnRestartResolved;
         
         if (request.ArmyTalkEncounter)
         {
@@ -152,13 +176,22 @@ internal class ConversationRequestHandler : IHandler
         Logger.Debug("Requesting conversation from server. AttackerId={AttackerId}, DefenderId={DefenderId}", attackerId, defenderId);
 
         // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkRequestConversation(
-            defenderId,
-            attackerId,
-            request.ForcePlayerOutFromSettlement,
-            request.Source,
-            request.ArmyTalkEncounter,
-            requestId));
+        try
+        {
+            network.SendAll(new NetworkRequestConversation(
+                defenderId,
+                attackerId,
+                request.ForcePlayerOutFromSettlement,
+                request.Source,
+                request.ArmyTalkEncounter,
+                requestId));
+        }
+        catch
+        {
+            restartContextTracker.Remove(requestId);
+            ClearPendingConversationRequest(requestId);
+            throw;
+        }
     }
 
     private void ProcessServerConversationRequest(ConversationRequested request)
@@ -181,12 +214,15 @@ internal class ConversationRequestHandler : IHandler
 
         // The player did not ask for this encounter. Wait while either side is in another conversation,
         // otherwise the attacker retries every tick and each retry denies a request nobody made.
-        if (conversationPartyTracker.IsInOtherConversation(playerPeer, playerPartyId, aiPartyId))
+        if (conversationPartyTracker.TryDefer(playerPeer, playerPartyId, aiPartyId, out var firstDeferral))
         {
-            Logger.Verbose(
-                "Deferring server-detected conversation. AttackerId={AttackerId}, DefenderId={DefenderId}",
-                attackerId,
-                defenderId);
+            if (firstDeferral)
+            {
+                Logger.Verbose(
+                    "Deferring server-detected conversation. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                    attackerId,
+                    defenderId);
+            }
             return;
         }
 
@@ -459,6 +495,8 @@ internal class ConversationRequestHandler : IHandler
             return;
         }
 
+        var playerIsDefender = serverDetected && request.DefenderId == playerPartyId;
+
         // A requester cannot replace its own live engagement with another target.
         if (!ConversationPartyHold.TryEngage(
                 conversationPartyTracker,
@@ -466,7 +504,7 @@ internal class ConversationRequestHandler : IHandler
                 playerPartyId,
                 aiPartyBase.MobileParty,
                 aiPartyId,
-                serverDetected && request.DefenderId == playerPartyId,
+                playerIsDefender,
                 request.RequestId))
         {
             Logger.Debug(
@@ -475,6 +513,10 @@ internal class ConversationRequestHandler : IHandler
             network.Send(requestingPeer, new NetworkConversationDenied(ConversationDeniedReason.PartyEngaged, request.RequestId));
             return;
         }
+
+        var playerParty = playerPartyBase.MobileParty;
+        if (playerIsDefender && playerParty.BesiegerCamp == null)
+            playerParty.SetMoveModeHold();
 
         SendAllowConversation(requestingPeer, request);
     }
@@ -622,84 +664,135 @@ internal class ConversationRequestHandler : IHandler
         }
     }
 
-    /// <summary>[Client] Server approved: re-run RestartPlayerEncounter with the same parameters.</summary>
+    /// <summary>[Client] Server approved: apply it now, or keep it until the map is active again.</summary>
     private void Handle_NetworkAllowConversation(MessagePayload<NetworkAllowConversation> payload)
     {
         var message = payload.What;
 
         GameThread.RunSafe(() =>
         {
-            var observedActivationVersion = conversationActivationVersion;
-
-            if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.DefenderId, out var defender))
+            // While one approval waits, a later one replaces it, so an older approval never opens after a newer one.
+            if (approvalWaitingForMap.HasValue)
             {
+                WaitForMap(message);
+                return;
+            }
+
+            // Co-op ticks EncounterManager under screens and missions, but its meeting throws while they cover the map.
+            // With no map state the meeting menu never opens, so only a covered map has to wait.
+            if (message.Source == ConversationRestartSource.EncounterManager && mapStateInterface.IsMapCovered())
+            {
+                WaitForMap(message);
+                return;
+            }
+
+            ApplyConversationApproval(message);
+        }, context: nameof(Handle_NetworkAllowConversation));
+    }
+
+    /// <summary>[Client] Keeps the approval, and the server's hold, until the player is back on the map.</summary>
+    private void WaitForMap(NetworkAllowConversation message)
+    {
+        // A replaced approval releases its hold, the server ignores that when the newer one took the hold over.
+        // One that arrives again with the same id keeps it.
+        if (approvalWaitingForMap is NetworkAllowConversation replaced && replaced.RequestId != message.RequestId)
+        {
+            Logger.Debug(
+                "Replacing conversation approval {ReplacedRequestId} waiting for the map with {RequestId}",
+                replaced.RequestId,
+                message.RequestId);
+            ClearPendingConversationRequest(replaced.RequestId);
+            SendConversationEndedToServer(replaced.RequestId);
+        }
+
+        Logger.Debug("Conversation approval {RequestId} waits for the map", message.RequestId);
+        approvalWaitingForMap = message;
+    }
+
+    /// <summary>[Client] Applies the approval kept by <see cref="WaitForMap"/> once the map is the active state again.</summary>
+    private void Handle_CampaignTick(MessagePayload<CampaignTick> payload)
+    {
+        if (approvalWaitingForMap is not NetworkAllowConversation message) return;
+        if (!mapStateInterface.IsMapActive()) return;
+
+        Logger.Debug("Applying conversation approval {RequestId} now that the map is active", message.RequestId);
+        approvalWaitingForMap = null;
+        ApplyConversationApproval(message);
+    }
+
+    /// <summary>[Client] Re-runs RestartPlayerEncounter with the approved parameters.</summary>
+    private void ApplyConversationApproval(NetworkAllowConversation message)
+    {
+        var observedActivationVersion = conversationActivationVersion;
+
+        if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.DefenderId, out var defender))
+        {
+            ClearPendingConversationRequest(message.RequestId);
+            SendConversationEndedToServer(message.RequestId);
+            return;
+        }
+
+        if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.AttackerId, out var attacker))
+        {
+            ClearPendingConversationRequest(message.RequestId);
+            SendConversationEndedToServer(message.RequestId);
+            return;
+        }
+
+        try
+        {
+            var restartDecision = restartContextTracker.Consume(
+                message.RequestId,
+                PlayerEncounter.Current,
+                defender,
+                attacker);
+
+            if (restartDecision == ConversationRestartDecision.Duplicate)
+            {
+                Logger.Debug("Ignoring duplicate conversation approval for the already-open encounter");
+                ActivateConversationRequest(message.RequestId, observedActivationVersion);
+                return;
+            }
+
+            if (restartDecision == ConversationRestartDecision.Stale)
+            {
+                Logger.Warning("Ignoring stale conversation approval because the encounter changed after the request");
                 ClearPendingConversationRequest(message.RequestId);
                 SendConversationEndedToServer(message.RequestId);
                 return;
             }
 
-            if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.AttackerId, out var attacker))
-            {
-                ClearPendingConversationRequest(message.RequestId);
-                SendConversationEndedToServer(message.RequestId);
-                return;
-            }
-
+            approvedRestartDepth++;
             try
             {
-                var restartDecision = restartContextTracker.Consume(
-                    message.RequestId,
-                    PlayerEncounter.Current,
-                    defender,
-                    attacker);
-
-                if (restartDecision == ConversationRestartDecision.Duplicate)
+                using (new AllowedThread())
                 {
-                    Logger.Debug("Ignoring duplicate conversation approval for the already-open encounter");
-                    ActivateConversationRequest(message.RequestId, observedActivationVersion);
-                    return;
-                }
-
-                if (restartDecision == ConversationRestartDecision.Stale)
-                {
-                    Logger.Warning("Ignoring stale conversation approval because the encounter changed after the request");
-                    ClearPendingConversationRequest(message.RequestId);
-                    SendConversationEndedToServer(message.RequestId);
-                    return;
-                }
-
-                approvedRestartDepth++;
-                try
-                {
-                    using (new AllowedThread())
+                    if (message.Source == ConversationRestartSource.EncounterManager)
                     {
-                        if (message.Source == ConversationRestartSource.EncounterManager)
-                        {
-                            EncounterManager.RestartPlayerEncounter(attacker, defender);
-                        }
-                        else
-                        {
-                            // PlayerEncounter.RestartPlayerEncounter(defenderParty, attackerParty, forcePlayerOutFromSettlement)
-                            PlayerEncounter.RestartPlayerEncounter(defender, attacker, message.ForcePlayerOutFromSettlement);
-                        }
+                        EncounterManager.RestartPlayerEncounter(attacker, defender);
+                    }
+                    else
+                    {
+                        // PlayerEncounter.RestartPlayerEncounter(defenderParty, attackerParty, forcePlayerOutFromSettlement)
+                        PlayerEncounter.RestartPlayerEncounter(defender, attacker, message.ForcePlayerOutFromSettlement);
                     }
                 }
-                finally
-                {
-                    approvedRestartDepth--;
-                }
-
-                ActivateConversationRequest(message.RequestId, observedActivationVersion);
             }
-            catch (Exception e)
+            finally
             {
-                // The server engaged and held the AI party before approving; if the restart fails,
-                // release that hold so the party does not stay frozen for other players.
-                Logger.Error(e, "Failed to restart approved conversation encounter; releasing the server-side party hold");
-                ClearPendingConversationRequest(message.RequestId);
-                SendConversationEndedToServer(message.RequestId);
+                approvedRestartDepth--;
             }
-        }, context: nameof(Handle_NetworkAllowConversation));
+
+            ActivateConversationRequest(message.RequestId, observedActivationVersion);
+        }
+        catch (Exception e)
+        {
+            // The server engaged and held the AI party before approving; if the restart fails,
+            // release that hold so the party does not stay frozen for other players.
+            Logger.Error(e, "Failed to restart approved conversation encounter; releasing the server-side party hold");
+            ClearPendingConversationRequest(message.RequestId);
+            SendConversationEndedToServer(message.RequestId);
+        }
     }
 
     /// <summary>[Client] This player's encounter finished; tell the server to release the held party.</summary>
@@ -710,31 +803,42 @@ internal class ConversationRequestHandler : IHandler
         var pendingRequestId = pendingConversationRequestId;
         var activeRequestId = activeConversationRequestId;
         var hadActiveConversationRequest = hasActiveConversationRequest;
+        var waitingApproval = approvalWaitingForMap;
 
-        pendingConversationRequestId = null;
+        ClearPendingConversationRequest(pendingRequestId);
         activeConversationRequestId = null;
         hasActiveConversationRequest = false;
+        approvalWaitingForMap = null;
+        var finishedMapEventId = payload.What.FinishedMapEventId;
 
-        // Release every request id the server may still hold; null only covers legacy or server-detected engagements.
+        // Release every request id the server may still hold, each once.
+        var heldRequestIds = new List<string>();
         if (pendingRequestId != null)
-            SendConversationEndedToServer(pendingRequestId);
+            heldRequestIds.Add(pendingRequestId);
 
-        if (hadActiveConversationRequest &&
-            (pendingRequestId == null || activeRequestId != pendingRequestId))
-            SendConversationEndedToServer(activeRequestId);
+        if (hadActiveConversationRequest)
+            heldRequestIds.Add(activeRequestId);
 
+        // null only covers legacy or server-detected engagements
         if (pendingRequestId == null && !hadActiveConversationRequest)
-            SendConversationEndedToServer(null);
+            heldRequestIds.Add(null);
+
+        // An approval waiting for the map is dropped with the encounter, otherwise it would open without its hold
+        if (waitingApproval is NetworkAllowConversation waiting)
+            heldRequestIds.Add(waiting.RequestId);
+
+        foreach (var requestId in heldRequestIds.Distinct())
+            SendConversationEndedToServer(requestId, finishedMapEventId);
     }
 
     /// <summary>
     /// [Client] Tell the server this player's conversation is over (the encounter finished, or an approved one
     /// failed to start), so it releases the held party.
     /// </summary>
-    private void SendConversationEndedToServer(string requestId)
+    private void SendConversationEndedToServer(string requestId, string finishedMapEventId = null)
     {
         // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkConversationEnded(requestId));
+        network.SendAll(new NetworkConversationEnded(requestId, finishedMapEventId));
     }
 
     /// <summary>[Server] A client's encounter finished: release the AI party held for that player, if any.</summary>
@@ -789,13 +893,22 @@ internal class ConversationRequestHandler : IHandler
         activeConversationRequestId = requestId;
         hasActiveConversationRequest = true;
         conversationActivationVersion++;
-        ClearPendingConversationRequest(requestId);
+        CompletePendingConversationRequest(requestId, true);
     }
 
     private void ClearPendingConversationRequest(string requestId)
     {
-        if (pendingConversationRequestId == requestId)
-            pendingConversationRequestId = null;
+        CompletePendingConversationRequest(requestId, false);
+    }
+
+    private void CompletePendingConversationRequest(string requestId, bool accepted)
+    {
+        if (pendingConversationRequestId != requestId) return;
+
+        var continuation = pendingRestartContinuation;
+        pendingConversationRequestId = null;
+        pendingRestartContinuation = null;
+        continuation?.Invoke(accepted);
     }
 
     /// <summary>[Server] The defender's client reports it is showing the "hold on" popup; record its peer so a
@@ -814,9 +927,10 @@ internal class ConversationRequestHandler : IHandler
     {
         if (ModInformation.IsClient) return;
 
-        ReleaseEngagementOnMainThread(payload.What.PlayerId);
-        EndPvpInteraction(payload.What.PlayerId);
-        EndPvpInteractionForDefender(payload.What.PlayerId);
+        var peer = payload.What.PlayerId;
+        ReleaseEngagementOnMainThread(peer);
+        EndPvpInteraction(peer);
+        EndPvpInteractionForDefender(peer);
     }
 
     /// <summary>[Server] The disconnected peer was a PvP defender: end the conversation and make the attacker (its
@@ -838,11 +952,12 @@ internal class ConversationRequestHandler : IHandler
         string requestId = null,
         bool requireRequestIdMatch = false)
     {
-        GameThread.Run(() =>
+        GameThread.RunSafe(() =>
             ConversationPartyHold.EndEngagement(
                 conversationPartyTracker,
                 peer,
                 requestId,
-                requireRequestIdMatch));
+                requireRequestIdMatch),
+            context: nameof(ReleaseEngagementOnMainThread));
     }
 }
