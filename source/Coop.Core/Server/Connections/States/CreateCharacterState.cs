@@ -79,7 +79,7 @@ public class CreateCharacterState : ConnectionStateBase
         if (!heroInterface.TryGetRegistrationHandles(hero, out var registrationHandles))
         {
             Logger.Error("Failed to capture player graph handles; disconnecting the joining peer");
-            RollbackUnannouncedCreation(player);
+            RollbackUnregisteredCreation(player);
             return;
         }
 
@@ -91,18 +91,17 @@ public class CreateCharacterState : ConnectionStateBase
                 "The player registry refused controller {ControllerId} (duplicate controller, or its hero or party " +
                 "is already controlled); rolling back and disconnecting the joining peer",
                 controllerId);
-            RollbackUnannouncedCreation(player);
+            RollbackUnregisteredCreation(player);
             return;
         }
 
-        // First join: associate this peer with the player it just created. A deletion or heir swap on the game thread
-        // can already have changed that registration, so bind only to it; leave the replacement registration intact.
+        // A peer that drops before binding must not leave an unannounced registration in the next save.
         if (!playerManager.TrySetPeer(player, netPeer))
         {
             Logger.Warning(
                 "Could not bind peer {Peer} to the new registration for hero {HeroId}; disconnecting the joiner",
                 netPeer.Id, player.HeroId);
-            RollbackUnannouncedCreation(player, registered: true);
+            DeregisterAndRollbackCreation(player);
             return;
         }
 
@@ -151,20 +150,29 @@ public class CreateCharacterState : ConnectionStateBase
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
     }
 
-    private void RollbackUnannouncedCreation(Player player, bool registered = false)
+    private void RollbackUnregisteredCreation(Player player)
+    {
+        GameThread.RunCleanupSafe(() => RollbackUnannouncedGraph(player),
+            then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+    }
+
+    private void DeregisterAndRollbackCreation(Player player)
     {
         GameThread.RunCleanupSafe(() =>
         {
-            // A replacement or deletion already owns cleanup if this registration has changed.
-            if (registered && !playerManager.RemovePlayer(player)) return;
-
-            // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
-            using (new AllowedThread())
-            {
-                var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-                playerCreationRollback.Rollback(player, registrationIds);
-            }
+            if (!playerManager.RemovePlayer(player)) return;
+            RollbackUnannouncedGraph(player);
         }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+    }
+
+    private void RollbackUnannouncedGraph(Player player)
+    {
+        // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
+        using (new AllowedThread())
+        {
+            var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
+            playerCreationRollback.Rollback(player, registrationIds);
+        }
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)

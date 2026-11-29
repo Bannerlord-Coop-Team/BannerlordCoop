@@ -146,6 +146,21 @@ public class PlayerManagerTests
         Assert.Same(peer, resolvedPeer);
     }
 
+    [Fact]
+    public void TrySetPeer_DisconnectedPeer_BindsNothing()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var player = new Player(ControllerId, "Hero", string.Empty, string.Empty, string.Empty);
+        var peer = new TestNetwork().CreatePeer();
+        Assert.True(playerManager.AddPlayer(player));
+        peer.Disconnect();
+
+        Assert.False(playerManager.TrySetPeer(player, peer));
+
+        Assert.False(playerManager.TryGetPlayer(peer, out _));
+        Assert.False(playerManager.TryGetPeer(ControllerId, out _));
+    }
+
     // A join checks a registration on the network thread, and a deletion on the game thread can remove it before the peer is bound.
     [Fact]
     public void TrySetPeer_RegistrationRemovedAfterValidation_BindsNothing()

@@ -108,9 +108,7 @@ public interface IPlayerManager
     /// </summary>
     bool TryGetSenderHero(object sender, out Hero hero);
 
-    /// <summary>
-    /// Checks whether the given player has a connected peer.
-    /// </summary>
+    /// <summary>Checks for any connected peer of this player, including superseded peers.</summary>
     bool IsConnected(Player player);
 
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>

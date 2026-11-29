@@ -3,7 +3,6 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using Serilog;
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -43,12 +42,17 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
-        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var resolved = ResolveSavedHeroes(ValidRows(savedPlayers, player =>
+        var rows = savedPlayers.ToArray();
+        foreach (var player in rows.Where(row => row != null && string.IsNullOrWhiteSpace(row.ControllerId)))
+        {
             Logger.Error(
                 "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
                 CopySessionFileHint,
-                player.HeroId))).ToArray();
+                player.HeroId);
+        }
+
+        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
+        var resolved = ResolveSavedHeroes(ValidRows(rows)).ToArray();
         return SelectValidRows(ResolveClaims(resolved));
     }
 
@@ -86,20 +90,8 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return kept;
     }
 
-    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows, Action<Player> onBlankControllerId = null)
-    {
-        foreach (var player in rows)
-        {
-            if (player == null) continue;
-            if (string.IsNullOrWhiteSpace(player.ControllerId))
-            {
-                onBlankControllerId?.Invoke(player);
-                continue;
-            }
-
-            yield return player;
-        }
-    }
+    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
+        rows.Where(player => player != null && !string.IsNullOrWhiteSpace(player.ControllerId));
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
     {
@@ -188,7 +180,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         }
     }
 
-    // One saved row with its hero and party resolved once (null when missing), and whether the campaign still gives
+    // One saved row with its hero and party resolved once (null on a miss), and whether the campaign still gives
     // the row that party
     private sealed class SavedRowClaim
     {

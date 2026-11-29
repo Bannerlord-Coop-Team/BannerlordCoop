@@ -49,7 +49,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
     private readonly ISiegeEventInterface siegeEventInterface;
     private readonly IArmyLeaver armyLeaver;
     private readonly IPartyDiplomaticHandlerCampaignBehaviorInterface diplomaticHandler;
-    private readonly Dictionary<MobileParty, (MapEvent MapEvent, Player Registration)> deferredMapEventParking = new();
+    private readonly Dictionary<MobileParty, (MapEvent MapEvent, string ControllerId)> deferredMapEventParking = new();
 
     public PlayerPartyVisibilityHandler(
         IMessageBroker messageBroker,
@@ -99,7 +99,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var player = payload.What.Player;
-        if (!playerManager.IsCurrentRegistration(player)) return;
         if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return;
@@ -157,12 +156,11 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
         {
-            if (deferredMapEventParking.TryGetValue(party, out var deferred) &&
-                ReferenceEquals(deferred.MapEvent, mapEvent) &&
-                ReferenceEquals(deferred.Registration, player))
-                return;
+            bool alreadyDeferredToThisBattle = deferredMapEventParking.TryGetValue(party, out var deferred) &&
+                ReferenceEquals(deferred.MapEvent, mapEvent) && deferred.ControllerId == player.ControllerId;
+            if (alreadyDeferredToThisBattle) return;
 
-            deferredMapEventParking[party] = (mapEvent, player);
+            deferredMapEventParking[party] = (mapEvent, player.ControllerId);
             messageBroker.Publish(this, new PlayerDisconnectedFromMapEvent(player.ControllerId, mapEvent));
             Logger.Information(
                 "Keeping party {PartyId} active in MapEvent {MapEventId} because {Reason}",
@@ -229,9 +227,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         var peer = payload.What.PlayerId;
 
-        if (!playerManager.TryGetPlayer(peer, out var player) ||
-            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var currentPeer) ||
-            !ReferenceEquals(currentPeer, peer))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
             Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
             return;
@@ -341,7 +337,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
                 continue;
 
             deferredMapEventParking.Remove(party);
-            if (!playerManager.TryGetPlayer(deferred.Registration.ControllerId, out var player)) continue;
+            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player)) continue;
 
             bool connectedAndAlive = playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) &&
                 !IsPlayerHeroDead(player);

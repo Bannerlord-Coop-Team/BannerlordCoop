@@ -141,10 +141,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         party._currentSettlement = settlement;
         var playerManager = new Mock<IPlayerManager>();
         playerManager
-            .Setup(manager => manager.TryGetPlayer(peer, out player))
-            .Returns(true);
-        playerManager
-            .Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer))
+            .Setup(manager => manager.TryGetCurrentPlayer(peer, out player))
             .Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
@@ -172,17 +169,12 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     public void SynchronizationFromSupersededPeer_LeavesPartyParked()
     {
         var supersededPeer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        var currentPeer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        var player = CreatePlayer();
         var party = CreateParty(isActive: false);
 
         var playerManager = new Mock<IPlayerManager>();
         playerManager
-            .Setup(manager => manager.TryGetPlayer(supersededPeer, out player))
-            .Returns(true);
-        playerManager
-            .Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer))
-            .Returns(true);
+            .Setup(manager => manager.TryGetCurrentPlayer(supersededPeer, out It.Ref<Player>.IsAny))
+            .Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         var broker = new TestMessageBroker();
@@ -430,7 +422,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var party = CreateParty();
         var currentPeer = CreateConnectedPeer();
         var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
@@ -450,7 +441,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty();
         var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
         // Models a lingering stale peer A after current peer B disconnected: IsConnected is still true,
         // but controllerToPeer has no current peer for the controller.
         playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
@@ -527,8 +517,11 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         joiningPeer.Disconnect();
         Assert.False(playerManager.TrySetPeer(player, joiningPeer));
 
-        GameThread.Run(() => broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "rejoin bind failed")),
-            blocking: true);
+        GameThread.Run(() =>
+        {
+            broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "rejoin bind failed"));
+            Assert.True(playerManager.ReplacePlayer(player, CreatePlayer()));
+        }, blocking: true);
         broker.Publish(this, new PlayerDisconnected(oldPeer, default));
         GameThread.Run(() => { }, blocking: true);
 
@@ -538,6 +531,42 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         party.Party._mapEventSide = null;
         broker.Publish(this, new MapEventFinalized(mapEvent));
+
+        Assert.False(party.IsActive);
+        Assert.False(party.IsVisible);
+    }
+
+    [Fact]
+    public void QueuedParkingForFirstBattle_PreservesTheSecondBattlesDeferral()
+    {
+        var player = CreatePlayer();
+        var party = CreateParty();
+        var first = AttachToMapEvent(party);
+        var objectManager = new Mock<IObjectManager>();
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
+        var playerManager = new Mock<IPlayerManager>();
+        playerManager.Setup(manager => manager.TryGetPlayer(player.ControllerId, out player)).Returns(true);
+
+        var broker = new TestMessageBroker();
+        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
+        MapEvent? second = null;
+        GameThread.Run(() =>
+        {
+            broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "peer dropped in the first battle"));
+            broker.Publish(this, new MapEventFinalized(first));
+            second = AttachToMapEvent(party);
+            broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "rejoin bind failed in the second battle"));
+        }, blocking: true);
+        GameThread.Run(() => { }, blocking: true);
+
+        Assert.NotNull(second);
+        Assert.True(party.IsActive);
+        var disconnects = broker.GetMessagesFromType<PlayerDisconnectedFromMapEvent>();
+        Assert.Single(disconnects, message => ReferenceEquals(message.MapEvent, first));
+        Assert.Single(disconnects, message => ReferenceEquals(message.MapEvent, second));
+
+        party.Party._mapEventSide = null;
+        broker.Publish(this, new MapEventFinalized(second));
 
         Assert.False(party.IsActive);
         Assert.False(party.IsVisible);
@@ -581,7 +610,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     {
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.TryGetPlayer(peer, out player)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out player)).Returns(isConnected);
         playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer)).Returns(isConnected);
 

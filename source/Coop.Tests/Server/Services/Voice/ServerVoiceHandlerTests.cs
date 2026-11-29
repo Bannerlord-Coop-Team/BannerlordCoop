@@ -70,7 +70,7 @@ public partial class ServerVoiceHandlerTests : IDisposable
         party._position = new CampaignVec2(new Vec2(x, 0), true);
         objects.Setup(x => x.TryGetObject(id, out party)).Returns(true);
         var player = new Player(id, "hero:" + id, id, "clan:" + id, "character:" + id);
-        players.AddPlayer(player);
+        Assert.True(players.AddPlayer(player));
         Assert.True(players.TrySetPeer(player, peer));
         return (peer, party);
     }

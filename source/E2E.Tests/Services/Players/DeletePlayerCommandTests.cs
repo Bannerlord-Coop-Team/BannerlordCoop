@@ -276,8 +276,6 @@ public class DeletePlayerCommandTests : IDisposable
         Assert.False(playerStatistics.ContainsKey(fixture.HeroId));
     }
 
-
-
     private record PlayerFixture(string ControllerId, string HeroId, string CharacterId, string PartyId, string ClanId);
 
     /// <summary>
