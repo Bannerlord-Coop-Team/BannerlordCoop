@@ -43,7 +43,7 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
-            if (invalidSender == "stale-connection") players.BindRegisteredPeer("owner", NetPeerExtensions.CreatePeer());
+            if (invalidSender == "stale-connection") players.BindRegisteredPeer("owner", NetPeerExtensions.CreateConnectedPeer());
             if (invalidSender == "disconnected") players.ClearPeer(owner.NetPeer);
             if (invalidSender == "missing-sender") sender = this;
             if (invalidSender == "unknown-peer") sender = NetPeerExtensions.CreatePeer();
@@ -73,7 +73,7 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
         var owner = Clients.ElementAt(1);
         var report = HealthReport(battleId, partyId, entries, routedHealth: 1f);
         Server.SimulateMessage(owner.NetPeer, report, markGameThread: false);
-        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", NetPeerExtensions.CreatePeer()));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", NetPeerExtensions.CreateConnectedPeer()));
         Server.PumpGameThread();
         Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", owner.NetPeer));
 
@@ -182,7 +182,7 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
             new Dictionary<int, float> { [entries[0].Seed] = 37f }, 0, snapshotId: id);
         SendHealth(holder, Reply(Guid.NewGuid()));
         SendHealth(owner, Reply(request.SnapshotId));
-        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(holderId, NetPeerExtensions.CreatePeer()));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(holderId, NetPeerExtensions.CreateConnectedPeer()));
         SendHealth(holder, Reply(request.SnapshotId));
         Assert.Equal(reserveCount, Server.NetworkSentMessages.GetMessageCount<NetworkBattleTroopReserve>());
         Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(holderId, holder.NetPeer));

@@ -15,6 +15,8 @@ internal static class NetPeerExtensions
     private static int endpointSequence;
     private static readonly IPAddress MockAddress = IPAddress.Parse("127.0.0.2");
     private static readonly FieldInfo Id = typeof(NetPeer).GetField(nameof(NetPeer.Id))!;
+    private static readonly FieldInfo ConnectionStateField =
+        typeof(NetPeer).GetField("_connectionState", BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static readonly ConstructorInfo Ctor = typeof(NetPeer).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, new Type[]
     {
         typeof(NetManager),
@@ -32,6 +34,13 @@ internal static class NetPeerExtensions
         // NetPeer inherits endpoint equality, so dictionary keys need distinct initialized endpoints.
         peer.Address = MockAddress;
         peer.Port = 1 + (int)(unchecked((uint)Interlocked.Increment(ref endpointSequence)) % 60000);
+        return peer;
+    }
+
+    public static NetPeer CreateConnectedPeer()
+    {
+        var peer = CreatePeer();
+        ConnectionStateField.SetValue(peer, ConnectionState.Connected);
         return peer;
     }
 

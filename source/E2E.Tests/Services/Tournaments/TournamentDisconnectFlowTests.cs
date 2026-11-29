@@ -81,6 +81,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         });
 
         Server.SimulateMessage(this, new PlayerDisconnected(host.NetPeer, default));
+        Server.PumpGameThread();
 
         Server.Call(() =>
         {
