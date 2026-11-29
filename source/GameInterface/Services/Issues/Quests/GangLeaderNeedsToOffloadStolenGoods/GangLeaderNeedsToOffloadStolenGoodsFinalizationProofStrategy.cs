@@ -1,18 +1,14 @@
-﻿using GameInterface.Services.Issues.Framework.Interface;
+﻿using Common.Logging;
+using GameInterface.Services.Issues.Framework.Interface;
+using Serilog;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Issues;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 
 internal class GangLeaderNeedsToOffloadStolenGoodsFinalizationProofStrategy : IFinalizationProofStrategy
 {
-    private readonly IGangLeaderGoodsService goods;
-
-    public GangLeaderNeedsToOffloadStolenGoodsFinalizationProofStrategy(IGangLeaderGoodsService goods)
-    {
-        this.goods = goods;
-    }
+    private static readonly ILogger Logger = LogManager.GetLogger<GangLeaderNeedsToOffloadStolenGoodsFinalizationProofStrategy>();
 
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
@@ -21,29 +17,34 @@ internal class GangLeaderNeedsToOffloadStolenGoodsFinalizationProofStrategy : IF
             return false;
         }
 
-        var issue = IssueManager.GetIssueOfQuest(gangLeaderQuest);
-        if (issue == null || !goods.TryConsume(gangLeaderQuest, proof))
-        {
-            return true;
-        }
+        var branch = (GangLeaderNeedsToOffloadStolenGoodsBranch)proof;
 
-        switch ((GangLeaderNeedsToOffloadStolenGoodsBranch)proof)
+        switch (branch)
         {
             case GangLeaderNeedsToOffloadStolenGoodsBranch.SuccessByKeepingGoods:
-                gangLeaderQuest.SucceedQuestByPayingAndKeepingTheGoods();
+                if (CanHandIn(gangLeaderQuest, branch, paid: true)) gangLeaderQuest.SucceedQuestByPayingAndKeepingTheGoods();
                 return true;
             case GangLeaderNeedsToOffloadStolenGoodsBranch.SuccessByGivingGoodsBack:
-                gangLeaderQuest.SucceedQuestByPayingAndGivingTheGoodsBack();
+                if (CanHandIn(gangLeaderQuest, branch, paid: true)) gangLeaderQuest.SucceedQuestByPayingAndGivingTheGoodsBack();
                 return true;
             case GangLeaderNeedsToOffloadStolenGoodsBranch.BetrayalByKeepingGoods:
-                gangLeaderQuest.FailQuestByKeepingTheGoods();
+                if (CanHandIn(gangLeaderQuest, branch, paid: false)) gangLeaderQuest.FailQuestByKeepingTheGoods();
                 return true;
             case GangLeaderNeedsToOffloadStolenGoodsBranch.BetrayalByGivingGoodsBack:
-                gangLeaderQuest.FailQuestByGivingBackTheGoods();
+                if (CanHandIn(gangLeaderQuest, branch, paid: false)) gangLeaderQuest.FailQuestByGivingBackTheGoods();
                 return true;
             default:
                 return false;
         }
     }
 
+    // Vanilla's merchant only meets an owner carrying the goods, and picks the branch by whether they paid for them
+    private static bool CanHandIn(Quest quest, GangLeaderNeedsToOffloadStolenGoodsBranch branch, bool paid)
+    {
+        if (quest._playerHasTheGoods && quest._isPayingForGoods == paid) return true;
+
+        Logger.Warning("Skipped {branch} for {quest}, the server's quest has the goods {hasGoods} and paid {paid}",
+            branch, quest.StringId, quest._playerHasTheGoods, quest._isPayingForGoods);
+        return false;
+    }
 }
