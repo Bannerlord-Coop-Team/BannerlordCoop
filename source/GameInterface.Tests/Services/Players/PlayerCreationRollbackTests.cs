@@ -60,9 +60,9 @@ public class PlayerCreationRollbackTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RollbackAnnounced_ReturnsCapturedIdsEvenWhenGraphRemovalThrows(bool removalThrows)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void RollbackAnnounced_ReturnsCapturedIdsEvenWhenGraphRemovalThrows(bool removalThrows, bool graphKept)
     {
         var objectManager = new global::GameInterface.Services.ObjectManager.ObjectManager(Mock.Of<ILogger>());
         var hero = Uninitialized<Hero>();
@@ -70,6 +70,7 @@ public class PlayerCreationRollbackTests
         Assert.True(objectManager.AddExisting("Hero_announced", hero, 1));
         Assert.True(objectManager.AddExisting("Character_announced", characterObject, 2));
         var coalescer = new Mock<ISendCoalescer>();
+        // A coalescer failure interrupts graph removal before the registered objects can be removed.
         coalescer.Setup(value => value.DropInstance("Hero_announced"))
             .Callback(() =>
             {
@@ -81,8 +82,8 @@ public class PlayerCreationRollbackTests
         var registrationIds = rollback.RollbackAnnounced(player);
 
         Assert.Equal(new[] { "Character_announced", "Hero_announced" }, registrationIds);
-        Assert.Equal(removalThrows, objectManager.Contains(hero));
-        Assert.Equal(removalThrows, objectManager.Contains(characterObject));
+        Assert.Equal(graphKept, objectManager.Contains(hero));
+        Assert.Equal(graphKept, objectManager.Contains(characterObject));
         coalescer.Verify(value => value.DropInstance("Hero_announced"), Times.Once);
     }
 
