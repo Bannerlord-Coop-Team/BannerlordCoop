@@ -71,7 +71,7 @@ public class SiegeJoinMenuDeferralTrackerTests
         var encounter = CreateEncounter(siege);
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
-        Assert.True(joinRequests.TryComplete("req-1", out _, out _, out _));
+        Assert.True(joinRequests.TryComplete("req-1", out _));
         AttachToMapEvent(mainParty, siege);
 
         Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));

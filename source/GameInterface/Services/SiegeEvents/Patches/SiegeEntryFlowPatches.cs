@@ -120,30 +120,8 @@ internal class SiegeEntryFlowPatches
     [HarmonyPostfix]
     private static void JoinSiegeConditionPostfix(MenuCallbackArgs args)
     {
-        if (ModInformation.IsClient && IsSiegeJoinPending())
-        {
-            args.IsEnabled = false;
-            args.Tooltip = JoinEncounterConditionPatch.PendingTooltip;
-        }
-    }
-
-    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_encounter_leave_on_condition))]
-    [HarmonyPostfix]
-    private static void BreakInLeaveConditionPostfix(MenuCallbackArgs args, ref bool __result)
-    {
-        if (ModInformation.IsClient && IsSiegeJoinPending())
-        {
-            args.IsEnabled = false;
-            __result = false;
-        }
-    }
-
-    private static bool IsSiegeJoinPending()
-    {
-        var encounter = PlayerEncounter.Current;
-        var battle = encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull();
-        return battle != null && ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.IsWaitingFor(PartyBase.MainParty, battle);
+        if (ModInformation.IsClient && JoinEncounterConditionPatch.IsJoinPendingForEncounter())
+            JoinEncounterConditionPatch.DisableWhileWaiting(args);
     }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
@@ -151,7 +129,6 @@ internal class SiegeEntryFlowPatches
     private static bool JoinSiegeConsequencePrefix()
     {
         if (ModInformation.IsServer) return true;
-        if (IsSiegeJoinPending()) return false;
 
         var mapEvent = Settlement.CurrentSettlement?.Party?.MapEvent;
         if (mapEvent != null)
@@ -299,15 +276,6 @@ internal class SiegeEntryFlowPatches
 
         MessageBroker.Instance.Publish(null, new BreakSiegeAttempted(MobileParty.MainParty));
         return false;
-    }
-
-    [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.break_in_leave_consequence))]
-    [HarmonyPrefix]
-    [HarmonyPriority(Priority.First)]
-    private static bool PendingSiegeLeavePrefix()
-    {
-        // Guard cached Leave before either the settlement exit or siege cleanup prefix can run.
-        return CallOriginalPolicy.IsOriginalAllowed() || ModInformation.IsServer || !IsSiegeJoinPending();
     }
 
     // The join_siege_event menu's "Don't get involved." drops an army follower out of its army, removes the

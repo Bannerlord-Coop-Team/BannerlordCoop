@@ -23,6 +23,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -73,39 +74,39 @@ internal class MapEventPatches
         leaderHero == null || leaderHero.Clan != null;
 
     [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
-    [HarmonyPrefix]
-    private static void Prefix_AddInvolvedPartyInternal(out bool __state) => __state = false;
-
-    [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
-    [HarmonyPostfix]
-    private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty, ref bool __state)
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> Transpile_PartyAddedNotification(IEnumerable<CodeInstruction> instructions)
     {
-        __state = true;
-        PublishInvolvedParties(__instance, mapEventParty);
+        var code = instructions.ToList();
+        var notify = AccessTools.Method(typeof(CampaignEventReceiver), nameof(CampaignEventReceiver.OnPartyAddedToMapEvent));
+        var calls = code.Where(instruction => instruction.Calls(notify)).ToArray();
+        if (calls.Length != 1)
+            throw new InvalidOperationException("Expected one OnPartyAddedToMapEvent call in AddInvolvedPartyInternal");
+
+        calls[0].opcode = OpCodes.Call;
+        calls[0].operand = AccessTools.Method(typeof(MapEventPatches), nameof(NotifyPartyAdded));
+        return code;
+    }
+
+    private static void NotifyPartyAdded(CampaignEventReceiver receiver, PartyBase party)
+    {
+        try
+        {
+            receiver.OnPartyAddedToMapEvent(party);
+        }
+        catch (Exception exception) when (ModInformation.IsServer)
+        {
+            // Membership was already inserted. Let native code invalidate simulation and attach the followers.
+            Logger.Error(exception, "A party-added listener failed for {PartyId} during battle attachment", party.Id);
+        }
     }
 
     [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
-    [HarmonyFinalizer]
-    private static Exception Finalizer_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty,
-        bool __state, Exception __exception)
+    [HarmonyPostfix]
+    private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        if (__exception == null || __state || !ModInformation.IsServer) return __exception;
-
-        // The native add broadcasts membership before its listeners run. An attached party still needs its snapshot.
-        var party = mapEventParty?.Party;
-        if (party == null || !ReferenceEquals(party.MapEvent, __instance)) return __exception;
-        if (!ReferenceEquals(__instance.FindMapEventParty(party), mapEventParty)) return __exception;
-
-        try
-        {
-            PublishInvolvedParties(__instance, mapEventParty);
-        }
-        catch (Exception snapshotError)
-        {
-            Logger.Error(snapshotError, "Failed to publish the involved parties after a native battle join failed");
-        }
-
-        return __exception;
+        MapEventInitializationPatches.TrackInvolvedParty(__instance, mapEventParty);
+        PublishInvolvedParties(__instance, mapEventParty);
     }
 
     private static void PublishInvolvedParties(MapEvent mapEvent, MapEventParty mapEventParty)

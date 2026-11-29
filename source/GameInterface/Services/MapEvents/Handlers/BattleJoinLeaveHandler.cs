@@ -223,7 +223,14 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (CompleteJoinRequest(reply.RequestId, reply.Accepted, reply.AwaitingAttachment) && !reply.Accepted)
+            if (reply.AwaitingAttachment)
+            {
+                if (joinRequests.TryAcceptProvisionally(reply.RequestId))
+                    RefreshOpenJoinMenu();
+                return;
+            }
+
+            if (CompleteJoinRequest(reply.RequestId, reply.Accepted) && !reply.Accepted)
             {
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                     reply.PartyId, reply.MapEventId);
@@ -231,9 +238,9 @@ internal class BattleJoinLeaveHandler : IHandler
         }, context: nameof(Handle_NetworkJoinBattleReply));
     }
 
-    private bool CompleteJoinRequest(string requestId, bool accepted, bool awaitingAttachment = false)
+    private bool CompleteJoinRequest(string requestId, bool accepted)
     {
-        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent, out var encounter, awaitingAttachment))
+        if (!joinRequests.TryComplete(requestId, out var request))
             return false;
 
         try
@@ -241,7 +248,7 @@ internal class BattleJoinLeaveHandler : IHandler
             if (!accepted)
             {
                 siegeJoinMenuDeferralTracker.Clear();
-                RollbackUnattachedJoin(party, mapEvent, encounter);
+                RollbackUnattachedJoin(request.Party, request.MapEvent, request.Encounter);
             }
         }
         finally
@@ -290,125 +297,24 @@ internal class BattleJoinLeaveHandler : IHandler
         var data = payload.What;
         var requestingPeer = payload.Who as NetPeer;
 
-        int decision = (int)JoinDecision.Waiting;
-        int correctionSignals = 0;
+        var claim = new JoinClaim();
 
         void SendCorrectionWhenReady()
         {
-            // Correct only after both the failed attach and the provisional reply queued on the poller.
-            int signals = Interlocked.Increment(ref correctionSignals);
-            if (signals == 2)
+            if (claim.CanSendCorrection())
                 network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, false));
         }
 
         try
         {
-            GameThread.RunSafe(
-                () =>
-                {
-                    if (Volatile.Read(ref decision) == (int)JoinDecision.Rejected) return;
-                    var reservationId = Guid.NewGuid();
-                    string reservedControllerId = null;
-                    bool joined = false;
-                    try
-                    {
-                        reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
-                        if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
-                        if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.PartyId, out var party)) return;
-                        if (!TryGetRequestingPlayer(requestingPeer, party, out _))
-                        {
-                            Logger.Warning("Ignoring join request: peer does not control party {PartyId}", data.PartyId);
-                            return;
-                        }
-
-                        if (mapEvent.BattleState != BattleState.None || mapEvent.IsFinalized)
-                        {
-                            Logger.Warning("Ignoring join request: map event {MapEventId} is already concluded", data.MapEventId);
-                            return;
-                        }
-                        if (party.MapEventSide != null)
-                        {
-                            Logger.Warning("Ignoring join request: party {PartyId} is already in a map event", data.PartyId);
-                            return;
-                        }
-                        var side = mapEvent.GetMapEventSide(data.Side);
-                        if (side == null)
-                        {
-                            Logger.Warning("Ignoring join request: map event {MapEventId} has no side {Side}", data.MapEventId, data.Side);
-                            return;
-                        }
-
-                        // Once the deadline commits to rejection, no native join side effects may run.
-                        int previous = Interlocked.CompareExchange(ref decision,
-                            (int)JoinDecision.Committed, (int)JoinDecision.Waiting);
-                        if (previous != (int)JoinDecision.Waiting) return;
-
-                        try
-                        {
-                            AttachToBattle(party, side, mapEvent);
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Error(ex, "Native battle join failed for party {PartyId} in map event {MapEventId}",
-                                data.PartyId, data.MapEventId);
-                        }
-
-                        joined = ReferenceEquals(party.MapEventSide, side) &&
-                            mapEvent.FindMapEventParty(party) != null;
-                        if (!joined && ReferenceEquals(party.MapEventSide, side))
-                        {
-                            // The native setter writes the side before adding its entry. Native removal requires that entry.
-                            party._mapEventSide = null;
-                        }
-
-                        var result = joined ? JoinDecision.Attached : JoinDecision.Rejected;
-                        previous = Interlocked.CompareExchange(ref decision, (int)result, (int)JoinDecision.Committed);
-                        if (!joined)
-                        {
-                            if (previous == (int)JoinDecision.ProvisionalAcceptance)
-                                SendCorrectionWhenReady();
-                            return;
-                        }
-
-                        // Vanilla JoinBattleInternal assigns this locally; accepted joins must replicate it instead.
-                        if (mapEvent.IsSiegeAssault && data.Side == BattleSideEnum.Attacker && party.MobileParty != null)
-                            party.MobileParty.BesiegerCamp = mapEvent.MapEventSettlement?.SiegeEvent?.BesiegerCamp;
-
-                        // Removal temporarily promotes a remaining party; put the persistent besieger back when it rejoins.
-                        siegeMapEventLeaderReconciler.RestoreAfterJoin(mapEvent, party);
-
-                        if (mapEvent.IsVillageHostileAction() && data.Side == BattleSideEnum.Attacker)
-                            MapEventHostileActionConsequences.Apply(mapEvent, party, "village hostile action attacker join");
-
-                        // The original mode broadcast predates this join. Replay it after the party add so the joining
-                        // client applies membership first and rebuilds its encounter menu with the authoritative mode.
-                        if (requestingPeer != null && ServerBattleModeArbiter.TryGetMode(data.MapEventId, out var mode))
-                            network.Send(requestingPeer, new NetworkBattleModeSet(data.MapEventId, (int)mode));
-
-                        // If this battle is being auto-resolved, pull the joiner into the simulation instead of leaving it stuck in
-                        // the encounter menu. A ForwardingBattleObserver on the event means a server-driven simulation is running.
-                        // Sent after the add above so the joiner applies the replicated battle-party add (and so builds its own
-                        // party into its scoreboard) before this open arrives; the simulation handler then opens it as a spectator.
-                        if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
-                            network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
-                    }
-                    finally
-                    {
-                        if (!joined && reservedControllerId != null)
-                            PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
-                    }
-                },
-                blocking: true,
-                context: nameof(Handle_NetworkRequestJoinBattle));
+            GameThread.RunSafe(() => TryJoinBattle(requestingPeer, data, claim, SendCorrectionWhenReady),
+                blocking: true, context: nameof(Handle_NetworkRequestJoinBattle));
         }
         finally
         {
             if (requestingPeer != null)
             {
-                Interlocked.CompareExchange(ref decision, (int)JoinDecision.Rejected, (int)JoinDecision.Waiting);
-                var result = (JoinDecision)Interlocked.CompareExchange(ref decision,
-                    (int)JoinDecision.ProvisionalAcceptance, (int)JoinDecision.Committed);
-
+                var result = claim.ClaimAtReceiverExit();
                 bool awaitingAttachment = result == JoinDecision.Committed;
                 bool accepted = awaitingAttachment || result == JoinDecision.Attached;
                 network.Send(requestingPeer, new NetworkJoinBattleReply(
@@ -418,6 +324,108 @@ internal class BattleJoinLeaveHandler : IHandler
                     SendCorrectionWhenReady();
             }
         }
+    }
+
+    private void TryJoinBattle(NetPeer requestingPeer, NetworkRequestJoinBattle data, JoinClaim claim, Action sendCorrection)
+    {
+        if (claim.IsRejected) return;
+
+        var reservationId = Guid.NewGuid();
+        string reservedControllerId = null;
+        bool joined = false;
+        try
+        {
+            reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
+            if (!TryResolveJoin(requestingPeer, data, out var mapEvent, out var party, out var side)) return;
+            // Once the deadline commits to rejection, no native join side effects may run.
+            if (!claim.TryCommit()) return;
+
+            joined = TryAttachToBattle(party, side, mapEvent, data);
+            if (claim.FinishAttach(joined)) sendCorrection();
+            if (!joined) return;
+
+            CompleteServerJoin(requestingPeer, data, mapEvent, party);
+        }
+        finally
+        {
+            if (!joined && reservedControllerId != null)
+                PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
+        }
+    }
+
+    private bool TryResolveJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data,
+        out MapEvent mapEvent, out PartyBase party, out MapEventSide side)
+    {
+        party = null;
+        side = null;
+        if (!objectManager.TryGetObjectWithLogging(data.MapEventId, out mapEvent)) return false;
+        if (!objectManager.TryGetObjectWithLogging(data.PartyId, out party)) return false;
+        if (!TryGetRequestingPlayer(requestingPeer, party, out _))
+        {
+            Logger.Warning("Ignoring join request: peer does not control party {PartyId}", data.PartyId);
+            return false;
+        }
+
+        if (mapEvent.BattleState != BattleState.None || mapEvent.IsFinalized)
+        {
+            Logger.Warning("Ignoring join request: map event {MapEventId} is already concluded", data.MapEventId);
+            return false;
+        }
+        if (party.MapEventSide != null)
+        {
+            Logger.Warning("Ignoring join request: party {PartyId} is already in a map event", data.PartyId);
+            return false;
+        }
+
+        side = mapEvent.GetMapEventSide(data.Side);
+        if (side != null) return true;
+        Logger.Warning("Ignoring join request: map event {MapEventId} has no side {Side}", data.MapEventId, data.Side);
+        return false;
+    }
+
+    private static bool TryAttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent, NetworkRequestJoinBattle data)
+    {
+        try
+        {
+            AttachToBattle(party, side, mapEvent);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Native battle join failed for party {PartyId} in map event {MapEventId}",
+                data.PartyId, data.MapEventId);
+        }
+
+        if (!ReferenceEquals(party.MapEventSide, side)) return false;
+        if (mapEvent.FindMapEventParty(party) != null) return true;
+
+        // The native setter writes the side before adding its entry. Native removal requires that entry.
+        party._mapEventSide = null;
+        return false;
+    }
+
+    private void CompleteServerJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party)
+    {
+        // Vanilla JoinBattleInternal assigns this locally; accepted joins must replicate it instead.
+        if (mapEvent.IsSiegeAssault && data.Side == BattleSideEnum.Attacker && party.MobileParty != null)
+            party.MobileParty.BesiegerCamp = mapEvent.MapEventSettlement?.SiegeEvent?.BesiegerCamp;
+
+        // Removal temporarily promotes a remaining party; put the persistent besieger back when it rejoins.
+        siegeMapEventLeaderReconciler.RestoreAfterJoin(mapEvent, party);
+
+        if (mapEvent.IsVillageHostileAction() && data.Side == BattleSideEnum.Attacker)
+            MapEventHostileActionConsequences.Apply(mapEvent, party, "village hostile action attacker join");
+
+        // The original mode broadcast predates this join. Replay it after the party add so the joining
+        // client applies membership first and rebuilds its encounter menu with the authoritative mode.
+        if (requestingPeer != null && ServerBattleModeArbiter.TryGetMode(data.MapEventId, out var mode))
+            network.Send(requestingPeer, new NetworkBattleModeSet(data.MapEventId, (int)mode));
+
+        // If this battle is being auto-resolved, pull the joiner into the simulation instead of leaving it stuck in
+        // the encounter menu. A ForwardingBattleObserver on the event means a server-driven simulation is running.
+        // Sent after the add above so the joiner applies the replicated battle-party add (and so builds its own
+        // party into its scoreboard) before this open arrives; the simulation handler then opens it as a spectator.
+        if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
+            network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
     private static void AttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent)
@@ -433,6 +441,35 @@ internal class BattleJoinLeaveHandler : IHandler
 
         // The native setter publishes the membership through AddIntercept. Run it with patches active.
         party.MapEventSide = side;
+    }
+
+    private sealed class JoinClaim
+    {
+        private int decision = (int)JoinDecision.Waiting;
+        private int correctionSignals;
+
+        public bool IsRejected => Volatile.Read(ref decision) == (int)JoinDecision.Rejected;
+
+        public bool TryCommit() => Change(JoinDecision.Waiting, JoinDecision.Committed) == JoinDecision.Waiting;
+
+        public bool FinishAttach(bool joined)
+        {
+            var result = joined ? JoinDecision.Attached : JoinDecision.Rejected;
+            var prior = Change(JoinDecision.Committed, result);
+            return !joined && prior == JoinDecision.ProvisionalAcceptance;
+        }
+
+        public JoinDecision ClaimAtReceiverExit()
+        {
+            Change(JoinDecision.Waiting, JoinDecision.Rejected);
+            return Change(JoinDecision.Committed, JoinDecision.ProvisionalAcceptance);
+        }
+
+        // A correction needs both an attachment failure and a queued provisional acceptance.
+        public bool CanSendCorrection() => Interlocked.Increment(ref correctionSignals) == 2;
+
+        private JoinDecision Change(JoinDecision expected, JoinDecision next) =>
+            (JoinDecision)Interlocked.CompareExchange(ref decision, (int)next, (int)expected);
     }
 
     private enum JoinDecision

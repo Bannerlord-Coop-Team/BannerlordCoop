@@ -12,7 +12,7 @@ namespace GameInterface.Services.MapEvents;
 public interface IBattleJoinRequestTracker : IGameAbstraction
 {
     /// <summary>Records a join request to the map event; false while the party already has a waiting join.</summary>
-    bool TryStart(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter = null);
+    bool TryStart(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter);
 
     /// <summary>Whether the party is waiting for any battle join reply.</summary>
     bool IsWaiting(PartyBase party);
@@ -23,9 +23,11 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Whether this encounter started the pending join to the battle.</summary>
     bool IsWaitingForEncounter(PartyBase party, MapEvent mapEvent, PlayerEncounter encounter);
 
-    /// <summary>Applies a reply. A provisional acceptance waits for membership or a correction.</summary>
-    bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent, out PlayerEncounter encounter,
-        bool awaitingAttachment = false);
+    /// <summary>Removes the request and returns its original battle and encounter.</summary>
+    bool TryComplete(string requestId, out PendingBattleJoin request);
+
+    /// <summary>Keeps a provisionally accepted request pending until membership arrives or the server corrects it.</summary>
+    bool TryAcceptProvisionally(string requestId);
 
     /// <summary>Forgets a provisional acceptance after the party has attached to its battle.</summary>
     void ConfirmAttachment(PartyBase party, MapEvent mapEvent);
@@ -34,37 +36,37 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     void Clear();
 }
 
-/// <summary>
-/// Holds each waiting join request by party and map event.
-/// </summary>
-internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
+/// <summary>Holds the original encounter and battle until the join finishes.</summary>
+public sealed class PendingBattleJoin
 {
-    /// <summary>Holds the original encounter until its request finishes.</summary>
-    private sealed class JoinRequest
+    internal PendingBattleJoin(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter)
     {
-        public JoinRequest(string requestId, MapEvent mapEvent, PlayerEncounter encounter)
-        {
-            RequestId = requestId;
-            MapEvent = mapEvent;
-            Encounter = encounter;
-        }
-
-        public string RequestId { get; }
-        public MapEvent MapEvent { get; }
-        public PlayerEncounter Encounter { get; }
-        public bool AwaitingAttachment { get; set; }
+        Party = party;
+        MapEvent = mapEvent;
+        RequestId = requestId;
+        Encounter = encounter;
     }
 
-    private readonly Dictionary<PartyBase, JoinRequest> requests = new();
+    public PartyBase Party { get; }
+    public MapEvent MapEvent { get; }
+    public PlayerEncounter Encounter { get; }
+    internal string RequestId { get; }
+    internal bool AwaitingAttachment { get; set; }
+}
+
+/// <summary>Holds each waiting join request by party and map event.</summary>
+internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
+{
+    private readonly Dictionary<PartyBase, PendingBattleJoin> requests = new();
     // Game-thread callbacks own the joins, but session disposal can clear them.
     private readonly object sync = new();
 
-    public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter = null)
+    public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter)
     {
         lock (sync)
         {
             if (requests.ContainsKey(party)) return false;
-            requests.Add(party, new JoinRequest(requestId, mapEvent, encounter));
+            requests.Add(party, new PendingBattleJoin(party, mapEvent, requestId, encounter));
             return true;
         }
     }
@@ -89,32 +91,38 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         }
     }
 
-    public bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent,
-        out PlayerEncounter encounter, bool awaitingAttachment = false)
+    public bool TryComplete(string requestId, out PendingBattleJoin request)
     {
         lock (sync)
         {
-            foreach (var entry in requests)
-            {
-                var request = entry.Value;
-                if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)) continue;
-
-                party = entry.Key;
-                mapEvent = request.MapEvent;
-                encounter = request.Encounter;
-                if (awaitingAttachment && !ReferenceEquals(party.MapEvent, mapEvent))
-                    request.AwaitingAttachment = true;
-                else
-                    requests.Remove(party);
-
-                return true;
-            }
+            request = FindRequest(requestId);
+            if (request == null) return false;
+            return requests.Remove(request.Party);
         }
+    }
 
-        party = null;
-        mapEvent = null;
-        encounter = null;
-        return false;
+    public bool TryAcceptProvisionally(string requestId)
+    {
+        lock (sync)
+        {
+            var request = FindRequest(requestId);
+            if (request == null) return false;
+
+            if (ReferenceEquals(request.Party.MapEvent, request.MapEvent))
+                return requests.Remove(request.Party);
+
+            request.AwaitingAttachment = true;
+            return true;
+        }
+    }
+
+    private PendingBattleJoin FindRequest(string requestId)
+    {
+        foreach (var request in requests.Values)
+            if (string.Equals(request.RequestId, requestId, StringComparison.Ordinal))
+                return request;
+
+        return null;
     }
 
     public void ConfirmAttachment(PartyBase party, MapEvent mapEvent)

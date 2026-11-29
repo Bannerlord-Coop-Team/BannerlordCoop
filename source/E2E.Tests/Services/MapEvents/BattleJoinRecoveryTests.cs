@@ -7,6 +7,7 @@ using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEventSides.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -79,15 +80,10 @@ public class BattleJoinRecoveryTests : MapEventTestBase
                 Assert.Null(PartyBase.MainParty.MapEventSide);
                 var options = context.GameMenu.MenuOptions;
                 var siegeJoin = options.Single(option => option.IdString == "join_siege_event");
-                var leave = options.Single(option => option.IdString == "join_encounter_leave");
                 var args = new MenuCallbackArgs(context, siegeJoin.Text);
                 siegeJoin.OnCondition(args);
                 Assert.False(args.IsEnabled);
-                Assert.False(leave.GetConditionsHold(Game.Current, context));
-
-                // A cached action can reach the consequence before the menu builds again.
-                leave.RunConsequence(context);
-                siegeJoin.RunConsequence(context);
+                Assert.Null(Campaign.Current.GameMenuManager.GetLeaveMenuOption(context));
                 Assert.Same(original, PlayerEncounter.Current);
                 Assert.Same(context, Campaign.Current.CurrentMenuContext);
                 Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
@@ -103,14 +99,22 @@ public class BattleJoinRecoveryTests : MapEventTestBase
     }
 
     [Fact]
-    public void SiegeJoin_NativeListenerThrowsAfterMembershipAdd_SendsSnapshotAndOpensUsableEncounter()
+    public void SiegeJoin_NativeListenerThrowsAfterMembershipAdd_AttachesFollowerAndOpensUsableEncounter()
     {
         var join = BeginJoin(MapEvent.BattleTypes.Siege, BattleSideEnum.Attacker);
         var listener = new object();
         bool addPublishedBeforeFault = false;
+        string followerId = null!;
         Server.Call(() =>
         {
-            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId).Party;
+            var leader = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
+            var follower = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var kingdom = GameObjectCreator.CreateInitializedObject<Kingdom>();
+            follower.Army = new Army(kingdom, leader, Army.ArmyTypes.Raider);
+            follower.AttachedTo = leader;
+            Assert.True(Server.ObjectManager.TryGetId(follower, out followerId));
+            Assert.Null(follower.MapEvent);
+            var party = leader.Party;
             // Vanilla dispatches this after the side inserts and replicates membership, before the snapshot postfix.
             CampaignEvents.OnPartyAddedToMapEventEvent.AddNonSerializedListener(listener, added =>
             {
@@ -131,8 +135,16 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         }
 
         Assert.True(addPublishedBeforeFault);
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
+        Server.Call(() =>
+        {
+            var battle = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            var follower = Server.GetRegisteredObject<MobileParty>(followerId).Party;
+            Assert.Same(battle.AttackerSide, follower.MapEventSide);
+            Assert.NotNull(battle.FindMapEventParty(follower));
+        });
+        Assert.Contains(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>(),
+            message => message.PartyId == join.Request.PartyId);
+        Assert.NotEmpty(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.True(reply.Accepted);
         Assert.False(reply.AwaitingAttachment);
@@ -147,6 +159,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             Assert.Same(mapEvent.GetMapEventSide(joiningSide), PartyBase.MainParty.MapEventSide);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            Assert.False(join.Client.Resolve<IBattleJoinRequestTracker>().IsWaiting(PartyBase.MainParty));
 
             var context = Campaign.Current.CurrentMenuContext;
             Assert.Equal("encounter", context.GameMenu.StringId);

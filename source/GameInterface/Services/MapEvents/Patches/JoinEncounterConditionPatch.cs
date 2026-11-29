@@ -1,7 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents.Extensions;
 using HarmonyLib;
-using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -65,16 +64,22 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        DisableIfWaiting(args, (tracker, party) => tracker.IsWaiting(party));
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) && requests.IsWaiting(PartyBase.MainParty))
+            DisableWhileWaiting(args);
     }
 
-    internal static bool DisableIfWaiting(MenuCallbackArgs args, Func<IBattleJoinRequestTracker, PartyBase, bool> isWaiting)
+    internal static bool IsJoinPendingForEncounter()
     {
-        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return false;
-        if (!isWaiting(joinRequests, PartyBase.MainParty)) return false;
+        var encounter = PlayerEncounter.Current;
+        // Use the stored battle even if the encountered party has since detached from it.
+        var battle = encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull();
+        return battle != null && ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+            requests.IsWaitingFor(PartyBase.MainParty, battle);
+    }
 
+    internal static void DisableWhileWaiting(MenuCallbackArgs args)
+    {
         args.IsEnabled = false;
         args.Tooltip = PendingTooltip;
-        return true;
     }
 }
