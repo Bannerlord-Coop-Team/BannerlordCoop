@@ -2,7 +2,9 @@
 using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Roster;
@@ -41,11 +43,14 @@ internal static class AlternativeTroopTransferPatch
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var add = AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.Add), new[] { typeof(TroopRoster) });
-        return new CodeMatcher(instructions)
-            .MatchStartForward(CodeMatch.Calls(add))
-            .ThrowIfInvalid("The alternative troop return has no roster transfer")
-            .Set(OpCodes.Call, AccessTools.Method(typeof(AlternativeTroopTransferPatch), nameof(Transfer)))
-            .InstructionEnumeration();
+        var code = instructions.ToList();
+        var transfers = code.Where(instruction => instruction.Calls(add)).ToArray();
+        if (transfers.Length != 1)
+            throw new InvalidOperationException($"Expected one alternative troop roster transfer, found {transfers.Length}.");
+
+        transfers[0].opcode = OpCodes.Call;
+        transfers[0].operand = AccessTools.Method(typeof(AlternativeTroopTransferPatch), nameof(Transfer));
+        return code;
     }
 
     private static void Transfer(TroopRoster destination, TroopRoster troops)
