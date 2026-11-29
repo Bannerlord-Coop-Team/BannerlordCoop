@@ -224,7 +224,7 @@ public class PlayerManagerTests
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, peer));
 
-        playerManager.ClearPeer(peer);
+        Assert.Same(player, playerManager.ClearPeer(peer));
 
         Assert.False(playerManager.TryGetPlayer(peer, out _));
         Assert.False(playerManager.TryGetPeer(ControllerId, out _));
@@ -265,7 +265,7 @@ public class PlayerManagerTests
         var playerManager = CreatePlayerManager(out _);
         var player = new Player(ControllerId, HeroId, PartyId, string.Empty, string.Empty);
         var network = new TestNetwork();
-        var stalePeer = network.CreatePeer("10.0.0.8");
+        var stalePeer = network.CreatePeer();
         var currentPeer = network.CreatePeer();
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, stalePeer));
@@ -276,7 +276,7 @@ public class PlayerManagerTests
 
         Assert.Equal(ConnectionState.Connected, stalePeer.ConnectionState);
         Assert.False(playerManager.IsConnected(player));
-        Assert.Same(player, playerManager.ClearPeer(currentPeer));
+        playerManager.ClearPeer(currentPeer);
         Assert.False(playerManager.IsConnected(player));
     }
 

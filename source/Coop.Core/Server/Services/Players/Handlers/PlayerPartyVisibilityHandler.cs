@@ -114,7 +114,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         foreach (var player in playerManager.Players)
         {
-            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) continue;
+            if (playerManager.IsConnected(player)) continue;
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
                 continue;
 
@@ -342,7 +342,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
             deferredMapEventParking.Remove(party);
             if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player)) continue;
 
-            bool connectedAndAlive = playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) &&
+            bool connectedAndAlive = playerManager.IsConnected(player) &&
                 !IsPlayerHeroDead(player);
             if (connectedAndAlive) continue;
 
