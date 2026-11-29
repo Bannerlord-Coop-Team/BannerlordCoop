@@ -694,23 +694,24 @@ internal class SettlementCommands
             if (garrison == null) return Failed($"{settlement.Name} ({settlement.StringId}) has no garrison party");
 
             var roster = garrison.MemberRoster;
-            int toRemove = roster.TotalRegulars - count;
-            for (int i = roster.Count - 1; i >= 0 && toRemove > 0; i--)
+            int excess = roster.TotalRegulars - count;
+            for (int i = roster.Count - 1; i >= 0 && excess > 0; i--)
             {
                 var element = roster.GetElementCopyAtIndex(i);
                 if (element.Character.IsHero) continue;
 
-                int removed = Math.Min(element.Number, toRemove);
+                int removed = Math.Min(element.Number, excess);
                 roster.AddToCounts(element.Character, -removed, woundedCount: -Math.Min(element.WoundedNumber, removed));
-                toRemove -= removed;
+                excess -= removed;
             }
 
-            if (toRemove < 0)
+            int shortfall = count - roster.TotalRegulars;
+            if (shortfall > 0)
             {
                 var troop = settlement.Culture?.BasicTroop;
                 if (troop == null) return Failed($"Could not resolve a basic troop for {settlement.Name}'s culture");
 
-                roster.AddToCounts(troop, -toRemove);
+                roster.AddToCounts(troop, shortfall);
             }
 
             return Succeeded($"Set the garrison of {settlement.Name} ({settlement.StringId}) to {roster.TotalRegulars} regular troops" +
