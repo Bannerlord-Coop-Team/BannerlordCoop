@@ -1,17 +1,11 @@
-﻿using GameInterface.Services.Players;
+﻿using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Finalization;
-
-/// <summary>Finds the owner of an issue journal after vanilla drops the issue's ownership.</summary>
-internal interface IIssueJournalPeerCache
-{
-    void Remember(IssueBase issue, string controllerId);
-    bool TryGetPeer(IssueBase issue, string ownerControllerId, out NetPeer peer);
-}
 
 /// <summary>Retains each accepting peer for the lifetime of its issue.</summary>
 internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
