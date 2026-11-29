@@ -102,8 +102,10 @@ internal class SimulatedTroopHitDifficultyPatch
 
     private static bool IsReceivedDamageScaled(MapEvent mapEvent, PartyBase struckParty)
     {
-        // The server has no MainParty and scales every player party instead.
-        if (ModInformation.IsServer) return struckParty.IsPlayerParty();
+        // The server has no MainParty and scales every player party while a co-op session scope is active.
+        // Leaving an in-process host session clears the container while ModInformation.IsServer and patches remain active.
+        if (ModInformation.IsServer && ContainerProvider.TryGetContainer(out _))
+            return struckParty.IsPlayerParty();
 
         // Patches stay applied after leaving a session (GameInterface.UnpatchAll is disabled), so single player rounds still reach this.
         return mapEvent.IsPlayerSimulation && struckParty == PartyBase.MainParty;

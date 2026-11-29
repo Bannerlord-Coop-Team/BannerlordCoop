@@ -1,8 +1,10 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment.Instance;
+using GameInterface;
 using Moq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -62,7 +64,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
         RegisterAsPlayerParty("2", TestEnvironment.CreateRegisteredObject<Hero>(), context.DefenderPartyId);
         var attackerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var defenderHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var client = TestEnvironment.Clients[0];
+        var client = Clients.First();
 
         client.Call(() =>
         {
@@ -86,19 +88,70 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
             RunWithSimulatedHitModels(hitDamage =>
             {
-                using (new AllowedThread()) mapEvent.IsPlayerSimulation = false;
-                // The side argument is the striker, so the defender strikes the registered local MainParty.
-                mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
+                using (new AllowedThread())
+                {
+                    mapEvent.IsPlayerSimulation = false;
+                    // The side argument is the striker, so the defender strikes the registered local MainParty.
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
+                    Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
 
-                using (new AllowedThread()) mapEvent.IsPlayerSimulation = true;
-                mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                // Another registered player party that is not MainParty must stay unscaled on the client branch.
-                mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
+                    mapEvent.IsPlayerSimulation = true;
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
+                    // Another registered player party that is not MainParty must stay unscaled on the client branch.
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
+                }
                 Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
                 Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
                 Assert.Equal(new[] { 10, 5, 10 }, hitDamage);
             });
+        }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void SimulatedHit_FormerHostAfterSessionCleared_UsesVanillaMainPartyRule()
+    {
+        var context = CreateServerMapEvent();
+        var attackerHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var defenderHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var attackerParty = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
+            var attackerHero = Server.GetRegisteredObject<Hero>(attackerHeroId);
+            var defenderHero = Server.GetRegisteredObject<Hero>(defenderHeroId);
+            using (new AllowedThread())
+            {
+                KeepOnlyHero(Server, context.AttackerPartyId, attackerHero);
+                KeepOnlyHero(Server, context.DefenderPartyId, defenderHero);
+            }
+            using (new AllowedThread())
+            {
+                mapEvent.SimulateBattleSetup(null);
+                Campaign.Current.MainParty = attackerParty;
+            }
+            int attackerHitPoints = attackerHero.HitPoints;
+
+            Assert.True(ContainerProvider.TryGetContainer(out var activeScope));
+            ContainerProvider.Clear();
+            try
+            {
+                RunWithSimulatedHitModels(hitDamage =>
+                {
+                    using (new AllowedThread()) mapEvent.IsPlayerSimulation = false;
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
+                    Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
+
+                    using (new AllowedThread()) mapEvent.IsPlayerSimulation = true;
+                    mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
+                    Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
+                    Assert.Equal(new[] { 10, 5 }, hitDamage);
+                });
+            }
+            finally
+            {
+                ContainerProvider.SetContainer(activeScope);
+            }
         }, MapEventDisabledMethods);
     }
 
