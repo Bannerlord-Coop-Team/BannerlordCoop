@@ -22,7 +22,10 @@ public interface IAgentPositionInterpolator
     /// <summary>Record the latest continuous frame the owner reported for a mount puppet.</summary>
     void SetMountTarget(Agent mountAgent, AgentMountData data);
 
-    /// <summary>Stop tracking an agent (e.g. it dismounted or was removed).</summary>
+    /// <summary>
+    /// Stop tracking an agent (e.g. it dismounted or was removed). Keeps any native target frame the follow set, so a
+    /// client taking the agent over calls <see cref="Release"/> instead.
+    /// </summary>
     void Forget(Agent agent);
 
     /// <summary>
@@ -279,7 +282,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         Forget(agent);
         if (agent == null || !agent.IsActive()) return;
 
-        // Vanilla's StopUsingGameObject clears the frame of an object that locks its user.
+        // A used object that locks its user owns this frame, and vanilla's StopUsingGameObject clears it when the
+        // agent stops using it.
         var usedObject = agent.CurrentlyUsedGameObject;
         if (usedObject != null && (usedObject.LockUserFrames || usedObject.LockUserPositions)) return;
 
