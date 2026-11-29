@@ -20,6 +20,7 @@ using GameInterface.Services.Players.Data;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.Stances.Interfaces;
+using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -227,14 +228,15 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         var peer = payload.What.PlayerId;
 
-        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
-        {
-            Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
-            return;
-        }
-
         GameThread.RunSafe(() =>
         {
+            if (peer.ConnectionState != ConnectionState.Connected) return;
+            if (!playerManager.TryGetCurrentPlayer(peer, out var player))
+            {
+                Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
+                return;
+            }
+
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var hero)) return;
 
