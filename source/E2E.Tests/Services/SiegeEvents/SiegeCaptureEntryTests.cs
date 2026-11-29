@@ -21,8 +21,11 @@ public class SiegeCaptureEntryTests : MapEventTestBase
 {
     public SiegeCaptureEntryTests(ITestOutputHelper output) : base(output) { }
 
-    [Fact]
-    public void AiSiegeCapture_EntersCapturerAndClearsNewlyConqueredFortification()
+    [Theory]
+    [InlineData(false)]
+    // A throw after the capture skips every FinalizeEventAux postfix, and Finalizer_FinalizeEventAux releases the parties
+    [InlineData(true)]
+    public void AiSiegeCapture_EntersCapturerAndClearsNewlyConqueredFortification(bool finalizeThrowsAfterCapture)
     {
         var context = CreateServerMapEvent();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
@@ -79,6 +82,11 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 conqueredAfterCapture = garrisons._newlyConqueredFortification;
                 EnterSettlementAction.ApplyForParty(party, captured);
             });
+            if (finalizeThrowsAfterCapture)
+            {
+                CampaignEvents.AfterSiegeCompletedEvent.AddNonSerializedListener(this, (Settlement captured, MobileParty party, bool won, MapEvent.BattleTypes _) =>
+                    throw new InvalidOperationException("A listener failed after the capture"));
+            }
             bool gameStarted = Campaign.Current.GameStarted;
             // GarrisonTroopsCampaignBehavior.OnSettlementEntered returns early until the game has started
             Campaign.Current.GameStarted = true;
@@ -98,6 +106,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 CampaignEvents.OnSettlementOwnerChangedEvent.ClearListeners(garrisons);
                 CampaignEvents.SettlementEntered.ClearListeners(garrisons);
                 CampaignEvents.SiegeCompletedEvent.ClearListeners(this);
+                CampaignEvents.AfterSiegeCompletedEvent.ClearListeners(this);
             }
         }, disabledMethods);
 

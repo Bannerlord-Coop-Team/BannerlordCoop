@@ -41,15 +41,16 @@ internal class SiegeCaptureEntryPatches
         __state = new SiegeCapture(settlement, settlement.MapFaction, besiegers, playerCaptureLeader);
     }
 
-    // Runs after MapEventPatches sends the destroy, otherwise clients still have the parties in the battle and refuse the entry
-    [HarmonyPostfix]
+    // A finalizer runs after MapEventPatches' postfix sends the destroy, which clients need before they accept the entry,
+    // and after Finalizer_FinalizeEventAux releases the parties of a finalize that threw
+    [HarmonyFinalizer]
     [HarmonyPriority(Priority.Low)]
-    private static void Postfix(bool __runOriginal, SiegeCapture __state)
+    private static void Finalizer(MapEvent __instance, SiegeCapture __state)
     {
-        if (!__runOriginal || __state == null) return;
+        if (__state == null || !__instance.IsFinalized) return;
         if (!ContainerProvider.TryResolve<ISiegeEventInterface>(out var siegeEventInterface)) return;
 
-        // Caught here, otherwise Finalizer_FinalizeEventAux reports it as a failed finalize and releases a finished battle again
+        // Caught here, otherwise an entry failure escapes a FinalizeEventAux that already finished
         try
         {
             if (__state.PlayerCaptureLeader != null)
