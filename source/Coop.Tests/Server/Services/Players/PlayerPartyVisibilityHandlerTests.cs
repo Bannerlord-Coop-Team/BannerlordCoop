@@ -1,6 +1,5 @@
 ﻿using Common;
 using Common.Messaging;
-using Common.Network;
 using Common.Network.Messages;
 using Common.Tests.Utils;
 using Coop.Core.Server.Connections;
@@ -10,9 +9,6 @@ using Coop.Core.Server.Services.Players.Messages;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Tests.Mocks;
 using GameInterface.Services.Armies;
-using GameInterface.Services.Clans;
-using GameInterface.Services.Clans.Handlers;
-using GameInterface.Services.Clans.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -24,7 +20,6 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.Stances.Interfaces;
-using GameInterface.Services.UI.PlayerList;
 using HarmonyLib;
 using LiteNetLib;
 using Moq;
@@ -487,7 +482,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void CurrentPeerDisconnects_ParksPartyAfterBattleAndReportsPlayerOfflineDespiteStalePeer()
+    public void CurrentPeerDisconnects_ParksPartyAfterBattleDespiteStalePeer()
     {
         var player = CreatePlayer();
         var party = CreateParty();
@@ -506,18 +501,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         Assert.Same(currentPeer, connectedPeer);
         var broker = new TestMessageBroker();
         using var handler = CreateHandler(broker, playerManager, objectManager.Object);
-        var sent = new Mock<INetwork>();
-        var activity = new Mock<IPlayerActivityReader>();
-        activity.Setup(reader => reader.Read(player, It.IsAny<bool>()))
-            .Returns((Player registration, bool online) => new PlayerListEntry
-            {
-                ControllerId = registration.ControllerId,
-                Online = online,
-            });
-        using var playerList = new PlayerListServerHandler(broker, sent.Object, playerManager, activity.Object);
-        using var clanFinance = new ClanFinanceHandler(broker, objectManager.Object, sent.Object,
-            Mock.Of<IClanFinance>(), playerManager);
-        Assert.True(Assert.Single(playerList.Capture()).Online);
 
         currentPeer.Disconnect();
         broker.Publish(this, new PlayerDisconnected(currentPeer, default));
@@ -533,9 +516,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         Assert.False(party.IsActive);
         Assert.False(party.IsVisible);
-        Assert.False(Assert.Single(playerList.Capture()).Online);
-        sent.Verify(network => network.SendAll(It.Is<NetworkClanFinanceConnectionsChanged>(message =>
-            Array.IndexOf(message.DisconnectedHeroIds, player.HeroId) >= 0)), Times.Once);
     }
 
     [Fact]

@@ -333,6 +333,8 @@ public class ResolveCharacterState : ConnectionStateBase
 
         if (playerManager.TrySetPeer(restoredPlayer, peer))
             return (RejoinRepair.Ready, restoredPlayer);
+
+        // A failed bind while the peer is still connected means the registration changed.
         if (peer.ConnectionState == ConnectionState.Connected)
             return (RejoinRepair.RegistrationChanged, restoredPlayer);
 

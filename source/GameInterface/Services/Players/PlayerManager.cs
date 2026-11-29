@@ -522,8 +522,6 @@ public class PlayerManager : IPlayerManager
 
     public bool IsConnected(Player player)
     {
-        if (player == null) return false;
-
         lock (registrySync)
         {
             return IsCurrentRegistration(player) && TryGetConnectedPeerUnderLock(player.ControllerId, out _);

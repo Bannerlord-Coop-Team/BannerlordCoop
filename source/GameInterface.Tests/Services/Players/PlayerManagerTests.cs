@@ -6,6 +6,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
+using LiteNetLib;
 using Moq;
 using Serilog;
 using System;
@@ -256,6 +257,43 @@ public class PlayerManagerTests
 
         Assert.True(playerManager.TryGetPeer(ControllerId, out resolvedPeer));
         Assert.Same(secondPeer, resolvedPeer);
+    }
+
+    [Fact]
+    public void IsConnected_CurrentPeerDroppedWhileStalePeerConnected_ReturnsFalse()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var player = new Player(ControllerId, HeroId, PartyId, string.Empty, string.Empty);
+        var network = new TestNetwork();
+        var stalePeer = network.CreatePeer("10.0.0.8");
+        var currentPeer = network.CreatePeer();
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, stalePeer));
+        Assert.True(playerManager.TrySetPeer(player, currentPeer));
+        Assert.True(playerManager.IsConnected(player));
+
+        currentPeer.Disconnect();
+
+        Assert.Equal(ConnectionState.Connected, stalePeer.ConnectionState);
+        Assert.False(playerManager.IsConnected(player));
+        Assert.Same(player, playerManager.ClearPeer(currentPeer));
+        Assert.False(playerManager.IsConnected(player));
+    }
+
+    [Fact]
+    public void IsConnected_SupersededRegistration_ReturnsFalse()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var original = new Player(ControllerId, HeroId, PartyId, string.Empty, string.Empty);
+        var replacement = new Player(ControllerId, "Heir", PartyId, string.Empty, string.Empty);
+        var peer = new TestNetwork().CreatePeer();
+        Assert.True(playerManager.AddPlayer(original));
+        Assert.True(playerManager.TrySetPeer(original, peer));
+
+        Assert.True(playerManager.ReplacePlayer(original, replacement));
+
+        Assert.True(playerManager.IsConnected(replacement));
+        Assert.False(playerManager.IsConnected(original));
     }
 
     [Fact]
