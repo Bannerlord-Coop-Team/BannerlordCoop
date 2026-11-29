@@ -16,7 +16,6 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
@@ -38,6 +37,7 @@ public class ResolveCharacterState : ConnectionStateBase
         PeerDisconnected,
         HeroMissing,
         NotRecoverable,
+        RepairFailed,
         Ready,
     }
 
@@ -256,6 +256,11 @@ public class ResolveCharacterState : ConnectionStateBase
                     peer.Disconnect();
                     return;
 
+                case RejoinRepair.RepairFailed:
+                    // The exception was already logged where the game thread caught it.
+                    peer.Disconnect();
+                    return;
+
                 case RejoinRepair.HeroMissing:
                     // Registered, but the hero it names is not in the campaign. RepairOnGameThread already removed
                     // the stale registration atomically before returning here, so character creation can register cleanly.
@@ -283,7 +288,6 @@ public class ResolveCharacterState : ConnectionStateBase
     // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
     private (RejoinRepair Repair, Player Registration) RunRepairOnGameThread(NetPeer peer, Player player)
     {
-        Exception failure = null;
         (RejoinRepair Repair, Player Registration) outcome = default;
         var waitAbandoned = false;
 
@@ -298,10 +302,8 @@ public class ResolveCharacterState : ConnectionStateBase
                 }
                 catch (Exception ex)
                 {
-                    failure = ex;
-                    // Log here only when the poll thread already stopped waiting; otherwise Handle_ClientValidate logs once.
-                    if (Volatile.Read(ref waitAbandoned))
-                        Logger.Error(ex, "Rejoin repair for hero {HeroId} failed after peer {Peer} stopped waiting", player.HeroId, peer.Id);
+                    Logger.Error(ex, "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner", player.HeroId, peer.Id);
+                    outcome = (RejoinRepair.RepairFailed, player);
                 }
             }, blocking: true);
         }
@@ -316,7 +318,6 @@ public class ResolveCharacterState : ConnectionStateBase
             throw;
         }
 
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         return outcome;
     }
 

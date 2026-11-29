@@ -50,17 +50,23 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored)
     {
-        var savedHeroes = ResolveSavedHeroes(FilterValidControllerIds(savedPlayers));
+        var savedHeroes = ResolveSavedHeroes(savedPlayers);
         var kept = new List<Player>(restored.Count);
 
         foreach (var registration in restored)
         {
-            var ownsParty =
-                objectManager.TryGetObject(registration.HeroId, out Hero hero) &&
-                objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party) &&
-                playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
+            if (!objectManager.TryGetObject(registration.HeroId, out Hero hero) ||
+                !objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party))
+            {
+                Logger.Error(
+                    "Skipped saved registration for hero {HeroId}: could not resolve its hero or party {PartyId}. " +
+                    CopySessionFileHint,
+                    registration.HeroId,
+                    registration.MobilePartyId);
+                continue;
+            }
 
-            if (!ownsParty)
+            if (!playerPartyRestorer.KeepsParty(hero, party, savedHeroes))
             {
                 Logger.Error(
                     "Skipped saved registration for hero {HeroId}: its saved party {PartyId} belongs to another hero. " +
@@ -119,6 +125,10 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         var heroes = new List<Hero>();
         foreach (var player in rows)
         {
+            // Blank controller ids were already logged during Select.
+            if (player == null || string.IsNullOrWhiteSpace(player.ControllerId))
+                continue;
+
             if (objectManager.TryGetObject(player.HeroId, out Hero hero))
                 heroes.Add(hero);
         }
@@ -131,8 +141,14 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         var resolved = new List<(Player Player, Hero Hero, MobileParty Party)>();
         foreach (var player in rows)
         {
-            var hero = objectManager.TryGetObject(player.HeroId, out Hero resolvedHero) ? resolvedHero : null;
-            var party = objectManager.TryGetObject(player.MobilePartyId, out MobileParty resolvedParty) ? resolvedParty : null;
+            Hero hero = null;
+            if (objectManager.TryGetObject(player.HeroId, out Hero resolvedHero))
+                hero = resolvedHero;
+
+            MobileParty party = null;
+            if (objectManager.TryGetObject(player.MobilePartyId, out MobileParty resolvedParty))
+                party = resolvedParty;
+
             resolved.Add((player, hero, party));
         }
 

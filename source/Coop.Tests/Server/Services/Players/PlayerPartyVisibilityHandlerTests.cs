@@ -22,6 +22,7 @@ using LiteNetLib;
 using Moq;
 using System;
 using System.Runtime.Serialization;
+using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -390,9 +391,10 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty(isActive: true);
 
+        NetPeer? noPeer = null;
         var playerManager = new Mock<IPlayerManager>();
         playerManager.Setup(manager => manager.TryGetPlayer(supersededPeer, out player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out replacementPeer)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out noPeer)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
@@ -401,8 +403,24 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var broker = new TestMessageBroker();
         using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object, partyVisuals: partyVisuals.Object);
 
-        broker.Publish(this, new PlayerDisconnected(supersededPeer, default));
-        GameThread.Run(() => { }, blocking: true);
+        var queue = new GameThread.QueueContext();
+        using (GameThread.ActivateQueue(queue))
+        {
+            // Publish disconnect while no replacement is bound yet; the parking check must re-read on the game thread.
+            broker.Publish(this, new PlayerDisconnected(supersededPeer, default));
+            Assert.Equal(1, queue.Count);
+        }
+
+        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out replacementPeer)).Returns(true);
+
+        using var drained = new ManualResetEventSlim(false);
+        GameThread.EnqueueSafe(() =>
+        {
+            using (GameThread.ActivateQueue(queue))
+                GameThread.Instance.Update(TimeSpan.Zero);
+            drained.Set();
+        });
+        Assert.True(drained.Wait(TimeSpan.FromSeconds(5)), "queued disconnect handler did not drain on game thread");
 
         playerManager.Verify(manager => manager.ClearPeer(supersededPeer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());

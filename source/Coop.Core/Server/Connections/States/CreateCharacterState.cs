@@ -11,6 +11,8 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Serilog;
+using System;
+using System.Threading;
 using TaleWorlds.CampaignSystem;
 
 namespace Coop.Core.Server.Connections.States;
@@ -78,21 +80,35 @@ public class CreateCharacterState : ConnectionStateBase
         if (!heroInterface.TryGetRegistrationHandles(hero, out var registrationHandles))
         {
             Logger.Error("Failed to capture player graph handles; disconnecting the joining peer");
-            GameThread.RunCleanupSafe(() =>
-            {
-                var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-                playerCreationRollback.Rollback(player, registrationIds);
-            }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+            RollbackUnannouncedCreation(player, removeFromRegistry: false);
             return;
         }
 
         var added = false;
         var peerBound = false;
-        GameThread.Run(() =>
+        var registrationAbandoned = false;
+        try
         {
-            added = playerManager.AddPlayer(player);
-            if (added) peerBound = playerManager.TrySetPeer(player, netPeer);
-        }, blocking: true);
+            GameThread.Run(() =>
+            {
+                if (Volatile.Read(ref registrationAbandoned))
+                    return;
+
+                added = playerManager.AddPlayer(player);
+                if (added && !Volatile.Read(ref registrationAbandoned))
+                    peerBound = playerManager.TrySetPeer(player, netPeer);
+            }, blocking: true);
+        }
+        catch (Exception exception)
+        {
+            Volatile.Write(ref registrationAbandoned, true);
+            Logger.Error(
+                exception,
+                "Failed to register player for {ControllerId}; rolling back and disconnecting the joining peer",
+                controllerId);
+            RollbackUnannouncedCreation(player, removeFromRegistry: true);
+            return;
+        }
 
         if (!added)
         {
@@ -160,6 +176,19 @@ public class CreateCharacterState : ConnectionStateBase
         // TransferSave has taken the save snapshot and begun queueing this peer's broadcasts, so tell the
         // joiner about every other existing player. These queue and replay once it enters its campaign.
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
+    }
+
+    private void RollbackUnannouncedCreation(Player player, bool removeFromRegistry)
+    {
+        GameThread.RunCleanupSafe(() =>
+        {
+            // Only remove this attempt's registration if it was added before the poll thread gave up.
+            if (removeFromRegistry && playerManager.IsCurrentRegistration(player))
+                playerManager.RemovePlayer(player);
+
+            var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
+            playerCreationRollback.Rollback(player, registrationIds);
+        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)

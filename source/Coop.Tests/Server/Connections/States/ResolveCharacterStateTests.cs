@@ -800,6 +800,45 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
+        public void NetworkClientValidate_RepairThrowsBeforeWaitExits_LogsOnceAndDisconnects()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "EarlyThrowHero", "MyParty", "MyClan", "MyCharacter");
+            var playerManager = SetupRegisteredPlayer(player);
+            const string failureMarker = "early-repair-failure-marker";
+            serverComponent.Container
+                .Resolve<Mock<IPlayerPartyRestorer>>()
+                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
+                .Throws(new InvalidOperationException(failureMarker));
+
+            var failureLogs = new List<string>();
+            void OnLog(string entry)
+            {
+                if (entry.Contains(failureMarker, StringComparison.Ordinal))
+                {
+                    lock (failureLogs) failureLogs.Add(entry);
+                }
+            }
+            OutputSinkManager.AddLogCallback(OnLog);
+            try
+            {
+                currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                    playerPeer, new NetworkClientValidate(player.ControllerId)));
+
+                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+                Assert.Single(failureLogs);
+                playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
+                var messages = serverComponent.TestNetwork.SentNetworkMessages
+                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+                Assert.Empty(messages.OfType<NetworkClientValidated>());
+            }
+            finally
+            {
+                OutputSinkManager.RemoveLogCallback(OnLog);
+            }
+        }
+
+        [Fact]
         public void NetworkClientValidate_PeerDisconnectsDuringRepair_SkipsBindAndRequestsOfflineParking()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
