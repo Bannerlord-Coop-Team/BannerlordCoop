@@ -50,7 +50,6 @@ public class IssueEndingCoordinatorTests
         journalCloser.Setup(value => value.SendCancel(issue)).Callback(() => steps.Add("send cancel"));
         journalCloser.Setup(value => value.CloseJournal(issue, IssueBase.IssueUpdateDetails.IssueCancel))
             .Callback(() => steps.Add("close journal"));
-        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Callback(() => steps.Add("cancel owner journal"));
         journalCloser.Setup(value => value.DropUnfinishedJournal(issue)).Callback(() => steps.Add("drop journal"));
 
         coordinator = new IssueEndingCoordinator(broker.Object, ownership.Object, objects.Object, issueDismisser.Object,

@@ -8,10 +8,8 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using Helpers;
-using LiteNetLib;
 using System;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
@@ -44,9 +42,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IIssueResolver resolver;
     private readonly IIssueOwnerResolver owners;
     private readonly IControllerIdProvider controller;
-    private readonly IPlayerManager players;
-    private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
-    private readonly object ownerPeersLock = new();
+    private readonly IssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionJournalHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
@@ -59,7 +55,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         this.resolver = resolver;
         this.owners = owners;
         this.controller = controller;
-        this.players = players;
+        journalPeers = new IssueJournalPeerCache(players);
         this.conversationGuard = conversationGuard;
         broker.Subscribe<AlternativeSolutionEndingObserved>(HandleObserved);
         broker.Subscribe<AlternativeSolutionAcceptedOnServer>(RememberOwnerPeer);
@@ -79,14 +75,8 @@ internal class AlternativeSolutionJournalHandler : IHandler
         var data = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (!resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
-                !players.TryGetPeer(data.ControllerId, out var peer)) return;
-
-            lock (ownerPeersLock)
-            {
-                ownerPeers.Remove(issue);
-                ownerPeers.Add(issue, peer);
-            }
+            if (resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
+                journalPeers.Remember(issue, data.ControllerId);
         }, context: nameof(AlternativeSolutionJournalHandler));
     }
 
@@ -100,19 +90,11 @@ internal class AlternativeSolutionJournalHandler : IHandler
         if (payload.What.Ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
             report != null && issue.AlternativeSolutionHero != null)
             StringHelpers.SetCharacterProperties("COMPANION", issue.AlternativeSolutionHero.CharacterObject, report);
-        if (!TryGetOwnerPeer(issue, out var peer)) return;
+        owners.TryGetOwnerControllerId(issue, out var owner);
+        if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
 
         var entries = issue.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray();
         network.Send(peer, new NetworkAlternativeSolutionJournal(giverId, issue.StringId, payload.What.Ending, entries));
-    }
-
-    private bool TryGetOwnerPeer(IssueBase issue, out NetPeer peer)
-    {
-        if (owners.TryGetOwnerControllerId(issue, out var owner) && players.TryGetPeer(owner, out peer))
-            return peer.ConnectionState == ConnectionState.Connected;
-
-        lock (ownerPeersLock)
-            return ownerPeers.TryGetValue(issue, out peer) && peer.ConnectionState == ConnectionState.Connected;
     }
 
     private void HandleJournal(MessagePayload<NetworkAlternativeSolutionJournal> payload)

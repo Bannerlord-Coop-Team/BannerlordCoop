@@ -729,9 +729,9 @@ public class IssueCancellationTests : IDisposable
         return giver;
     }
 
-    private void AssertFinalizedEverywhere(IssueOutcome expectedOutcome = IssueOutcome.QuestCancel)
+    private void AssertFinalizedEverywhere()
     {
-        Assert.Equal(expectedOutcome, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         foreach (var instance in new[] { scenario.Server, scenario.ClientA, scenario.ClientB })
         {
             instance.Call(() =>

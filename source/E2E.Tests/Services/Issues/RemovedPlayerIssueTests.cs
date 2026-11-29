@@ -142,15 +142,64 @@ public class RemovedPlayerIssueTests : IDisposable
     [Fact]
     public void RemovingThePlayerEndsSentTroopsWhoseAcceptThrewAfterTheyLeft()
     {
-        SendTroopsThroughAnAcceptThatThrows();
+        AcceptTroopSolution(onTroopsSent: () => ThrowingMethodsScope.Throw());
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAcceptRejected>());
+        scenario.Server.Call(() =>
+        {
+            Assert.True(issues[scenario.Server].IsSolvingWithAlternative);
+            Assert.False(scenario.Server.Resolve<IIssueOwnershipRegistry>().TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _));
+        });
 
         Remove(Removal.Delete);
 
         AssertEnded(IssueOutcome.AlternativeSolution);
     }
 
-    // A listener on vanilla's accept event throws once the troops left, and the accept's catch drops the owner entry
-    private void SendTroopsThroughAnAcceptThatThrows()
+    [Fact]
+    public void GameOverAfterAcceptingTroopSolution_DoesNotSendEndingJournalToRemovedPeer()
+    {
+        AcceptTroopSolution();
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>(),
+            journal => journal.Ending == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest);
+
+        StageGameOver();
+        scenario.Server.NetworkSentMessages.Clear();
+        Remove(Removal.GameOver);
+
+        AssertRemovedPeerRemainsConnected();
+        AssertEnded(IssueOutcome.AlternativeSolution);
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>());
+    }
+
+    [Fact]
+    public void GameOverAfterAcceptingQuest_DoesNotSendQuestJournalToRemovedPeer()
+    {
+        using var quests = new StubIssueQuestGenerator();
+        using var preconditions = new StubIssuePreconditions(QuestScenario.IssueType);
+        scenario.Accept(scenario.ClientA, JournalTextLinks);
+        environment.FlushCoalescer();
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
+        scenario.QuestOf(scenario.Server);
+
+        StageGameOver();
+        scenario.Server.NetworkSentMessages.Clear();
+        Remove(Removal.GameOver);
+
+        AssertRemovedPeerRemainsConnected();
+        AssertEnded(IssueOutcome.QuestCancel);
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
+    }
+
+    private void AssertRemovedPeerRemainsConnected()
+    {
+        scenario.Server.Call(() =>
+        {
+            Assert.Equal(ConnectionState.Connected, scenario.ClientA.NetPeer.ConnectionState);
+            Assert.False(scenario.Server.Resolve<IPlayerManager>().TryGetPlayer(scenario.ClientA.NetPeer, out _));
+        });
+    }
+
+    private void AcceptTroopSolution(Action? onTroopsSent = null)
     {
         const int sentTroops = 40;
         using var preconditions = new StubIssuePreconditions(QuestScenario.IssueType);
@@ -174,7 +223,7 @@ public class RemovedPlayerIssueTests : IDisposable
             party.MemberRoster.AddToCounts(scenario.Server.GetRegisteredObject<CharacterObject>(troopId), sentTroops);
             CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) =>
             {
-                if (detail == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest) ThrowingMethodsScope.Throw();
+                if (detail == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest) onTroopsSent?.Invoke();
             });
         });
         environment.FlushCoalescer();
@@ -195,13 +244,6 @@ public class RemovedPlayerIssueTests : IDisposable
             // The server's accept runs inside this call, and its start log reads a settlement the test giver lacks
         }, JournalTextLinks.Append(AccessTools.PropertyGetter(typeof(AllowedIssue), nameof(AllowedIssue.AlternativeSolutionStartLog))));
         environment.FlushCoalescer();
-
-        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAcceptRejected>());
-        scenario.Server.Call(() =>
-        {
-            Assert.True(issues[scenario.Server].IsSolvingWithAlternative);
-            Assert.False(scenario.Server.Resolve<IIssueOwnershipRegistry>().TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _));
-        });
     }
 
     [Fact]

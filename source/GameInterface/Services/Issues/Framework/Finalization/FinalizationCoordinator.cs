@@ -40,8 +40,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IAlternativeSolutionCommitments commitments;
     private readonly ConditionalWeakTable<IssueBase, OwnerIdentity> ownerIdentities = new();
     private readonly object ownerIdentitiesLock = new();
-    private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
-    private readonly object ownerPeersLock = new();
+    private readonly IssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
     private readonly ITextObjectComparer textComparer;
@@ -65,6 +64,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.issueResolver = issueResolver;
         this.ownership = ownership;
         this.playerManager = playerManager;
+        journalPeers = new IssueJournalPeerCache(playerManager);
         this.controller = controller;
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
@@ -232,15 +232,8 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (issue.IsSolvingWithAlternative) return;
         var giverId = TryGetRememberedOwnerId(issue);
         if (string.IsNullOrEmpty(giverId) && !objectManager.TryGetIdWithLogging(issue.IssueOwner, out giverId)) return;
-        NetPeer peer;
-        if (ownership.TryGetOwner(giverId, issue.StringId, out var owner) && playerManager.TryGetPeer(owner, out peer))
-        {
-        }
-        else
-        {
-            lock (ownerPeersLock)
-                if (!ownerPeers.TryGetValue(issue, out peer) || peer.ConnectionState != ConnectionState.Connected) return;
-        }
+        ownership.TryGetOwner(giverId, issue.StringId, out var owner);
+        if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
         if (issue.IssueQuest != null && issueResolver.TryResolve(giverId, issue.StringId,
             out _, out _, out var descriptor) && descriptor is ISuppressEndingJournalSnapshotDescriptor)
             return;
@@ -392,12 +385,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             ownerIdentities.Remove(issue);
             ownerIdentities.Add(issue, new OwnerIdentity(issueOwnerId));
         }
-        if (playerManager.TryGetPeer(controllerId, out var peer))
-            lock (ownerPeersLock)
-            {
-                ownerPeers.Remove(issue);
-                ownerPeers.Add(issue, peer);
-            }
+        journalPeers.Remember(issue, controllerId);
     }
 
     private string TryGetRememberedOwnerId(IssueBase issue)
