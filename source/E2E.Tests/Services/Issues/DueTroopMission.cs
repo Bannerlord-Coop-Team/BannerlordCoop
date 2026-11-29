@@ -20,11 +20,14 @@ internal sealed class DueTroopMission : IDisposable
         AccessTools.Method(typeof(IssueManager), nameof(IssueManager.MakeAlternativeTroopsReturn));
 
     private readonly Dictionary<string, TextObject> textVariables;
+    private readonly List<IssueBase.IssueUpdateDetails> updates = new();
+    private bool listeningForUpdates;
 
     internal E2ETestEnvironment Environment { get; }
     internal QuestScenario Scenario { get; }
     internal string CompanionId { get; }
     internal string TroopId { get; }
+    internal IReadOnlyList<IssueBase.IssueUpdateDetails> Updates => updates;
 
     private IEnumerable<EnvironmentInstance> Instances => Environment.Clients.Prepend(Environment.Server);
 
@@ -75,7 +78,16 @@ internal sealed class DueTroopMission : IDisposable
         }
     }
 
-    internal void AssertEndedOnce(IReadOnlyCollection<IssueBase.IssueUpdateDetails> updates)
+    // Register after any test-specific listeners so the update is recorded before a listener throws.
+    internal void ListenForUpdates()
+    {
+        if (listeningForUpdates) return;
+
+        CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) => updates.Add(detail));
+        listeningForUpdates = true;
+    }
+
+    internal void AssertEndedOnce()
     {
         Assert.Equal(IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, Assert.Single(updates));
         foreach (var instance in Instances)

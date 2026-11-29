@@ -83,12 +83,12 @@ internal class IssueDismisser : IIssueDismisser
 
     public void ReturnTroops(IssueBase issue) => Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
 
-    public void ReturnRegularTroops(IssueBase issue)
+    public void ReturnSurvivingTroops(IssueBase issue)
     {
         var roster = MobileParty.MainParty.MemberRoster;
         foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
         {
-            if (!element.Character.IsHero) roster.Add(element);
+            if (!element.Character.IsHero || element.Character.HeroObject.IsActive) roster.Add(element);
         }
     }
 

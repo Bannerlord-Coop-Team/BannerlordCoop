@@ -11,7 +11,7 @@ using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
-/// <summary>The only patch on the troop return. The server notes the return, lets a quest replace vanilla's, then tells the quests.</summary>
+/// <summary>Tracks the server's troop return, supports quest-specific returns and notifies the quests.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(IssueManager), nameof(IssueManager.TryToMakeTroopsReturn))]
 internal class AlternativeTroopsReturnPatch

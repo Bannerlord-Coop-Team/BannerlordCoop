@@ -20,8 +20,6 @@ namespace E2E.Tests.Services.Issues;
 public class AlternativeSolutionCompletionGuardTests : IDisposable
 {
     private readonly DueTroopMission mission;
-    private readonly List<IssueBase.IssueUpdateDetails> updates = new();
-    private bool listeningForUpdates;
 
     private QuestScenario Scenario => mission.Scenario;
 
@@ -53,7 +51,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
         // Each tick on development throws the report's NRE from CharacterDevelopmentCampaignBehavior.OnHeroActivated
         Assert.Empty(errors);
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
         Scenario.Server.Call(() =>
         {
             var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);
@@ -72,7 +70,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertCompanionState(Hero.CharacterStates.Active);
 
         Assert.Empty(TickThreeDays(DueTroopMission.TroopReturnMethod));
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
         AssertCompanionState(Hero.CharacterStates.Active);
     }
 
@@ -92,7 +90,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
         Assert.Empty(TickThreeDays(DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
         AssertCompanionState(companionAfterRetry);
         Assert.Equal(2, teleports());
     }
@@ -113,7 +111,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
         Assert.Empty(TickDays(1, DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
         AssertCompanionState(companionAfterRetry);
         Assert.Equal(2, teleports());
     }
@@ -157,8 +155,16 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
             return TickThreeDays();
         }, IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, "has failed to resolve the matter");
         Assert.Equal(1, activations);
+        Scenario.Server.Call(() =>
+        {
+            var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);
+            var owner = Scenario.Server.GetRegisteredObject<MobileParty>(Scenario.OwnerPartyId);
+            Assert.True(companion.IsActive);
+            Assert.Equal(1, owner.MemberRoster.GetTroopCount(companion.CharacterObject));
+        });
     }
 
+    // A postfix throw stands in for a listener failing inside MemberRoster.Add after troops have landed.
     [Fact]
     public void FailureAfterTheRosterTransferDoesNotReturnTheTroopsAgain() =>
         AssertTheOwnersRowEndsOnce(
@@ -193,7 +199,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         var errors = tickWithFault();
 
         Assert.Empty(errors);
-        Assert.Equal(ending, Assert.Single(updates));
+        Assert.Equal(ending, Assert.Single(mission.Updates));
         Assert.Equal(ending, Assert.Single(Scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>()).Ending);
         Assert.Single(Scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         // Three surviving troops return once even when vanilla's ending throws.
@@ -229,7 +235,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         Scenario.Server.Call(() =>
         {
             using var failure = injectFailure();
-            ListenForUpdates();
+            mission.ListenForUpdates();
             for (var day = 0; day < days; day++)
             {
                 try
@@ -253,7 +259,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         Scenario.Server.Call(() =>
         {
             using var throwingMethods = new ThrowingMethodsScope(throwing);
-            ListenForUpdates();
+            mission.ListenForUpdates();
             try
             {
                 Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId).Issue.CompleteIssueWithAlternativeSolution();
@@ -265,14 +271,6 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         });
         mission.Environment.FlushCoalescer();
         return errors;
-    }
-
-    // Added once, after a test's own listeners, so it runs before one of them throws
-    private void ListenForUpdates()
-    {
-        if (!listeningForUpdates)
-            CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) => updates.Add(detail));
-        listeningForUpdates = true;
     }
 
     private void AssertManagerAndAnnouncements(bool inManager, int announcements)

@@ -101,7 +101,7 @@ internal class HeadmanHerdCleanup : IHeadmanHerdCleanup
                 element.Character.HeroObject.ChangeState(Hero.CharacterStates.Active);
         }
 
-        claims.NoteTroopTransferStarted(issue.AlternativeSolutionSentTroops);
+        claims.NoteTroopReturnHandled(issue);
         party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
         issue.AlternativeSolutionSentTroops.Clear();
         return true;

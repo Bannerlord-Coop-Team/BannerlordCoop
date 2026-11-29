@@ -13,7 +13,6 @@ namespace E2E.Tests.Services.Issues;
 public class IssueDailyTickRetryTests : IDisposable
 {
     private readonly DueTroopMission mission;
-    private readonly List<IssueBase.IssueUpdateDetails> updates = new();
 
     private QuestScenario Scenario => mission.Scenario;
 
@@ -53,7 +52,7 @@ public class IssueDailyTickRetryTests : IDisposable
 
         Assert.Same(expectedError, tickError);
         Assert.Empty(Scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
     }
 
     [Fact]
@@ -81,7 +80,7 @@ public class IssueDailyTickRetryTests : IDisposable
         mission.Environment.FlushCoalescer();
 
         Assert.False(Assert.Single(inManagerAtPublish));
-        mission.AssertEndedOnce(updates);
+        mission.AssertEndedOnce();
     }
 
     private void StageFailedEndingWaitingForDailyRetry()
@@ -91,7 +90,7 @@ public class IssueDailyTickRetryTests : IDisposable
         Scenario.Server.Call(() =>
         {
             using var throwingMethods = new ThrowingMethodsScope(DueTroopMission.TroopReturnMethod);
-            CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) => updates.Add(detail));
+            mission.ListenForUpdates();
             Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId).Issue.CompleteIssueWithAlternativeSolution();
         });
         mission.Environment.FlushCoalescer();

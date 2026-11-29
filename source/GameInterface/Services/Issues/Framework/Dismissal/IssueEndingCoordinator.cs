@@ -122,7 +122,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
         var isRegisteredTroopEnding = issue.IsSolvingWithAlternative &&
-            AlternativeSolutionJournalHandler.IsEnding(details) && registry.IsRegistered(issue.GetType());
+            AlternativeSolutionEndingObserved.IsEnding(details) && registry.IsRegistered(issue.GetType());
         if (!isRegisteredTroopEnding) return;
 
         claims.NoteSentEnding(issue, details);
@@ -173,12 +173,14 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var claim = claims.Get(issue);
         if (claim.ReturnHandled) return claim;
 
-        var returned = !claim.ReturnStarted &&
-            Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
-        if (!returned && !claim.ReturnHandled && claim.ReturnStarted)
+        var returned = false;
+        if (!claim.ReturnStarted)
+            returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+
+        if (!claim.ReturnHandled)
         {
             claims.NoteTroopReturnHandled(issue);
-            returned = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnRegularTroops(issue));
+            returned = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
         }
         // An ending the owner was already sent carries vanilla's own report of the troops
         if (returned && claim.SentEnding == null) AddTroopsReturnedLog(issue);

@@ -99,7 +99,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            if (CancelQuestAndIssue(issue, log) && ModInformation.IsServer)
+            var finalized = CancelQuestAndIssue(issue, log);
+            if (finalized && ModInformation.IsServer)
                 endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
             return false;
         }

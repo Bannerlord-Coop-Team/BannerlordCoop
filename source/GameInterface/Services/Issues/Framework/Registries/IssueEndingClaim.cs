@@ -8,6 +8,7 @@ public sealed class IssueEndingClaim
     // The first troop ending published for the owner, which the owner's journal row keeps
     public IssueBase.IssueUpdateDetails? SentEnding { get; internal set; }
 
+    // The return began, including companion activation before the roster transfer.
     public bool ReturnStarted { get; internal set; }
 
     // The roster transfer began or vanilla queued the return. Recovery must not add the same troops again.

@@ -10,12 +10,13 @@ public interface IIssueEndingClaimRegistry
     // The issue's claim, taken now if nothing noted anything for it yet
     IssueEndingClaim Get(IssueBase issue);
 
+    // Records entry into troop return before activating companions.
     void NoteTroopReturn(IssueBase issue);
 
     // Marks the start of the roster transfer, which may throw after moving some troops.
     void NoteTroopTransferStarted(TroopRoster troops);
 
-    // Covers a return that finished or was deferred by vanilla.
+    // Marks custom, deferred or recovered returns as handled.
     void NoteTroopReturnHandled(IssueBase issue);
 
     // Keeps the first troop ending sent to the owner, which the owner's journal row ends with

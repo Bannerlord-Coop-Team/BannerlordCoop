@@ -11,6 +11,7 @@ internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
     // One claim per issue whose troop ending started, collected with the issue
     private readonly ConditionalWeakTable<IssueBase, IssueEndingClaim> claims = new();
 
+    // Maps the native source roster to its claim until transfer starts or the return is handled.
     private readonly ConditionalWeakTable<TroopRoster, IssueEndingClaim> returningRosters = new();
 
     public IssueEndingClaim Get(IssueBase issue) => claims.GetValue(issue, _ => new IssueEndingClaim());
@@ -19,16 +20,22 @@ internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
     {
         var claim = Get(issue);
         claim.ReturnStarted = true;
-        if (issue.AlternativeSolutionSentTroops is { } troops)
-            returningRosters.GetValue(troops, _ => claim);
+        returningRosters.GetValue(issue.AlternativeSolutionSentTroops, _ => claim);
     }
 
     public void NoteTroopTransferStarted(TroopRoster troops)
     {
-        if (returningRosters.TryGetValue(troops, out var claim)) claim.ReturnHandled = true;
+        if (!returningRosters.TryGetValue(troops, out var claim)) return;
+
+        claim.ReturnHandled = true;
+        returningRosters.Remove(troops);
     }
 
-    public void NoteTroopReturnHandled(IssueBase issue) => Get(issue).ReturnHandled = true;
+    public void NoteTroopReturnHandled(IssueBase issue)
+    {
+        Get(issue).ReturnHandled = true;
+        returningRosters.Remove(issue.AlternativeSolutionSentTroops);
+    }
 
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails ending) => Get(issue).SentEnding ??= ending;
 }
