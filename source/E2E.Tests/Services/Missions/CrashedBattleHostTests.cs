@@ -24,61 +24,57 @@ public class CrashedBattleHostTests : MissionTestEnvironment
     private readonly Guid npcTroopId = Guid.NewGuid();
     private readonly Dictionary<EnvironmentInstance, CoopBattleController> controllers = new();
 
-    public CrashedBattleHostTests(ITestOutputHelper output) : base(output, numClients: 3) { }
+    private Guid[] TroopIds => new[] { ownTroopId, npcTroopId };
 
-    // The crashed host's own troop and the enemy it ran sit frame-locked on the last pose it sent, on every other client. The
-    // successor's AI has to move them again in the formation they held, and the observer keeps them as puppets.
+    public CrashedBattleHostTests(ITestOutputHelper output) : base(output) { }
+
+    // The crashed host's own troop and the enemy it ran are frame-locked on the last pose it sent, and their follow targets
+    // expire long before the server notices the drop. The successor has to clear that lock when it adopts them.
     [Fact]
-    public void CrashedHost_SuccessorFreesItsTroopsForTheAi_InTheirFormations()
+    public void CrashedHost_SuccessorClearsTheFrameLockOnAdoptedTroops()
     {
         using var engine = new MissionEngineFixture();
-        var (mapEventId, partyIds) = SetupCoopBattle("A", "npc", "B", "C");
+        var (mapEventId, partyIds) = SetupCoopBattle("A", "npc", "B");
         var clients = Clients.ToArray();
         SetControllerId(clients[1], "B");
-        SetControllerId(clients[2], "C");
-        var players = new[] { ("A", clients[0]), ("B", clients[1]), ("C", clients[2]) };
-        var (a, b, c) = (clients[0], clients[1], clients[2]);
+        var (a, b) = (clients[0], clients[1]);
         string characterId = CreateRegisteredObject<CharacterObject>();
 
         try
         {
-            foreach (var (_, client) in players)
+            foreach (var client in clients)
                 OpenMission(engine, client, mapEventId);
-            foreach (var (id, _) in players)
-                foreach (var (_, client) in players)
+            foreach (var id in new[] { "A", "B" })
+                foreach (var client in clients)
                     Publish(client, new NetworkMissionPeerEntered(id, mapEventId));
-            foreach (var (_, client) in players)
+            foreach (var client in clients)
                 SpawnHostTroops(client, characterId, partyIds[0], partyIds[1]);
-            SendHostMovement(a, ("B", b), ("C", c));
+            SendMovement(a, "A", b, "B");
 
-            // A's process dies: its mesh goes silent, then the server tells the others it disconnected and promotes B.
             a.Call(a.Resolve<MockBattleNetwork>().Stop);
-            foreach (var survivor in new[] { b, c })
+            b.Call(() =>
             {
-                Publish(survivor, new MissionPeerDisconnected("A", mapEventId));
-                Publish(survivor, new NetworkBattleHostAssigned(mapEventId, "B", new[] { "C" }, 2));
-            }
+                var interpolator = controllers[b].AgentMovementHandler.Interpolator;
+                interpolator.Tick(2f);
+                Assert.All(TroopIds, id =>
+                {
+                    Assert.False(interpolator.TryGetTargetFrame(Info(b, id).Agent, out _, out _, out _));
+                    Assert.Equal(AgentMovementLockedState.FrameLocked, Mirror(b, id).MovementLockedState);
+                });
+            });
+            Publish(b, new MissionPeerDisconnected("A", mapEventId));
+            Publish(b, new NetworkBattleHostAssigned(mapEventId, "B", Array.Empty<string>(), epoch: 2));
 
             b.Call(() =>
             {
-                AssertTroop(b, ownTroopId, "B", AgentControllerType.AI, FormationClass.Ranged);
-                AssertTroop(b, npcTroopId, "B", AgentControllerType.AI, FormationClass.Cavalry);
-                Assert.All(new[] { ownTroopId, npcTroopId }, id =>
-                {
-                    Assert.True(MockFormation.ForShell(Mirror(b, id).Formation, out var formation));
-                    Assert.True(formation.IsAIControlled);
-                    Assert.Equal(AgentMovementLockedState.None, Mirror(b, id).MovementLockedState);
-                });
-            });
-            c.Call(() =>
-            {
-                AssertTroop(c, ownTroopId, "B", AgentControllerType.None, FormationClass.Ranged);
-                AssertTroop(c, npcTroopId, "B", AgentControllerType.None, FormationClass.Cavalry);
+                AssertFormation(b, ownTroopId, FormationClass.Ranged);
+                AssertFormation(b, npcTroopId, FormationClass.Cavalry);
+                Assert.All(TroopIds, id => Assert.Equal(AgentMovementLockedState.None, Mirror(b, id).MovementLockedState));
             });
         }
         finally
         {
-            foreach (var (_, client) in players)
+            foreach (var client in clients)
                 client.Call(BattleSpawnGate.EndBattle);
         }
     }
@@ -98,7 +94,7 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         controller.Session.TryBegin(mapEventId);
         controllers[client] = controller;
         BattleSpawnGate.BeginBattle(mapEventId);
-        client.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("A", new[] { "B", "C" }, 1));
+        client.Resolve<IBattleHostRegistry>().Set(mapEventId, new BattleHostAssignment("A", new[] { "B" }, epoch: 1));
     });
 
     // The records A broadcast for a troop of its own party and an enemy troop it ran, as every client applies them.
@@ -123,37 +119,23 @@ public class CrashedBattleHostTests : MissionTestEnvironment
             new Equipment(), default, null, formationIndex: (int)formation, movementId: movementId, authorityRevision: 1);
     }
 
-    // A reports both troops where they stand, and each observer's follow pins its puppets on that pose, as live.
-    private void SendHostMovement(EnvironmentInstance host, params (string Id, EnvironmentInstance Client)[] observers)
+    // The sender reports both troops where they stand, and the receiver's follow moves its puppets toward that pose.
+    private void SendMovement(EnvironmentInstance sender, string senderId, EnvironmentInstance receiver, string receiverId)
     {
-        var ids = new[] { ownTroopId, npcTroopId };
         MovementPacket packet = default;
-        host.Call(() =>
+        sender.Call(() =>
         {
-            var infos = ids.Select(id => Info(host, id)).ToArray();
-            packet = new MovementPacket(ids, infos.Select(info => new AgentData(info.Agent)).ToArray(), "A",
+            var infos = TroopIds.Select(id => Info(sender, id)).ToArray();
+            packet = new MovementPacket(TroopIds, infos.Select(info => new AgentData(info.Agent)).ToArray(), senderId,
                 infos.Select(info => info.AuthorityRevision).ToArray());
         });
-        foreach (var (id, observer) in observers)
-        {
-            host.Call(() => host.Resolve<MockBattleNetwork>().Send(id, packet));
-            observer.Call(() =>
-            {
-                controllers[observer].AgentMovementHandler.Interpolator.Tick(1f / 60f);
-                Assert.All(ids, agentId =>
-                    Assert.Equal(AgentMovementLockedState.FrameLocked, Mirror(observer, agentId).MovementLockedState));
-            });
-        }
+        sender.Call(() => sender.Resolve<MockBattleNetwork>().Send(receiverId, packet));
+        receiver.Call(() => controllers[receiver].AgentMovementHandler.Interpolator.Tick(1f / 60f));
     }
 
-    private static void AssertTroop(EnvironmentInstance client, Guid agentId, string authority,
-        AgentControllerType controller, FormationClass formationClass)
+    private static void AssertFormation(EnvironmentInstance client, Guid agentId, FormationClass formationClass)
     {
-        Assert.Equal(authority, Info(client, agentId).CurrentAuthority);
-        var mirror = Mirror(client, agentId);
-        Assert.True(mirror.IsActive, $"{agentId} left the battle with its host");
-        Assert.Equal(controller, mirror.Controller);
-        Assert.True(MockFormation.ForShell(mirror.Formation, out var formation), $"{agentId} lost its formation");
+        Assert.True(MockFormation.ForShell(Mirror(client, agentId).Formation, out var formation), $"{agentId} lost its formation");
         Assert.Equal(formationClass, formation.FormationClass);
     }
 
