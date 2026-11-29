@@ -38,4 +38,16 @@ public interface ICoopPlayers
     /// payload <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>.
     /// </summary>
     bool TryGetSenderHeroId(object sender, out string heroId);
+
+    /// <summary>
+    /// On the server, shows <paramref name="text"/> in the message list of the player who owns the hero. False when
+    /// that player isn't connected.
+    /// </summary>
+    bool ShowMessage(string heroId, string text);
+
+    /// <summary>
+    /// On the server, disconnects the player who owns the hero and shows them <paramref name="reason"/>. A reason
+    /// longer than 120 characters is cut to fit. False when that player isn't connected.
+    /// </summary>
+    bool Disconnect(string heroId, string reason);
 }

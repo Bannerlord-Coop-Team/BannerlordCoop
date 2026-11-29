@@ -1,4 +1,6 @@
-﻿using Coop.Api;
+﻿using Common.Network;
+using Coop.Api;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using System.Collections.Generic;
@@ -12,10 +14,14 @@ namespace GameInterface.Services.Addons.Api;
 internal class CoopPlayers : ICoopPlayers
 {
     private readonly IPlayerManager playerManager;
+    private readonly ICoopNetwork network;
+    private readonly IPeerTerminator peerTerminator;
 
-    public CoopPlayers(IPlayerManager playerManager)
+    public CoopPlayers(IPlayerManager playerManager, ICoopNetwork network, IPeerTerminator peerTerminator)
     {
         this.playerManager = playerManager;
+        this.network = network;
+        this.peerTerminator = peerTerminator;
     }
 
     public IReadOnlyCollection<string> HeroIds => playerManager.Players.Select(player => player.HeroId).ToArray();
@@ -42,6 +48,16 @@ internal class CoopPlayers : ICoopPlayers
             !playerManager.TryGetPlayer(controllerId, out var player)) return false;
 
         heroId = player.HeroId;
+        return true;
+    }
+
+    public bool ShowMessage(string heroId, string text) => network.SendToPlayer(heroId, new SendInformationMessage(text));
+
+    public bool Disconnect(string heroId, string reason)
+    {
+        if (!playerManager.TryGetPeerOfHero(heroId, out var peer)) return false;
+
+        peerTerminator.DisconnectWithMessage(peer, reason);
         return true;
     }
 }
