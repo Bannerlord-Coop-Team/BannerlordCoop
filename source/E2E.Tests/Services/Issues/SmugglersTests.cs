@@ -10,6 +10,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Quests.Smugglers;
@@ -555,6 +556,89 @@ public class SmugglersTests : IDisposable
     }
 
     [Fact]
+    public void ServerTimeout_AnnouncesTheOuterTimeoutOnceAndReplaysTheOwnersQuest()
+    {
+        var targetId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var originId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var questTexts = new[]
+        {
+            AccessTools.Method(typeof(Quest), nameof(Quest.SetDialogs)),
+            AccessTools.PropertyGetter(typeof(Quest), nameof(Quest.QuestFailedLog)),
+        };
+        Quest serverQuest = null!;
+        Quest ownerQuest = null!;
+
+        foreach (var instance in new[] { Server, ClientA })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Settlement>(targetId, out var target));
+                Assert.True(instance.ObjectManager.TryGetObject<Settlement>(originId, out var origin));
+                var issue = IssueOf(instance);
+
+                using (new AllowedThread())
+                {
+                    var quest = new Quest("smugglers_timeout", issue.IssueOwner, target, origin, 0f, CampaignTime.Now, RewardGold);
+                    issue.IssueQuest = quest;
+                    Campaign.Current.QuestManager.AddTrackedObjectForQuest(target, quest);
+                    Campaign.Current.QuestManager.AddTrackedObjectForQuest(origin, quest);
+
+                    if (instance == ClientA)
+                    {
+                        quest.StartQuest();
+                        ownerQuest = quest;
+                        Assert.Contains(quest, Campaign.Current.QuestManager.Quests);
+                        Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(issueOwnerId, IssueId, ControllerA));
+                    }
+                    else
+                    {
+                        serverQuest = quest;
+                    }
+                }
+            }, questTexts);
+        }
+
+        using var failQuest = new MethodCallRecorder(Priority.Last, runOriginal: true, AccessTools.Method(typeof(Quest), nameof(Quest.FailQuest)));
+        Quest observedQuest = null!;
+        Hero ownerHero = null!;
+        Hero observedMainHero = null!;
+        Server.Call(() =>
+        {
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(ControllerA, out var owner));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(owner.HeroId, out ownerHero));
+
+            Server.Resolve<IOutcomeDispatcher>().RunAsOwners<Quest>(quest =>
+            {
+                observedQuest = quest;
+                observedMainHero = Hero.MainHero;
+                quest.CompleteQuestWithTimeOut();
+            });
+        }, questTexts);
+
+        Assert.Same(serverQuest, observedQuest);
+        Assert.Same(ownerHero, observedMainHero);
+        Assert.Equal(1, failQuest.CountFor(Server));
+        Assert.True(serverQuest.IsFinalized);
+        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
+        Assert.Equal(issueOwnerId, finalized.IssueOwnerId);
+        Assert.Equal(IssueId, finalized.IssueId);
+        Assert.True(ownerQuest.IsFinalized);
+
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(issueOwnerId, out var giver));
+                Assert.Null(giver.Issue);
+                Assert.False(instance.Resolve<IIssueOwnershipRegistry>().TryGetOwner(issueOwnerId, IssueId, out _));
+                if (instance == ClientA)
+                    Assert.DoesNotContain(ownerQuest, Campaign.Current.QuestManager.Quests);
+            });
+        }
+    }
+
+    [Fact]
     public void ClientTimeout_LeavesTheFailureToTheServer()
     {
         ClientA.Call(() =>
@@ -612,7 +696,7 @@ public class SmugglersTests : IDisposable
 
             var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
             mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            mapEvent.Initialize(attacker.Party, smugglers.Party, new FieldBattleEventComponent(mapEvent), MapEvent.BattleTypes.FieldBattle);
+            mapEvent.Initialize(attacker.Party, smugglers.Party, new FieldBattleEventComponent(mapEvent));
             mapEvent.MapEventVisual = null;
             mapEvent.BattleState = battleState;
             beforeEnd?.Invoke(mapEvent);

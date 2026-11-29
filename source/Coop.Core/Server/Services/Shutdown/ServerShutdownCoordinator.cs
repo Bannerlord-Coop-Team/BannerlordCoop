@@ -14,9 +14,9 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Coop.Core.Common.Network;
 
 namespace Coop.Core.Server.Services.Shutdown;
 
@@ -43,9 +43,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private static readonly ILogger Logger = LogManager.GetLogger<ServerShutdownCoordinator>();
 
     public const int MaxDelaySeconds = 3600;
-    internal const string DisconnectReason = "ServerRestarting";
     internal static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
-    internal static readonly TimeSpan JoinGateLead = TimeSpan.FromSeconds(120);
+    internal static readonly TimeSpan JoinCloseLead = TimeSpan.FromSeconds(120);
     internal static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan SaveStartTimeout = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(120);
@@ -56,8 +55,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IConnectionCollection connections;
-    private readonly IJoinPeerTerminator peerTerminator;
-    private readonly IServerAdmissionGate admissionGate;
+    private readonly IPeerTerminator peerTerminator;
+    private readonly IServerJoinAdmission joinAdmission;
     private readonly ISaveInterface saveInterface;
     private readonly IMissionManager missionManager;
     private readonly Func<DateTime> getUtcNow;
@@ -82,8 +81,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         IMessageBroker messageBroker,
         INetwork network,
         IConnectionCollection connections,
-        IJoinPeerTerminator peerTerminator,
-        IServerAdmissionGate admissionGate,
+        IPeerTerminator peerTerminator,
+        IServerJoinAdmission joinAdmission,
         ISaveInterface saveInterface,
         IMissionManager missionManager)
         : this(
@@ -91,7 +90,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
             network,
             connections,
             peerTerminator,
-            admissionGate,
+            joinAdmission,
             saveInterface,
             missionManager,
             () => DateTime.UtcNow,
@@ -104,8 +103,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         IMessageBroker messageBroker,
         INetwork network,
         IConnectionCollection connections,
-        IJoinPeerTerminator peerTerminator,
-        IServerAdmissionGate admissionGate,
+        IPeerTerminator peerTerminator,
+        IServerJoinAdmission joinAdmission,
         ISaveInterface saveInterface,
         IMissionManager missionManager,
         Func<DateTime> getUtcNow,
@@ -116,7 +115,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         this.network = network;
         this.connections = connections;
         this.peerTerminator = peerTerminator;
-        this.admissionGate = admissionGate;
+        this.joinAdmission = joinAdmission;
         this.saveInterface = saveInterface;
         this.missionManager = missionManager;
         this.getUtcNow = getUtcNow;
@@ -200,7 +199,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         while (nextNotice < NoticeSeconds.Length && NoticeSeconds[nextNotice] >= seconds) nextNotice++;
 
         // A new countdown after Completed or Failed takes joins again until its own 120 s mark.
-        if (requestedDeadline - now > JoinGateLead) admissionGate.Open();
+        if (requestedDeadline - now > JoinCloseLead) joinAdmission.Open();
 
         Logger.Information("Server shutdown scheduled in {Seconds}s, saving {SaveName}", seconds, name);
         if (seconds > 0) Broadcast($"The server will restart in {FormatDelay(seconds)}.");
@@ -243,13 +242,13 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     public string DescribeStatus()
     {
         DateTime now = getUtcNow();
-        string joins = admissionGate.IsOpen ? "open" : "closed";
+        string joins = joinAdmission.IsOpen ? "open" : "closed";
         switch (Phase)
         {
             case ServerShutdownPhase.Countdown:
-                return $"phase=Countdown remaining={SecondsLeft(now)}s save={saveName} joins={joins} connections={connections.Count()}";
+                return $"phase=Countdown remaining={SecondsLeft(now)}s save={saveName} joins={joins} connections={connections.GetSnapshot().Count}";
             case ServerShutdownPhase.Draining:
-                return $"phase=Draining save={saveName} joins={joins} connections={connections.Count()} saving={saveInterface.IsSaving}";
+                return $"phase=Draining save={saveName} joins={joins} connections={connections.GetSnapshot().Count} saving={saveInterface.IsSaving}";
             case ServerShutdownPhase.Saving:
                 return $"phase=Saving save={saveName} joins={joins} started={saveStarted} saveWritten={gameSaveWritten} sessionWritten={sessionWritten}";
             case ServerShutdownPhase.Completed:
@@ -283,9 +282,9 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private void TickCountdown(DateTime now, bool scheduling = false)
     {
         TimeSpan remaining = deadline - now;
-        if (remaining <= JoinGateLead && admissionGate.IsOpen)
+        if (remaining <= JoinCloseLead && joinAdmission.IsOpen)
         {
-            admissionGate.Close();
+            joinAdmission.Close();
             Logger.Information("Server shutdown: joins closed with {Seconds}s left", SecondsLeft(now));
         }
 
@@ -297,7 +296,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         }
 
         // Nobody to warn. While joins are open a player who dropped can still come back.
-        bool nobodyToWaitFor = !connections.Any() && (scheduling || remaining <= JoinGateLead);
+        bool nobodyToWaitFor = connections.GetSnapshot().Count == 0 && (scheduling || remaining <= JoinCloseLead);
         if (remaining <= TimeSpan.Zero || nobodyToWaitFor)
         {
             BeginDrain(now);
@@ -309,7 +308,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
 
     private void BeginDrain(DateTime now)
     {
-        admissionGate.Close();
+        joinAdmission.Close();
         Phase = ServerShutdownPhase.Draining;
         drainDeadline = now + DrainTimeout;
 
@@ -329,7 +328,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         DisconnectLateConnections();
 
         bool saving = saveInterface.IsSaving;
-        if (!saving && !connections.Any())
+        if (!saving && connections.GetSnapshot().Count == 0)
         {
             BeginSave(now);
             return;
@@ -344,7 +343,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         }
 
         Logger.Warning("Server shutdown: {Connections} connection(s) still listed after 15 seconds; saving anyway",
-            connections.Count());
+            connections.GetSnapshot().Count);
         BeginSave(now);
     }
 
@@ -359,12 +358,12 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     private int DisconnectRemainingPeers()
     {
         int disconnected = 0;
-        foreach (IConnectionLogic connection in connections.ToArray())
+        foreach (IConnectionLogic connection in connections.GetSnapshot())
         {
             NetPeer peer = connection.Peer;
             if (peer == null || !disconnectedPeers.Add(peer)) continue;
 
-            peerTerminator.Disconnect(peer, DisconnectReason);
+            peerTerminator.Disconnect(peer, DisconnectReasons.ServerRestarting);
             disconnected++;
         }
 
@@ -493,7 +492,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         StopTicker();
         failureReason = null;
         disconnectedPeers.Clear();
-        admissionGate.Open();
+        joinAdmission.Open();
     }
 
     private void StopTicker()

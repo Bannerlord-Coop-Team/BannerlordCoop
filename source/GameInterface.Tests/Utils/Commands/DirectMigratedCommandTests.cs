@@ -34,9 +34,9 @@ public class DirectMigratedCommandTests
         Type[] commandTypes = GetCommandTypes();
 
 #if DEBUG
-        Assert.Equal(124, commandTypes.Length);
+        Assert.Equal(126, commandTypes.Length);
 #else
-        Assert.Equal(105, commandTypes.Length);
+        Assert.Equal(107, commandTypes.Length);
 #endif
         Assert.All(commandTypes, type =>
         {
@@ -85,7 +85,7 @@ public class DirectMigratedCommandTests
     {
         string[] countReaders = GetCommandTypes()
             .Where(type => CallsArgumentCount(type.GetMethod(nameof(ICoopCommand.ProcessCommand))))
-            .Select(type => ((ICoopCommand)Activator.CreateInstance(type)).Name)
+            .Select(type => CommandTestFactory.Create<ICoopCommand>(type).Name)
             .OrderBy(name => name)
             .ToArray();
 
@@ -273,7 +273,7 @@ public class DirectMigratedCommandTests
     private static ICoopCommand[] CreateCommands()
     {
         return GetCommandTypes()
-            .Select(type => (ICoopCommand)Activator.CreateInstance(type))
+            .Select(CommandTestFactory.Create<ICoopCommand>)
             .ToArray();
     }
 

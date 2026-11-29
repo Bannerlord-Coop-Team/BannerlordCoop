@@ -1,7 +1,10 @@
 ﻿using Common;
+using System;
+using GameInterface.Services.ItemRosters.Messages;
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Inventory.Data;
@@ -34,30 +37,34 @@ internal class TradeHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly ISendCoalescer sendCoalescer;
+    private bool warnedMissingCoalescer;
 
     public TradeHandler(
         IInventoryLogicInterface inventoryLogicInterface,
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
-        IVillageHostileActionInterface villageHostileActionInterface)
+        IVillageHostileActionInterface villageHostileActionInterface,
+        ISendCoalescer sendCoalescer = null)
     {
         this.inventoryLogicInterface = inventoryLogicInterface;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.sendCoalescer = sendCoalescer;
 
         messageBroker.Subscribe<TradeAttempted>(Handle_TradeAttempted);
         messageBroker.Subscribe<CompleteTrade>(Handle_CompleteTrade);
-        messageBroker.Subscribe<UpdateEquipmentClients>(Handle_UpdateEquipmentClients);
+        messageBroker.Subscribe<NetworkTradeCompleted>(Handle_TradeCompleted);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<TradeAttempted>(Handle_TradeAttempted);
         messageBroker.Unsubscribe<CompleteTrade>(Handle_CompleteTrade);
-        messageBroker.Unsubscribe<UpdateEquipmentClients>(Handle_UpdateEquipmentClients);
+        messageBroker.Unsubscribe<NetworkTradeCompleted>(Handle_TradeCompleted);
     }
 
     private void Handle_TradeAttempted(MessagePayload<TradeAttempted> payload)
@@ -76,7 +83,6 @@ internal class TradeHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(what.ToRoster, out var toRosterId)) return;
         if (!objectManager.TryGetIdWithLogging(what.Hero, out var heroId)) return;
         if (!objectManager.TryGetIdWithLogging(what.OwnerParty, out var ownerPartyId)) return;
-        if (!objectManager.TryGetIdWithLogging(what.InitialCharacterEquipment.HeroObject, out var initialHeroId)) return;
 
         // CurrentMobileParty can be already destroyed when this logic runs. Attempt to get an id without logging
         objectManager.TryGetId(what.CurrentMobileParty, out var currentMobilePartyId);
@@ -87,9 +93,11 @@ internal class TradeHandler : IHandler
 
         var boughtItems = ResolveTradeItemIds(what.BoughtItems);
         var soldItems = ResolveTradeItemIds(what.SoldItems);
+        (ItemRosterElementData, int)[] transactionSoldItems = null;
 
         if (what.CanGainXpFromDiscarding)
         {
+            transactionSoldItems = soldItems;
             soldItems = ResolveLeftLootIds(what.FromRoster);
         }
 
@@ -106,7 +114,6 @@ internal class TradeHandler : IHandler
             what.CanGainXpFromDiscarding,
             isManagingWarehouse,
             heroId,
-            initialHeroId,
             what.TotalAmount,
             what.MerchantGold,
             ownerPartyId,
@@ -115,7 +122,9 @@ internal class TradeHandler : IHandler
             currentSettlementComponentId,
             boughtItems,
             soldItems,
-            what.ForceTransferId
+            what.ForceTransferId,
+            what.InitialPlayerRoster,
+            transactionSoldItems
         );
 
         network.SendAll(message);
@@ -133,8 +142,6 @@ internal class TradeHandler : IHandler
 
             if (!objectManager.TryGetObjectWithLogging<ItemRoster>(message.ToItemRosterId, out var toRoster)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(message.HeroId, out var hero)) return;
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(message.OwnerPartyId, out var ownerParty)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(message.InitialHeroId, out var initialHero)) return;
 
             SettlementComponent currentSettlementComponent = null;
             if (!message.IsSettlementComponentNull &&
@@ -142,6 +149,9 @@ internal class TradeHandler : IHandler
 
             MobileParty currentMobileParty = null;
             if (message.CurrentMobilePartyId != null && !objectManager.TryGetObjectWithLogging<MobileParty>(message.CurrentMobilePartyId, out currentMobileParty)) return;
+
+            var toItemRosterData = RebaseInventoryData(
+                toRoster, message.InitialPlayerRoster, message.ToItemRosterData, out var unremovedItems);
 
             var boughtItems = ResolveTradeItems(message.BoughtItems);
             var soldItems = ResolveTradeItems(message.SoldItems);
@@ -151,7 +161,10 @@ internal class TradeHandler : IHandler
                 if (message.ForceTransferId != null)
                 {
                     if (!TryValidateForceTransfer(message, peer))
+                    {
+                        logger.Debug("Force transfer trade rejected, no inventory exchange event sent (Party={PartyId})", message.OwnerPartyId);
                         return;
+                    }
                 }
                 else if (villageHostileActionInterface.HasPendingForceTransferForParty(message.OwnerPartyId))
                 {
@@ -165,9 +178,10 @@ internal class TradeHandler : IHandler
             }
 
             var fromItemRosterData = message.FromItemRosterData;
-            var toItemRosterData = message.ToItemRosterData;
             var totalAmount = message.TotalAmount;
             var merchantGold = message.MerchantGold;
+            var purchasedItems = boughtItems;
+            var keptSales = soldItems;
 
             // Undo any purchases that are no longer present in the roster
             // When looting, taken items are treated as bought items
@@ -175,12 +189,30 @@ internal class TradeHandler : IHandler
             {
                 var heroEquipments = GetHeroTradeEquipments(message.CharacterIdEquipmentsData);
                 totalAmount = ReconcilePurchases(fromRoster, toItemRosterData, heroEquipments, boughtItems, totalAmount, out var keptItems);
+                purchasedItems = GetKeptPurchases(boughtItems, keptItems);
 
-                // Merchants are shared, the client's snapshot misses what other players traded since it was taken
-                if (message.IsTrading) fromItemRosterData = ApplyTradeToLiveStock(fromRoster, keptItems, soldItems);
+                if (message.IsTrading)
+                {
+                    // A screen that hasn't seen the player's last sale yet, like during a join, offers the same items again
+                    totalAmount = ReconcileSales(unremovedItems, soldItems, totalAmount, out keptSales);
+
+                    // Merchants are shared, the client's snapshot misses what other players traded since it was taken
+                    fromItemRosterData = ApplyTradeToLiveStock(fromRoster, keptItems, keptSales);
+                }
             }
 
-            if (message.IsTrading) merchantGold = GetLiveMerchantGold(currentSettlementComponent, currentMobileParty, merchantGold);
+            if (message.IsTrading)
+            {
+                if (hero.Gold - totalAmount < 0)
+                {
+                    // Vanilla's done logic refuses this too, the screen's gold was stale
+                    logger.Warning("Trade refused, {HeroId} owes {TotalAmount} with {Gold} gold", message.HeroId, totalAmount, hero.Gold);
+                    if (peer != null) network.Send(peer, new SendInformationMessage("You don't have enough money for that trade."));
+                    return;
+                }
+
+                merchantGold = GetLiveMerchantGold(currentSettlementComponent, currentMobileParty, merchantGold);
+            }
 
             ResolveCharacterEquipmentsData(message.CharacterIdEquipmentsData, out var characterEquipmentsData);
 
@@ -194,8 +226,7 @@ internal class TradeHandler : IHandler
             }
 
             // Update hero equipment with new data
-            inventoryLogicInterface.UpdateEquipmentWithData(ownerParty, characterEquipmentsData, initialHero);
-            network.SendAll(new UpdateEquipmentClients(message.CharacterIdEquipmentsData, message.OwnerPartyId, message.InitialHeroId));
+            inventoryLogicInterface.UpdateEquipmentWithData(characterEquipmentsData);
 
             inventoryLogicInterface.ApplyDoneLogic(
                 fromRoster,
@@ -207,11 +238,139 @@ internal class TradeHandler : IHandler
                 merchantGold,
                 currentMobileParty,
                 currentSettlementComponent,
-                boughtItems,
-                soldItems
+                purchasedItems,
+                keptSales
             );
+
+            var exchangedSoldItems = message.CanGainXpFromDiscarding ? ResolveTradeItems(message.TransactionSoldItems) : keptSales;
+            SendTradeCompleted(peer, toRoster, hero, purchasedItems, exchangedSoldItems, message.IsTrading);
         });
     }
+
+    /// <summary>
+    /// Vanilla's done logic, which Coop's patch skips, raises the player inventory exchange event on the player's game.
+    /// The trader's roster and gold updates are sent first, so listeners that recount the roster see the trade.
+    /// </summary>
+    private void SendTradeCompleted(
+        NetPeer peer,
+        ItemRoster toRoster,
+        Hero hero,
+        List<(ItemRosterElement, int)> purchasedItems,
+        List<(ItemRosterElement, int)> soldItems,
+        bool isTrading)
+    {
+        if (peer == null)
+        {
+            logger.Warning("Trade applied without a sending peer, no inventory exchange event sent");
+            return;
+        }
+
+        if (sendCoalescer == null)
+        {
+            if (!warnedMissingCoalescer)
+                logger.Warning("No send coalescer, the inventory exchange event may reach the trader before the roster update");
+            warnedMissingCoalescer = true;
+        }
+        else
+        {
+            if (objectManager.TryGetHandle(toRoster, out var rosterHandle)) sendCoalescer.FlushInstance(rosterHandle, network);
+            else logger.Debug("Trader roster has no network handle, its update was not flushed before the inventory exchange event");
+
+            if (objectManager.TryGetHandle(hero, out var heroHandle)) sendCoalescer.FlushInstance(heroHandle, network);
+            else logger.Debug("Trader hero has no network handle, its gold was not flushed before the inventory exchange event");
+        }
+
+        network.Send(peer, new NetworkTradeCompleted(
+            ResolveTradeItemIds(purchasedItems),
+            ResolveTradeItemIds(soldItems),
+            isTrading));
+    }
+
+    private void Handle_TradeCompleted(MessagePayload<NetworkTradeCompleted> payload)
+    {
+        var message = payload.What;
+
+        GameThread.RunSafe(() =>
+        {
+            var purchasedItems = ResolveTradeItems(message.PurchasedItems);
+            var soldItems = ResolveTradeItems(message.SoldItems);
+
+            CampaignEventDispatcher.Instance.OnPlayerInventoryExchange(purchasedItems, soldItems, message.IsTrading);
+        });
+    }
+
+    // Each purchase at the quantity the merchant could still supply, with its share of the price
+    private static List<(ItemRosterElement, int)> GetKeptPurchases(
+        List<(ItemRosterElement, int)> boughtItems,
+        List<ItemRosterElement> keptItems)
+    {
+        var purchases = new List<(ItemRosterElement, int)>();
+
+        for (int i = 0; i < keptItems.Count; i++)
+        {
+            var (bought, price) = boughtItems[i];
+            var kept = keptItems[i];
+            if (kept.Amount <= 0) continue;
+
+            purchases.Add((kept, price - GetProratedPrice(price, bought.Amount - kept.Amount, bought.Amount)));
+        }
+
+        return purchases;
+    }
+
+    /// <summary>
+    /// Applies the screen's roster changes to the live roster. Outputs, per element, how much of the screen's removal
+    /// the live roster no longer held.
+    /// </summary>
+    internal static ItemRosterElement[] RebaseInventoryData(
+        ItemRoster authoritativeRoster,
+        ItemRosterElement[] initialRoster,
+        ItemRosterElement[] submittedRoster,
+        out List<ItemRosterElement> unremovedItems)
+    {
+        unremovedItems = new List<ItemRosterElement>();
+        initialRoster ??= Array.Empty<ItemRosterElement>();
+        submittedRoster ??= Array.Empty<ItemRosterElement>();
+        var elements = new List<EquipmentElement>();
+        AddUniqueElements(elements, initialRoster);
+        AddUniqueElements(elements, submittedRoster);
+
+        // ItemRoster(ItemRoster) sizes its array to Count, and an empty copy can never grow
+        var rebased = new ItemRoster();
+        rebased.Add(authoritativeRoster);
+        foreach (var element in elements)
+        {
+            long delta = (long)FindAmount(submittedRoster, element) - FindAmount(initialRoster, element);
+            int current = FindAmount(rebased, element);
+            long wanted = current + delta;
+            if (wanted < 0) unremovedItems.Add(new ItemRosterElement(element, (int)Math.Min(int.MaxValue, -wanted)));
+            int final = (int)Math.Max(0L, Math.Min(int.MaxValue, wanted));
+            if (final != current) rebased.AddToCounts(element, final - current);
+        }
+        return rebased.ToArray();
+    }
+
+    private static void AddUniqueElements(List<EquipmentElement> elements, IEnumerable<ItemRosterElement> roster)
+    {
+        foreach (var item in roster)
+        {
+            var element = item.EquipmentElement;
+            if (element.Item == null || elements.Any(existing => SameElement(existing, element))) continue;
+            elements.Add(element);
+        }
+    }
+
+    private static int FindAmount(IEnumerable<ItemRosterElement> roster, EquipmentElement element)
+    {
+        foreach (var item in roster)
+        {
+            if (SameElement(item.EquipmentElement, element)) return item.Amount;
+        }
+        return 0;
+    }
+
+    private static bool SameElement(EquipmentElement left, EquipmentElement right)
+        => left.Item == right.Item && left.ItemModifier == right.ItemModifier;
 
     private bool TryValidateForceTransfer(CompleteTrade message, NetPeer peer)
     {
@@ -304,20 +463,6 @@ internal class TradeHandler : IHandler
         return true;
     }
 
-    private void Handle_UpdateEquipmentClients(MessagePayload<UpdateEquipmentClients> obj)    {
-        GameThread.RunSafe(() =>
-        {
-            using (new AllowedThread())
-            {
-                if (!objectManager.TryGetObjectWithLogging<MobileParty>(obj.What.MobilePartyId, out var mobileParty)) return;
-                if (!objectManager.TryGetObjectWithLogging<Hero>(obj.What.InitialHeroId, out var initialHero)) return;
-
-                ResolveCharacterEquipmentsData(obj.What.CharacterIdEquipmentsData, out var characterEquipmentsData);
-                inventoryLogicInterface.UpdateEquipmentWithData(mobileParty, characterEquipmentsData, initialHero);
-            }
-        });
-    }
-
     /// <summary>
     /// Takes any purchased quantity the merchant can no longer supply back out of the party roster data, then the
     /// slots that gained it this trade, and refunds the prorated cost of what was taken back. Outputs each purchase's kept quantity.
@@ -349,7 +494,7 @@ internal class TradeHandler : IHandler
                     shortfall - removed, element.Item?.StringId);
             }
 
-            if (removed > 0) totalAmount -= (boughtItem.Item2 * removed) / amount;
+            totalAmount -= GetProratedPrice(boughtItem.Item2, removed, amount);
 
             var kept = boughtItem.Item1;
             kept.Amount = amount - removed;
@@ -357,6 +502,50 @@ internal class TradeHandler : IHandler
         }
 
         return totalAmount;
+    }
+
+    /// <summary>
+    /// Cuts each sale by what <see cref="RebaseInventoryData"/> could not remove from the party roster, and adds the
+    /// unpaid share of its price back to the total the hero pays, which is negative when the hero is paid.
+    /// Outputs each sale that is kept, at its kept quantity and price.
+    /// </summary>
+    internal static int ReconcileSales(
+        List<ItemRosterElement> unremovedItems,
+        List<(ItemRosterElement, int)> soldItems,
+        int totalAmount,
+        out List<(ItemRosterElement, int)> keptSales)
+    {
+        keptSales = new List<(ItemRosterElement, int)>();
+
+        foreach (var (sold, price) in soldItems)
+        {
+            var element = sold.EquipmentElement;
+            int amount = sold.Amount;
+            int kept = Math.Max(0, amount - FindAmount(unremovedItems, element));
+            if (kept < amount)
+            {
+                logger.Warning("Sale of {Amount} {Item} cut to {Kept}, the party no longer had the rest",
+                    amount, element.Item?.StringId, kept);
+            }
+
+            int unpaid = GetProratedPrice(price, amount - kept, amount);
+            totalAmount += unpaid;
+            if (kept <= 0) continue;
+
+            var keptSale = sold;
+            keptSale.Amount = kept;
+            keptSales.Add((keptSale, price - unpaid));
+        }
+
+        return totalAmount;
+    }
+
+    // `price` scaled to `quantity` out of `amount`, shared by the gold and the exchange event so both agree
+    private static int GetProratedPrice(int price, int quantity, int amount)
+    {
+        if (quantity <= 0 || amount <= 0) return 0;
+
+        return (int)((long)price * quantity / amount);
     }
 
     /// <summary>

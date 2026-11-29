@@ -4,6 +4,7 @@ using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -309,6 +310,47 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompletedQuestDoesNotLeakThroughTheLateJoinSaveHistory(bool success)
+    {
+        QuestJournalHistoryAssertions.RegisterJournalBehavior(Instances);
+        Accept();
+        Assert.Equal(ControllerA, OwnerOnServer());
+        var ownerQuest = QuestOf(ClientA);
+        var serverQuest = QuestOf(Server);
+        ClientA.Call(() =>
+        {
+            using (new AllowedThread())
+                ownerQuest.QuestAcceptedConsequences();
+        }, QuestLogTexts);
+
+        if (success)
+        {
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(ownerPartyId, out var party));
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(ownerHeroId, out var hero));
+                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+                using (new AllowedThread())
+                {
+                    hero._partyBelongedTo = party;
+                    party.CurrentSettlement = settlement;
+                    party.ItemRoster.AddToCounts(DefaultItems.IronIngot1, serverQuest._requestedItemAmount);
+                }
+            });
+            ClientA.Call(() => ownerQuest.Success(), QuestLogTexts);
+        }
+        else
+        {
+            ClientA.Call(() => ownerQuest.CompleteQuestWithFail(), QuestLogTexts);
+        }
+
+        QuestJournalHistoryAssertions.AssertLateJoinHistory(Server, ClientA, ClientB, IssueId, ownerQuest,
+            success ? IssueOutcome.QuestSuccess : IssueOutcome.QuestFail);
+    }
+
     [Fact]
     public void OwnersTimeout_RunsTheFailConsequencesOnTheServerOnly()
     {
@@ -322,9 +364,9 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
         var request = Assert.Single(ClientA.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
         Assert.Equal(IssueOutcome.QuestTimeOut, request.Outcome);
 
-        // Vanilla fails the quest from inside its timeout, the fail is announced first
-        var finalized = Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>();
-        Assert.Equal(IssueOutcome.QuestFail, finalized.First().Outcome);
+        // The inner failure returns to vanilla's outer timeout completion.
+        var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
 
         foreach (var instance in Instances)
         {
@@ -362,8 +404,8 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
             // Keep the second owner's giver away from the raided village so only the first quest matches.
             secondNotable.Issue.IssueQuest.QuestGiver.StayingInSettlement = otherGiverSettlement;
 
-            var raid = (RaidEventComponent)RuntimeHelpers.GetUninitializedObject(typeof(RaidEventComponent));
-            raid.MapEvent = VillageMapEvent(Server, settlementId, MapEvent.BattleTypes.Raid);
+            // Raid listeners read the component's own settlement, so use the map event's raid component.
+            var raid = (RaidEventComponent)VillageMapEvent(Server, settlementId, MapEvent.BattleTypes.Raid).Component;
             var previousMainParty = Campaign.Current.MainParty;
             Campaign.Current.MainParty = null;
 
@@ -450,11 +492,12 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
             {
                 Campaign.Current.MainParty = ownerParty;
                 ownerParty.MemberRoster.AddToCounts(companion.CharacterObject, -1);
-                ownerParty.MemberRoster.AddToCounts(troop, -6);
+
                 issue.AlternativeSolutionSentTroops.AddToCounts(companion.CharacterObject, 1);
-                issue.AlternativeSolutionSentTroops.AddToCounts(troop, 6);
             }
 
+            Assert.True(ClientA.ObjectManager.TryGetObject<Hero>(ownerHeroId, out var owner));
+            AlternativeSolutionPickerDriver.Commit(ClientA, issue, owner, ownerParty, troop, 6);
             ClientA.Resolve<IMessageBroker>().Publish(this, new AlternativeSolutionAcceptRequested(issue));
         }, AlternativeSolutionLogTexts);
         TestEnvironment.FlushCoalescer();
@@ -633,8 +676,7 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
                     }
                     break;
                 case "raid":
-                    var raid = (RaidEventComponent)RuntimeHelpers.GetUninitializedObject(typeof(RaidEventComponent));
-                    raid.MapEvent = VillageMapEvent(ClientA, settlementId, MapEvent.BattleTypes.Raid);
+                    var raid = (RaidEventComponent)VillageMapEvent(ClientA, settlementId, MapEvent.BattleTypes.Raid).Component;
                     quest.OnRaidCompleted(BattleSideEnum.Attacker, raid);
                     break;
                 case "coercion":
@@ -665,8 +707,8 @@ public class VillageNeedsCraftingMaterialsTests : IDisposable
         Assert.True(instance.ObjectManager.TryGetObject<Settlement>(targetSettlementId, out var village));
 
         var mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
-        mapEvent._mapEventType = type;
-        mapEvent.MapEventSettlement = village;
+        mapEvent.SetBattleType(type);
+        mapEvent.SetMapEventSettlement(village);
         return mapEvent;
     }
 

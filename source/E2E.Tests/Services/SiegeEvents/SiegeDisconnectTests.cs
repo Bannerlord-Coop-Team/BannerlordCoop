@@ -7,6 +7,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEventSides.Messages;
@@ -34,15 +35,8 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.SiegeEvents;
 
-public class SiegeDisconnectTests : MapEventTestBase
+public class SiegeDisconnectTests : SiegeTestBase
 {
-    private static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
-    {
-        AccessTools.Method(typeof(MobileParty), nameof(MobileParty.OnPartyJoinedSiegeInternal)),
-        AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
-        AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
-    };
-
     public SiegeDisconnectTests(ITestOutputHelper output) : base(output)
     {
     }
@@ -181,6 +175,47 @@ public class SiegeDisconnectTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    [Fact]
+    public void SiegeLeaderAloneOnBattleSideDisconnects_HandsCampToRemainingPartyWhenItsRemovalEndsTheBattle()
+    {
+        var disconnectedClient = Clients.First();
+        var mapEvent = CreateServerMapEvent();
+        var disconnectedPartyId = mapEvent.AttackerPartyId;
+        RegisterAsPlayerParty("SiegeBattleLeader", TestEnvironment.CreateRegisteredObject<Hero>(), disconnectedPartyId);
+        var (_, remainingPartyId) = CreatePlayerHeroParty("SiegeMember");
+        var siege = SetupSiege(disconnectedPartyId, remainingPartyId);
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(disconnectedPartyId).IsActive = true);
+
+        DisconnectPlayer(disconnectedClient, "SiegeBattleLeader");
+
+        // The leader is alone on its battle side, so its own removal finalizes the battle
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(disconnectedPartyId);
+            Assert.True(party.IsActive);
+            party.Party.MapEventSide = null;
+        }, MapEventDisabledMethods);
+        Server.PumpGameThread();
+        foreach (var client in Clients)
+            client.PumpGameThread();
+
+        foreach (var instance in Clients.Append(Server))
+        {
+            instance.Call(() =>
+            {
+                var name = instance == Server ? "server" : "client";
+                var disconnectedParty = instance.GetRegisteredObject<MobileParty>(disconnectedPartyId);
+                var remainingParty = instance.GetRegisteredObject<MobileParty>(remainingPartyId);
+                var camp = instance.GetRegisteredObject<BesiegerCamp>(siege.CampId);
+
+                Assert.True(camp.LeaderParty == remainingParty, $"{name}: camp led by {camp.LeaderParty?.StringId}");
+                Assert.Equal(new[] { remainingParty }, camp._besiegerParties);
+                Assert.Null(disconnectedParty.BesiegerCamp);
+                Assert.False(disconnectedParty.IsActive, $"{name}: disconnected party still active");
+            });
+        }
+    }
+
     [Theory]
     [InlineData(true, false, 1)]
     [InlineData(true, true, 1)]
@@ -201,7 +236,7 @@ public class SiegeDisconnectTests : MapEventTestBase
             instance.Call(() =>
             {
                 Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(mapEvent.MapEventId, out var activeMapEvent));
-                activeMapEvent._mapEventType = MapEvent.BattleTypes.Siege;
+                activeMapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
             });
         }
         ConfigureStaleSiegeMenu(
@@ -348,8 +383,8 @@ public class SiegeDisconnectTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(bystanderPartyId, out var bystander));
 
             var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
-            mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-            mapEvent.MapEventSettlement = siegeEvent.BesiegedSettlement;
+            mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+            mapEvent.SetMapEventSettlement(siegeEvent.BesiegedSettlement);
 
             var defenderSide = new MapEventSide(
                 mapEvent,
@@ -613,80 +648,6 @@ public class SiegeDisconnectTests : MapEventTestBase
         client.Call(() => Assert.False(mission.EndMissionCalled));
     }
 
-    private SiegeContext SetupSiege(params string[] attackerPartyIds)
-    {
-        var siegeEventId = TestEnvironment.CreateRegisteredObject<SiegeEvent>(SiegeCreationDisabledMethods);
-        ConfigureSiegeTeardownModels();
-        string? campId = null;
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
-            Assert.True(Server.ObjectManager.TryGetId(siegeEvent.BesiegerCamp, out campId));
-        });
-        Assert.NotNull(campId);
-
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<BesiegerCamp>(campId!, out var camp));
-                camp._besiegerParties.Clear();
-
-                foreach (var partyId in attackerPartyIds)
-                {
-                    Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-                    if (party.Ai == null)
-                    {
-                        using (new AllowedThread())
-                        {
-                            party.Ai = new MobilePartyAi(party);
-                        }
-                    }
-
-                    party._besiegerCamp = camp;
-                    camp._besiegerParties.Add(party);
-                }
-
-                camp._leaderParty = camp._besiegerParties[0];
-                camp._faction = camp._leaderParty.MapFaction;
-            });
-        }
-
-        return new SiegeContext(siegeEventId, campId);
-    }
-
-    private void ConfigureSiegeTeardownModels()
-    {
-        foreach (var instance in Clients.Append(Server))
-        {
-            instance.Call(() =>
-            {
-                var models = Campaign.Current.Models.GetGameModels().ToList();
-                models.Add(new DefaultEncounterModel());
-                models.Add(new DefaultPartyImpairmentModel());
-                models.Add(new DefaultPartyNavigationModel());
-                var gameModels = new GameModels(models);
-
-                instance.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
-                Campaign.Current._gameModels = gameModels;
-            });
-        }
-    }
-
-    private void DisconnectPlayer(
-        EnvironmentInstance disconnectedClient,
-        string controllerId)
-    {
-        Server.Call(() =>
-        {
-            Server.Resolve<IPlayerManager>().SetPeer(controllerId, disconnectedClient.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(
-                this,
-                new PlayerDisconnected(disconnectedClient.NetPeer, default));
-        });
-    }
-
     private void JoinPartyToMapEvent(string partyId, string mapEventId)
     {
         var disabledMethods = MapEventDisabledMethods
@@ -787,6 +748,4 @@ public class SiegeDisconnectTests : MapEventTestBase
             Assert.Equal(expectCamp, party.BesiegerCamp != null);
         });
     }
-
-    private readonly record struct SiegeContext(string SiegeEventId, string CampId);
 }

@@ -224,6 +224,29 @@ public class MapEventEnvironmentTests : MapEventTestBase
         AssertPartyManCount(Server, partyId, 1);
     }
 
+    // A parked party doesn't tick, so a landing started before capture would otherwise finish after release and flip it back to sea
+    [Fact]
+    public void PlayerCapturedMidLanding_Release_CancelsTheLanding()
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("MyControllerId");
+        var captorPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var mapEventId = CreateBattleStateDefeatMapEvent(heroId, partyId, captorPartyId);
+        // Started after joining the battle, because joining cancels a transition the party already had
+        Server.Call(() => Server.GetRegisteredObject<MobileParty>(partyId).NavigationTransitionStartTime = CampaignTime.Hours(1f));
+
+        CommitBattleStateDefeat(mapEventId);
+        Server.Call(() => Assert.True(Server.GetRegisteredObject<MobileParty>(partyId).IsTransitionInProgress));
+        ReleasePlayerAfterCaptorDefeated(heroId);
+
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            Assert.False(party.IsTransitionInProgress);
+            Assert.False(party.IsCurrentlyAtSea);
+            Assert.False(party.IsInRaftState);
+        });
+    }
+
     [Fact]
     public void ClientWoundsControlledHero_RequestsHitPoints_SyncsToServerAndClients()
     {
@@ -526,6 +549,42 @@ public class MapEventEnvironmentTests : MapEventTestBase
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CaptureRefreshesTheParkedPartyNameplateOnTheServer(bool nativeVisibility)
+    {
+        var (heroId, partyId) = CreatePlayerHeroParty("MyControllerId");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "MyControllerId");
+        var captorPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var visibilityAtRefresh = new List<bool>();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var playerParty));
+            // The server getter shows active parties even when the native value is false.
+            playerParty._isVisible = nativeVisibility;
+            Assert.True(playerParty.IsVisible);
+            CampaignEvents.PartyVisibilityChangedEvent.AddNonSerializedListener(this, party =>
+            {
+                if (ReferenceEquals(party, playerParty.Party))
+                    visibilityAtRefresh.Add(playerParty.IsVisible);
+            });
+        });
+
+        try
+        {
+            DefeatPlayerPartyInBattle(heroId, partyId, captorPartyId);
+
+            AssertCaptivity(Server, heroId, captorPartyId);
+            Assert.False(Assert.Single(visibilityAtRefresh));
+        }
+        finally
+        {
+            Server.Call(() => CampaignEvents.PartyVisibilityChangedEvent.ClearListeners(this));
+        }
+    }
+
     [Fact]
     public void CaptureWithDepletedHeroElement_RecalculatesEmptyRosterTotal()
     {
@@ -578,6 +637,7 @@ public class MapEventEnvironmentTests : MapEventTestBase
         var (playerHeroId, playerPartyId) = CreatePlayerHeroParty("CaptiveControllerId");
         TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "CaptiveControllerId");
         var (captorHeroId, captorPartyId) = CreatePlayerHeroParty("CaptorControllerId");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "CaptorControllerId");
 
         Server.Call(() =>
         {
@@ -632,6 +692,7 @@ public class MapEventEnvironmentTests : MapEventTestBase
         var (playerHeroId, playerPartyId) = CreatePlayerHeroParty("CaptiveControllerId");
         TestEnvironment.ConnectRegisteredPlayer(Clients.First(), "CaptiveControllerId");
         var (captorHeroId, captorPartyId) = CreatePlayerHeroParty("CaptorControllerId");
+        TestEnvironment.ConnectRegisteredPlayer(Clients.Last(), "CaptorControllerId");
 
         Server.Call(() =>
         {

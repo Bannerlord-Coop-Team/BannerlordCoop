@@ -23,6 +23,7 @@ using TaleWorlds.Core;
 using Xunit.Abstractions;
 using Issue = TaleWorlds.CampaignSystem.Issues.CapturedByBountyHuntersIssueBehavior.CapturedByBountyHuntersIssue;
 using Quest = TaleWorlds.CampaignSystem.Issues.CapturedByBountyHuntersIssueBehavior.CapturedByBountyHuntersIssueQuest;
+using GameInterface.Tests.Utils;
 
 namespace E2E.Tests.Services.Issues;
 
@@ -485,12 +486,12 @@ public class CapturedByBountyHuntersTests : IDisposable
         AssertGiverPowerChangedOnceBy(0);
     }
 
-    // Only the server runs the consequences, no client applies them locally
+    // Only the server runs the consequences, then the resulting power syncs to every client
     private void AssertGiverPowerChangedOnceBy(float change)
     {
         foreach (var instance in Instances)
         {
-            var expected = instance == Server ? InitialPower + change : InitialPower;
+            var expected = InitialPower + change;
 
             instance.Call(() =>
             {
@@ -618,7 +619,7 @@ public class CapturedByBountyHuntersTests : IDisposable
         Assert.True(instance.ObjectManager.TryGetObject<Settlement>(settlementId ?? hideoutId, out var settlement));
 
         var mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
-        mapEvent.MapEventSettlement = settlement;
+        mapEvent.SetMapEventSettlement(settlement);
         mapEvent._battleState = result;
         mapEvent._mapEventStartTime = BattleStartTime;
 

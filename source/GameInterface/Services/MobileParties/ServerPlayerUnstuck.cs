@@ -3,11 +3,13 @@ using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Unstuck;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Rafts.Interfaces;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using Serilog;
@@ -27,9 +29,12 @@ namespace GameInterface.Services.MobileParties;
 internal interface IServerPlayerUnstuck
 {
     /// <summary>
-    /// Force-applies every applicable exit for the player's registered party and hero, then moves a
-    /// free party off a map spot it cannot move from, each step guarded independently, and sends the
-    /// result to the player's connection when it has one. Runs on the game thread.
+    /// Force-applies every applicable exit for the player's registered party and hero, sends a raft at sea toward
+    /// shore again, releases every party (not only the player's) still linked to a battle that already ended,
+    /// takes the party out of its battle, ends battles left with no healthy troops on one side,
+    /// ends the raft state of a party stranded on land, then moves a free party
+    /// off a map spot it cannot move from, each step guarded independently, and sends the result to the
+    /// player's connection when it has one. Runs on the game thread.
     /// </summary>
     /// <returns>One line per step applied, skipped or failed.</returns>
     string[] Apply(Player player, bool includeCaptivity);
@@ -47,6 +52,9 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
     private readonly ISettlementInterface settlementInterface;
     private readonly ISiegeEventInterface siegeEventInterface;
     private readonly IPartyNavigationRepair partyNavigationRepair;
+    private readonly IMapEventLoadCleaner mapEventLoadCleaner;
+    private readonly IStalledMapEventResolver stalledMapEventResolver;
+    private readonly IPlayerRaftFleetInterface raftFleetInterface;
 
     public ServerPlayerUnstuck(
         IMessageBroker messageBroker,
@@ -55,7 +63,10 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         ISiegeEventInterface siegeEventInterface,
-        IPartyNavigationRepair partyNavigationRepair)
+        IPartyNavigationRepair partyNavigationRepair,
+        IMapEventLoadCleaner mapEventLoadCleaner,
+        IStalledMapEventResolver stalledMapEventResolver,
+        IPlayerRaftFleetInterface raftFleetInterface = null)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -64,6 +75,9 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
         this.playerManager = playerManager;
         this.settlementInterface = settlementInterface;
         this.siegeEventInterface = siegeEventInterface;
+        this.mapEventLoadCleaner = mapEventLoadCleaner;
+        this.stalledMapEventResolver = stalledMapEventResolver;
+        this.raftFleetInterface = raftFleetInterface;
     }
 
     public string[] Apply(Player player, bool includeCaptivity)
@@ -142,6 +156,47 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
             });
         }
 
+        // A raft at sea outside a battle whose move to shore was lost. Before every step that can clear the party's map event
+        // side, because leaving a battle fires PartyOccupancyChanged and PlayerRaftHandler resumes the raft from there.
+        // raftFleetInterface is only registered while War Sails is on
+        if (raftFleetInterface != null)
+        {
+            TryStep(actions, "raft resume", () =>
+                raftFleetInterface.ResumeRaft(party)
+                    ? $"Sent the raft toward the nearest shore at {Format(party.MoveTargetPoint)}."
+                    : null);
+        }
+
+        // Nothing ends a battle again once it ended, so parties it kept linked never move. Release them
+        // all, lords and garrisons too, since they can block a town for everyone.
+        TryStep(actions, "ended battle release", () =>
+        {
+            var (releasedParties, failedMapEventIds) = mapEventLoadCleaner.ReleaseEndedMapEventLinks();
+            var broadcastCount = 0;
+            foreach (var releasedParty in releasedParties)
+            {
+                if (!objectManager.TryGetIdWithLogging(releasedParty, out var releasedPartyId))
+                    continue;
+
+                network.SendAll(new NetworkPartyLeftBattle(releasedPartyId, finishLocalMenus: false));
+                broadcastCount++;
+            }
+
+            var lines = new List<string>();
+            if (releasedParties.Length > 0)
+                lines.Add($"Released {releasedParties.Length} parties still linked to a battle that already ended.");
+
+            var unreported = releasedParties.Length - broadcastCount;
+            if (unreported > 0)
+                lines.Add($"Could not tell clients about {unreported} of them, see the server log.");
+
+            // The cleaner logs a battle that fails and moves on to the next one, so only this line reports it.
+            if (failedMapEventIds.Length > 0)
+                lines.Add($"Failed ended battle release for map events {string.Join(", ", failedMapEventIds)}, see the server log.");
+
+            return lines.Count == 0 ? null : string.Join(" ", lines);
+        });
+
         if (party.Party?.MapEvent != null)
         {
             TryStep(actions, "map event removal", () =>
@@ -155,6 +210,24 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
             });
         }
 
+        // After the player left, so a battle that only the player kept waiting can end too.
+        TryStep(actions, "stalled battle resolve", () =>
+        {
+            var resolved = stalledMapEventResolver.ResolveStalledMapEvents();
+            return resolved == 0
+                ? null
+                : $"Ended {resolved} battles left with no healthy troops on one side.";
+        });
+
+        // Registered only while War Sails is on
+        if (raftFleetInterface != null)
+        {
+            TryStep(actions, "put ashore", () =>
+                raftFleetInterface.PutAshore(party)
+                    ? $"Put the party ashore at {Format(party.Position)}, it stood on land but was still on a raft or marked at sea."
+                    : null);
+        }
+
         // Last, so a party the exits above just freed is checked at its final spot.
         TryStep(actions, "map position repair", () =>
             partyNavigationRepair.TryRepair(party, out var previousPosition)
@@ -163,7 +236,7 @@ internal class ServerPlayerUnstuck : IServerPlayerUnstuck
 
         if (actions.Count == 0)
         {
-            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, map position).");
+            actions.Add("No server-side stuck state found (captivity, map event, army, siege camp, settlement, raft or at sea, map position).");
         }
 
         return SendResult(player, partyId, actions);

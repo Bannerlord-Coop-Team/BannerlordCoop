@@ -3,8 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
-using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
+using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
@@ -16,6 +15,7 @@ using Serilog;
 using System;
 using System.Linq;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -134,14 +134,16 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
+    /// <summary>[Client] Holds back join_siege_event while the main party's join waits for its involved-party snapshot.</summary>
     [HarmonyPatch(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) })]
     [HarmonyPrefix]
     private static bool ActivateJoinSiegeMenuPrefix(string menuId)
     {
         if (ModInformation.IsServer || menuId != "join_siege_event") return true;
-        if (!ContainerProvider.TryResolve<ISiegeJoinMenuActivationGate>(out var activationGate)) return true;
+        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return true;
 
-        return !activationGate.TryDeferActivation();
+        var campaign = Campaign.Current;
+        return !deferralTracker.TryDefer(campaign?.PlayerEncounter, campaign?.MainParty?.Party);
     }
 
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_leave_on_consequence))]
@@ -153,16 +155,9 @@ internal class SiegeEntryFlowPatches
         var mainParty = MobileParty.MainParty;
         if (mainParty.BesiegerCamp != null || mainParty.CurrentSettlement == null)
             return true;
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
-        var army = mainParty.Army;
-        if (army != null)
-        {
-            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty));
-            using (new AllowedThread())
-            {
-                ArmyPatches.RemoveMobilePartyInArmy(mainParty, army, mainParty);
-            }
-        }
+        armyLeaver.Leave(mainParty);
         PlayerSiege.FinalizePlayerSiege();
 
         return PlayerLeaveSettlementPatch.RequestLeave();
@@ -207,14 +202,17 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // The army follower "Leave Army" option clears the camp and the army in one consequence. The army
-    // write already flows through the co-op army patches, so only the camp write is rerouted.
+    // The army follower "Leave Army" option clears the camp and the army in one consequence. The camp routes
+    // through the server, and the army leave goes through IArmyLeaver like BreakInLeavePrefix, because
+    // OnRemovePartyInternalPrefix drops a client's native Army write without publishing it (#4697).
     [HarmonyPatch(typeof(SiegeEventCampaignBehavior), nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence))]
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
     {
         if (ModInformation.IsServer) return true;
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
+        var mainParty = MobileParty.MainParty;
         GameMenu.ExitToLast();
         if (PlayerSiege.PlayerSiegeEvent != null)
         {
@@ -223,8 +221,8 @@ internal class SiegeEntryFlowPatches
 
         MessageBroker.Instance.Publish(
             null,
-            new BreakSiegeAttempted(MobileParty.MainParty, finishLocalMenus: false));
-        MobileParty.MainParty.Army = null;
+            new BreakSiegeAttempted(mainParty, finishLocalMenus: false));
+        armyLeaver.Leave(mainParty);
         return false;
     }
 
@@ -275,15 +273,11 @@ internal class SiegeEntryFlowPatches
 
         var mainParty = MobileParty.MainParty;
         if (mainParty.BesiegerCamp == null) return true;
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
-        var army = mainParty.Army;
-        if (army != null && army.LeaderParty != mainParty)
+        if (mainParty.Army?.LeaderParty != mainParty)
         {
-            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty));
-            using (new AllowedThread())
-            {
-                ArmyPatches.RemoveMobilePartyInArmy(mainParty, army, mainParty);
-            }
+            armyLeaver.Leave(mainParty);
         }
 
         // A besieger prompted into join_siege_event can already sit on a side of the sally-out/relief map
@@ -303,13 +297,13 @@ internal class SiegeEntryFlowPatches
         return false;
     }
 
-    // Try-to-get-away accept: the camp write sits between the troop/item sacrifice and the debrief menu,
-    // all of which must keep running locally, so the native body cannot be suppressed. Route the camp
-    // removal and clear it locally up front under AllowedThread (applied without forwarding or the
-    // client-write error log); the native guarded write then sees null and skips itself. The approval
-    // must not touch the menus — the native flow continues into the debrief on its own.
+    // Try-to-get-away accept: route the camp removal and clear it locally up front under AllowedThread
+    // (applied without forwarding or the client-write error log). The approval must not touch the menus,
+    // the accept flow continues into the debrief on its own. Runs after EncounterGameMenuBehaviorPatches sends the
+    // sacrifice, and before its false-returning body replacement, which would skip this one.
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_encounter_leave_your_soldiers_behind_accept_on_consequence))]
     [HarmonyPrefix]
+    [HarmonyPriority(Priority.High)]
     private static bool LeaveSoldiersBehindAcceptPrefix()
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;

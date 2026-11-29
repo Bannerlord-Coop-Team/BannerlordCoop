@@ -29,8 +29,6 @@ internal readonly struct CompleteTrade : ICommand
     public readonly bool IsManagingWarehouse;
     [ProtoMember(10)]
     public readonly string HeroId;
-    [ProtoMember(11)]
-    public readonly string InitialHeroId;
     [ProtoMember(12)]
     public readonly int TotalAmount;
     [ProtoMember(13)]
@@ -50,6 +48,11 @@ internal readonly struct CompleteTrade : ICommand
     public readonly (ItemRosterElementData, int)[] SoldItems;
     [ProtoMember(20)]
     public readonly string ForceTransferId;
+    [ProtoMember(21)]
+    public readonly ItemRosterElement[] InitialPlayerRoster;
+    // SoldItems holds the left side for the discard XP when CanGainXpFromDiscarding, so the screen's own sales ride here
+    [ProtoMember(22)]
+    public readonly (ItemRosterElementData, int)[] TransactionSoldItems;
 
     public CompleteTrade(
         string fromItemRosterId,
@@ -62,7 +65,6 @@ internal readonly struct CompleteTrade : ICommand
         bool canGainXpFromDiscarding,
         bool isManagingWarehouse,
         string heroId,
-        string initialHeroId,
         int totalAmount,
         int merchantGold,
         string ownerPartyId,
@@ -71,7 +73,9 @@ internal readonly struct CompleteTrade : ICommand
         string currentSettlementComponentId,
         (ItemRosterElementData, int)[] boughtItems,
         (ItemRosterElementData, int)[] soldItems,
-        string forceTransferId = null)
+        string forceTransferId = null,
+        ItemRosterElement[] initialPlayerRoster = null,
+        (ItemRosterElementData, int)[] transactionSoldItems = null)
     {
         FromItemRosterId = fromItemRosterId;
         IsFromItemRosterNull = isFromItemRosterNull;
@@ -83,7 +87,6 @@ internal readonly struct CompleteTrade : ICommand
         CanGainXpFromDiscarding = canGainXpFromDiscarding;
         IsManagingWarehouse = isManagingWarehouse;
         HeroId = heroId;
-        InitialHeroId = initialHeroId;
         TotalAmount = totalAmount;
         MerchantGold = merchantGold;
         OwnerPartyId = ownerPartyId;
@@ -93,5 +96,7 @@ internal readonly struct CompleteTrade : ICommand
         BoughtItems = boughtItems;
         SoldItems = soldItems;
         ForceTransferId = forceTransferId;
+        InitialPlayerRoster = initialPlayerRoster;
+        TransactionSoldItems = transactionSoldItems;
     }
 }

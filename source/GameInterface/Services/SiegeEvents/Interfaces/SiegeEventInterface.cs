@@ -1,6 +1,8 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
 using Serilog;
@@ -25,11 +27,13 @@ public readonly struct PendingSiegeAftermathPrompt
 {
     public MobileParty LeaderParty { get; }
     public Settlement Settlement { get; }
+    public Clan PreviousOwnerClan { get; }
 
-    public PendingSiegeAftermathPrompt(MobileParty leaderParty, Settlement settlement)
+    public PendingSiegeAftermathPrompt(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
     {
         LeaderParty = leaderParty;
         Settlement = settlement;
+        PreviousOwnerClan = previousOwnerClan;
     }
 }
 
@@ -113,6 +117,12 @@ public interface ISiegeEventInterface : IGameAbstraction
     /// </summary>
     void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType);
 
+    /// <summary>Enters the leader of a pending capture after the server finalizes the battle.</summary>
+    void EnterPendingCaptureLeader(MobileParty party, Settlement settlement);
+
+    /// <summary>Enters the AI besiegers of a settlement that changed hands after the server finalizes the battle.</summary>
+    void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers);
+
     /// <summary>
     /// Returns a stable snapshot of valid server-owned aftermath prompts. Used to re-prompt a
     /// leader when that client enters the campaign after a reload or reconnect.
@@ -139,6 +149,12 @@ public interface ISiegeEventInterface : IGameAbstraction
         bool besiegerDefeated,
         SiegeTerminationRole role,
         bool interruptedActiveAssault = false);
+
+    /// <summary>
+    /// [Game thread] Shows the main party the vanilla "no longer enemies" menu after the server's continuity check
+    /// pulled it out of its own siege because it is no longer at war with <paramref name="faction"/>.
+    /// </summary>
+    void PromptSiegeLeftByDiplomacy(IFaction faction);
 
     /// <summary>
     /// Whether a rendered mission still owns the screen while an interrupted assault is unwinding.
@@ -177,31 +193,37 @@ public interface ISiegeEventInterface : IGameAbstraction
     void SetLocalAftermathNarration(Settlement settlement, int aftermathType);
 
     /// <summary>
+    /// Drops the local capture choice the server discarded without applying, so the leader's menus stop holding it.
+    /// </summary>
+    void ReleaseLocalAftermathChoice(Settlement settlement);
+
+    /// <summary>
     /// Marks the settlement whose applied aftermath the local winning participant's menus need.
     /// This is separate from the leader-only choice/hold identity.
     /// </summary>
-    /// <param name="wonSiege">The won siege map event, the only one whose encounter End routes an army member.</param>
+    /// <param name="wonSiege">The won siege map event, the only one whose encounter End routes to the aftermath.</param>
     void SetLocalAftermathNarrationContext(Settlement settlement, MapEvent wonSiege);
 
     /// <summary>
     /// Opens the settlement-taken choice menu when this client leads the parked aftermath and its
-    /// own encounter flow hasn't opened it already.
+    /// own encounter flow hasn't opened it already. previousOwnerClan is the defeated owner the server snapshotted.
     /// </summary>
-    void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement);
+    void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan);
 
     /// <summary>
-    /// Backstop that routes a stale post-capture siege-assault encounter (a host attacker whose gated aftermath
-    /// transition missed) into the settlement-taken menu. Driven off the encounter menu, not the prompt.
+    /// Backstop that routes the capturing leader's stale post-capture siege-assault encounter (when the aftermath
+    /// prompt transition missed) into the settlement-taken menu. Driven off the encounter menu, not the prompt.
     /// </summary>
     void RouteCapturedSettlementToAftermathMenu(Settlement settlement);
 
     /// <summary>
-    /// Sends a local army member of a won siege to the settlement-taken menu, where they see the leader's
-    /// aftermath and continue, like vanilla <c>PlayerEncounter.DoEnd</c>. Finishes the local encounter itself.
+    /// Sends the local leader (to the Devastate/Pillage/Mercy choice) or army member (to the leader's aftermath) of a
+    /// won siege to the settlement-taken menu once its post-battle steps end, like vanilla <c>PlayerEncounter.DoEnd</c>.
+    /// Finishes the local encounter itself.
     /// </summary>
     /// <param name="endingMapEvent">The ending encounter's <c>_mapEvent</c>.</param>
-    /// <returns>True when the local player was such an army member of that siege and was routed.</returns>
-    bool TryRouteArmyMemberToAftermath(MapEvent endingMapEvent);
+    /// <returns>True when the local player led or was an army member of that siege and was routed.</returns>
+    bool TryRouteToAftermath(MapEvent endingMapEvent);
 
     /// <summary>
     /// Builds/deploys a siege engine at a slot for one side, mirroring the map production popup.
@@ -218,13 +240,20 @@ public interface ISiegeEventInterface : IGameAbstraction
 internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<SiegeEventInterface>();
+    private readonly ISettlementInterface settlementInterface;
     private bool reloadRestorePending;
     private bool reloadRestoreSubscribed;
     private Settlement localAftermathChoiceSettlement;
     private Settlement localAftermathNarrationSettlement;
-    // A won siege's army member waiting for its encounter End to route it to the settlement-taken menu. Kept
-    // apart from the narration identity, which the applied-aftermath broadcast clears, often before that End.
-    private MapEvent pendingArmyMemberAftermathSiege;
+    // A won siege waiting for its encounter End to route this client to the settlement-taken menu. Kept apart
+    // from the narration identity, which the applied-aftermath broadcast clears, often before that End.
+    private MapEvent pendingAftermathSiege;
+    private bool pendingAftermathAsArmyMember;
+
+    public SiegeEventInterface(ISettlementInterface settlementInterface)
+    {
+        this.settlementInterface = settlementInterface;
+    }
 
     public bool IsCampaignMissionActive =>
         TaleWorlds.MountAndBlade.MissionState.Current != null ||
@@ -400,9 +429,10 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
     public void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType)
     {
-        if (!Patches.SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
         {
-            Logger.Error("No pending siege aftermath for {Settlement}", settlement.Name?.ToString());
+            // Expected for a pick made after the server discarded the aftermath, before the release reached the client.
+            Logger.Warning("No pending siege aftermath for {Settlement}", settlement.Name?.ToString());
             return;
         }
 
@@ -415,22 +445,51 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
         if (!pending.MatchesCurrentCapture(settlement))
         {
-            Patches.SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
+            SiegeAftermathPatches.DiscardPending(settlement);
             Logger.Warning("Rejected stale siege aftermath choice for {Settlement}: the capture owner or capturer changed",
                 settlement.Name?.ToString());
             return;
         }
 
-        Patches.SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
+        SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
 
         SiegeAftermathAction.ApplyAftermath(party, settlement, (SiegeAftermathAction.SiegeAftermath)aftermathType, pending.PreviousOwnerClan, pending.Contributions);
     }
 
+    public void EnterPendingCaptureLeader(MobileParty party, Settlement settlement)
+    {
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending) ||
+            pending.LeaderParty != party || !pending.MatchesCurrentCapture(settlement))
+        {
+            Logger.Warning("Did not enter capture leader {Party} into {Settlement}: no matching pending aftermath",
+                party.StringId, settlement.StringId);
+            return;
+        }
+
+        // SiegeCompleted tries to enter before the battle detaches the capturer, so the entry patch refuses it.
+        settlementInterface.PartyEnterSettlement(party, settlement);
+    }
+
+    public void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers)
+    {
+        if (settlement.MapFaction == factionBeforeBattle) return;
+
+        foreach (var party in besiegers)
+        {
+            if (!party.IsActive || party.IsPlayerParty()) continue;
+            // Vanilla leaves the player's army to the player's own encounter
+            if (party.Army != null && party.Army.Parties.Any(member => member.IsPlayerParty())) continue;
+
+            // SiegeCompleted tries to enter before the battle detaches the capturers, so the entry patch refuses it.
+            settlementInterface.PartyEnterSettlement(party, settlement);
+        }
+    }
+
     public PendingSiegeAftermathPrompt[] GetPendingSiegeAftermathPrompts()
     {
-        return Patches.SiegeAftermathPatches.PendingAftermaths
+        return SiegeAftermathPatches.PendingAftermaths
             .Where(pair => pair.Value.MatchesCurrentCapture(pair.Key))
-            .Select(pair => new PendingSiegeAftermathPrompt(pair.Value.LeaderParty, pair.Key))
+            .Select(pair => new PendingSiegeAftermathPrompt(pair.Value.LeaderParty, pair.Key, pair.Value.PreviousOwnerClan))
             .ToArray();
     }
 
@@ -636,6 +695,18 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         }
     }
 
+    public void PromptSiegeLeftByDiplomacy(IFaction faction)
+    {
+        // The menu's text names the faction vanilla's own continuity check would have recorded here.
+        Campaign.Current.GetCampaignBehavior<PartyDiplomaticHandlerCampaignBehavior>()
+            ._lastFactionMadePeaceWithCausedPlayerToLeaveEvent = faction;
+
+        using (new AllowedThread())
+        {
+            SwitchOrActivateMenu("hostile_action_end_by_peace");
+        }
+    }
+
     private static void FinishInterruptedActiveAssault(Settlement settlement)
     {
         var party = MobileParty.MainParty;
@@ -727,7 +798,10 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
             {
                 EnterSettlementAction.ApplyForParty(MobileParty.MainParty, settlement);
             }
-            EncounterManager.StartSettlementEncounter(MobileParty.MainParty, settlement);
+            // Vanilla StartSettlementEncounter's main party branch, run here because the co-op prefix would send it
+            // to the server, and the late approval would reopen the town menu over siege_attacker_defeated.
+            PlayerEncounter.Start();
+            PlayerEncounter.Current.Init(MobileParty.MainParty.Party, settlement.Party, settlement);
 
             if (Campaign.Current?.CurrentMenuContext != null)
             {
@@ -802,7 +876,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         }
     }
 
-    public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement)
+    public void PromptLocalAftermathChoice(MobileParty leaderParty, Settlement settlement, Clan previousOwnerClan)
     {
         // Identity-stable check: the network-resolved leaderParty can be a divergent instance after a host's
         // post-mission party resync, so a reference compare would silently drop the real local leader.
@@ -812,16 +886,24 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         // separate: non-leader participants need narration too, but only the leader owns the menu hold.
         localAftermathChoiceSettlement = settlement;
         localAftermathNarrationSettlement = settlement;
-        pendingArmyMemberAftermathSiege = null;
 
         // Hold the aftermath menu open until the player picks (see SiegeCaptureMenuHoldPatch): a co-op
         // client can't pause, so its encounter would otherwise roll the choice menu out to the town menu.
-        SiegeCaptureMenuHoldPatch.HoldFor(settlement);
+        SiegeCaptureMenuHoldPatch.HoldFor(settlement, previousOwnerClan);
 
-        // The prompt precedes map-event teardown. Let the mission or simulation scoreboard release its view
-        // before replacing the encounter menu, otherwise its completion reopens the generic encounter.
-        if (SiegeCaptureTransitionRetryHandler.IsBattlePresentationActive())
+        // The prompt precedes map-event teardown. Let the mission or simulation scoreboard and the loot steps
+        // finish before replacing the encounter menu, otherwise the menu reopens or the loot is dropped.
+        if (SiegeCaptureTransitionRetryHandler.IsBattleStillResolving())
         {
+            var encounter = PlayerEncounter.Current;
+            if (SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter) &&
+                encounter._mapEvent.MapEventSettlement == settlement)
+            {
+                // The replicated destroy can arrive before the client dispatches OnMapEventEnded.
+                SetLocalAftermathNarrationContext(settlement, encounter._mapEvent);
+            }
+
+            Logger.Information("Parked the capture aftermath menu for {Settlement} until the battle finishes resolving", settlement.StringId);
             SiegeCaptureTransitionRetryHandler.Arm(leaderParty, settlement);
             return;
         }
@@ -832,16 +914,23 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         SwitchLocalPartyToSettlementTaken(settlement);
     }
 
-    public bool TryRouteArmyMemberToAftermath(MapEvent endingMapEvent)
+    public bool TryRouteToAftermath(MapEvent endingMapEvent)
     {
         // Consumed by the next encounter End, routed or not. Only the won siege's own End routes, like vanilla
         // DoEnd keying off its _mapEvent, otherwise a value left by a skipped End would route a later battle,
         // even a later one at the same settlement.
-        var wonSiege = pendingArmyMemberAftermathSiege;
-        pendingArmyMemberAftermathSiege = null;
+        var wonSiege = pendingAftermathSiege;
+        var asArmyMember = pendingAftermathAsArmyMember;
+        pendingAftermathSiege = null;
+        pendingAftermathAsArmyMember = false;
         if (wonSiege == null || wonSiege != endingMapEvent) return false;
 
-        SwitchLocalPartyToSettlementTaken(wonSiege.MapEventSettlement, asArmyMember: true);
+        // Only the leader holds the choice the server prompted it for; any other non-member participant just finishes.
+        var settlement = wonSiege.MapEventSettlement;
+        var asLeader = SiegeCaptureMenuHoldPatch.IsHeld(settlement);
+        if (!asLeader && !asArmyMember) return false;
+
+        SwitchLocalPartyToSettlementTaken(settlement, asArmyMember: !asLeader);
         return true;
     }
 
@@ -852,10 +941,12 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
     // Client-local capture-aftermath transition: finish the stale pre-mission siege encounter and open the
     // settlement-taken menu. Shared by the aftermath-choice prompt and the encounter-menu backstop that catches
-    // a host attacker whose gated retry missed. The local player is the capturing leader (its clan now owns the
-    // settlement), so besiegerParty is MainParty. An army member (asArmyMember) is routed from its encounter End.
+    // a missed prompt transition. The local player is the capturing leader, so besiegerParty is MainParty. An army
+    // member (asArmyMember) is routed from its encounter End.
     private void SwitchLocalPartyToSettlementTaken(Settlement settlement, bool asArmyMember = false)
     {
+        Logger.Information("Opening the capture aftermath menu for {Settlement}", settlement.StringId);
+
         // menu_settlement_taken_on_init routes on _besiegerParty == MainParty to reach the leader submenu that
         // carries Devastate/Pillage/Mercy; set the fields the client's OnMapEventEnded prefix would have set.
         // An army member keeps the prefix's _besiegerParty (the leader) and lands on the member narration.
@@ -863,8 +954,13 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         if (aftermathBehavior != null && !asArmyMember)
         {
             aftermathBehavior._besiegerParty = MobileParty.MainParty;
-            aftermathBehavior._prevSettlementOwnerClan = settlement.OwnerClan;
+            // A vassal's capture already belongs to the ruler, so prefer the defeated owner the server snapshotted, then
+            // whatever the client's OnMapEventEnded prefix left; vanilla's consequence text reads the clan's Leader.
+            aftermathBehavior._prevSettlementOwnerClan = SiegeCaptureMenuHoldPatch.GetHeldPreviousOwner(settlement)
+                ?? aftermathBehavior._prevSettlementOwnerClan
+                ?? settlement.OwnerClan;
             aftermathBehavior._wasPlayerArmyMember = false;
+            aftermathBehavior._settlementProsperityCache = -1f;
         }
 
         using (new AllowedThread())
@@ -905,31 +1001,26 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     {
         if (settlement == null) return;
 
-        // Backstop for a HOST attacker: the aftermath-prompt transition parks in the gated retry (the host is
-        // still in its own mission when the prompt arrives) and can miss. This runs off the observable stuck
-        // encounter menu instead, so it lands regardless of why the prompt path failed.
+        // Backstop for a capturing leader whose prompt transition missed, e.g. the map rebuilding the stale encounter
+        // menu after the loot screen. Runs off that observable stuck menu, whatever made the prompt path fail.
         localAftermathChoiceSettlement = settlement;
-        pendingArmyMemberAftermathSiege = null;
+        pendingAftermathSiege = null;
+        pendingAftermathAsArmyMember = false;
         SiegeCaptureMenuHoldPatch.HoldFor(settlement);
         SwitchLocalPartyToSettlementTaken(settlement);
     }
 
     public void SetLocalAftermathNarration(Settlement settlement, int aftermathType)
     {
-        if (localAftermathChoiceSettlement == settlement)
-        {
-            localAftermathChoiceSettlement = null;
-        }
+        // The choice is resolved (ours, or the server auto-applied a stale one); without this release a
+        // client whose pick never happened keeps bouncing its town menu back to menu_settlement_taken.
+        ReleaseLocalAftermathChoice(settlement);
 
         var matchesLocalNarration = localAftermathNarrationSettlement == settlement;
         if (matchesLocalNarration)
         {
             localAftermathNarrationSettlement = null;
         }
-
-        // The choice is resolved (ours, or the server auto-applied a stale one); without this release a
-        // client whose pick never happened keeps bouncing its town menu back to menu_settlement_taken.
-        SiegeCaptureMenuHoldPatch.Release(settlement);
 
         // Ignore another settlement's broadcast. The participant-bound identity remains valid throughout
         // the settlement-taken flow, including the short transition where Settlement.CurrentSettlement is null.
@@ -952,6 +1043,17 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         }
     }
 
+    public void ReleaseLocalAftermathChoice(Settlement settlement)
+    {
+        if (localAftermathChoiceSettlement == settlement)
+        {
+            localAftermathChoiceSettlement = null;
+        }
+
+        // A parked retry and the encounter End route both key off the hold, so releasing it drops them too.
+        SiegeCaptureMenuHoldPatch.Release(settlement);
+    }
+
     public void SetLocalAftermathNarrationContext(Settlement settlement, MapEvent wonSiege)
     {
         localAftermathNarrationSettlement = settlement;
@@ -959,10 +1061,9 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         // Decide the army-member route now, while the prefix's fields are fresh; the leader's pick can be applied
         // (and clear the narration identity) before this member's encounter reaches End.
         var aftermathBehavior = Campaign.Current?.GetCampaignBehavior<SiegeAftermathCampaignBehavior>();
-        pendingArmyMemberAftermathSiege =
-            IsArmyMemberAftermath(settlement, localAftermathChoiceSettlement, aftermathBehavior?._wasPlayerArmyMember == true)
-                ? wonSiege
-                : null;
+        pendingAftermathSiege = wonSiege;
+        pendingAftermathAsArmyMember =
+            IsArmyMemberAftermath(settlement, localAftermathChoiceSettlement, aftermathBehavior?._wasPlayerArmyMember == true);
     }
 
     internal bool HasLocalAftermathNarrationContext(Settlement settlement)
@@ -994,7 +1095,8 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         SiegeCaptureMenuHoldPatch.Release(localAftermathChoiceSettlement);
         localAftermathChoiceSettlement = null;
         localAftermathNarrationSettlement = null;
-        pendingArmyMemberAftermathSiege = null;
+        pendingAftermathSiege = null;
+        pendingAftermathAsArmyMember = false;
     }
 
     public void DeploySiegeEngine(SiegeEvent siegeEvent, BattleSideEnum side, SiegeEngineType engineType, int index)
