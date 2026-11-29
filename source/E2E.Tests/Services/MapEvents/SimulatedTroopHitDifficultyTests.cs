@@ -31,13 +31,8 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
             // Each side only holds one healthy hero, so every hit lands on it and shows up in its hit points.
             using (new AllowedThread())
             {
-                foreach (var (partyId, hero) in new[] { (context.AttackerPartyId, attackerHero), (context.DefenderPartyId, defenderHero) })
-                {
-                    hero.HitPoints = hero.CharacterObject.MaxHitPoints();
-                    var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
-                    roster.Clear();
-                    roster.AddToCounts(hero.CharacterObject, 1);
-                }
+                KeepOnlyHero(context.AttackerPartyId, attackerHero);
+                KeepOnlyHero(context.DefenderPartyId, defenderHero);
             }
             mapEvent.SimulateBattleSetup(null);
             int attackerHitPoints = attackerHero.HitPoints;
@@ -67,6 +62,14 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
             {
                 models.CombatSimulationModel = previousCombatModel;
                 models.DifficultyModel = previousDifficultyModel;
+            }
+
+            void KeepOnlyHero(string partyId, Hero hero)
+            {
+                hero.HitPoints = hero.CharacterObject.MaxHitPoints();
+                var roster = Server.GetRegisteredObject<MobileParty>(partyId).MemberRoster;
+                roster.Clear();
+                roster.AddToCounts(hero.CharacterObject, 1);
             }
         }, MapEventDisabledMethods);
     }

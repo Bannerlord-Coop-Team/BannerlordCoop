@@ -33,13 +33,13 @@ internal class SimulatedTroopHitDifficultyPatch
 
         bool isSimulationSkipBranch = codes[i + 1].opcode == OpCodes.Brfalse || codes[i + 1].opcode == OpCodes.Brfalse_S;
         bool isMainPartySkipBranch = codes[i + 4].opcode == OpCodes.Bne_Un || codes[i + 4].opcode == OpCodes.Bne_Un_S;
-        int simulationSkipTarget = codes[i + 1].operand is Label simulationSkip ? FindLabelTarget(codes, simulationSkip) : -1;
-        int mainPartySkipTarget = codes[i + 4].operand is Label mainPartySkip ? FindLabelTarget(codes, mainPartySkip) : -1;
-        bool sameSkipTarget = simulationSkipTarget >= 0 && simulationSkipTarget == mainPartySkipTarget;
+        bool sameSkipTarget = codes[i + 1].operand is Label simulationSkip
+            && codes[i + 4].operand is Label mainPartySkip
+            && codes.Any(code => code.labels.Contains(simulationSkip) && code.labels.Contains(mainPartySkip));
 
         if (!codes[i - 1].IsLdarg(0)
             || !isSimulationSkipBranch
-            || !IsLocalValueLoad(codes[i + 2])
+            || !codes[i + 2].IsLdloc()
             || !codes[i + 3].Calls(mainParty)
             || !isMainPartySkipBranch
             || !sameSkipTarget)
@@ -52,17 +52,6 @@ internal class SimulatedTroopHitDifficultyPatch
         codes.RemoveRange(i, 2);
         return codes;
     }
-
-    private static bool IsLocalValueLoad(CodeInstruction code) =>
-        code.opcode == OpCodes.Ldloc
-        || code.opcode == OpCodes.Ldloc_S
-        || code.opcode == OpCodes.Ldloc_0
-        || code.opcode == OpCodes.Ldloc_1
-        || code.opcode == OpCodes.Ldloc_2
-        || code.opcode == OpCodes.Ldloc_3;
-
-    private static int FindLabelTarget(List<CodeInstruction> codes, Label label) =>
-        codes.FindIndex(code => code.labels.Contains(label));
 
     private static bool IsReceivedDamageScaled(MapEvent mapEvent, PartyBase struckParty)
     {
