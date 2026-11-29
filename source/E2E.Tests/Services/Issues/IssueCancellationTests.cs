@@ -167,7 +167,7 @@ public class IssueCancellationTests : IDisposable
                 Giver().ChangeState(Hero.CharacterStates.Dead);
             }
             // AfterFinalize runs after OnQuestCompleted already detached the issue and AfterQuestOutcome published
-            using var throwing = new ThrowingMethodsScope(AccessTools.Method(typeof(QuestBase), "AfterFinalize"));
+            using var throwing = new ThrowingMethodsScope(AccessTools.Method(typeof(QuestBase), nameof(QuestBase.AfterFinalize)));
             try
             {
                 Campaign.Current.IssueManager.OnHeroKilled(Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false);

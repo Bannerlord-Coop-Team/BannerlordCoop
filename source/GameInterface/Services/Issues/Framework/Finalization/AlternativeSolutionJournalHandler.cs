@@ -28,6 +28,11 @@ public readonly struct AlternativeSolutionEndingObserved : IEvent
         Issue = issue;
         Ending = ending;
     }
+
+    internal static bool IsEnding(IssueBase.IssueUpdateDetails ending) =>
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
+        ending == IssueBase.IssueUpdateDetails.IssueCancel;
 }
 
 /// <summary>Replays the owner's authoritative alternative acceptance and ending journals.</summary>
@@ -38,7 +43,6 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IObjectManager objects;
     private readonly IIssueResolver resolver;
     private readonly IIssueOwnerResolver owners;
-    private readonly IQuestTypeRegistry registry;
     private readonly IControllerIdProvider controller;
     private readonly IPlayerManager players;
     private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
@@ -46,7 +50,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionJournalHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
-        IIssueResolver resolver, IIssueOwnerResolver owners, IQuestTypeRegistry registry,
+        IIssueResolver resolver, IIssueOwnerResolver owners,
         IControllerIdProvider controller, IPlayerManager players, IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
@@ -54,7 +58,6 @@ internal class AlternativeSolutionJournalHandler : IHandler
         this.objects = objects;
         this.resolver = resolver;
         this.owners = owners;
-        this.registry = registry;
         this.controller = controller;
         this.players = players;
         this.conversationGuard = conversationGuard;
@@ -91,8 +94,6 @@ internal class AlternativeSolutionJournalHandler : IHandler
     {
         if (ModInformation.IsClient) return;
         var issue = payload.What.Issue;
-        if (!IsEnding(payload.What.Ending) || !issue.IsSolvingWithAlternative ||
-            !registry.IsRegistered(issue.GetType())) return;
         if (!objects.TryGetIdWithLogging(issue.IssueOwner, out var giverId)) return;
         var report = issue.JournalEntries.LastOrDefault()?.LogText;
         // Vanilla failure binds the companion globally instead of saving it on the report.
@@ -121,7 +122,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         var isAcceptance = data.Ending == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if ((!isAcceptance && !IsEnding(data.Ending)) || !resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
+            if ((!isAcceptance && !AlternativeSolutionEndingObserved.IsEnding(data.Ending)) || !resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
                 !issue.IsSolvingWithAlternative || !owners.TryGetOwnerControllerId(issue, out var owner) ||
                 owner != controller.ControllerId) return;
 
@@ -144,9 +145,4 @@ internal class AlternativeSolutionJournalHandler : IHandler
             }
         }, data.IssueOwnerId), context: nameof(AlternativeSolutionJournalHandler));
     }
-
-    private static bool IsEnding(IssueBase.IssueUpdateDetails ending) =>
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
-        ending == IssueBase.IssueUpdateDetails.IssueCancel;
 }

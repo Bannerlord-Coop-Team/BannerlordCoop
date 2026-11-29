@@ -40,7 +40,7 @@ public class RemovedPlayerIssueTests : IDisposable
     // The obituary is a game content lookup the harness can't serve, and the retirement record needs the full session
     private static readonly MethodBase[] DisabledMethods =
     {
-        AccessTools.Method(typeof(KillCharacterAction), "CreateObituary"),
+        AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.CreateObituary)),
         AccessTools.Method(typeof(ApplyHeirSelectionActionInterface), "RecordRetirement"),
     };
 
@@ -193,7 +193,7 @@ public class RemovedPlayerIssueTests : IDisposable
                 issue.StartIssueWithAlternativeSolution();
             }
             // The server's accept runs inside this call, and its start log reads a settlement the test giver lacks
-        }, JournalTextLinks.Append(AccessTools.PropertyGetter(typeof(AllowedIssue), "AlternativeSolutionStartLog")));
+        }, JournalTextLinks.Append(AccessTools.PropertyGetter(typeof(AllowedIssue), nameof(AllowedIssue.AlternativeSolutionStartLog))));
         environment.FlushCoalescer();
 
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionAcceptRejected>());
@@ -293,7 +293,7 @@ public class RemovedPlayerIssueTests : IDisposable
         scenario.Server.Call(() =>
         {
             using var recorder = new MethodCallRecorder(
-                AccessTools.Method(typeof(AllowedIssue), "AlternativeSolutionEndWithSuccessConsequence"));
+                AccessTools.Method(typeof(AllowedIssue), nameof(AllowedIssue.AlternativeSolutionEndWithSuccessConsequence)));
             Campaign.Current.IssueManager.DailyTick();
             payouts = recorder.Count;
         });

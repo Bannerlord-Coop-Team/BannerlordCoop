@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
@@ -9,6 +10,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
 using System.Reflection;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
@@ -151,6 +153,25 @@ internal sealed class QuestScenario
                 Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(NotableId, IssueId, ControllerA));
             });
         }
+    }
+
+    // Gives the giver a settlement and throws on the first N companion teleports, matching vanilla's teleport listeners.
+    public Func<int> FailCompanionTeleports(object listenerOwner, int throwingTeleports)
+    {
+        var settlementId = testEnvironment.CreateRegisteredObject<Settlement>();
+        var teleports = 0;
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+                Server.GetRegisteredObject<Hero>(NotableId).StayingInSettlement =
+                    Server.GetRegisteredObject<Settlement>(settlementId);
+            // Vanilla calls teleport listeners like PlayerTrackCompanionBehavior's before it activates the companion
+            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(listenerOwner, (_, _, _, _) =>
+            {
+                if (teleports++ < throwingTeleports) ThrowingMethodsScope.Throw();
+            });
+        });
+        return () => teleports;
     }
 
     public string OwnerOnServer()

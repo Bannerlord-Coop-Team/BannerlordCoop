@@ -14,9 +14,6 @@ internal class AlternativeSolutionJournalPatch
     private static void Prefix(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
         if (ModInformation.IsClient) return;
-        if (details != IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest &&
-            details != IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
-            details != IssueBase.IssueUpdateDetails.IssueCancel) return;
 
         if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
             endings.NoteSentEnding(issue, details);

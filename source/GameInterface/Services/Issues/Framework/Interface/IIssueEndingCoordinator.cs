@@ -8,7 +8,7 @@ namespace GameInterface.Services.Issues.Framework.Interface;
 public interface IIssueEndingCoordinator
 {
     // Ends the issue of a player who is gone without any vanilla outcome and drops its unfinished journal rows.
-    // Startup passes announce false, nobody is connected to hear it. Each step runs even when one before it threw.
+    // Each step runs even when one before it threw.
     void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce);
 
     // Runs ending inside the owner scope the caller opened, then disposes it. Sent troops whose return or ending
@@ -26,7 +26,7 @@ public interface IIssueEndingCoordinator
     // leaves behind sent companions whose death already ran, and returns whether vanilla's troop return should still run
     bool BeforeTroopReturn(IssueBase issue);
 
-    // Notes the first troop ending update observed on the server and publishes AlternativeSolutionEndingObserved so no ending overwrites or resends it
+    // Records the first troop ending on the issue's claim and publishes AlternativeSolutionEndingObserved for registered alternative issues
     void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);
 
     // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice

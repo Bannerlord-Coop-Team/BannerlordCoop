@@ -153,23 +153,11 @@ public class NestedQuestEndingTests : IDisposable
     public void InnerFailureThenOuterDispatchThrow_AnnouncesSingleQuestFail()
     {
         var outerDispatchFailure = new InvalidOperationException("outer dispatch listener failed");
-        scenario.Server.Call(() =>
+        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
         {
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
-            {
-                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                    throw outerDispatchFailure;
-            });
-            try
-            {
-                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
-            }
-            finally
-            {
-                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
-            }
-        });
-        Pump();
+            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                throw outerDispatchFailure;
+        }, outerDispatchFailure);
 
         var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
@@ -183,27 +171,14 @@ public class NestedQuestEndingTests : IDisposable
     {
         serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
         var outerDispatchFailure = new InvalidOperationException("listener threw after inner fail");
-        scenario.Server.Call(() =>
+        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
         {
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
+            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
             {
-                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                {
-                    serverQuest.CompleteQuestWithFail();
-                    throw outerDispatchFailure;
-                }
-            });
-            try
-            {
-                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
-                Assert.Null(IssueManager.GetIssueOfQuest(serverQuest));
+                serverQuest.CompleteQuestWithFail();
+                throw outerDispatchFailure;
             }
-            finally
-            {
-                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
-            }
-        });
-        Pump();
+        }, outerDispatchFailure, () => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
 
         var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
@@ -213,21 +188,33 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
-    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_RecordsNothing()
+    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_DoesNotAnnounceWhileIssueStaysInManager()
     {
         serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
         var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
+        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
+        {
+            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                throw outerDispatchFailure;
+        }, outerDispatchFailure, () => Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest)));
+
+        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        scenario.Server.Call(() => Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest)));
+    }
+
+    private void CompleteTimeoutWithThrowingCompletionListener(
+        Action<QuestBase, QuestBase.QuestCompleteDetails> listener,
+        Exception expectedFailure,
+        Action? afterThrow = null)
+    {
         scenario.Server.Call(() =>
         {
-            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
-            {
-                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
-                    throw outerDispatchFailure;
-            });
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, listener);
             try
             {
-                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
-                Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
+                Assert.Same(expectedFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
+                afterThrow?.Invoke();
             }
             finally
             {
@@ -235,9 +222,6 @@ public class NestedQuestEndingTests : IDisposable
             }
         });
         Pump();
-
-        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
     [Fact]

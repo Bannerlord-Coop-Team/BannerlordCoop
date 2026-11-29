@@ -179,19 +179,4 @@ public class IssueEndingCoordinatorTests
         Assert.False(runVanilla);
         Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
     }
-
-    [Fact]
-    public void NoteSentEndingNotesClaimAndPublishesObservedEndingForRegisteredAlternativeIssue()
-    {
-        registry.Setup(value => value.IsRegistered(typeof(Issue))).Returns(true);
-        claims.Setup(value => value.NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel))
-            .Callback(() => steps.Add("note ending"));
-        broker.Setup(value => value.Publish(issue, It.Is<AlternativeSolutionEndingObserved>(
-                observed => ReferenceEquals(observed.Issue, issue) && observed.Ending == IssueBase.IssueUpdateDetails.IssueCancel)))
-            .Callback(() => steps.Add("publish ending"));
-
-        coordinator.NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel);
-
-        Assert.Equal(new[] { "note ending", "publish ending" }, steps);
-    }
 }

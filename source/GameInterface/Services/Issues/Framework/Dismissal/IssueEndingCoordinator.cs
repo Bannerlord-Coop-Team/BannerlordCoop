@@ -119,7 +119,10 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
-        if (!issue.IsSolvingWithAlternative || !registry.IsRegistered(issue.GetType())) return;
+        if (!AlternativeSolutionEndingObserved.IsEnding(details) ||
+            !issue.IsSolvingWithAlternative ||
+            !registry.IsRegistered(issue.GetType()))
+            return;
 
         claims.NoteSentEnding(issue, details);
         messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
@@ -203,7 +206,11 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private void RunOnce(IssueBase issue, Action end)
     {
         var entered = activeEndings.Add(issue);
-        if (!entered) return;
+        if (!entered)
+        {
+            Logger.Debug("Skipping re-entrant ending for {issue}", issue.StringId);
+            return;
+        }
         try
         {
             end();

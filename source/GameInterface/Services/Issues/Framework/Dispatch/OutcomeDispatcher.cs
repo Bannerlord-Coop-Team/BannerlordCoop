@@ -25,7 +25,6 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
-    private readonly IIssueDismisser issueDismisser;
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
         new Dictionary<QuestBase, QuestOutcomeObservation>(ReferenceComparer<QuestBase>.Instance);
 
@@ -41,14 +40,12 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         IMessageBroker messageBroker,
         IQuestTypeRegistry registry,
         IIssueOwnerResolver ownerResolver,
-        IIssueEndingCoordinator endings,
-        IIssueDismisser issueDismisser)
+        IIssueEndingCoordinator endings)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
-        this.issueDismisser = issueDismisser;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -165,19 +162,15 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         if (ownerHero.PartyBelongedTo == null) return false;
 
         var scope = new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo);
-        try
+        // Vanilla tries again on the next daily tick, so the troops are not lost while the owner is busy
+        if (!Campaign.Current.Models.IssueModel.CanTroopsReturnFromAlternativeSolution())
         {
-            // Vanilla tries again on the next daily tick, so the troops are not lost while the owner is busy
-            if (!Campaign.Current.Models.IssueModel.CanTroopsReturnFromAlternativeSolution()) return false;
+            scope.Dispose();
+            return false;
+        }
 
-            owner = scope;
-            return true;
-        }
-        finally
-        {
-            // Also when the readiness check throws, as the patch's finalizer then has no scope to give the server its hero back
-            if (owner == null) scope.Dispose();
-        }
+        owner = scope;
+        return true;
     }
 
     public QuestCompletionDispatchSnapshot BeforeQuestCompletionDispatch(QuestBase quest)
@@ -192,13 +185,8 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     {
         if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return;
 
-        if (exception != null)
-        {
-            var removedByThisDispatch = snapshot.Issue != null
-                && !issueDismisser.IsInManager(snapshot.Issue)
-                && observation.Sequence == snapshot.Sequence;
-            if (!removedByThisDispatch) return;
-        }
+        // A throwing outer dispatch must not overwrite a completed inner ending; AnnounceIfEnded gates on manager removal.
+        if (exception != null && (snapshot.Issue == null || observation.Sequence != snapshot.Sequence)) return;
 
         var outcome = MapQuestCompletionDetail(detail);
         if (!outcome.HasValue) return;

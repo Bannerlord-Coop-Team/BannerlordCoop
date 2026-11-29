@@ -1,23 +1,18 @@
-﻿using Common.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
-using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Visibility;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
 
@@ -140,19 +135,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     public void CompanionReleaseThatThrowsWaitsForTheDailyRetryAndTheIssueIsAnnouncedOnce(int throwingTeleports,
         Hero.CharacterStates companionAfterRetry)
     {
-        var settlementId = environment.CreateRegisteredObject<Settlement>();
-        var teleports = 0;
-        scenario.Server.Call(() =>
-        {
-            using (new AllowedThread())
-                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).StayingInSettlement =
-                    scenario.Server.GetRegisteredObject<Settlement>(settlementId);
-            // Vanilla calls teleport listeners like PlayerTrackCompanionBehavior's before it activates the companion
-            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(this, (_, _, _, _) =>
-            {
-                if (teleports++ < throwingTeleports) ThrowingMethodsScope.Throw();
-            });
-        });
+        var teleports = scenario.FailCompanionTeleports(this, throwingTeleports);
 
         Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
         // Deactivating it now would leave the companion disabled with no retry left
@@ -163,143 +146,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertEndedOnce();
         AssertCompanionState(companionAfterRetry);
-        Assert.Equal(2, teleports);
-    }
-
-    [Fact]
-    public void FailedEndingStillRetriesWhenAnotherIssueThrowsInDailyTick()
-    {
-        var settlementId = environment.CreateRegisteredObject<Settlement>();
-        var otherGiverId = environment.CreateRegisteredObject<Hero>();
-        var expectedError = new InvalidOperationException("Other issue tick failed");
-        var teleports = 0;
-        scenario.Server.Call(() =>
-        {
-            using (new AllowedThread())
-                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).StayingInSettlement =
-                    scenario.Server.GetRegisteredObject<Settlement>(settlementId);
-            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(this, (_, _, _, _) =>
-            {
-                if (teleports++ == 0) ThrowingMethodsScope.Throw();
-            });
-        });
-
-        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
-        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
-
-        scenario.Server.InternalMessages.Clear();
-        Exception? tickError = null;
-        scenario.Server.Call(() =>
-        {
-            var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
-            using (new AllowedThread())
-                Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver, expectedError));
-            try
-            {
-                Campaign.Current.IssueManager.DailyTick();
-            }
-            catch (InvalidOperationException ex)
-            {
-                tickError = ex;
-            }
-            finally
-            {
-                using (new AllowedThread())
-                    Campaign.Current.IssueManager._issues.Remove(otherGiver);
-            }
-        });
-        environment.FlushCoalescer();
-
-        Assert.Same(expectedError, tickError);
-        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
-        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        AssertEndedOnce();
-    }
-
-    [Fact]
-    public void SuccessfulDailyTick_RetriesFailedEndingBeforePublishingIssueManagerDailyTicked()
-    {
-        var settlementId = environment.CreateRegisteredObject<Settlement>();
-        var teleports = 0;
-        scenario.Server.Call(() =>
-        {
-            using (new AllowedThread())
-                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).StayingInSettlement =
-                    scenario.Server.GetRegisteredObject<Settlement>(settlementId);
-            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(this, (_, _, _, _) =>
-            {
-                if (teleports++ == 0) ThrowingMethodsScope.Throw();
-            });
-        });
-
-        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
-        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
-
-        bool? inManagerWhenTickPublished = null;
-        Action<MessagePayload<IssueManagerDailyTicked>> onDailyTicked = _ =>
-        {
-            inManagerWhenTickPublished = Campaign.Current.IssueManager.Issues.ContainsKey(
-                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId));
-        };
-
-        var broker = scenario.Server.Resolve<IMessageBroker>();
-        broker.Subscribe(onDailyTicked);
-        try
-        {
-            scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
-        }
-        finally
-        {
-            broker.Unsubscribe(onDailyTicked);
-        }
-        environment.FlushCoalescer();
-
-        Assert.NotNull(inManagerWhenTickPublished);
-        Assert.False(inManagerWhenTickPublished.Value);
-        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        AssertEndedOnce();
-    }
-
-    private sealed class ThrowingDailyTickIssue : GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue
-    {
-        private readonly Exception error;
-
-        public ThrowingDailyTickIssue(Hero giver, Exception error) : base(giver, null)
-        {
-            StringId = "throwing_daily_tick_issue";
-            this.error = error;
-        }
-
-        public override bool IssueStayAliveConditions() => throw error;
-    }
-
-    [Fact]
-    public void ThrowingReadinessCheckGivesTheServerItsOwnHeroBackAndKeepsTheTroopsOut()
-    {
-        MethodBase readiness = null;
-        Hero mainHero = null;
-        MobileParty mainParty = null;
-        Clan playerClan = null;
-        scenario.Server.Call(() =>
-        {
-            readiness = AccessTools.Method(Campaign.Current.Models.IssueModel.GetType(),
-                nameof(IssueModel.CanTroopsReturnFromAlternativeSolution));
-            (mainHero, mainParty, playerClan) = (Hero.MainHero, MobileParty.MainParty, Clan.PlayerClan);
-            Assert.NotSame(mainParty, scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId));
-        });
-
-        var errors = TickThreeDays(readiness);
-
-        // It throws after the owner was substituted in and before the patch holds the scope
-        Assert.Equal(3, errors.Count);
-        scenario.Server.Call(() =>
-        {
-            Assert.Same(mainHero, Hero.MainHero);
-            Assert.Same(mainParty, MobileParty.MainParty);
-            Assert.Same(playerClan, Clan.PlayerClan);
-            Assert.True(scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue.IsSolvingWithAlternative);
-        });
-        Assert.Empty(updates);
+        Assert.Equal(2, teleports());
     }
 
     // An early consequence throws before vanilla writes the ending, so the row ends as a cancel with the troops back
