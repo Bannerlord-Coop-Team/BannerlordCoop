@@ -660,20 +660,22 @@ public class MerchantOutlawsTests : IDisposable
             .Select(log => log.CurrentProgress).ToArray()));
     }
 
-    [Fact]
-    public void AuthoritativeEndingDoesNotMarkAnUnreadRowTwice()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ending reason")]
+    public void AuthoritativeEndingDoesNotMarkAnUnreadRowTwice(string? reason)
     {
         var tracker = new ViewDataTrackerCampaignBehavior();
         ClientA.Call(() => CampaignEvents.QuestLogAddedEvent.AddNonSerializedListener(tracker, tracker.OnQuestLogAdded));
         Accept();
         ClientA.Call(() => Assert.NotEmpty(tracker._unExaminedQuestLogs));
+        var ownerQuest = Quest(ClientA);
 
-        Server.Call(() => Quest(Server).CompleteQuestWithCancel(), TextHelpers);
-        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
-        ClientA.SimulateMessage(Server.NetPeer, Server.SerializeForWire(snapshot));
+        Server.Call(() => Quest(Server).CompleteQuestWithCancel(
+            reason == null ? null : new TaleWorlds.Localization.TextObject(reason)), TextHelpers);
 
         // The map bar keys a dictionary by these rows every frame, so a repeated row throws there.
-        ClientA.Call(() => Assert.Equal(tracker._unExaminedQuestLogs.Distinct().Count(), tracker._unExaminedQuestLogs.Count));
+        ClientA.Call(() => Assert.Equal(ownerQuest.JournalEntries, tracker._unExaminedQuestLogs));
     }
 
     [Fact]
