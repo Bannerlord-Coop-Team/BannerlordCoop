@@ -384,7 +384,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void PlayerDisconnected_SupersededPeerAfterReplacementRebound_LeavesReplacementPartyActive()
+    public void PlayerDisconnected_ReplacementRebindsBeforeGameThreadDrains_LeavesReplacementPartyActive()
     {
         var supersededPeer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var replacementPeer = CreateConnectedPeer();

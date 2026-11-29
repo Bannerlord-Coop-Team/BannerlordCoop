@@ -11,8 +11,6 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Serilog;
-using System;
-using System.Threading;
 using TaleWorlds.CampaignSystem;
 
 namespace Coop.Core.Server.Connections.States;
@@ -80,51 +78,25 @@ public class CreateCharacterState : ConnectionStateBase
         if (!heroInterface.TryGetRegistrationHandles(hero, out var registrationHandles))
         {
             Logger.Error("Failed to capture player graph handles; disconnecting the joining peer");
-            RollbackUnannouncedCreation(player, removeFromRegistry: false);
+            RollbackUnannouncedCreation(player);
             return;
         }
 
-        var added = false;
-        var peerBound = false;
-        var registrationAbandoned = false;
-        try
-        {
-            GameThread.Run(() =>
-            {
-                if (Volatile.Read(ref registrationAbandoned))
-                    return;
-
-                added = playerManager.AddPlayer(player);
-                if (added && !Volatile.Read(ref registrationAbandoned))
-                    peerBound = playerManager.TrySetPeer(player, netPeer);
-            }, blocking: true);
-        }
-        catch (Exception exception)
-        {
-            Volatile.Write(ref registrationAbandoned, true);
-            Logger.Error(
-                exception,
-                "Failed to register player for {ControllerId}; rolling back and disconnecting the joining peer",
-                controllerId);
-            RollbackUnannouncedCreation(player, removeFromRegistry: true);
-            return;
-        }
-
-        if (!added)
+        if (!playerManager.AddPlayer(player))
         {
             // Two joins for this controller raced into character creation, or the created hero or party is already
-            // another player's. Carrying on would bind and announce the refused registration, so drop the connection.
+            // another player's. Roll back this attempt's unpacked graph and drop the connection without announcing it.
             Logger.Error(
                 "The player registry refused controller {ControllerId} (duplicate controller, or its hero or party " +
-                "is already controlled); disconnecting the joining peer",
+                "is already controlled); rolling back and disconnecting the joining peer",
                 controllerId);
-            ConnectionLogic.Peer.Disconnect();
+            RollbackUnannouncedCreation(player);
             return;
         }
 
         // First join: associate this peer with the player it just created. A deletion or heir swap on the game thread
-        // can already have changed that registration, so bind only to it.
-        if (!peerBound)
+        // can already have changed that registration, so bind only to it; leave the replacement registration intact.
+        if (!playerManager.TrySetPeer(player, netPeer))
         {
             Logger.Warning(
                 "The registration for hero {HeroId} changed while peer {Peer} was joining; disconnecting the joiner",
@@ -178,14 +150,10 @@ public class CreateCharacterState : ConnectionStateBase
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
     }
 
-    private void RollbackUnannouncedCreation(Player player, bool removeFromRegistry)
+    private void RollbackUnannouncedCreation(Player player)
     {
         GameThread.RunCleanupSafe(() =>
         {
-            // Only remove this attempt's registration if it was added before the poll thread gave up.
-            if (removeFromRegistry && playerManager.IsCurrentRegistration(player))
-                playerManager.RemovePlayer(player);
-
             var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
             playerCreationRollback.Rollback(player, registrationIds);
         }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");

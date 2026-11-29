@@ -811,13 +811,16 @@ namespace Coop.Tests.Server.Connections.States
                 .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
                 .Throws(new InvalidOperationException(failureMarker));
 
-            var failureLogs = new List<string>();
+            var repairLogs = new List<string>();
+            var outerLogs = new List<string>();
             void OnLog(string entry)
             {
-                if (entry.Contains(failureMarker, StringComparison.Ordinal))
-                {
-                    lock (failureLogs) failureLogs.Add(entry);
-                }
+                if (!entry.Contains(failureMarker, StringComparison.Ordinal)) return;
+
+                if (entry.Contains("Rejoin repair for hero", StringComparison.Ordinal))
+                    lock (repairLogs) repairLogs.Add(entry);
+                if (entry.Contains("Resolving the character for peer", StringComparison.Ordinal))
+                    lock (outerLogs) outerLogs.Add(entry);
             }
             OutputSinkManager.AddLogCallback(OnLog);
             try
@@ -826,7 +829,8 @@ namespace Coop.Tests.Server.Connections.States
                     playerPeer, new NetworkClientValidate(player.ControllerId)));
 
                 Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-                Assert.Single(failureLogs);
+                Assert.Single(repairLogs);
+                Assert.Empty(outerLogs);
                 playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
                 var messages = serverComponent.TestNetwork.SentNetworkMessages
                     .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();

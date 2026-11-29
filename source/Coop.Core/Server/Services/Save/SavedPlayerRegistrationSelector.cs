@@ -82,12 +82,14 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return kept;
     }
 
+    private static bool IsBlankControllerId(Player player) => string.IsNullOrWhiteSpace(player.ControllerId);
+
     private static IEnumerable<Player> FilterValidControllerIds(IEnumerable<Player> savedPlayers)
     {
         foreach (var player in savedPlayers)
         {
             if (player == null) continue;
-            if (string.IsNullOrWhiteSpace(player.ControllerId))
+            if (IsBlankControllerId(player))
             {
                 Logger.Error(
                     "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
@@ -126,7 +128,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         foreach (var player in rows)
         {
             // Blank controller ids were already logged during Select.
-            if (player == null || string.IsNullOrWhiteSpace(player.ControllerId))
+            if (player == null || IsBlankControllerId(player))
                 continue;
 
             if (objectManager.TryGetObject(player.HeroId, out Hero hero))

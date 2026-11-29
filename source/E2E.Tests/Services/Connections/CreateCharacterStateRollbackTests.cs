@@ -77,13 +77,9 @@ public class CreateCharacterStateRollbackTests
     public void SetupFailure_WhoseRollbackTimesOutBeforeItStarts_RollsBackOnceThenTellsTheOthersAndDisconnects()
     {
         using var fixture = new Fixture(handleCaptureFails: false);
-        var transfer = fixture.TransferHeroOnWorker();
-        fixture.WaitUntilQueued();
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
-        // Pump registration so SetupServerHero throws and queues the rollback under the short timeout.
-        fixture.Pump();
 
-        Assert.Null(transfer.Join());
+        Assert.Null(fixture.TransferHeroOnWorker().Join());
         fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
@@ -103,9 +99,6 @@ public class CreateCharacterStateRollbackTests
         fixture.DuringRollback = () => pollerReturnedDuringRollback = transfer!.TryJoin(LongTimeout);
         transfer = fixture.TransferHeroOnWorker();
         fixture.WaitUntilQueued();
-        // Pump registration so SetupServerHero throws and queues the rollback.
-        fixture.Pump();
-        fixture.WaitUntilQueued();
 
         // The rollback starts and holds the game thread until the poller gave up on both waits.
         fixture.Pump();
@@ -114,51 +107,6 @@ public class CreateCharacterStateRollbackTests
         Assert.True(pollerReturnedDuringRollback, "the poller did not time out while the rollback ran");
         Assert.Null(transfer.Join());
         fixture.AssertRolledBackOnceThenDisconnected();
-    }
-
-    [Fact]
-    public void RegistrationFailure_WhoseBlockingWaitTimesOutBeforeStarting_RollsBackOnceThenDisconnects()
-    {
-        using var fixture = new Fixture(handleCaptureFails: false);
-        using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
-
-        // Nothing pumps while the poller waits for AddPlayer, so registration times out before starting.
-        Assert.Null(fixture.TransferHeroOnWorker().Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
-        Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
-
-        fixture.Pump();
-        fixture.Pump();
-
-        fixture.VerifyNeverRegistered();
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
-        Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
-        Assert.Empty(fixture.SentToOthers);
-        Assert.Equal(0, fixture.Queue.Count);
-    }
-
-    [Fact]
-    public void RegistrationFailure_WhoseBlockingWaitTimesOutWhileRunning_RemovesRegistrationRollsBackOnceThenDisconnects()
-    {
-        using var fixture = new Fixture(handleCaptureFails: false);
-        using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
-        Transfer? transfer = null;
-        bool pollerReturnedDuringRegistration = false;
-        fixture.DuringAddPlayer = () => pollerReturnedDuringRegistration = transfer!.TryJoin(LongTimeout);
-        transfer = fixture.TransferHeroOnWorker();
-        fixture.WaitUntilQueued();
-
-        // AddPlayer starts and holds the game thread until the poller gave up, then finishes and the queued cleanup runs.
-        fixture.Pump();
-        fixture.Pump();
-
-        Assert.True(pollerReturnedDuringRegistration, "the poller did not time out while registration ran");
-        Assert.Null(transfer.Join());
-        fixture.VerifyRemovedUnboundRegistration();
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
-        Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
-        Assert.Empty(fixture.SentToOthers);
-        Assert.Equal(0, fixture.Queue.Count);
     }
 
     /// <summary>A server-side character creation for one joining peer, on its own game-thread queue.</summary>
@@ -175,7 +123,6 @@ public class CreateCharacterStateRollbackTests
         public GameThread.QueueContext Queue { get; } = new();
         public NetPeer Peer { get; } = NetPeerExtensions.CreatePeer(1);
         public Mock<IPlayerCreationRollback> Rollback { get; } = new();
-        public Action? DuringAddPlayer { get; set; }
         public Action? DuringRollback { get; set; }
 
         public IReadOnlyList<IMessage> SentToOthers
@@ -210,16 +157,9 @@ public class CreateCharacterStateRollbackTests
             heroInterface.Setup(value => value.SetupServerHero(hero)).Throws(new InvalidOperationException("setup failed"));
 
             playerManager.Setup(value => value.AddPlayer(It.IsAny<Player>()))
-                .Callback<Player>(player =>
-                {
-                    Assert.True(GameThread.Instance.IsGameThread);
-                    DuringAddPlayer?.Invoke();
-                    createdPlayer = player;
-                })
+                .Callback<Player>(player => createdPlayer = player)
                 .Returns(true);
-            playerManager.Setup(value => value.IsCurrentRegistration(It.IsAny<Player>()))
-                .Returns<Player>(player => ReferenceEquals(player, createdPlayer));
-            playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>())).Returns(true);
+            playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), Peer)).Returns(true);
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);
             Rollback.Setup(value => value.CaptureRegistrationIds(It.IsAny<Player>())).Returns(RegistrationIds);
             Rollback.Setup(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()))
@@ -259,20 +199,6 @@ public class CreateCharacterStateRollbackTests
             Assert.True(SpinWait.SpinUntil(() => Queue.Count > 0, LongTimeout), "the rollback was never queued");
 
         public void Pump() => GameThread.Instance.Update(TimeSpan.Zero);
-
-        public void VerifyNeverRegistered()
-        {
-            playerManager.Verify(value => value.AddPlayer(It.IsAny<Player>()), Times.Never);
-            playerManager.Verify(value => value.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
-            playerManager.Verify(value => value.RemovePlayer(It.IsAny<Player>()), Times.Never);
-        }
-
-        public void VerifyRemovedUnboundRegistration()
-        {
-            Assert.NotNull(createdPlayer);
-            playerManager.Verify(value => value.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
-            playerManager.Verify(value => value.RemovePlayer(createdPlayer!), Times.Once);
-        }
 
         public void AssertRolledBackOnceThenDisconnected()
         {
