@@ -12,6 +12,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -184,11 +185,11 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
         }, MapEventDisabledMethods);
     }
 
-    // 10 troops leave the losing side below its remaining parties (negative gains), 100 take it below 0 (NaN gains)
+    // 10 and 10 leave the losing side below its remaining party (negative gains), 0 and 100 take it below 0 (NaN gains)
     [Theory]
-    [InlineData(10)]
-    [InlineData(100)]
-    public void AlliedPlayerRetreatsStrongerThanAtJoin_AllyLaterLoses_WinnerRewardsAreNotNegativeOrNaN(int retreaterTroops)
+    [InlineData(10, 10, false)]
+    [InlineData(0, 100, true)]
+    public void AlliedPlayerRetreatsStrongerThanAtJoin_AllyLaterLoses_WinnerRewardsAreNotNegativeOrNaN(int remainingTroops, int retreaterTroops, bool dropsBelowZero)
     {
         var setup = SetupBattle();
         Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(EnemyController, out var enemy));
@@ -198,10 +199,12 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(setup.MapEventId, out var mapEvent));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.EnemyPartyId, out var enemyParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.RemainingPartyId, out var remainingParty));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.RetreaterPartyId, out var retreaterParty));
             var troop = GameObjectCreator.CreateInitializedObject<CharacterObject>();
             enemyParty.MemberRoster.AddToCounts(troop, 10);
-            retreaterParty.MemberRoster.AddToCounts(troop, retreaterTroops);
+            SetTroops(remainingParty, troop, remainingTroops);
+            SetTroops(retreaterParty, troop, retreaterTroops);
             enemyParty.LeaderHero.Clan.Kingdom = GameObjectCreator.CreateInitializedObject<Kingdom>();
 
             // Under 30 morale the retreater's troops count at 0.7 when it joins, and its morale recovers before the end
@@ -218,7 +221,17 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(setup.MapEventId, out var mapEvent));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.EnemyPartyId, out var enemyParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.RemainingPartyId, out var remainingParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(setup.RetreaterPartyId, out var retreaterParty));
             MapEventParty enemyMapEventParty = mapEvent.AttackerSide.Parties.Single(party => ReferenceEquals(party.Party, enemyParty.Party));
+
+            // Without the floor, removing the retreater's current strength leaves the defenders below their remaining party
+            var defender = mapEvent.DefenderSide.MissionSide;
+            float retreaterStrength = retreaterParty.Party.GetCustomStrength(defender, mapEvent.SimulationContext);
+            float remainingStrength = remainingParty.Party.GetCustomStrength(defender, mapEvent.SimulationContext);
+            float strengthWithoutFloor = mapEvent.StrengthOfSide[(int)defender] - retreaterStrength;
+            Assert.True(strengthWithoutFloor < remainingStrength);
+            Assert.Equal(dropsBelowZero, strengthWithoutFloor < 0f);
 
             // The field, because the setter also commits the results and captures the losers before this runs
             mapEvent._battleState = BattleState.AttackerVictory;
@@ -229,6 +242,20 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             Assert.Equal(0f, enemyMapEventParty.GainedInfluence);
             Assert.True(enemyMapEventParty.GainedMorale > 0f);
         }, MapEventDisabledMethods);
+    }
+
+    // Test parties start with random troops, so the theory fixes them to decide which side of 0 the losers end up on
+    private static void SetTroops(MobileParty party, CharacterObject troop, int count)
+    {
+        TroopRoster roster = party.MemberRoster;
+        for (int i = roster.Count - 1; i >= 0; i--)
+        {
+            var element = roster.GetElementCopyAtIndex(i);
+            if (!element.Character.IsHero)
+                roster.AddToCountsAtIndex(i, -element.Number, -element.WoundedNumber);
+        }
+        roster.RemoveZeroCounts();
+        roster.AddToCounts(troop, count);
     }
 
     private OutcomeSetup SetupBattle()
