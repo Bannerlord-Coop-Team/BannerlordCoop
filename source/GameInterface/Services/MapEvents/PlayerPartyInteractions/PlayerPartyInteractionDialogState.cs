@@ -1,9 +1,12 @@
 ﻿using Common.Logging;
 using Common.Messaging;
+using GameInterface.Configuration;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Clans.Data;
+using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.ObjectManager;
+using SandBox.GauntletUI.Missions;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -161,6 +164,9 @@ public static class PlayerPartyInteractionDialogState
             case PlayerPartyInteractionVassalUnavailableReason.InitiatorClanTierTooLow:
                 explanation = new TextObject("{=coop_player_party_interaction_vassal_requires_tier_two}Your clan must be at least tier 2 to swear allegiance.");
                 return true;
+            case PlayerPartyInteractionVassalUnavailableReason.KingdomFull:
+                explanation = KingdomClanLimit.GetFullText(kingdom: null, ModConfigProvider.ModOptions);
+                return true;
             default:
                 explanation = null;
                 return false;
@@ -238,6 +244,9 @@ public static class PlayerPartyInteractionDialogState
                 return true;
             case PlayerPartyInteractionMercenaryUnavailableReason.IncompatibleWars:
                 explanation = new TextObject("{=coop_player_party_interaction_mercenary_incompatible_wars}You are at war with a faction the other player's kingdom is not at war with.");
+                return true;
+            case PlayerPartyInteractionMercenaryUnavailableReason.KingdomFull:
+                explanation = KingdomClanLimit.GetFullText(kingdom: null, ModConfigProvider.ModOptions);
                 return true;
             default:
                 explanation = null;
@@ -506,8 +515,6 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryAwardMultiplier,
             currentState.InitiatorAcceptedTrade,
             currentState.ResponderAcceptedTrade,
-            currentState.PartyItems,
-            currentState.OtherPartyItems,
             enabledOptions,
             currentState.IsHostile,
             currentState.VassalUnavailableReason,
@@ -540,8 +547,6 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryAwardMultiplier,
             currentState.InitiatorAcceptedTrade,
             currentState.ResponderAcceptedTrade,
-            currentState.PartyItems,
-            currentState.OtherPartyItems,
             new[] { PlayerPartyInteractionOption.ConfirmMercenary, PlayerPartyInteractionOption.CancelMercenary },
             currentState.IsHostile,
             currentState.VassalUnavailableReason,
@@ -575,8 +580,6 @@ public static class PlayerPartyInteractionDialogState
             currentState.MercenaryAwardMultiplier,
             currentState.InitiatorAcceptedTrade,
             currentState.ResponderAcceptedTrade,
-            currentState.PartyItems,
-            currentState.OtherPartyItems,
             Array.Empty<PlayerPartyInteractionOption>(),
             currentState.IsHostile,
             currentState.VassalUnavailableReason,
@@ -671,6 +674,14 @@ public static class PlayerPartyInteractionDialogState
         try
         {
             var handler = conversationManager.Handler;
+
+            // A conversation mission at sea refreshes its own view model, there is no map conversation dialog controller
+            if (handler is MissionGauntletConversationView missionConversationView)
+            {
+                missionConversationView._dataSource?.Refresh();
+                return;
+            }
+
             var mapConversationVm = GetMapConversationVm(handler);
             var dialogController = mapConversationVm?.GetType()
                 .GetProperty("DialogController", InstanceBindingFlags)?

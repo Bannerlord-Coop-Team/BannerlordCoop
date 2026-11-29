@@ -1,19 +1,22 @@
-# Requests a review from the people who know each area. Doesnt block merging unless
-# "Require review from Code Owners" is turned on for the branch.
-# Owners are the top two authors of each service folder from the last 12 months, with write access.
-# The last matching line wins.
+# Requires a review from the people who know each area.
 
 /.github/ @garrettluskey
 
 /source/Common/ @garrettluskey
 /source/Coop.Core/ @garrettluskey
+/source/Missions @garrettluskey
+/source/Coop.Naval/ @garrettluskey @jordanbrymora
+/source/Missions.Naval/ @garrettluskey @jordanbrymora
 
+‎.agents/ @ShoT-UPfps @garrettluskey
 
-/source/GameInterface/Services/Alleys/ @ShoT-UPfps
+/source/GameInterface/Services/Actions/ @jordanbrymora @Coodsz
+/source/GameInterface/Services/Alleys/ @ShoT-UPfps @Coodsz
 /source/GameInterface/Services/Alliances/ @jordanbrymora
 /source/GameInterface/Services/Arenas/ @jordanbrymora
 /source/GameInterface/Services/Armies/ @ShoT-UPfps
 /source/GameInterface/Services/Bandits/ @jordanbrymora @EgardA
+/source/GameInterface/Services/Banners/ @Coodsz @jordanbrymora
 /source/GameInterface/Services/Barbers/ @jordanbrymora
 /source/GameInterface/Services/BasicCharacterObjects/ @garrettluskey
 /source/GameInterface/Services/BasicCultureObjects/ @garrettluskey
@@ -27,7 +30,7 @@
 /source/GameInterface/Services/Characters/ @jordanbrymora @EgardA
 /source/GameInterface/Services/Chat/ @rwpace0
 /source/GameInterface/Services/Clans/ @jordanbrymora
-/source/GameInterface/Services/Companions/ @EgardA
+/source/GameInterface/Services/Companions/ @jordanbrymora
 /source/GameInterface/Services/CraftingPieces/ @jordanbrymora
 /source/GameInterface/Services/CraftingService/ @jordanbrymora
 /source/GameInterface/Services/CraftingTemplates/ @jordanbrymora
@@ -46,7 +49,9 @@
 /source/GameInterface/Services/Heroes/ @jordanbrymora @ShoT-UPfps @garrettluskey
 /source/GameInterface/Services/Hideouts/ @EgardA
 /source/GameInterface/Services/Inventory/ @jordanbrymora
-/source/GameInterface/Services/Issues/ @ShoT-UPfps @casey-johnson
+# @casey-johnson paused while his PC is replaced, restore the line below when hes back
+# /source/GameInterface/Services/Issues/ @ShoT-UPfps @casey-johnson
+/source/GameInterface/Services/Issues/ @ShoT-UPfps
 /source/GameInterface/Services/ItemComponents/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/ItemModifiers/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/ItemObjects/ @garrettluskey @jordanbrymora
@@ -59,11 +64,13 @@
 /source/GameInterface/Services/MapEventParties/ @garrettluskey
 /source/GameInterface/Services/MapEventSides/ @garrettluskey
 /source/GameInterface/Services/MapEvents/ @garrettluskey
+/source/GameInterface/Services/MapEvents/NavalScenarios/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/MapTracks/ @jordanbrymora
 /source/GameInterface/Services/Missions/ @garrettluskey @ShoT-UPfps
 /source/GameInterface/Services/MobileParties/ @garrettluskey
 /source/GameInterface/Services/MobilePartyAIs/ @garrettluskey
 /source/GameInterface/Services/Modules/ @garrettluskey
+/source/GameInterface/Services/NavalDLC/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/Monsters/ @garrettluskey
 /source/GameInterface/Services/ObjectManager/ @garrettluskey
 /source/GameInterface/Services/Party/ @garrettluskey

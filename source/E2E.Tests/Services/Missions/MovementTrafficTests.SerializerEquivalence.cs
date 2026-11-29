@@ -49,8 +49,8 @@ public partial class MovementTrafficTests
                 new MovementPacket(Array.Empty<Guid>(), Array.Empty<AgentData>()),
                 new CompressedMovementPacket(512, new byte[] { 1, 2, 3 }),
             };
-            var legacyCompressor = new MovementPacketCompressor(legacy);
-            var currentCompressor = new MovementPacketCompressor(current);
+            var legacyCompressor = new MovementPacketCompressor(legacy, new MovementSnapshotCodec());
+            var currentCompressor = new MovementPacketCompressor(current, new MovementSnapshotCodec());
             int envelopes = 0;
 
             foreach (IPacket packet in packets)
@@ -177,7 +177,7 @@ public partial class MovementTrafficTests
         var network = new RecordingBattleNetwork(serializer, run);
         var sender = new MovementBatchSender(
             network,
-            new RecordingMovementCompressor(new MovementPacketCompressor(serializer), serializer, run),
+            new RecordingMovementCompressor(new MovementPacketCompressor(serializer, new MovementSnapshotCodec()), serializer, run),
             budgetFactory);
         int payloadBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
             serializer,
@@ -347,6 +347,8 @@ public partial class MovementTrafficTests
         }
 
         public bool TryRestore(IPacket packet, out IPacket restored) => inner.TryRestore(packet, out restored);
+
+        public int GetSerializedLength(CompressedMovementPacket packet) => inner.GetSerializedLength(packet);
     }
 
     private static string DescribeWire(ICommonSerializer serializer, IPacket packet, byte[] payload)
@@ -385,5 +387,10 @@ public partial class MovementTrafficTests
         public void SendAllBut(string controllerId, IMessage message) => throw new NotSupportedException();
         public int GetMaxUnreliablePayloadBytes(string controllerId) => throw new NotSupportedException();
         public int GetMaxUnreliablePayloadBytes() => throw new NotSupportedException();
+        public bool TryGetRouteHealth(string controllerId, out Common.Network.Session.RouteHealth health)
+        {
+            health = default;
+            return false;
+        }
     }
 }

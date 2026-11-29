@@ -5,6 +5,7 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -1206,7 +1207,7 @@ public class SiegeDebugCommand
                 var menu = Campaign.Current?.CurrentMenuContext?.GameMenu;
                 var joinOption = menu?.MenuOptions.FirstOrDefault(option => option.IdString == "join_encounter_help_attackers");
                 if (PlayerEncounter.Current == null || PlayerEncounter.EncounterSettlement != settlement ||
-                    PlayerEncounter.EncounteredBattle != mapEvent || PartyBase.MainParty.MapEvent != null ||
+                    PlayerEncounter.Current.GetEncounteredBattleOrNull() != mapEvent || PartyBase.MainParty.MapEvent != null ||
                     menu?.StringId != "join_encounter" || joinOption == null ||
                     !menu.GetMenuOptionConditionsHold(Game.Current, Campaign.Current.CurrentMenuContext,
                         menu.MenuOptions.ToList().IndexOf(joinOption)) || !joinOption.IsEnabled)
@@ -2063,10 +2064,13 @@ public class SiegeDebugCommand
 
     /// <summary>
     /// Starts the wall assault for an existing AI-led siege. Server only; the resulting map event uses the
-    /// same authoritative action as campaign AI.
+    /// same authoritative action as campaign AI, and the leader's AI is held while the assault resolves.
     /// </summary>
     public sealed class StartAssaultCoopCommand : ICoopCommand
     {
+        // Long enough for the battle simulation to decide the assault
+        private const int AssaultAiHoldHours = 24;
+
         private readonly ICommandObjectResolver resolver;
 
         // Takes the resolver that turns name or id arguments into game objects.
@@ -2135,8 +2139,13 @@ public class SiegeDebugCommand
                 return Failed($"Failed to start an AI siege assault against {settlement.Name}");
             }
 
+            // A besieger placed by coop.debug.siege.start never picked the siege itself, so its next hourly AI think would pick
+            // something else and AiPartyThinkBehavior would end the assault and the siege without a result
+            attacker.Ai.DisableForHours(AssaultAiHoldHours);
+
             var mapEventId = objectManager.TryGetId(mapEvent, out string id) ? id : mapEvent.StringId;
-            return Succeeded($"Started AI siege assault by {attacker.Name} against {settlement.Name} (MapEvent {mapEventId})" +
+            return Succeeded($"Started AI siege assault by {attacker.Name} against {settlement.Name} (MapEvent {mapEventId}), " +
+                $"holding its AI for {AssaultAiHoldHours} hours" +
                 Environment.NewLine + "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
                 {
                     settlementId = settlement.StringId,

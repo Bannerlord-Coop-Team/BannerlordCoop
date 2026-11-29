@@ -1,29 +1,25 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
-using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Save.Messages;
-using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
+using GameInterface.Services.Armies;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.PartyBases.Extensions;
-using GameInterface.Services.PartyVisuals.Extensions;
-using GameInterface.Services.PartyVisuals.Messages;
+using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.SiegeEvents.Interfaces;
-using HarmonyLib;
+using GameInterface.Services.Stances.Interfaces;
 using LiteNetLib;
-using SandBox.View.Map.Managers;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -36,13 +32,10 @@ namespace Coop.Core.Server.Services.Players.Handlers;
 /// <summary>
 /// Server-side: hides a disconnected player's party from the map and stops it being simulated, then
 /// restores it once the peer has synchronized the campaign. Parties in a MapEvent remain active so reconnect
-/// saves preserve their battle membership.
-/// <see cref="MobileParty.IsActive"/> gates spotting/interaction/ticking (see
-/// PartyVisibilityServerPatches, MobilePartyVisualManagerPatches) and is an AutoSync property, so
-/// changing it syncs automatically. But it does NOT remove the party's rendered map figure.
-/// The actual map figure is a <see cref="MobilePartyVisual"/>, created/destroyed through
-/// MobilePartyVisualManager and replicated via the existing NetworkCreatePartyVisual /
-/// NetworkDestroyPartyVisual (see PartyVisualLifetimeHandler)
+/// saves preserve their battle membership. Parking also runs vanilla's diplomatic settlement check, so a town at war
+/// with the party ejects it, because its offline owner can't open the slink away menu.
+/// <see cref="MobileParty.IsActive"/> syncs through AutoSync. <see cref="IPartyVisualInterface"/>
+/// replicates the separate lifetime of the rendered map figure.
 /// </summary>
 internal class PlayerPartyVisibilityHandler : IHandler
 {
@@ -52,8 +45,10 @@ internal class PlayerPartyVisibilityHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IConnectionCollection connectionCollection;
     private readonly IObjectManager objectManager;
-    private readonly INetwork network;
+    private readonly IPartyVisualInterface partyVisuals;
     private readonly ISiegeEventInterface siegeEventInterface;
+    private readonly IArmyLeaver armyLeaver;
+    private readonly IPartyDiplomaticHandlerCampaignBehaviorInterface diplomaticHandler;
     private readonly Dictionary<MobileParty, (MapEvent MapEvent, string ControllerId)> deferredMapEventParking = new();
 
     public PlayerPartyVisibilityHandler(
@@ -61,15 +56,19 @@ internal class PlayerPartyVisibilityHandler : IHandler
         IPlayerManager playerManager,
         IConnectionCollection connectionCollection,
         IObjectManager objectManager,
-        INetwork network,
-        ISiegeEventInterface siegeEventInterface)
+        IPartyVisualInterface partyVisuals,
+        ISiegeEventInterface siegeEventInterface,
+        IArmyLeaver armyLeaver,
+        IPartyDiplomaticHandlerCampaignBehaviorInterface diplomaticHandler)
     {
         this.messageBroker = messageBroker;
         this.playerManager = playerManager;
         this.connectionCollection = connectionCollection;
         this.objectManager = objectManager;
-        this.network = network;
+        this.partyVisuals = partyVisuals;
         this.siegeEventInterface = siegeEventInterface;
+        this.armyLeaver = armyLeaver;
+        this.diplomaticHandler = diplomaticHandler;
 
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
         messageBroker.Subscribe<PlayerCampaignSynchronized>(Handle_PlayerCampaignSynchronized);
@@ -103,7 +102,15 @@ internal class PlayerPartyVisibilityHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
                 continue;
 
-            ParkParty(player, party, "its saved player is offline");
+            // One party's broken siege, army or town state must not stop the rest being parked
+            try
+            {
+                ParkParty(player, party, "its saved player is offline", queueArmyLeave: false);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Could not park offline party {PartyId} after its save loaded", party.StringId);
+            }
         }
     }
 
@@ -127,11 +134,11 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            ParkParty(player, party, $"peer {peer.Id} disconnected");
+            ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
         });
     }
 
-    private void ParkParty(Player player, MobileParty party, string reason)
+    private void ParkParty(Player player, MobileParty party, string reason, bool queueArmyLeave)
     {
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
@@ -146,12 +153,8 @@ internal class PlayerPartyVisibilityHandler : IHandler
             return;
         }
 
-        LeaveSiegeBeforeParking(party);
-
         var wasActive = party.IsActive;
-        party.IsActive = false;
-        party.IsVisible = false;
-        RemoveVisual(party);
+        ParkOutsideMapEvent(party, queueArmyLeave);
 
         if (!wasActive)
         {
@@ -178,7 +181,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
 
-        ParkParty(player, party, $"player hero {heroId} died");
+        ParkParty(player, party, $"player hero {heroId} died", queueArmyLeave: false);
     }
 
     private void Handle_PlayerHeirSelectionCompleted(MessagePayload<PlayerHeirSelectionCompleted> payload)
@@ -196,7 +199,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
             return;
         }
 
-        ActivateParty(party, player.MobilePartyId);
+        ActivateParty(party);
         Logger.Information($"Activated party {party.StringId} after player {heroId} selected an heir");
     }
 
@@ -230,7 +233,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
             deferredMapEventParking.Remove(party);
             if (party.MapEvent != null)
-                messageBroker.Publish(this, new PlayerReconnectedToMapEvent());
+                messageBroker.Publish(this, new PlayerReconnectedToMapEvent(player.ControllerId, party.MapEvent));
 
             if (party.IsActive)
             {
@@ -248,8 +251,9 @@ internal class PlayerPartyVisibilityHandler : IHandler
                 return;
             }
 
-            ActivateParty(party, player.MobilePartyId);
+            ActivateParty(party);
             Logger.Information("Restored party {PartyId} for reconnected peer {Peer}", party.StringId, peer.Id);
+            messageBroker.Publish(this, new PlayerPartyRestoredOnReconnect(party));
         });
     }
 
@@ -263,7 +267,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         party.IsActive = false;
         party.IsVisible = false;
-        RemoveVisual(party);
+        partyVisuals.RemoveVisual(party);
 
         if (!TryGetPlayer(party, out var player) ||
             IsPlayerHeroDead(player) ||
@@ -277,14 +281,14 @@ internal class PlayerPartyVisibilityHandler : IHandler
             return;
         }
 
-        ActivateParty(party, player.MobilePartyId);
+        ActivateParty(party);
         Logger.Information("Restored released party {PartyId} for peer {Peer}", party.StringId, peer.Id);
     }
 
-    private void ActivateParty(MobileParty party, string mobilePartyId)
+    private void ActivateParty(MobileParty party)
     {
         party.IsActive = true;
-        CreateVisual(party, mobilePartyId);
+        partyVisuals.CreateVisual(party);
         party.IsVisible = true;
         party.IsInspected = true;
     }
@@ -293,28 +297,39 @@ internal class PlayerPartyVisibilityHandler : IHandler
     {
         if (ModInformation.IsClient) return;
 
-        foreach (var party in deferredMapEventParking
-            .Where(entry => ReferenceEquals(entry.Value.MapEvent, payload.What.MapEvent))
+        var mapEvent = payload.What.MapEvent;
+        var parties = deferredMapEventParking
+            .Where(entry => ReferenceEquals(entry.Value.MapEvent, mapEvent))
             .Select(entry => entry.Key)
-            .ToArray())
-        {
-            if (party.MapEvent != null) continue;
+            .ToArray();
 
-            var controllerId = deferredMapEventParking[party].ControllerId;
+        var leavingParties = parties.Where(party => ReferenceEquals(party.MapEvent, mapEvent)).ToArray();
+        ParkAfterMapEvent(parties.Except(leavingParties));
+
+        // A party whose own removal ended the battle still points at it until vanilla's MapEventSide setter returns,
+        // and leaving its siege camp before then skips vanilla picking the camp a new leader,
+        // so they are parked next frame, once the setter has cleared it
+        if (leavingParties.Length > 0)
+            GameThread.EnqueueSafe(() => ParkAfterMapEvent(leavingParties));
+    }
+
+    private void ParkAfterMapEvent(IEnumerable<MobileParty> parties)
+    {
+        foreach (var party in parties)
+        {
+            // A queued park finds no entry when its player synchronized again first
+            if (!deferredMapEventParking.TryGetValue(party, out var deferred)) continue;
+
             deferredMapEventParking.Remove(party);
-            if (!playerManager.TryGetPlayer(controllerId, out var player) ||
+            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player) ||
                 (playerManager.IsConnected(player) && !IsPlayerHeroDead(player)))
             {
                 continue;
             }
 
-            LeaveSiegeBeforeParking(party);
-            party.IsActive = false;
-            party.IsVisible = false;
-            RemoveVisual(party);
-            Logger.Information(
-                "Parked party {PartyId} after its MapEvent ended while its player was disconnected or dead",
-                party.StringId);
+            // A party already pulled into another battle is deferred again, to that battle's end.
+            // The army leave is queued because the battle can finalize while vanilla is still looping over the leader's attached parties
+            ParkParty(player, party, $"MapEvent {deferred.MapEvent.StringId} ended while its player was disconnected or dead", queueArmyLeave: true);
         }
     }
 
@@ -338,9 +353,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
                     if (member.BesiegerCamp != null)
                         siegeEventInterface.BreakSiegeForPartyOnly(member);
 
-                    // Same pair the army-removal network flow uses, the publish replicates it to clients
-                    messageBroker.Publish(member, new MobilePartyInArmyRemoved(army, member, null));
-                    ArmyPatches.RemoveMobilePartyInArmy(member, army, null);
+                    armyLeaver.Remove(member, army);
                 }
                 catch (Exception e)
                 {
@@ -353,56 +366,36 @@ internal class PlayerPartyVisibilityHandler : IHandler
         siegeEventInterface.BreakSiegeForPartyOnly(party);
     }
 
-    /// <summary>
-    /// Removes the party's map figure and tells every client to do the same, mirroring
-    /// PartyVisualLifetimeHandler's NetworkDestroyPartyVisual path exactly, but triggered by us
-    /// rather than a native OnPartyRemoved call (the party itself is not being destroyed).
-    /// </summary>
-    private void RemoveVisual(MobileParty party)
+    // The parking steps for a party outside a MapEvent, the counterpart of ActivateParty
+    private void ParkOutsideMapEvent(MobileParty party, bool queueArmyLeave)
     {
-        var partyVisual = party.Party.GetPartyVisual();
-        if (partyVisual == null) return;
-        if (!objectManager.TryGetHandleWithLogging(party, out var mobilePartyHandle))
-            return;
-        objectManager.Remove(partyVisual);
+        LeaveSiegeBeforeParking(party);
 
-        using (new AllowedThread())
-        {
-            AccessTools.Method(typeof(MobilePartyVisualManager), "RemovePartyVisualForParty").Invoke(MobilePartyVisualManager.Current, new object[] { party });
-        }
+        // Parked first, so a throw from the army leave or the town eject still leaves the party off the map
+        party.IsActive = false;
+        party.IsVisible = false;
+        partyVisuals.RemoveVisual(party);
 
-        network.SendAll(new NetworkDestroyPartyVisual(mobilePartyHandle));
+        var followedArmy = party.Army?.LeaderParty != party ? party.Army : null;
+        if (queueArmyLeave && followedArmy != null)
+            GameThread.EnqueueSafe(() => LeaveArmyThenCheckTown(party, followedArmy));
+        else
+            LeaveArmyThenCheckTown(party, followedArmy);
     }
 
-    /// <summary>
-    /// Recreates the party's map figure and tells every client to do the same, mirroring
-    /// PartyVisualLifetimeHandler's NetworkCreatePartyVisual path exactly, but triggered by us
-    /// rather than a native visual construction call.
-    /// </summary>
-    private void CreateVisual(MobileParty party, string mobilePartyId)
+    // A follower leaves its army, otherwise vanilla keeps copying the leader's battle side and siege camp onto it while it is attached.
+    // Vanilla skips a party attached to an army, so the town is checked after the leave. Its eject doesn't read IsActive, so it still works on the parked party
+    private void LeaveArmyThenCheckTown(MobileParty party, Army followedArmy)
     {
-        using (new AllowedThread())
+        // A queued leave skips an army the party already left
+        if (followedArmy != null && party.Army == followedArmy)
         {
-            party.CreateNewPartyVisual();
+            Logger.Information("Removing parked party {PartyId} from the army of {LeaderId}", party.StringId, followedArmy.LeaderParty?.StringId);
+            armyLeaver.Remove(party, followedArmy);
         }
 
-        var partyVisual = party.Party.GetPartyVisual();
-        if (partyVisual == null)
-        {
-            Logger.Error("CreateNewPartyVisual did not produce a visual for party {PartyId}", party.StringId);
-            return;
-        }
-
-        if (!objectManager.AddNewObject(partyVisual, out var visualId))
-        {
-            Logger.Error("Failed to register recreated visual for party {PartyId}", party.StringId);
-            return;
-        }
-
-        if (!objectManager.TryGetHandleWithLogging(partyVisual, out var visualHandle) ||
-            !objectManager.TryGetHandleWithLogging(party, out var mobilePartyHandle)) return;
-
-        network.SendAll(new NetworkCreatePartyVisual(visualId, visualHandle, mobilePartyHandle));
+        // A party whose player went offline has no client to open the slink away menu, so a town at war with it ejects it
+        diplomaticHandler.CheckSettlementSuitability(party);
     }
 
     private bool TryResolveParty(NetPeer peer, out Player player, out MobileParty party)

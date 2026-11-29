@@ -757,6 +757,7 @@ public class ForceTransferTests
     {
         public bool Contains(object obj) { throw new NotImplementedException(); }
         public bool Contains(string id) { throw new NotImplementedException(); }
+        public int Count => throw new NotImplementedException();
         public bool TryGetId(object obj, out string id) { throw new NotImplementedException(); }
         public bool TryGetIdWithLogging<T>(T obj, out string id) { throw new NotImplementedException(); }
         public bool TryGetHandle(object obj, out uint handle) { throw new NotImplementedException(); }
@@ -768,7 +769,7 @@ public class ForceTransferTests
         public bool AddExisting(string id, object obj) { throw new NotImplementedException(); }
         public bool AddExisting(string id, object obj, uint handle) { throw new NotImplementedException(); }
         public bool AddNewObject(object obj, out string newId) { throw new NotImplementedException(); }
-        public IReadOnlyDictionary<string, uint> GetHandleMap() { throw new NotImplementedException(); }
+        public Dictionary<string, uint> GetHandleMap() { throw new NotImplementedException(); }
         public void SetJoinHandleMap(IReadOnlyDictionary<string, uint> handles) { throw new NotImplementedException(); }
         public void ClearJoinHandleMap() { throw new NotImplementedException(); }
         public bool RunRegistrationTransaction(Func<bool> registerAndValidate) { throw new NotImplementedException(); }

@@ -1,6 +1,8 @@
 ﻿using Common;
 using Common.Logging;
+using GameInterface.Configuration;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -88,6 +90,7 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IPlayerMarriageRules playerMarriageRules;
     private readonly IPlayerDivorceRules playerDivorceRules;
     private readonly IPlayerMapTracking mapTracking;
+    private readonly IKingdomClanLimit kingdomClanLimit;
 
     public PlayerPartyInteractionOutcomeHandler(
         IObjectManager objectManager,
@@ -96,7 +99,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
         IPlayerDivorceRules playerDivorceRules,
-        IPlayerMapTracking mapTracking)
+        IPlayerMapTracking mapTracking,
+        IKingdomClanLimit kingdomClanLimit)
     {
         this.objectManager = objectManager;
         this.kingdomMembershipState = kingdomMembershipState;
@@ -105,6 +109,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.playerMarriageRules = playerMarriageRules;
         this.playerDivorceRules = playerDivorceRules;
         this.mapTracking = mapTracking;
+        this.kingdomClanLimit = kingdomClanLimit;
     }
 
     public bool Handle(PlayerPartyInteractionOutcome outcome)
@@ -306,6 +311,11 @@ internal class PlayerPartyInteractionOutcomeHandler
                 outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: false, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party vassalage for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         if (initiatorClan.Kingdom == targetKingdom)
         {
             if (!initiatorClan.IsUnderMercenaryService)
@@ -488,6 +498,11 @@ internal class PlayerPartyInteractionOutcomeHandler
             outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: true, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party mercenary for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         int awardMultiplier = outcome.MercenaryAwardMultiplier;
         ChangeKingdomAction.ApplyByJoinFactionAsMercenary(initiatorClan, targetKingdom, default, awardMultiplier, true);
         GainKingdomInfluenceAction.ApplyForJoiningFaction(initiatorClan.Leader, 5f);
@@ -537,7 +552,11 @@ internal class PlayerPartyInteractionOutcomeHandler
 
         foreach (var (hero, spouse) in marriages)
         {
-            MarriageAction.Apply(hero, spouse);
+            // GetClanAfterMarriage keeps the clan of a first hero who IsHumanPlayerCharacter, so the npc always joins the player's clan.
+            if (spouse.IsPlayerHero())
+                MarriageAction.Apply(spouse, hero);
+            else
+                MarriageAction.Apply(hero, spouse);
         }
         return true;
     }

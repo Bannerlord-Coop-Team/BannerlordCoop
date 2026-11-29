@@ -21,8 +21,7 @@ internal sealed class MovementFrameStats
 }
 
 /// <summary>
-/// One frame of movement sends: the candidate search from MovementBatchSender and the LZ4 step from
-/// MovementPacketCompressor, over shape packets that match the MovementPacket field layout.
+/// Models a frame of movement candidate search with protobuf snapshot arrays and LZ4 compression.
 /// </summary>
 internal sealed class MovementWorkload
 {
@@ -55,7 +54,7 @@ internal sealed class MovementWorkload
         for (int start = 0; start < agents.Length;)
         {
             int remaining = agents.Length - start;
-            (int count, byte[] payload) = FindLargestFittingBatch(start, remaining, probeForGrowth);
+            (int count, byte[] payload) = FindLargestFittingBatch(start, remaining, probeForGrowth, preferredCount);
             if (payload.Length > payloadBudget)
             {
                 start++;
@@ -72,7 +71,7 @@ internal sealed class MovementWorkload
     }
 
     // Same largest-first search as MovementBatchSender.FindLargestFittingBatch.
-    private (int Count, byte[] Payload) FindLargestFittingBatch(int start, int remaining, bool probeForGrowth)
+    private (int Count, byte[] Payload) FindLargestFittingBatch(int start, int remaining, bool probeForGrowth, int preferredCount)
     {
         int initialCount = Math.Min(Math.Max(1, preferredCount), remaining);
         var initial = (initialCount, CreateCandidate(start, initialCount));
@@ -139,7 +138,6 @@ internal sealed class MovementWorkload
         return Compress(packet);
     }
 
-    // Same steps as MovementPacketCompressor.Serialize.
     private byte[] Compress(MovementShapePacket packet)
     {
         long t0 = Stopwatch.GetTimestamp();

@@ -11,6 +11,7 @@ using Coop.Tests.Mocks;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
+using LiteNetLib;
 using Moq;
 using System;
 using System.Linq;
@@ -125,10 +126,10 @@ public class OverloadedPeerManagerTests
     }
 
     [Fact]
-    public void LoadingPeer_DoesNotPauseTime()
+    public void TransferSaveStatePeer_DoesNotPauseTime()
     {
-        // Arrange — a joining peer mid save-transfer: its queue is legitimately flooded by the
-        // multi-MB transfer save and should not trigger normal live-peer backpressure.
+        // Arrange — only the transient TransferSaveState is checked here: its reliable queue doesn't
+        // count as live-peer backpressure. Once in LoadingState the pre-entry backlog counts.
         var timeControlMock = serverComponent.Container.Resolve<Mock<ITimeControlInterface>>();
         var connections = serverComponent.Container.Resolve<ConnectionCollection>();
         var manager = serverComponent.Container.Resolve<IOverloadedPeerManager>();
@@ -140,7 +141,7 @@ public class OverloadedPeerManagerTests
         // Act
         manager.CheckForOverloadedPeers();
 
-        // Assert — the transfer must not trigger a redundant "catching up" pause.
+        // Assert — the reliable queue of a TransferSaveState peer doesn't trigger a pause.
         timeControlMock.Verify(
             t => t.ServerAcquireAutomaticPause(),
             Times.Never());
@@ -206,6 +207,8 @@ public class OverloadedPeerManagerTests
         manager.CheckForOverloadedPeers(
             startedUtc + TimeSpan.FromSeconds(20) + TimeSpan.FromSeconds(2));
 
+        Assert.IsType<CampaignState>(connections.ConnectionStates[peer].State);
+        Assert.Single(serverComponent.TestMessageBroker.GetMessagesFromType<PlayerCampaignSynchronized>());
         pauseLeaseMock.Verify(lease => lease.TryRelease(), Times.Never());
     }
 
@@ -237,45 +240,86 @@ public class OverloadedPeerManagerTests
     }
 
     [Fact]
-    public void LoadingPeerBeforeJoinCatchUp_DoesNotPauseAfterGracePeriod()
+    public void StalledJoin_DiscardsReplayAndRejectsLateCatchUpAcknowledgement()
     {
-        var timeControlMock = serverComponent.Container.Resolve<Mock<ITimeControlInterface>>();
         var connections = serverComponent.Container.Resolve<ConnectionCollection>();
-        var manager = (OverloadedPeerManager)serverComponent.Container.Resolve<IOverloadedPeerManager>();
+        var time = serverComponent.Container.Resolve<Mock<ITimeControlInterface>>();
+        var queue = serverComponent.Container.Resolve<IConnectionMessageQueue>();
+        var terminator = new Mock<IPeerTerminator>();
+        using var manager = CreateWatchdog(queue, terminator.Object);
         var peer = AddConnectedPeer(connections);
-        connections.ConnectionStates[peer].SetState<LoadingState>();
-        serverComponent.Container.Resolve<IConnectionMessageQueue>().BeginQueueing(peer);
-        peer.SetQueueLength(AbovePauseThreshold);
-        DateTime startedUtc = DateTime.UtcNow;
+        var state = StartFinalCatchUp(connections, peer);
+        SendAndDrain(state, peer, JoinSyncSignal.FinalBaselineApplied);
+        Assert.Single(TestNetwork.GetPeerMessagesFromType<NetworkJoinSync>(peer),
+            message => message.Signal == JoinSyncSignal.WorldReady);
 
-        manager.CheckForOverloadedPeers(startedUtc);
-        manager.CheckForOverloadedPeers(
-            startedUtc + TimeSpan.FromSeconds(20) + TimeSpan.FromSeconds(1));
+        var started = DateTime.UtcNow;
+        manager.CheckForOverloadedPeers(started);
+        var deadline = started + NetworkJoinLimits.ReplayAppliedTimeout;
+        manager.CheckForOverloadedPeers(deadline - TimeSpan.FromTicks(1));
+        Assert.False(state.IsAborted);
+        manager.CheckForOverloadedPeers(deadline);
 
-        timeControlMock.Verify(
-            t => t.ServerAcquireAutomaticPause(),
-            Times.Never());
+        Assert.True(state.IsAborted);
+        Assert.False(queue.TryGetCatchUpPacketsRemaining(peer, out _));
+
+        // The poll can receive the acknowledgement before LiteNetLib reports the disconnect.
+        TestMessageBroker.Publish(peer, new NetworkJoinSync(JoinSyncSignal.CatchUpApplied));
+        DrainGameThread();
+        manager.CheckForOverloadedPeers(deadline + TimeSpan.FromSeconds(1));
+        Assert.True(state.IsAborted);
+        Assert.Same(state, connections.ConnectionStates[peer].State);
+        Assert.Empty(serverComponent.TestMessageBroker.GetMessagesFromType<PlayerCampaignSynchronized>());
+        Assert.Same(peer, Assert.Single(TestNetwork.DiscardedPeers));
+        terminator.Verify(value => value.Disconnect(peer, "JoinReplayAppliedTimeout"), Times.Once());
+        time.Verify(value => value.ServerAcquireAutomaticPause(), Times.Never());
     }
 
     [Fact]
-    public void StalledJoin_AbortsAndDiscardsReplayWithoutPausingLivePlayer()
+    public void Poll_WatchdogsAbortJoinsBeforeOverloadPause()
     {
         var connections = serverComponent.Container.Resolve<ConnectionCollection>();
-        var manager = (OverloadedPeerManager)serverComponent.Container.Resolve<IOverloadedPeerManager>();
+        var replaying = AddConnectedPeer(connections);
+        var preEntry = AddConnectedPeer(connections);
+        var replayState = StartInitialCatchUp(connections, replaying);
+        var preEntryState = connections.ConnectionStates[preEntry].SetState<LoadingState>();
+        var queue = new Mock<IConnectionMessageQueue>();
+        int overLimit = NetworkJoinLimits.MaxReplayPackets + 1;
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(It.IsAny<NetPeer>(), out overLimit)).Returns(true);
         var time = serverComponent.Container.Resolve<Mock<ITimeControlInterface>>();
+        using var manager = CreateWatchdog(queue.Object, Mock.Of<IPeerTerminator>());
+
+        manager.CheckForOverloadedPeers(DateTime.UtcNow);
+
+        Assert.True(preEntryState.IsAborted);
+        Assert.True(replayState.IsAborted);
+        time.Verify(value => value.ServerAcquireAutomaticPause(), Times.Never());
+    }
+
+    [Fact]
+    public void ExhaustedBaselines_EndJoinAtOnceWithBaselineLimitReason()
+    {
+        var connections = serverComponent.Container.Resolve<ConnectionCollection>();
         var peer = AddConnectedPeer(connections);
         var state = StartInitialCatchUp(connections, peer);
+        var terminator = new Mock<IPeerTerminator>();
+        using var manager = CreateWatchdog(new Mock<IConnectionMessageQueue>().Object, terminator.Object);
         var started = DateTime.UtcNow;
+        for (int sent = 1; sent < LoadingState.MaxBaselinesPerJoin; sent++)
+        {
+            SendAndDrain(state, peer, JoinSyncSignal.BaselineRequested);
+        }
+
         manager.CheckForOverloadedPeers(started);
-        manager.CheckForOverloadedPeers(started + NetworkJoinLimits.ReplayAppliedTimeout);
+        Assert.False(state.IsAborted);
+        Assert.Empty(terminator.Invocations);
+
+        SendAndDrain(state, peer, JoinSyncSignal.BaselineRequested);
+        manager.CheckForOverloadedPeers(started + TimeSpan.FromSeconds(1));
 
         Assert.True(state.IsAborted);
-        Assert.Contains(peer, TestNetwork.DiscardedPeers);
-        Assert.False(serverComponent.Container.Resolve<IConnectionMessageQueue>()
-            .TryGetCatchUpPacketsRemaining(peer, out _));
-        time.Verify(value => value.ServerAcquireAutomaticPause(), Times.Never());
-        SendAndDrain(state, peer, JoinSyncSignal.BaselineRequested);
-        Assert.True(state.IsAborted);
+        Assert.Single(terminator.Invocations);
+        terminator.Verify(value => value.Disconnect(peer, "JoinBaselineLimit"), Times.Once());
     }
 
     [Fact]
@@ -320,25 +364,128 @@ public class OverloadedPeerManagerTests
     }
 
     [Fact]
-    public void PreEntryBacklog_ExpiresAtDeadlineWithoutPausingAndRejectsLateEntry()
+    public void PreEntryBacklog_PausesTimeUntilDeadlineAbortAndRejectsLateEntry()
     {
         var connections = serverComponent.Container.Resolve<ConnectionCollection>();
+        var lease = AcquirablePauseLease();
         var peer = AddConnectedPeer(connections);
         var state = connections.ConnectionStates[peer].SetState<LoadingState>();
         var queue = new Mock<IConnectionMessageQueue>();
         int heldPackets = AbovePauseThreshold;
         queue.Setup(value => value.TryGetCatchUpPacketsRemaining(peer, out heldPackets)).Returns(true);
-        var terminator = new Mock<IJoinPeerTerminator>();
+        var terminator = new Mock<IPeerTerminator>();
         using var manager = CreateWatchdog(queue.Object, terminator.Object);
         var started = DateTime.UtcNow;
         manager.CheckForOverloadedPeers(started);
         manager.CheckForOverloadedPeers(started + NetworkJoinLimits.CampaignEntryTimeout - TimeSpan.FromTicks(1));
         Assert.False(state.IsAborted);
         terminator.Verify(value => value.Disconnect(peer, It.IsAny<string>()), Times.Never());
+        serverComponent.Container.Resolve<Mock<ITimeControlInterface>>()
+            .Verify(value => value.ServerAcquireAutomaticPause(), Times.Once());
+        lease.Verify(value => value.TryRelease(), Times.Never());
+
         manager.CheckForOverloadedPeers(started + NetworkJoinLimits.CampaignEntryTimeout);
         AssertAbortedBeforeEntry(state, peer);
         queue.Verify(value => value.AbortCatchUp(peer), Times.Once());
         terminator.Verify(value => value.Disconnect(peer, "JoinCampaignEntryTimeout"), Times.Once());
+        lease.Verify(value => value.TryRelease(), Times.Once());
+    }
+
+    [Fact]
+    public void PreEntryBacklog_DrainingToTheResumeThresholdStartsAFreshDeadline()
+    {
+        var connections = serverComponent.Container.Resolve<ConnectionCollection>();
+        var lease = AcquirablePauseLease();
+        var peer = AddConnectedPeer(connections);
+        var state = connections.ConnectionStates[peer].SetState<LoadingState>();
+        var queue = new Mock<IConnectionMessageQueue>();
+        int abovePause = AbovePauseThreshold;
+        int resumeThreshold = serverComponent.Container.Resolve<INetworkConfig>().ResumePacketsInQueue;
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(peer, out abovePause)).Returns(true);
+        var terminator = new Mock<IPeerTerminator>();
+        using var manager = CreateWatchdog(queue.Object, terminator.Object);
+        var started = DateTime.UtcNow;
+        manager.CheckForOverloadedPeers(started);
+
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(peer, out resumeThreshold)).Returns(true);
+        manager.CheckForOverloadedPeers(started + TimeSpan.FromSeconds(1));
+        lease.Verify(value => value.TryRelease(), Times.Once());
+
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(peer, out abovePause)).Returns(true);
+        var restarted = started + TimeSpan.FromSeconds(2);
+        manager.CheckForOverloadedPeers(restarted);
+        manager.CheckForOverloadedPeers(started + NetworkJoinLimits.CampaignEntryTimeout);
+        Assert.False(state.IsAborted);
+        Assert.Empty(terminator.Invocations);
+
+        manager.CheckForOverloadedPeers(restarted + NetworkJoinLimits.CampaignEntryTimeout);
+        Assert.True(state.IsAborted);
+        terminator.Verify(value => value.Disconnect(peer, "JoinCampaignEntryTimeout"), Times.Once());
+        lease.Verify(value => value.TryRelease(), Times.Exactly(2));
+    }
+
+    [Fact]
+    public void PreEntryBacklog_HoldsPauseUntilEveryLoadingPeerEntersOrDisconnects()
+    {
+        var connections = serverComponent.Container.Resolve<ConnectionCollection>();
+        var lease = AcquirablePauseLease();
+        var leaving = AddConnectedPeer(connections);
+        var entering = AddConnectedPeer(connections);
+        connections.ConnectionStates[leaving].SetState<LoadingState>();
+        var enteringState = connections.ConnectionStates[entering].SetState<LoadingState>();
+        var queue = new Mock<IConnectionMessageQueue>();
+        int heldPackets = AbovePauseThreshold;
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(leaving, out heldPackets)).Returns(true);
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(entering, out heldPackets)).Returns(true);
+        using var manager = CreateWatchdog(queue.Object, new Mock<IPeerTerminator>().Object);
+        var started = DateTime.UtcNow;
+
+        manager.CheckForOverloadedPeers(started);
+        TestMessageBroker.Publish(this, new PlayerDisconnected(leaving, default));
+        manager.CheckForOverloadedPeers(started + TimeSpan.FromSeconds(1));
+        lease.Verify(value => value.TryRelease(), Times.Never());
+
+        enteringState.PlayerCampaignEnteredHandler(
+            new MessagePayload<NetworkPlayerCampaignEntered>(entering, new NetworkPlayerCampaignEntered()));
+        DrainGameThread();
+        manager.CheckForOverloadedPeers(started + TimeSpan.FromSeconds(2));
+
+        serverComponent.Container.Resolve<Mock<ITimeControlInterface>>()
+            .Verify(value => value.ServerAcquireAutomaticPause(), Times.Once());
+        lease.Verify(value => value.TryRelease(), Times.Once());
+    }
+
+    [Fact]
+    public void PreEntryPeerBetweenThresholds_HoldingThePauseStillHitsTheEntryDeadline()
+    {
+        var connections = serverComponent.Container.Resolve<ConnectionCollection>();
+        var lease = AcquirablePauseLease();
+        var entering = AddConnectedPeer(connections);
+        var lingering = AddConnectedPeer(connections);
+        var enteringState = connections.ConnectionStates[entering].SetState<LoadingState>();
+        var lingeringState = connections.ConnectionStates[lingering].SetState<LoadingState>();
+        var queue = new Mock<IConnectionMessageQueue>();
+        int abovePause = AbovePauseThreshold;
+        int betweenThresholds = BetweenThresholds;
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(entering, out abovePause)).Returns(true);
+        queue.Setup(value => value.TryGetCatchUpPacketsRemaining(lingering, out betweenThresholds)).Returns(true);
+        var terminator = new Mock<IPeerTerminator>();
+        using var manager = CreateWatchdog(queue.Object, terminator.Object);
+        var started = DateTime.UtcNow;
+
+        manager.CheckForOverloadedPeers(started);
+        enteringState.PlayerCampaignEnteredHandler(
+            new MessagePayload<NetworkPlayerCampaignEntered>(entering, new NetworkPlayerCampaignEntered()));
+        DrainGameThread();
+        var held = started + TimeSpan.FromSeconds(1);
+        manager.CheckForOverloadedPeers(held);
+        lease.Verify(value => value.TryRelease(), Times.Never());
+
+        manager.CheckForOverloadedPeers(held + NetworkJoinLimits.CampaignEntryTimeout);
+
+        Assert.True(lingeringState.IsAborted);
+        terminator.Verify(value => value.Disconnect(lingering, "JoinCampaignEntryTimeout"), Times.Once());
+        lease.Verify(value => value.TryRelease(), Times.Once());
     }
 
     [Theory]
@@ -355,7 +502,7 @@ public class OverloadedPeerManagerTests
         queue.Setup(value => value.TryGetCatchUpPacketsRemaining(peer, out heldPackets)).Returns(true);
         queue.Setup(value => value.TryGetCatchUpPendingBytes(peer, out pendingBytes)).Returns(true);
         queue.Setup(value => value.HasCatchUpOverflowed(peer)).Returns(overflowed);
-        var terminator = new Mock<IJoinPeerTerminator>();
+        var terminator = new Mock<IPeerTerminator>();
         using var manager = CreateWatchdog(queue.Object, terminator.Object);
         manager.CheckForOverloadedPeers(DateTime.UtcNow);
         AssertAbortedBeforeEntry(state, peer);
@@ -363,7 +510,17 @@ public class OverloadedPeerManagerTests
         terminator.Verify(value => value.Disconnect(peer, "JoinReplayQueueLimit"), Times.Once());
     }
 
-    private OverloadedPeerManager CreateWatchdog(IConnectionMessageQueue queue, IJoinPeerTerminator terminator) =>
+    private Mock<IAutomaticPauseLease> AcquirablePauseLease()
+    {
+        var lease = new Mock<IAutomaticPauseLease>();
+        lease.Setup(value => value.TryRelease()).Returns(true);
+        serverComponent.Container.Resolve<Mock<ITimeControlInterface>>()
+            .Setup(value => value.ServerAcquireAutomaticPause())
+            .Returns(lease.Object);
+        return lease;
+    }
+
+    private OverloadedPeerManager CreateWatchdog(IConnectionMessageQueue queue, IPeerTerminator terminator) =>
         new(serverComponent.Container.Resolve<INetworkConfig>(), TestMessageBroker,
             new Lazy<INetwork>(() => TestNetwork),
             serverComponent.Container.Resolve<ITimeControlInterface>(),
@@ -379,8 +536,6 @@ public class OverloadedPeerManagerTests
         DrainGameThread();
         Assert.True(state.IsAborted);
         Assert.Empty(serverComponent.TestMessageBroker.GetMessagesFromType<PlayerCampaignEntered>());
-        serverComponent.Container.Resolve<Mock<ITimeControlInterface>>()
-            .Verify(value => value.ServerAcquireAutomaticPause(), Times.Never());
     }
 
     private LiteNetLib.NetPeer AddConnectedPeer(ConnectionCollection connections)
@@ -391,18 +546,21 @@ public class OverloadedPeerManagerTests
         return peer;
     }
 
-    private void StartFinalCatchUp(ConnectionCollection connections, LiteNetLib.NetPeer peer)
+    private LoadingState StartFinalCatchUp(ConnectionCollection connections, LiteNetLib.NetPeer peer)
     {
         var state = StartInitialCatchUp(connections, peer);
         SendAndDrain(state, peer, JoinSyncSignal.BaselineRequested);
         SendAndDrain(state, peer, JoinSyncSignal.BaselineApplied);
 
         Assert.True(state.IsJoinCatchUpPending);
+        return state;
     }
 
     private LoadingState StartInitialCatchUp(ConnectionCollection connections, LiteNetLib.NetPeer peer)
     {
-        serverComponent.Container.Resolve<IConnectionMessageQueue>().BeginQueueing(peer);
+        var queue = serverComponent.Container.Resolve<IConnectionMessageQueue>();
+        queue.RegisterPeer(peer);
+        queue.BeginQueueing(peer);
         var state = connections.ConnectionStates[peer].SetState<LoadingState>();
 
         state.PlayerCampaignEnteredHandler(

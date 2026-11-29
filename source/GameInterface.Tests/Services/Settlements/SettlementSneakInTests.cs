@@ -8,7 +8,9 @@ using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Interfaces;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.PlayerCaptivityService.Handlers;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Handlers;
 using GameInterface.Services.Settlements.Messages;
@@ -121,11 +123,14 @@ public class SettlementSneakInTests
                 sessionInteractionsInterface.Object,
                 playerManager.Object);
 
+            using var conversationPartyTracker = new ConversationPartyTracker(objectManager.Object);
             using var captivityHandler = new PlayerCaptivityServerHandler(
                 objectManager.Object,
                 network.Object,
                 messageBroker,
-                playerManager.Object);
+                playerManager.Object,
+                conversationPartyTracker,
+                Mock.Of<IPartyVisualInterface>());
 
             using (ContainerProvider.UseContainerThreadSafe(container))
             {

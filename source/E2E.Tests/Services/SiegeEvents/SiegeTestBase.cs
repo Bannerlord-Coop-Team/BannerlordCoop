@@ -4,13 +4,13 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Players;
-using HarmonyLib;
-using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -22,13 +22,6 @@ namespace E2E.Tests.Services.SiegeEvents;
 /// </summary>
 public abstract class SiegeTestBase : MapEventTestBase
 {
-    protected static IReadOnlyList<MethodBase> SiegeCreationDisabledMethods => new[]
-    {
-        AccessTools.Method(typeof(MobileParty), nameof(MobileParty.OnPartyJoinedSiegeInternal)),
-        AccessTools.Method(typeof(BesiegerCamp), nameof(BesiegerCamp.InitializeSiegeEventSide)),
-        AccessTools.Method(typeof(Settlement), nameof(Settlement.InitializeSiegeEventSide)),
-    };
-
     protected SiegeTestBase(ITestOutputHelper output) : base(output)
     {
     }
@@ -104,6 +97,26 @@ public abstract class SiegeTestBase : MapEventTestBase
             Server.Resolve<IMessageBroker>().Publish(
                 this,
                 new PlayerDisconnected(disconnectedClient.NetPeer, default));
+        });
+    }
+
+    /// <summary>
+    /// Makes the party the client's main party with no encounter, sitting in the siege strategies menu.
+    /// </summary>
+    protected static void ConfigureSiegeMenuClient(EnvironmentInstance client, string mainPartyId)
+    {
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(mainPartyId, out var mainParty));
+            Campaign.Current.MainParty = mainParty;
+            Campaign.Current.PlayerEncounter = null;
+
+            var gameStateManager = Game.Current.GameStateManager;
+            var mapState = gameStateManager.CreateState<MapState>();
+            var menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            menuContext.GameMenu = new GameMenu("menu_siege_strategies");
+            mapState._menuContext = menuContext;
+            gameStateManager._gameStates.Add(mapState);
         });
     }
 

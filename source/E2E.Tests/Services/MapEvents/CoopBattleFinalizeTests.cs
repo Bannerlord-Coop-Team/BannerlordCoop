@@ -1,13 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
@@ -252,7 +252,7 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         {
             Assert.True(recipientClient.ObjectManager.TryGetObject<MapEvent>(setup.ctx.MapEventId, out var mapEvent));
             recipientClient.Resolve<IMessageBroker>().Publish(this, new PlayerSurrendered(mapEvent, MobileParty.MainParty));
-        }, BattleMenuSurrenderDisabledMethods());
+        }, BattleResultDisabledMethods);
 
         AssertMapEventRemoved(Server, setup.ctx.MapEventId);
         foreach (var client in Clients)
@@ -430,13 +430,11 @@ public class CoopBattleFinalizeTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(BattleState.DefenderVictory, PlayerEncounterState.Begin)]
+    [InlineData(BattleState.DefenderVictory)]
     // The result message has already put the defeated encounter in End; do not let a stale local
     // map-event winner override that authoritative per-player result while the scoreboard closes.
-    [InlineData(BattleState.AttackerVictory, PlayerEncounterState.Begin)]
-    public void SiegeSimulationDefeat_DestroyDefersEncounterCleanupUntilScoreboardCloses(
-        BattleState localBattleState,
-        PlayerEncounterState expectedEncounterState)
+    [InlineData(BattleState.AttackerVictory)]
+    public void SiegeSimulationDefeat_DestroyDefersEncounterCleanupUntilScoreboardCloses(BattleState localBattleState)
     {
         var setup = SetupSiegeSimulationResultClient();
         var client = Clients.First();
@@ -495,14 +493,7 @@ public class CoopBattleFinalizeTests : MapEventTestBase
             PlayerEncounter.Update();
 
             Assert.Null(MobileParty.MainParty.Party.MapEventSide);
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.Equal(expectedEncounterState, PlayerEncounter.Current.EncounterState);
-
-            var continuedEncounter = PlayerEncounter.Current;
-            client.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
-
-            Assert.Same(continuedEncounter, PlayerEncounter.Current);
-            Assert.Equal(expectedEncounterState, PlayerEncounter.Current.EncounterState);
+            Assert.Null(PlayerEncounter.Current);
         }, MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu)))
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu))));
@@ -564,7 +555,7 @@ public class CoopBattleFinalizeTests : MapEventTestBase
             Game.Current.GameStateManager.GameStates.OfType<MapState>().Last().EndBattleSimulation();
             simulation.OnFinished();
 
-            Assert.Equal(PlayerEncounterState.Begin, PlayerEncounter.Current.EncounterState);
+            Assert.Null(PlayerEncounter.Current);
         }, MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu)))
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu))));
@@ -743,7 +734,7 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         Clients.First().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeCount1++);
         Clients.Last().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeCount2++);
 
-        var disabled = BattleMenuSurrenderDisabledMethods()
+        var disabled = BattleResultDisabledMethods
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
             .ToList();
 
@@ -770,8 +761,8 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
             Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-            mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-            mapEvent.MapEventSettlement = settlement;
+            mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+            mapEvent.SetMapEventSettlement(settlement);
             Assert.True(Server.ObjectManager.TryGetId(mapEvent.AttackerSide.Parties.Single(), out mapEventPartyId));
         }, MapEventDisabledMethods);
 
@@ -781,8 +772,8 @@ public class CoopBattleFinalizeTests : MapEventTestBase
             {
                 Assert.True(client.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
                 Assert.True(client.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-                mapEvent._mapEventType = MapEvent.BattleTypes.Siege;
-                mapEvent.MapEventSettlement = settlement;
+                mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+                mapEvent.SetMapEventSettlement(settlement);
             });
         }
 
@@ -833,18 +824,6 @@ public class CoopBattleFinalizeTests : MapEventTestBase
         Assert.Equal(1, closeCount1);
         Assert.Equal(1, closeCount2);
     }
-
-    private IReadOnlyList<MethodBase> BattleMenuSurrenderDisabledMethods()
-        => MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(DefaultBattleRewardModel), nameof(DefaultBattleRewardModel.GetCaptureMemberChancesForWinnerParties)))
-            .Append(AccessTools.Method(typeof(MapEvent), "LootDefeatedPartyCasualties"))
-            .Append(AccessTools.Method(typeof(MapEvent), "LootDefeatedPartyItems"))
-            .Append(AccessTools.Method(typeof(MapEvent), "LootDefeatedPartyPrisoners"))
-            .Append(AccessTools.Method(typeof(MapEvent), "LootDefeatedPartyShips"))
-            .Append(AccessTools.Method(typeof(MapEvent), "CalculateMapEventResults"))
-            .Append(AccessTools.Method(typeof(MapEvent), "CommitCalculatedMapEventResults"))
-            .Append(AccessTools.Method(typeof(MapEvent), "MovePartyToSuitablePositionOnMapEventFinalize"))
-            .ToList();
 
     /// <summary>
     /// Builds a shared battle with two opposing player parties, registers both as players, makes each client's
