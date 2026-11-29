@@ -2,6 +2,7 @@
 using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEventSides.Messages;
@@ -136,6 +137,31 @@ public class ExpiredClientRequestTests : MapEventTestBase
                 Assert.Same(mapEvent.AttackerSide, party.Party.MapEventSide);
             });
         }
+    }
+
+    [Fact]
+    public void ClientJoin_GameThreadReplyWouldStall_PollerSendsOneJoinResult()
+    {
+        var mapEventCtx = CreateServerMapEvent();
+        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        var request = RequestJoin(client, mapEventCtx.MapEventId, partyId);
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
+            PollerReceive<NetworkRequestJoinBattle>? receive = null;
+            using var delay = new GameThreadBattleJoinReplyDelayScope(() => receive!.TryJoin(LongTimeout));
+            receive = new PollerReceive<NetworkRequestJoinBattle>(Server, client.NetPeer, request);
+            RunNextQueuedAction(Server);
+            receive.AssertReturned();
+        }, MapEventDisabledMethods);
+
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.True(reply.Accepted);
     }
 
     [Fact]

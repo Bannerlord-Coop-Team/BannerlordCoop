@@ -192,11 +192,15 @@ internal class BattleJoinLeaveHandler : IHandler
         if (MobileParty.MainParty?.MapEvent != mapEvent)
             return;
 
-        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId != "join_siege_event")
-            return;
-
         var encounter = PlayerEncounter.Current;
         if (encounter == null)
+            return;
+
+        var menuId = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
+        // A rejected join returns here before a late authoritative add restores the encounter battle.
+        bool waitingAfterRejectedJoin = menuId == "join_encounter" &&
+            encounter.IsJoinedBattle && ReferenceEquals(encounter._mapEvent, mapEvent);
+        if (menuId != "join_siege_event" && !waitingAfterRejectedJoin)
             return;
 
         // Involved-party snapshots can arrive before the encountered party is ready.
@@ -315,22 +319,15 @@ internal class BattleJoinLeaveHandler : IHandler
         var data = payload.What;
         var requestingPeer = payload.Who as NetPeer;
 
-        int replySent = 0;
-
-        void ReplyOnce(bool accepted)
-        {
-            if (requestingPeer != null && Interlocked.Exchange(ref replySent, 1) == 0)
-                network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
-        }
+        bool requestTimedOut = false;
+        bool joined = false;
 
         try
         {
             GameThread.RunSafe(
                 () =>
                 {
-                    if (Volatile.Read(ref replySent) != 0) return;
-
-                    bool joined = false;
+                    if (Volatile.Read(ref requestTimedOut)) return;
                     var reservationId = Guid.NewGuid();
                     string reservedControllerId = null;
                     try
@@ -362,7 +359,7 @@ internal class BattleJoinLeaveHandler : IHandler
                         }
 
                         // A deadline during validation gives the client its exits back without starting a late join.
-                        if (Volatile.Read(ref replySent) != 0) return;
+                        if (Volatile.Read(ref requestTimedOut)) return;
 
                         var mobileParty = party.MobileParty;
                         if (data.Side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
@@ -376,8 +373,9 @@ internal class BattleJoinLeaveHandler : IHandler
                         // The setter runs the native MapEventSide.AddPartyInternal on the server (NOT under AllowedThread), so the
                         // AddIntercept publishes the battle-party add and it replicates to every client through the map-event sync.
                         party.MapEventSide = side;
-                        joined = mapEvent.FindMapEventParty(party) != null;
-                        if (!joined)
+                        bool attached = mapEvent.FindMapEventParty(party) != null;
+                        Volatile.Write(ref joined, attached);
+                        if (!attached)
                         {
                             Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
                                 data.PartyId, data.MapEventId);
@@ -411,7 +409,6 @@ internal class BattleJoinLeaveHandler : IHandler
                         if (!joined && reservedControllerId != null)
                             PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
 
-                        ReplyOnce(joined);
                     }
                 },
                 blocking: true,
@@ -419,9 +416,15 @@ internal class BattleJoinLeaveHandler : IHandler
         }
         catch (TimeoutException)
         {
-            // A running action can stall too. Any native attach already in progress still replicates to the client.
-            ReplyOnce(accepted: false);
+            Volatile.Write(ref requestTimedOut, true);
             throw;
+        }
+        finally
+        {
+            // The receiver replies even if the game thread stalled. An attach already in progress still replicates.
+            if (requestingPeer != null)
+                network.Send(requestingPeer, new NetworkJoinBattleReply(
+                    data.RequestId, data.MapEventId, data.PartyId, Volatile.Read(ref joined)));
         }
     }
 

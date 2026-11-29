@@ -6,7 +6,7 @@ using System.Reflection;
 
 namespace E2E.Tests.Util;
 
-/// <summary>Models a send throwing before the battle join request goes on the wire.</summary>
+/// <summary>Models the packet serializer throwing before the battle join request is queued.</summary>
 internal sealed class BattleJoinSendFailureScope : IDisposable
 {
     private readonly Harmony harmony = new($"join-send-failure.{Guid.NewGuid()}");

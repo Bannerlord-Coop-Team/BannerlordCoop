@@ -32,6 +32,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameMenus.GameMenuInitializationHandlers;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -735,8 +736,86 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         client.SimulateMessage(Server.NetPeer, joinReply);
     }
 
+    [Theory]
+    [InlineData(MapEvent.BattleTypes.Siege)]
+    [InlineData(MapEvent.BattleTypes.SallyOut)]
+    public void SiegeJoin_DeadlineRejectionFollowedByAttachAndSnapshot_ReopensEncounter(MapEvent.BattleTypes battleType)
+    {
+        var client = Clients.First();
+        // The native menu initializers reference scene data the headless campaign has no renderer for.
+        var menuSceneInitializers = new[]
+        {
+            AccessTools.Method(typeof(DefaultEncounter), "game_menu_join_encounter_on_init"),
+            AccessTools.Method(typeof(DefaultEncounter), "game_menu_encounter_on_init"),
+        };
+        client.Call(() =>
+        {
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu("join_encounter", "Join encounter", _ => { });
+            starter.AddGameMenu("encounter", "Encounter", _ =>
+            {
+                Assert.Same(PartyBase.MainParty.MapEvent, PlayerEncounter.Battle);
+                Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+            });
+            OpenClientMenu("join_siege_event");
+            Campaign.Current.CurrentMenuContext.StringId = "siege_deadline_menu";
+        });
+        var (mapEventId, request) = RequestDeferredSiegeJoin(client, battleType);
+
+        client.Call(() => client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
+            request.RequestId, mapEventId, request.PartyId, accepted: false)), menuSceneInitializers);
+        client.Call(() =>
+        {
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+        });
+
+        Server.NetworkSentMessages.Clear();
+        using (new NetworkDeliveryBlocker())
+            Server.SimulateMessage(client.NetPeer, request);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
+            Assert.Same(mapEvent.AttackerSide, PartyBase.MainParty.MapEventSide);
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Same(mapEvent, PlayerEncounter.Current.GetEncounteredBattleOrNull());
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+        });
+
+        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
+        client.Call(() => client.SimulateMessage(Server.NetPeer, snapshot), menuSceneInitializers);
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(mapEventId);
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.True(PlayerEncounter.Current.IsJoinedBattle);
+        });
+    }
+
     /// <summary>Stages a client siege join whose menu is deferred, and returns the server's undelivered snapshot and reply.</summary>
     private (string mapEventId, NetworkAddInvolvedParties involvedParties, NetworkJoinBattleReply joinReply) StageDeferredSiegeJoin(EnvironmentInstance client)
+    {
+        var (mapEventId, request) = RequestDeferredSiegeJoin(client, MapEvent.BattleTypes.Siege);
+
+        Server.NetworkSentMessages.Clear();
+        using (var networkDeliveryBlocker = new NetworkDeliveryBlocker())
+        {
+            Server.SimulateMessage(client.NetPeer, request);
+        }
+
+        var joinReply = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single();
+        Assert.True(joinReply.Accepted);
+        var involvedParties = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
+        return (mapEventId, involvedParties, joinReply);
+    }
+
+    private (string mapEventId, NetworkRequestJoinBattle request) RequestDeferredSiegeJoin(
+        EnvironmentInstance client, MapEvent.BattleTypes battleType)
     {
         var mapEventContext = CreateServerMapEvent();
         var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -759,7 +838,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
             Assert.True(client.ObjectManager.TryGetObject<SiegeEvent>(siegeEventId, out var siegeEvent));
 
-            mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
+            mapEvent.SetBattleType(battleType);
             var settlement = siegeEvent.BesiegedSettlement;
             settlement.SiegeEvent = siegeEvent;
             settlement.Party._mapEventSide = mapEvent.DefenderSide;
@@ -780,16 +859,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
 
-        Server.NetworkSentMessages.Clear();
-        using (var networkDeliveryBlocker = new NetworkDeliveryBlocker())
-        {
-            Server.SimulateMessage(client.NetPeer, request);
-        }
-
-        var joinReply = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single();
-        Assert.True(joinReply.Accepted);
-        var involvedParties = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
-        return (mapEventContext.MapEventId, involvedParties, joinReply);
+        return (mapEventContext.MapEventId, request);
     }
 
     [Fact]
