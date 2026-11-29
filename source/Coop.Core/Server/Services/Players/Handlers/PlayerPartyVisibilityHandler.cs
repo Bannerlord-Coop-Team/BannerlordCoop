@@ -322,21 +322,23 @@ internal class PlayerPartyVisibilityHandler : IHandler
             .ToArray();
 
         var leavingParties = parties.Where(party => ReferenceEquals(party.MapEvent, mapEvent)).ToArray();
-        ParkAfterMapEvent(parties.Except(leavingParties));
+        ParkAfterMapEvent(mapEvent, parties.Except(leavingParties));
 
         // A party whose own removal ended the battle still points at it until vanilla's MapEventSide setter returns,
         // and leaving its siege camp before then skips vanilla picking the camp a new leader,
         // so they are parked next frame, once the setter has cleared it
         if (leavingParties.Length > 0)
-            GameThread.EnqueueSafe(() => ParkAfterMapEvent(leavingParties));
+            GameThread.EnqueueSafe(() => ParkAfterMapEvent(mapEvent, leavingParties));
     }
 
-    private void ParkAfterMapEvent(IEnumerable<MobileParty> parties)
+    private void ParkAfterMapEvent(MapEvent mapEvent, IEnumerable<MobileParty> parties)
     {
         foreach (var party in parties)
         {
-            // A queued park finds no entry when its player synchronized again first
-            if (!deferredMapEventParking.TryGetValue(party, out var deferred)) continue;
+            // A queued park can outlive a reconnect or a new battle's deferral.
+            if (!deferredMapEventParking.TryGetValue(party, out var deferred) ||
+                !ReferenceEquals(deferred.MapEvent, mapEvent))
+                continue;
 
             deferredMapEventParking.Remove(party);
             if (!playerManager.TryGetPlayer(deferred.Registration.ControllerId, out var player)) continue;
@@ -347,7 +349,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
             // A party already pulled into another battle is deferred again, to that battle's end.
             // The army leave is queued because the battle can finalize while vanilla is still looping over the leader's attached parties
-            ParkParty(player, party, $"MapEvent {deferred.MapEvent.StringId} ended while its player was disconnected or dead", queueArmyLeave: true);
+            ParkParty(player, party, $"MapEvent {mapEvent.StringId} ended while its player was disconnected or dead", queueArmyLeave: true);
         }
     }
 

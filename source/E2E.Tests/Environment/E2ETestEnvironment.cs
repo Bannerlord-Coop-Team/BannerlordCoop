@@ -140,10 +140,8 @@ public class E2ETestEnvironment : IDisposable
         });
     }
 
-    /// <summary>
-    /// Runs a returning client's connect and validate handshake without join save transfer (covered by
-    /// <c>TransferSaveSnapshotTests</c>), asserting the saved hero resolves in <see cref="ResolveCharacterState"/>.
-    /// </summary>
+    /// <summary>Runs a returning client's handshake through saved hero validation.
+    /// <c>TransferSaveSnapshotTests</c> covers the save transfer that follows.</summary>
     public NetworkClientValidated ConnectReturningClient(EnvironmentInstance client, string controllerId)
     {
         var endPoint = (IPEndPoint)client.NetPeer;

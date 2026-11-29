@@ -23,10 +23,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Connections;
 
-/// <summary>
-/// Verifies failed character creation rollbacks stay bounded and local, including blocking rollback timeouts and
-/// duplicate-controller refusals. Lives in E2E because it needs isolated game-thread queues and active patches.
-/// </summary>
+/// <summary>Verifies creation rollback stays bounded and local with active game-thread queues and patches.</summary>
 public class CreateCharacterStateRollbackTests
 {
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(200);

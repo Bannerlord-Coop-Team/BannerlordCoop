@@ -23,10 +23,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Players;
 
-/// <summary>
-/// Regression for #3396: a dedicated-server restart must keep the controller to hero/party/clan mapping.
-/// Regression for #2400: a returning player never shares its hero with another controller.
-/// </summary>
+/// <summary>Verifies a restart preserves player registrations (#3396) and rejects shared heroes (#2400).</summary>
 public class DedicatedServerRestartPlayerRestoreTests : IDisposable
 {
     private const string ControllerId = "PlayerOne";

@@ -607,7 +607,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndParksRestoredParty()
+        public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndRequestsOfflineParking()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
@@ -858,46 +858,6 @@ namespace Coop.Tests.Server.Connections.States
             finally
             {
                 OutputSinkManager.RemoveLogCallback(OnLog);
-            }
-        }
-
-        [Fact]
-        public void NetworkClientValidate_PeerDisconnectsDuringRepair_RefusesBindAndRequestsOfflineParking()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
-            var repaired = new Player("MyPlayer", "MyHero", "RecoveryParty", "MyClan", "MyCharacter");
-            var playerManager = SetupStalePartyRepair(player, repaired);
-            var parkingRequests = new List<Player>();
-            var broker = serverComponent.Container.Resolve<IMessageBroker>();
-            void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) =>
-                parkingRequests.Add(payload.What.Player);
-            broker.Subscribe<OfflinePlayerPartyParkingRequested>(OnParking);
-            serverComponent.Container
-                .Resolve<Mock<IPlayerPartyRestorer>>()
-                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
-                .Callback((Player p, out Player restored) =>
-                {
-                    playerPeer.Disconnect();
-                    restored = repaired;
-                })
-                .Returns(true);
-
-            try
-            {
-                currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                    playerPeer, new NetworkClientValidate(player.ControllerId)));
-                GameThread.Run(() => { }, blocking: true);
-
-                playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
-                Assert.Same(repaired, Assert.Single(parkingRequests));
-                var messages = serverComponent.TestNetwork.SentNetworkMessages
-                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-                Assert.Empty(messages.OfType<NetworkClientValidated>());
-            }
-            finally
-            {
-                broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
         }
 

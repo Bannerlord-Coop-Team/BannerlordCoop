@@ -1,8 +1,10 @@
 ﻿using Common.Messaging;
 using Common.Network.Messages;
+using Coop.Core.Server.Services.Players.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.Players;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -38,14 +40,24 @@ public class DisconnectedFollowerParkingTests : MapEventTestBase
     }
 
     [Fact]
-    public void LastFollower_LeaderJoinsAnotherBattleInSameFrame_IsParkedAfterThatBattleEnds()
+    public void LastFollower_DeferredAgainBeforeFirstBattlePark_KeepsSecondDeferral()
     {
         var first = CreateServerMapEvent();
         var second = CreateServerMapEvent();
         var partyId = DisconnectedFollowerOf(first.AttackerPartyId);
 
-        // The follower's removal ends the first battle and queues its park, which runs after the leader took it into the second battle
+        // The follower's removal queues parking for the first battle, then the leader takes it into the second.
         JoinOtherBattle(first.AttackerPartyId, second.MapEventId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.PendingGameThreadActionCount > 0);
+            var players = Server.Resolve<IPlayerManager>();
+            Assert.True(players.TryGetPlayer(ControllerId, out var player));
+            Server.Resolve<IMessageBroker>().Publish(this, new OfflinePlayerPartyParkingRequested(player, "rejoin bind failed"));
+
+            var secondEvent = Server.GetRegisteredObject<MapEvent>(second.MapEventId);
+            Assert.Single(Server.InternalMessages.GetMessages<PlayerDisconnectedFromMapEvent>(), message => message.MapEvent == secondEvent);
+        }, MapEventDisabledMethods);
         PumpAll();
 
         EndSecondBattleAndAssertParkedOnlyThen(partyId, first.MapEventId, second.MapEventId);

@@ -21,11 +21,8 @@ public interface IPlayerManager
 {
     IReadOnlyCollection<Player> Players { get; }
 
-    /// <summary>
-    /// Adds a player to the registry. A controller already registered is refused, so deregister the old one first
-    /// (<see cref="RemovePlayer"/>) when replacing it. The server also refuses a registration whose hero or party
-    /// another registered player already controls.
-    /// </summary>
+    /// <summary>Adds a new registration; use <see cref="ReplacePlayer"/> to swap the current one.
+    /// The server also refuses to register a hero or party another player controls.</summary>
     /// <param name="player">The player to be added to the registry</param>
     /// <returns>if the player was added to the registry</returns>
     bool AddPlayer(Player player);
@@ -45,9 +42,7 @@ public interface IPlayerManager
     /// <returns>true if the object is player controlled</returns>
     bool Contains(object obj);
 
-    /// <summary>
-    /// Associates a connected peer with its controller's current registration.
-    /// </summary>
+    /// <summary>Associates a connected peer with its controller's current registration.</summary>
     /// <returns>Whether the peer was bound to the specified registration.</returns>
     bool TrySetPeer(Player player, NetPeer peer);
 
@@ -81,10 +76,8 @@ public interface IPlayerManager
     /// </summary>
     bool TryGetCurrentController(NetPeer peer, out string controllerId);
 
-    /// <summary>
-    /// Resolves the registration of the controller a peer currently stands for; a stale peer resolves nothing.
-    /// Use this (not <see cref="TryGetPlayer(NetPeer, out Player)"/>) to authorize requests from a peer on the game thread.
-    /// </summary>
+    /// <summary>Resolves a peer's current registration for authorizing requests on the game thread.
+    /// Returns false for a superseded peer.</summary>
     bool TryGetCurrentPlayer(NetPeer peer, out Player player);
 
     /// <summary>
