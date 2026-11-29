@@ -179,6 +179,68 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
+    public void CampaignEventsListenerFiresInnerFailThenThrows_AnnouncesSingleQuestFail()
+    {
+        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
+        var outerDispatchFailure = new InvalidOperationException("listener threw after inner fail");
+        scenario.Server.Call(() =>
+        {
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
+            {
+                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                {
+                    serverQuest.CompleteQuestWithFail();
+                    throw outerDispatchFailure;
+                }
+            });
+            try
+            {
+                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
+                Assert.Null(IssueManager.GetIssueOfQuest(serverQuest));
+            }
+            finally
+            {
+                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
+            }
+        });
+        Pump();
+
+        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
+        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
+        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Fail, TimeoutText().ToString());
+    }
+
+    [Fact]
+    public void CampaignEventsListenerThrowsBeforeIssueLeavesManager_RecordsNothing()
+    {
+        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
+        var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
+        scenario.Server.Call(() =>
+        {
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
+            {
+                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                    throw outerDispatchFailure;
+            });
+            try
+            {
+                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
+                Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
+            }
+            finally
+            {
+                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
+            }
+        });
+        Pump();
+
+        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
     public void AnotherOwnersCancellationInsideTimeout_RemainsAnIndependentEnding()
     {
         var giverId = environment.CreateRegisteredObject<Hero>();
@@ -274,7 +336,7 @@ public class NestedQuestEndingTests : IDisposable
     private static TextObject SuccessText() => new TextObject("{=3985-nested-success}The task succeeded before its deadline.");
     private static TextObject CancelText() => new TextObject("{=3985-independent-cancel}An independent agreement ended.");
 
-    private enum TimeoutBehavior { Failure, Success, Defer, Throw }
+    private enum TimeoutBehavior { Failure, PlainTimeout, Success, Defer, Throw }
 
     /// <summary>Models vanilla's nested failure and its explicit before-timeout redirect flags.</summary>
     private sealed class NestedTimeoutQuest : UnstartedQuest
@@ -301,7 +363,8 @@ public class NestedQuestEndingTests : IDisposable
             TimeoutCalls++;
             AddLog(TimeoutText());
             DuringTimeout?.Invoke();
-            CompleteQuestWithFail();
+            if (Behavior != TimeoutBehavior.PlainTimeout)
+                CompleteQuestWithFail();
         }
 
         public override void OnFailed()

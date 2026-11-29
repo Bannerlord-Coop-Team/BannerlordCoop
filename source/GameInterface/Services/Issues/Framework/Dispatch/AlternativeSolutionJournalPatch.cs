@@ -1,6 +1,4 @@
 ﻿using Common;
-using Common.Messaging;
-using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -22,7 +20,5 @@ internal class AlternativeSolutionJournalPatch
 
         if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
             endings.NoteSentEnding(issue, details);
-
-        MessageBroker.Instance.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
     }
 }

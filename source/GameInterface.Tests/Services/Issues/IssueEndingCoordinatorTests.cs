@@ -21,6 +21,7 @@ public class IssueEndingCoordinatorTests
     private const string GiverId = "giver";
 
     private readonly List<string> steps = new();
+    private readonly Mock<IMessageBroker> broker = new();
     private readonly Mock<IIssueDismisser> issueDismisser = new();
     private readonly Mock<IIssueJournalCloser> journalCloser = new();
     private readonly Mock<IIssueEndingClaimRegistry> claims = new();
@@ -38,7 +39,6 @@ public class IssueEndingCoordinatorTests
         objects.Setup(value => value.TryGetIdWithLogging(It.IsAny<Hero>(), out giverId)).Returns(true);
         var ownership = new Mock<IIssueOwnershipRegistry>();
         ownership.Setup(value => value.Remove(GiverId, issue.StringId)).Callback(() => steps.Add("drop owner"));
-        var broker = new Mock<IMessageBroker>();
         broker.Setup(value => value.Publish(It.IsAny<object>(), It.IsAny<IssueOutcomeObserved>()))
             .Callback(() => steps.Add("announce"));
         claims.Setup(value => value.Get(issue)).Returns(new IssueEndingClaim());
@@ -178,5 +178,20 @@ public class IssueEndingCoordinatorTests
 
         Assert.False(runVanilla);
         Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
+    }
+
+    [Fact]
+    public void NoteSentEndingNotesClaimAndPublishesObservedEndingForRegisteredAlternativeIssue()
+    {
+        registry.Setup(value => value.IsRegistered(typeof(Issue))).Returns(true);
+        claims.Setup(value => value.NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel))
+            .Callback(() => steps.Add("note ending"));
+        broker.Setup(value => value.Publish(issue, It.Is<AlternativeSolutionEndingObserved>(
+                observed => ReferenceEquals(observed.Issue, issue) && observed.Ending == IssueBase.IssueUpdateDetails.IssueCancel)))
+            .Callback(() => steps.Add("publish ending"));
+
+        coordinator.NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel);
+
+        Assert.Equal(new[] { "note ending", "publish ending" }, steps);
     }
 }

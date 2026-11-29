@@ -26,7 +26,7 @@ public interface IIssueEndingCoordinator
     // leaves behind sent companions whose death already ran, and returns whether vanilla's troop return should still run
     bool BeforeTroopReturn(IssueBase issue);
 
-    // Notes the first troop ending update observed on the server so an ending that throws does not overwrite or resend it
+    // Notes the first troop ending update observed on the server and publishes AlternativeSolutionEndingObserved so no ending overwrites or resends it
     void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);
 
     // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice

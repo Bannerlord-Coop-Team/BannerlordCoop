@@ -20,9 +20,8 @@ internal class IssueDailyTickPatch
     private static readonly ILogger Logger = LogManager.GetLogger<IssueDailyTickPatch>();
 
     [HarmonyPrefix]
-    private static bool Prefix(IssueManager __instance, out bool __state)
+    private static bool Prefix(IssueManager __instance)
     {
-        __state = false;
         if (ModInformation.IsServer) return true;
         if (!ContainerProvider.TryResolve<IClientIssueDailyTickService>(out var service))
         {
@@ -34,37 +33,16 @@ internal class IssueDailyTickPatch
         return false;
     }
 
-    [HarmonyPostfix]
-    private static void Postfix(IssueManager __instance, ref bool __state)
+    // Void finalizer preserves any exception from DailyTick while still retrying failed endings.
+    [HarmonyFinalizer]
+    private static void Finalizer(IssueManager __instance, Exception __exception)
     {
         if (ModInformation.IsClient) return;
 
-        __state = true;
-        RetryFailedEndings();
-        MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked());
-    }
-
-    // Retry failed endings once even when another issue's daily tick throws; void finalizer keeps Harmony on rethrow.
-    [HarmonyFinalizer]
-    private static void Finalizer(Exception __exception, ref bool __state)
-    {
-        if (ModInformation.IsClient || __exception == null || __state) return;
-
-        __state = true;
-        RetryFailedEndings();
-    }
-
-    private static void RetryFailedEndings()
-    {
-        if (!ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) return;
-
-        try
-        {
+        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
             endings.RetryFailedEndings();
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Retrying failed issue endings after the daily tick failed");
-        }
+
+        if (__exception == null)
+            MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked());
     }
 }

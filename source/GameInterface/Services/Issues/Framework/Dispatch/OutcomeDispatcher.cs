@@ -25,6 +25,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
+    private readonly IIssueDismisser issueDismisser;
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
         new Dictionary<QuestBase, QuestOutcomeObservation>(ReferenceComparer<QuestBase>.Instance);
 
@@ -32,6 +33,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private sealed class QuestOutcomeObservation
     {
         public int Depth;
+        public int Sequence;
         public IssueOutcome? Outcome;
     }
 
@@ -39,12 +41,14 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         IMessageBroker messageBroker,
         IQuestTypeRegistry registry,
         IIssueOwnerResolver ownerResolver,
-        IIssueEndingCoordinator endings)
+        IIssueEndingCoordinator endings,
+        IIssueDismisser issueDismisser)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
+        this.issueDismisser = issueDismisser;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -176,20 +180,42 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         }
     }
 
-    public void ObserveQuestCompletion(QuestBase quest, QuestBase.QuestCompleteDetails detail)
+    public QuestCompletionDispatchSnapshot BeforeQuestCompletionDispatch(QuestBase quest)
+    {
+        if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return default;
+
+        return new QuestCompletionDispatchSnapshot(IssueManager.GetIssueOfQuest(quest), observation.Sequence);
+    }
+
+    public void AfterQuestCompletionDispatch(QuestBase quest, QuestBase.QuestCompleteDetails detail,
+        QuestCompletionDispatchSnapshot snapshot, Exception exception)
     {
         if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return;
 
-        observation.Outcome = detail switch
+        if (exception != null)
         {
-            QuestBase.QuestCompleteDetails.Success => IssueOutcome.QuestSuccess,
-            QuestBase.QuestCompleteDetails.Fail => IssueOutcome.QuestFail,
-            QuestBase.QuestCompleteDetails.Cancel => IssueOutcome.QuestCancel,
-            QuestBase.QuestCompleteDetails.Timeout => IssueOutcome.QuestTimeOut,
-            QuestBase.QuestCompleteDetails.FailWithBetrayal => IssueOutcome.QuestBetrayal,
-            _ => (IssueOutcome?)null,
-        };
+            var removedByThisDispatch = snapshot.Issue != null
+                && !issueDismisser.IsInManager(snapshot.Issue)
+                && observation.Sequence == snapshot.Sequence;
+            if (!removedByThisDispatch) return;
+        }
+
+        var outcome = MapQuestCompletionDetail(detail);
+        if (!outcome.HasValue) return;
+
+        observation.Outcome = outcome;
+        observation.Sequence++;
     }
+
+    private static IssueOutcome? MapQuestCompletionDetail(QuestBase.QuestCompleteDetails detail) => detail switch
+    {
+        QuestBase.QuestCompleteDetails.Success => IssueOutcome.QuestSuccess,
+        QuestBase.QuestCompleteDetails.Fail => IssueOutcome.QuestFail,
+        QuestBase.QuestCompleteDetails.Cancel => IssueOutcome.QuestCancel,
+        QuestBase.QuestCompleteDetails.Timeout => IssueOutcome.QuestTimeOut,
+        QuestBase.QuestCompleteDetails.FailWithBetrayal => IssueOutcome.QuestBetrayal,
+        _ => null,
+    };
 
     public void AfterQuestOutcome(QuestBase quest, IssueBase observed, Exception exception)
     {

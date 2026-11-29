@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Messaging;
+using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -215,56 +216,48 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertEndedOnce();
     }
 
-    private static int retryThrowCalls;
-
-    private static void ThrowOnceFromRetryPrefix()
-    {
-        retryThrowCalls++;
-        throw new InvalidOperationException("Retry failed");
-    }
-
     [Fact]
-    public void DailyTickThrowPreservesOriginalExceptionAndRetriesOnceWhenRetryThrows()
+    public void SuccessfulDailyTick_RetriesFailedEndingBeforePublishingIssueManagerDailyTicked()
     {
-        var otherGiverId = environment.CreateRegisteredObject<Hero>();
-        var expectedError = new InvalidOperationException("Original daily tick failure");
-        var retryMethod = AccessTools.Method(typeof(IssueEndingCoordinator), nameof(IssueEndingCoordinator.RetryFailedEndings));
-        var harmony = new Harmony($"test.dailyretry.{Guid.NewGuid():N}");
-        retryThrowCalls = 0;
-        harmony.Patch(retryMethod, prefix: new HarmonyMethod(typeof(AlternativeSolutionCompletionGuardTests), nameof(ThrowOnceFromRetryPrefix)));
+        var settlementId = environment.CreateRegisteredObject<Settlement>();
+        var teleports = 0;
+        scenario.Server.Call(() =>
+        {
+            using (new AllowedThread())
+                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).StayingInSettlement =
+                    scenario.Server.GetRegisteredObject<Settlement>(settlementId);
+            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(this, (_, _, _, _) =>
+            {
+                if (teleports++ == 0) ThrowingMethodsScope.Throw();
+            });
+        });
 
-        scenario.Server.InternalMessages.Clear();
-        Exception? tickError = null;
+        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
+        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
+
+        bool? inManagerWhenTickPublished = null;
+        Action<MessagePayload<IssueManagerDailyTicked>> onDailyTicked = _ =>
+        {
+            inManagerWhenTickPublished = Campaign.Current.IssueManager.Issues.ContainsKey(
+                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId));
+        };
+
+        var broker = scenario.Server.Resolve<IMessageBroker>();
+        broker.Subscribe(onDailyTicked);
         try
         {
-            scenario.Server.Call(() =>
-            {
-                var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
-                using (new AllowedThread())
-                    Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver, expectedError));
-                try
-                {
-                    Campaign.Current.IssueManager.DailyTick();
-                }
-                catch (InvalidOperationException ex)
-                {
-                    tickError = ex;
-                }
-                finally
-                {
-                    using (new AllowedThread())
-                        Campaign.Current.IssueManager._issues.Remove(otherGiver);
-                }
-            });
+            scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
         }
         finally
         {
-            harmony.UnpatchAll(harmony.Id);
+            broker.Unsubscribe(onDailyTicked);
         }
+        environment.FlushCoalescer();
 
-        Assert.Same(expectedError, tickError);
-        Assert.Equal(1, retryThrowCalls);
-        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
+        Assert.NotNull(inManagerWhenTickPublished);
+        Assert.False(inManagerWhenTickPublished.Value);
+        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
+        AssertEndedOnce();
     }
 
     private sealed class ThrowingDailyTickIssue : GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue

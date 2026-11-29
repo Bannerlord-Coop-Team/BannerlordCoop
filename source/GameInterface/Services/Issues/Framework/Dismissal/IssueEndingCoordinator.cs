@@ -56,24 +56,20 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce)
     {
         // The daily retry finishes an issue whose ending threw, ending the issue again would rerun that ending with another outcome
-        if (failedEndings.ContainsKey(issue) || !activeEndings.Add(issue)) return;
-        try
+        if (failedEndings.ContainsKey(issue)) return;
+        RunOnce(issue, () =>
         {
             if (issue.IsSolvingWithAlternative) FinishWithoutOwner(issue, outcome, () => DismissTroops(issue), announce);
             else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue), announce);
-        }
-        finally
-        {
-            activeEndings.Remove(issue);
-        }
+        });
     }
 
     public void EndAsOwner(IssueBase issue, IssueOutcome outcome, Action ending, IDisposable owner)
     {
         using (owner)
         {
-            if (failedEndings.ContainsKey(issue) || !activeEndings.Add(issue)) return;
-            try
+            if (failedEndings.ContainsKey(issue)) return;
+            RunOnce(issue, () =>
             {
                 IssueEndingClaim claim = null;
                 if (issue.IsSolvingWithAlternative)
@@ -84,11 +80,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
                 // SentEnding is read after ending runs, because the troop ending notes it on the claim. A quest ending has no claim and closes as a cancel.
                 EndAndAnnounce(issue, outcome, ending,
                     () => journalCloser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel), announce: true);
-            }
-            finally
-            {
-                activeEndings.Remove(issue);
-            }
+            });
         }
     }
 
@@ -111,15 +103,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         // The ending already ran, so the retry only takes the issue out of the manager
         foreach (var failed in failedEndings.ToList())
         {
-            if (!activeEndings.Add(failed.Key)) continue;
-            try
-            {
-                FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true);
-            }
-            finally
-            {
-                activeEndings.Remove(failed.Key);
-            }
+            RunOnce(failed.Key, () =>
+                FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key), announce: true));
         }
     }
 
@@ -137,6 +122,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (!issue.IsSolvingWithAlternative || !registry.IsRegistered(issue.GetType())) return;
 
         claims.NoteSentEnding(issue, details);
+        messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
     }
 
     public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
@@ -214,6 +200,20 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
     }
 
+    private void RunOnce(IssueBase issue, Action end)
+    {
+        var entered = activeEndings.Add(issue);
+        if (!entered) return;
+        try
+        {
+            end();
+        }
+        finally
+        {
+            activeEndings.Remove(issue);
+        }
+    }
+
     private void DismissQuest(IssueBase issue)
     {
         Logger.Information("Dismissing the quest of {issue} offered by {owner}, its player is gone", issue.StringId, issue.IssueOwner.StringId);
@@ -227,8 +227,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         Logger.Information("Dismissing the troops sent for {issue} offered by {owner}, their player is gone", issue.StringId, issue.IssueOwner.StringId);
 
         AddTroopsReturnedLog(issue);
-        messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(
-            issue, IssueBase.IssueUpdateDetails.IssueCancel));
+        NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel);
         issueDismisser.Dismiss(issue);
     }
 
