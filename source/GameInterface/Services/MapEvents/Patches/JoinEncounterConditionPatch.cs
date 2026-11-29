@@ -1,6 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents.Extensions;
 using HarmonyLib;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -18,6 +19,8 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
+    internal static readonly TextObject PendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
 
@@ -62,14 +65,15 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        var mainParty = PartyBase.MainParty;
-        if (mainParty == null || !ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return;
+        DisableIfWaiting(args, (tracker, party) => tracker.TryGetWaiting(party, out _, out _));
+    }
 
-        var isWaiting = joinRequests.TryGetWaiting(mainParty, out _, out _);
-        if (isWaiting)
-        {
-            args.IsEnabled = false;
-            args.Tooltip = BattleJoinRequestTracker.PendingTooltip;
-        }
+    internal static void DisableIfWaiting(MenuCallbackArgs args, Func<IBattleJoinRequestTracker, PartyBase, bool> isWaiting)
+    {
+        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return;
+        if (!isWaiting(joinRequests, PartyBase.MainParty)) return;
+
+        args.IsEnabled = false;
+        args.Tooltip = PendingTooltip;
     }
 }

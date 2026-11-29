@@ -6,7 +6,6 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -27,14 +26,9 @@ internal class JoinEncounterLeaveConditionPatch
     {
         if (ModInformation.IsServer || !__result) return;
 
-        var mainParty = PartyBase.MainParty;
-        if (mainParty == null || !ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests)) return;
-
-        var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
-        if (joinRequests.IsWaitingFor(mainParty, battle))
-        {
-            args.IsEnabled = false;
-            args.Tooltip = BattleJoinRequestTracker.PendingTooltip;
-        }
+        var encounter = PlayerEncounter.Current;
+        // Match the encounter's stored battle first so detaching the encountered party cannot re-enable Leave while a join waits.
+        var battle = encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull();
+        JoinEncounterConditionPatch.DisableIfWaiting(args, (tracker, party) => tracker.IsWaitingFor(party, battle));
     }
 }

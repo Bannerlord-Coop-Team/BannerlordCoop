@@ -3579,7 +3579,11 @@ public class VillageHostileActionTests : MapEventTestBase
         client.NetworkSentMessages.Clear();
         client.Call(() =>
         {
-            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs((MenuContext)null, null));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
+            Assert.True(helpDefenders.IsEnabled);
+            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
             AssertJoinerWaitsInJoinEncounter(join);
         }, disabledMethods);
 
@@ -3628,7 +3632,11 @@ public class VillageHostileActionTests : MapEventTestBase
         client.NetworkSentMessages.Clear();
         client.Call(() =>
         {
-            join.Behavior.game_menu_join_encounter_help_attackers_on_consequence(new MenuCallbackArgs((MenuContext)null, null));
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_attackers");
+            Assert.True(helpAttackers.IsEnabled);
+            join.Behavior.game_menu_join_encounter_help_attackers_on_consequence(new MenuCallbackArgs(menuContext, helpAttackers.Text));
             AssertJoinerWaitsInJoinEncounter(join);
         }, disabledMethods);
 
@@ -3706,11 +3714,13 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     // While a village join awaits the server reply, join_encounter refreshes to disable Help and Leave with the shared
-    // translated tooltip, and re-enables them on a rejected reply without finalizing a raid.
+    // translated tooltip, keeps Leave disabled even if the encountered party detaches, and re-enables on reject.
     [Theory]
-    [InlineData(VillageHostileAction.Raid)]
-    [InlineData(VillageHostileAction.ForceSupplies)]
-    public void VillageJoinEncounter_WhileJoinPending_DisablesOptionsAndReenablesOnReject(VillageHostileAction action)
+    [InlineData(VillageHostileAction.Raid, false)]
+    [InlineData(VillageHostileAction.ForceSupplies, true)]
+    public void VillageJoinEncounter_WhileJoinPending_DisablesOptionsAndReenablesOnReject(
+        VillageHostileAction action,
+        bool helpAttackersEnabledNormally)
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
@@ -3723,7 +3733,6 @@ public class VillageHostileActionTests : MapEventTestBase
         });
 
         client.NetworkSentMessages.Clear();
-        var helpAttackersEnabledNormally = action != VillageHostileAction.Raid;
         client.Call(() =>
         {
             var menuContext = Campaign.Current.CurrentMenuContext;
@@ -3731,7 +3740,6 @@ public class VillageHostileActionTests : MapEventTestBase
             Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
             var helpAttackers = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_attackers");
             var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-            var abandonArmy = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_abandon");
             var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
             Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
             Assert.True(helpDefenders.IsEnabled);
@@ -3744,41 +3752,34 @@ public class VillageHostileActionTests : MapEventTestBase
             if (helpAttackersEnabledNormally)
             {
                 Assert.False(helpAttackers.IsEnabled);
-                Assert.Equal(BattleJoinRequestTracker.PendingTooltip.ToString(), helpAttackers.Tooltip?.ToString());
+                Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), helpAttackers.Tooltip?.ToString());
             }
             Assert.False(helpDefenders.IsEnabled);
-            Assert.Equal(BattleJoinRequestTracker.PendingTooltip.ToString(), helpDefenders.Tooltip?.ToString());
+            Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), helpDefenders.Tooltip?.ToString());
             Assert.False(leaveOption.IsEnabled);
-            Assert.Equal(BattleJoinRequestTracker.PendingTooltip.ToString(), leaveOption.Tooltip?.ToString());
+            Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), leaveOption.Tooltip?.ToString());
 
-            // Army member row: Abandon army is also disabled with the same tooltip while waiting.
-            var armyLeader = ObjectHelper.SkipConstructor<MobileParty>();
-            var army = ObjectHelper.SkipConstructor<Army>();
-            army.LeaderParty = armyLeader;
-            using (new AllowedThread()) MobileParty.MainParty._army = army;
+            // Detaching the opposing party while the battle continues must not re-enable Leave through a fallback lookup.
+            var encounteredParty = PlayerEncounter.Current._encounteredParty;
+            var previousSide = encounteredParty._mapEventSide;
+            using (new AllowedThread()) encounteredParty._mapEventSide = null;
             try
             {
                 Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-                Assert.False(abandonArmy.IsEnabled);
-                Assert.Equal(BattleJoinRequestTracker.PendingTooltip.ToString(), abandonArmy.Tooltip?.ToString());
+                Assert.False(leaveOption.IsEnabled);
+                Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), leaveOption.Tooltip?.ToString());
             }
             finally
             {
-                using (new AllowedThread()) MobileParty.MainParty._army = null;
-                Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+                using (new AllowedThread()) encounteredParty._mapEventSide = previousSide;
             }
         }, WithoutNetworkDelivery());
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
         Assert.Equal(BattleSideEnum.Defender, request.Side);
 
-        // Rejected reply clears by request id even if the party's registry entry is gone, and re-enables the open menu.
+        // Rejected reply clears the pending join and re-enables the open menu.
         client.NetworkSentMessages.Clear();
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<PartyBase>(request.PartyId, out var party));
-            Assert.True(client.ObjectManager.Remove(party));
-        }, WithoutNetworkDelivery());
         client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
             request.RequestId,
             request.MapEventId,
@@ -3805,42 +3806,45 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void VillageJoinEncounter_PendingJoinFromClosedEncounter_DisablesHelpInSecondEncounterWhileKeepingLeaveEnabled()
+    public void VillageJoinEncounter_ArmyMemberWhileJoinPending_DisablesAbandonArmyAndReenablesOnReject()
     {
-        var join = OpenVillageJoinEncounter(VillageHostileAction.Raid, defended: true);
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
         var client = join.Client;
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
 
         client.NetworkSentMessages.Clear();
         client.Call(() =>
         {
+            var army = client.GetRegisteredObject<Army>(armyId);
+            using (new AllowedThread()) MobileParty.MainParty.Army = army;
+
             var menuContext = Campaign.Current.CurrentMenuContext;
             Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
             var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
+            var abandonArmy = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_abandon");
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(abandonArmy.IsEnabled);
+
             join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            Assert.False(abandonArmy.IsEnabled);
+            Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), abandonArmy.Tooltip?.ToString());
         }, WithoutNetworkDelivery());
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
 
-        // Simulate the first encounter closing while its reply is still pending, then opening a second village encounter.
-        var secondContext = CreateHostileActionWithOnePlayerParty(VillageHostileAction.Raid);
-        client.NetworkSentMessages.Clear();
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
+            request.RequestId,
+            request.MapEventId,
+            request.PartyId,
+            accepted: false));
+
         client.Call(() =>
         {
-            var secondEvent = client.GetRegisteredObject<MapEvent>(secondContext.MapEventId);
-            var secondEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-            secondEncounter._encounteredParty = secondEvent.DefenderSide.LeaderParty;
-            secondEncounter._attackerParty = MobileParty.MainParty.Party;
-            secondEncounter._defenderParty = secondEvent.DefenderSide.LeaderParty;
-            Campaign.Current.PlayerEncounter = secondEncounter;
-
             var menuContext = Campaign.Current.CurrentMenuContext;
             Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-            var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
-            Assert.False(helpDefenders.IsEnabled);
-            Assert.Equal(BattleJoinRequestTracker.PendingTooltip.ToString(), helpDefenders.Tooltip?.ToString());
-            Assert.True(leaveOption.IsEnabled);
+            var abandonArmy = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_abandon");
+            Assert.True(abandonArmy.IsEnabled);
         }, WithoutNetworkDelivery());
-        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
     }
 
     // Clicks vanilla's "Don't get involved" in join_encounter.

@@ -228,8 +228,21 @@ internal class BattleJoinLeaveHandler : IHandler
 
         mapEventLogger.DebugMapEvent(data.MapEvent, "Requesting server to join battle. PartyId={PartyId}, Side={Side}", partyId, data.Side);
 
-        // On a client, SendAll targets the server (its only connected peer).
-        network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
+        try
+        {
+            // On a client, SendAll targets the server (its only connected peer).
+            network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to send battle join request for party {PartyId} and map event {MapEventId}", partyId, mapEventId);
+            // Keep the request pending until JoinBattleInternal unwinds. Retrying before rollback can leave
+            // the new join using the encounter that this failure is about to clear.
+            GameThread.EnqueueSafe(() => CompleteJoinRequest(requestId, accepted: false),
+                context: nameof(Handle_PlayerJoinBattleAttempted));
+            return;
+        }
+
         GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
     }
 
@@ -240,28 +253,37 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (!joinRequests.TryComplete(reply.RequestId, out var party, out var mapEvent)) return;
-
-            try
+            if (CompleteJoinRequest(reply.RequestId, reply.Accepted) && !reply.Accepted)
             {
-                if (reply.Accepted) return;
-
-                siegeJoinMenuDeferralTracker.ClearFor(reply.RequestId);
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                     reply.PartyId, reply.MapEventId);
-
-                RollbackUnattachedJoin(party, mapEvent);
-            }
-            finally
-            {
-                RefreshOpenJoinMenu();
             }
         }, context: nameof(Handle_NetworkJoinBattleReply));
     }
 
+    private bool CompleteJoinRequest(string requestId, bool accepted)
+    {
+        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent)) return false;
+
+        try
+        {
+            if (!accepted)
+            {
+                siegeJoinMenuDeferralTracker.Clear();
+                RollbackUnattachedJoin(party, mapEvent);
+            }
+        }
+        finally
+        {
+            RefreshOpenJoinMenu();
+        }
+
+        return true;
+    }
+
     private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent)
     {
-        if (Campaign.Current == null || party == null || mapEvent == null) return;
+        if (Campaign.Current == null) return;
 
         var encounter = PlayerEncounter.Current;
         if (!ReferenceEquals(party, PartyBase.MainParty) ||
@@ -273,8 +295,8 @@ internal class BattleJoinLeaveHandler : IHandler
             return;
 
         PlayerEncounter.LeaveBattle();
-        if (Campaign.Current.CurrentMenuContext != null &&
-            Campaign.Current.CurrentMenuContext.GameMenu?.StringId != "join_encounter")
+        var menuContext = Campaign.Current.CurrentMenuContext;
+        if (menuContext != null && menuContext.GameMenu?.StringId != "join_encounter")
             GameMenu.SwitchToMenu("join_encounter");
     }
 
@@ -304,9 +326,10 @@ internal class BattleJoinLeaveHandler : IHandler
 
                     bool joined = false;
                     var reservationId = Guid.NewGuid();
-                    var reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
+                    string reservedControllerId = null;
                     try
                     {
+                        reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
                         if (!objectManager.TryGetObjectWithLogging<MapEvent>(data.MapEventId, out var mapEvent)) return;
                         if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.PartyId, out var party)) return;
                         if (!TryGetRequestingPlayer(requestingPeer, party, out _))

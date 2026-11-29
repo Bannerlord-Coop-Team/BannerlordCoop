@@ -28,50 +28,74 @@ internal class VillageHostileActionJoinEncounterPatch
         yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), HelpDefendersConsequence);
     }
 
+    private enum JoinEncounterAction
+    {
+        RunVanilla,
+        ShowRaidOccupied,
+        JoinAndWait,
+        JoinAndSwitchToEncounter,
+        JoinAndSwitchToRaidingVillage,
+    }
+
     [HarmonyPrefix]
     private static bool Prefix(MethodBase __originalMethod)
     {
-        if (CallOriginalPolicy.IsOriginalAllowed()) return true;
-        if (ModInformation.IsServer) return true;
+        if (CallOriginalPolicy.IsOriginalAllowed() || ModInformation.IsServer) return true;
 
         var mapEvent = PlayerEncounter.Current.GetEncounteredBattleOrNull();
-        if (!mapEvent.IsVillageHostileAction())
-            return true;
-
         var side = __originalMethod.Name == HelpAttackersConsequence ? BattleSideEnum.Attacker : BattleSideEnum.Defender;
+        var action = ChooseAction(mapEvent, side, MobileParty.MainParty);
+
+        switch (action)
+        {
+            case JoinEncounterAction.RunVanilla:
+                return true;
+
+            case JoinEncounterAction.ShowRaidOccupied:
+                GameMenu.SwitchToMenu("raid_occupied");
+                return false;
+
+            case JoinEncounterAction.JoinAndSwitchToEncounter:
+                PlayerEncounter.JoinBattle(BattleSideEnum.Attacker);
+                GameMenu.SwitchToMenu("encounter");
+                return false;
+
+            case JoinEncounterAction.JoinAndSwitchToRaidingVillage:
+                PlayerEncounter.JoinBattle(BattleSideEnum.Attacker);
+                GameMenu.SwitchToMenu("raiding_village");
+                MobileParty.MainParty.SetMoveModeHold();
+                return false;
+
+            case JoinEncounterAction.JoinAndWait:
+                // Encounter menu init reads the joiner's side, so MapEventSideDataHandler opens it once the server's add lands.
+                PlayerEncounter.JoinBattle(side);
+                return false;
+
+            default:
+                return true;
+        }
+    }
+
+    private static JoinEncounterAction ChooseAction(MapEvent mapEvent, BattleSideEnum side, MobileParty mainParty)
+    {
+        if (!mapEvent.IsVillageHostileAction())
+            return JoinEncounterAction.RunVanilla;
+
         if (side == BattleSideEnum.Attacker && mapEvent.IsRaidHostileAction())
         {
             if (mapEvent.IsActiveSlowVillageRaid())
-            {
-                GameMenu.SwitchToMenu("raid_occupied");
-                return false;
-            }
+                return JoinEncounterAction.ShowRaidOccupied;
 
-            PlayerEncounter.JoinBattle(BattleSideEnum.Attacker);
-            SwitchToJoinedEncounterMenu(mapEvent);
-            return false;
+            return mapEvent.DefenderSide.TroopCount > 0
+                ? JoinEncounterAction.JoinAndSwitchToEncounter
+                : JoinEncounterAction.JoinAndSwitchToRaidingVillage;
         }
 
         // Vanilla sends an undefended attacker that doesn't lead an army to army_wait or menu_siege_strategies, which never read its side.
         var vanillaSkipsEncounter = side == BattleSideEnum.Attacker &&
-            mapEvent.DefenderSide.TroopCount == 0 && MobileParty.MainParty.Army?.LeaderParty != MobileParty.MainParty;
-        if (vanillaSkipsEncounter)
-            return true;
-
-        // Encounter menu init reads the joiner's side, so MapEventSideDataHandler opens it once the server's add lands.
-        PlayerEncounter.JoinBattle(side);
-        return false;
-    }
-
-    private static void SwitchToJoinedEncounterMenu(MapEvent mapEvent)
-    {
-        if (mapEvent.DefenderSide.TroopCount > 0)
-        {
-            GameMenu.SwitchToMenu("encounter");
-            return;
-        }
-
-        GameMenu.SwitchToMenu("raiding_village");
-        MobileParty.MainParty.SetMoveModeHold();
+            mapEvent.DefenderSide.TroopCount == 0 && mainParty.Army?.LeaderParty != mainParty;
+        return vanillaSkipsEncounter
+            ? JoinEncounterAction.RunVanilla
+            : JoinEncounterAction.JoinAndWait;
     }
 }

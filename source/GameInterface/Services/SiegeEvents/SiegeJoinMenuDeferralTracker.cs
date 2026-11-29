@@ -14,7 +14,7 @@ namespace GameInterface.Services.SiegeEvents;
 /// </summary>
 public interface ISiegeJoinMenuDeferralTracker : IGameAbstraction
 {
-    /// <summary>Returns true when the current join_siege_event activation should wait for the snapshot, otherwise drops any stale deferral.</summary>
+    /// <summary>Returns true when the current join_siege_event activation should wait for the snapshot.</summary>
     bool TryDefer(PlayerEncounter currentEncounter, PartyBase mainParty);
 
     /// <summary>Decides what the snapshot for <paramref name="mapEvent"/> does with the deferred menu; keeps the deferral only for another map event or a main party that has not joined yet.</summary>
@@ -22,20 +22,15 @@ public interface ISiegeJoinMenuDeferralTracker : IGameAbstraction
 
     /// <summary>Drops any pending deferral.</summary>
     void Clear();
-
-    /// <summary>Drops the pending deferral only when it belongs to <paramref name="requestId"/>.</summary>
-    void ClearFor(string requestId);
 }
 
 /// <summary>
-/// Holds the deferred siege menu's encounter and the request identity it came from until the involved-party snapshot arrives.
+/// Holds the deferred siege menu's encounter until the involved-party snapshot arrives.
 /// </summary>
 internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTracker
 {
     private readonly IBattleJoinRequestTracker joinRequests;
-    private string deferredRequestId;
     private PlayerEncounter deferredEncounter;
-    private MapEvent deferredMapEvent;
 
     public SiegeJoinMenuDeferralTracker(IBattleJoinRequestTracker joinRequests)
     {
@@ -49,8 +44,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
         if (mapEvent == null || !mapEvent.IsSiegeStyleJoin())
             return false;
 
-        if (!joinRequests.TryGetWaiting(mainParty, out var pendingMapEvent, out var requestId) ||
-            !ReferenceEquals(mapEvent, pendingMapEvent))
+        if (!joinRequests.IsWaitingFor(mainParty, mapEvent))
             return false;
 
         if (ReferenceEquals(mainParty.MapEvent, mapEvent))
@@ -59,8 +53,6 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
             return false;
         }
 
-        deferredRequestId = requestId;
-        deferredMapEvent = mapEvent;
         deferredEncounter = currentEncounter;
         return true;
     }
@@ -68,7 +60,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
     /// <summary>Consumes the deferral once the main party is in <paramref name="mapEvent"/> under the same encounter.</summary>
     public SiegeJoinMenuDeferralResult Consume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty)
     {
-        if (deferredEncounter == null || !ReferenceEquals(deferredMapEvent, mapEvent))
+        if (deferredEncounter == null || !ReferenceEquals(deferredEncounter._mapEvent, mapEvent))
             return SiegeJoinMenuDeferralResult.None;
 
         if (!ReferenceEquals(currentEncounter, deferredEncounter))
@@ -85,21 +77,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
     }
 
     /// <summary>Drops any pending deferral.</summary>
-    public void Clear()
-    {
-        deferredRequestId = null;
-        deferredEncounter = null;
-        deferredMapEvent = null;
-    }
-
-    /// <summary>Drops the pending deferral only when it belongs to <paramref name="requestId"/>.</summary>
-    public void ClearFor(string requestId)
-    {
-        if (!string.Equals(deferredRequestId, requestId, StringComparison.Ordinal))
-            return;
-
-        Clear();
-    }
+    public void Clear() => deferredEncounter = null;
 }
 
 /// <summary>

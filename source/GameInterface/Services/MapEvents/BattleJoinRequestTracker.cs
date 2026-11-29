@@ -2,7 +2,6 @@
 using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -28,12 +27,10 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
 }
 
 /// <summary>
-/// Holds each waiting join request by party and map event, plus the shared pending encounter tooltip text.
+/// Holds each waiting join request by party and map event.
 /// </summary>
 internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
 {
-    internal static readonly TextObject PendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
-
     private readonly struct JoinRequest
     {
         public JoinRequest(string requestId, MapEvent mapEvent)
@@ -67,23 +64,19 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
     }
 
     public bool IsWaitingFor(PartyBase party, MapEvent mapEvent) =>
-        mapEvent != null &&
         requests.TryGetValue(party, out var request) &&
         ReferenceEquals(request.MapEvent, mapEvent);
 
     public bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent)
     {
-        if (!string.IsNullOrEmpty(requestId))
+        foreach (var entry in requests)
         {
-            foreach (var entry in requests)
+            if (string.Equals(entry.Value.RequestId, requestId, StringComparison.Ordinal) &&
+                requests.TryRemove(entry.Key, out var removed))
             {
-                if (string.Equals(entry.Value.RequestId, requestId, StringComparison.Ordinal) &&
-                    requests.TryRemove(entry.Key, out var removed))
-                {
-                    party = entry.Key;
-                    mapEvent = removed.MapEvent;
-                    return true;
-                }
+                party = entry.Key;
+                mapEvent = removed.MapEvent;
+                return true;
             }
         }
 

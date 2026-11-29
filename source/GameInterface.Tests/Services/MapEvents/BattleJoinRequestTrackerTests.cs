@@ -6,6 +6,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
+/// <summary>Covers tracking, scoping, and completing pending client battle join requests.</summary>
 public class BattleJoinRequestTrackerTests
 {
     private readonly BattleJoinRequestTracker tracker = new BattleJoinRequestTracker();
