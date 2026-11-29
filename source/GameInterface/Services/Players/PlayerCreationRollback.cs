@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using Common.Network.Coalescing;
+using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
 using Serilog;
@@ -14,6 +15,8 @@ namespace GameInterface.Services.Players;
 
 public interface IPlayerCreationRollback
 {
+    /// <summary>Removes a player graph locally before it was announced to clients.</summary>
+    void RollbackUnannounced(Player player);
     string[] CaptureRegistrationIds(Player player);
     void Rollback(Player player, string[] registrationIds);
 }
@@ -29,6 +32,15 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
     {
         this.objectManager = objectManager;
         this.coalescer = coalescer;
+    }
+
+    public void RollbackUnannounced(Player player)
+    {
+        using (new AllowedThread())
+        {
+            var registrationIds = CaptureRegistrationIds(player);
+            Rollback(player, registrationIds);
+        }
     }
 
     public string[] CaptureRegistrationIds(Player player)

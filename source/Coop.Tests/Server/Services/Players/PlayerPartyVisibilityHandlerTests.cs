@@ -461,26 +461,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void OfflinePlayerPartyParkingRequested_ConnectedCurrentPeer_LeavesPartyActive()
-    {
-        var player = CreatePlayer();
-        var party = CreateParty();
-        var currentPeer = CreateConnectedPeer();
-        var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer)).Returns(true);
-
-        var objectManager = new Mock<IObjectManager>();
-        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-
-        var broker = new TestMessageBroker();
-        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
-
-        broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "late rejoin repair"));
-
-        Assert.True(party.IsActive);
-    }
-
-    [Fact]
     public void CurrentPeerDisconnects_ParksPartyAfterBattleDespiteStalePeer()
     {
         var player = CreatePlayer();

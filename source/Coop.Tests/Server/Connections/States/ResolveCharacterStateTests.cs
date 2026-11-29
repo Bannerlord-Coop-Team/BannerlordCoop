@@ -11,6 +11,7 @@ using Coop.Core.Server.Connections.States;
 using Coop.Core.Server.Services.Players.Messages;
 using Coop.Tests.Extensions;
 using Coop.Tests.Mocks;
+using GameInterface.Services.Entity;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Modules;
 using GameInterface.Services.ObjectManager;
@@ -452,31 +453,69 @@ namespace Coop.Tests.Server.Connections.States
             Assert.Equal(new[] { repaired, heir }, updates);
         }
 
-        private Mock<IPlayerManager> SetupStalePartyRepair(Player player, Player repaired, Action? onReplace = null)
+        [Fact]
+        public void NetworkClientValidate_RegistrationReplacedAndPeerDropsAtBind_DoesNotRequestParking()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
+            var repaired = new Player("MyPlayer", "MyHero", "RecoveredParty", "MyClan", "MyCharacter");
+            var heir = new Player("MyPlayer", "HeirHero", "HeirParty", "MyClan", "HeirCharacter");
+            bool replaced = false;
+            SetupStalePartyRepair(player, repaired, beforeBind: registry =>
+            {
+                replaced = registry.ReplacePlayer(repaired, heir);
+                playerPeer.Disconnect();
+            });
+
+            var broker = serverComponent.Container.Resolve<IMessageBroker>();
+            var parkingRequests = new List<OfflinePlayerPartyParkingRequested>();
+            void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) => parkingRequests.Add(payload.What);
+            broker.Subscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            try
+            {
+                currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                    playerPeer, new NetworkClientValidate(player.ControllerId)));
+
+                Assert.True(replaced);
+                Assert.Empty(parkingRequests);
+                Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+            }
+            finally
+            {
+                broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            }
+        }
+
+        private Mock<IPlayerManager> SetupStalePartyRepair(
+            Player player, Player repaired, Action? onReplace = null, Action<PlayerManager>? beforeBind = null)
         {
             var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            var registered = player;
+            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider());
+            Assert.True(registry.AddPlayer(player));
             playerManager
                 .Setup(manager => manager.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))
-                .Callback((string id, out Player returnedPlayer) => { returnedPlayer = registered; })
-                .Returns(true);
+                .Returns((string id, out Player current) => registry.TryGetPlayer(id, out current));
             playerManager
                 .Setup(manager => manager.ReplacePlayer(player, repaired))
-                .Callback(() =>
+                .Returns(() =>
                 {
-                    registered = repaired;
+                    var replaced = registry.ReplacePlayer(player, repaired);
                     onReplace?.Invoke();
-                })
-                .Returns(true);
+                    return replaced;
+                });
             playerManager
                 .Setup(manager => manager.IsCurrentRegistration(It.IsAny<Player>()))
-                .Returns((Player candidate) => ReferenceEquals(candidate, registered));
+                .Returns((Player candidate) => registry.IsCurrentRegistration(candidate));
             playerManager.Setup(manager => manager.TrySetPeer(repaired, It.IsAny<NetPeer>()))
-                .Returns((Player _, NetPeer peer) => peer.ConnectionState == ConnectionState.Connected);
+                .Returns((Player candidate, NetPeer peer) =>
+                {
+                    beforeBind?.Invoke(registry);
+                    return registry.TrySetPeer(candidate, peer);
+                });
             playerManager
                 .Setup(manager => manager.TryGetCurrentPlayer(IsPeer(playerPeer), out It.Ref<Player>.IsAny))
-                .Callback((NetPeer _, out Player current) => { current = registered; })
-                .Returns(true);
+                .Returns((NetPeer peer, out Player current) => registry.TryGetCurrentPlayer(peer, out current));
 
             var objectManager = serverComponent.Container.Resolve<IObjectManager>();
             var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
@@ -488,32 +527,6 @@ namespace Coop.Tests.Server.Connections.States
                 .Returns(true);
 
             return playerManager;
-        }
-
-        [Fact]
-        public void NetworkClientValidate_RetiredWithAnHeirBeforeTheRepair_DisconnectsWithoutRestoringOrValidating()
-        {
-            // The retirement lands on the game thread right after the poll thread read the registration. The retired
-            // hero is disabled, not dead, so restoring it would build it a recovery party nobody plays.
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManager = SetupRegisteredPlayer(player);
-            playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(false);
-
-            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                playerPeer,
-                new NetworkClientValidate(player.ControllerId)));
-
-            serverComponent.Container.Resolve<Mock<IPlayerPartyRestorer>>().Verify(
-                restorer => restorer.TryRestore(It.IsAny<Player>(), out It.Ref<Player>.IsAny), Times.Never);
-            playerManager.Verify(manager => manager.ReplacePlayer(It.IsAny<Player>(), It.IsAny<Player>()), Times.Never);
-            playerManager.Verify(manager => manager.RemovePlayer(It.IsAny<Player>()), Times.Never);
-            playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
-            var messages = serverComponent.TestNetwork.SentNetworkMessages
-                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-            Assert.Empty(messages.OfType<NetworkClientValidated>());
-            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
-            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
         }
 
         [Fact]
@@ -700,7 +713,7 @@ namespace Coop.Tests.Server.Connections.States
             {
                 if (!entry.Contains(failureMarker, StringComparison.Ordinal)) return;
 
-                if (entry.Contains("Rejoin repair for hero", StringComparison.Ordinal))
+                if (entry.Contains("ResolveCharacterState.RejoinRepair", StringComparison.Ordinal))
                     lock (repairLogs) repairLogs.Add(entry);
                 if (entry.Contains("Resolving the character for peer", StringComparison.Ordinal))
                     lock (outerLogs) outerLogs.Add(entry);

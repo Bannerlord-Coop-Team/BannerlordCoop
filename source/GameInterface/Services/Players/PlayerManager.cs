@@ -260,14 +260,17 @@ public class PlayerManager : IPlayerManager
         return true;
     }
 
-    // A marker left by a controller that is no longer registered doesn't count, AddPlayerObject replaces it.
     private bool IsHeldByAnotherPlayer<T>(string controllerId, string networkId)
     {
         return !string.IsNullOrEmpty(networkId) &&
             objectManager.TryGetObject<T>(networkId, out var obj) &&
-            PlayerObjects.TryGetValue(obj, out var control) &&
-            control.ObjectControllerId != controllerId &&
-            _players.ContainsKey(control.ObjectControllerId);
+            TryGetRegisteredMarker(obj, out var control) &&
+            control.ObjectControllerId != controllerId;
+    }
+
+    private bool TryGetRegisteredMarker(object obj, out ControlledObjectInfo control)
+    {
+        return PlayerObjects.TryGetValue(obj, out control) && _players.ContainsKey(control.ObjectControllerId);
     }
 
     private void ReplacePlayerObject<T>(string controllerId, string oldId, string newId)
@@ -287,18 +290,14 @@ public class PlayerManager : IPlayerManager
         if (!objectManager.TryGetObjectWithLogging<T>(networkId, out var obj))
             return;
 
-        // Keep a registered player's marker, but take over one whose controller is gone
-        if (PlayerObjects.TryGetValue(obj, out var control))
+        if (TryGetRegisteredMarker(obj, out _))
         {
-            if (_players.ContainsKey(control.ObjectControllerId))
-            {
-                logger.Error("{objType} was already added to {field}", obj.GetType(), nameof(PlayerObjects));
-                return;
-            }
-
-            PlayerObjects.Remove(obj);
+            logger.Error("{objType} was already added to {field}", obj.GetType(), nameof(PlayerObjects));
+            return;
         }
 
+        // Replace a marker whose controller is gone.
+        PlayerObjects.Remove(obj);
         PlayerObjects.Add(obj, new ControlledObjectInfo(controllerId, controllerIdProvider));
 
         if (obj is MobileParty mobileParty)

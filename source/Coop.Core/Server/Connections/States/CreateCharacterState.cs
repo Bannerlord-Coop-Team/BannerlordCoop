@@ -2,7 +2,6 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using Common.Util;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections.Messages;
@@ -152,7 +151,7 @@ public class CreateCharacterState : ConnectionStateBase
 
     private void RollbackUnregisteredCreation(Player player)
     {
-        GameThread.RunCleanupSafe(() => RollbackUnannouncedGraph(player),
+        GameThread.RunCleanupSafe(() => playerCreationRollback.RollbackUnannounced(player),
             then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
     }
 
@@ -162,18 +161,8 @@ public class CreateCharacterState : ConnectionStateBase
         {
             // If the registration changed, its replacement or deletion owns the cleanup.
             if (!playerManager.RemovePlayer(player)) return;
-            RollbackUnannouncedGraph(player);
+            playerCreationRollback.RollbackUnannounced(player);
         }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
-    }
-
-    private void RollbackUnannouncedGraph(Player player)
-    {
-        // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
-        using (new AllowedThread())
-        {
-            var registrationIds = playerCreationRollback.CaptureRegistrationIds(player);
-            playerCreationRollback.Rollback(player, registrationIds);
-        }
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)

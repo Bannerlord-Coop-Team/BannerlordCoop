@@ -288,21 +288,9 @@ public class ResolveCharacterState : ConnectionStateBase
     // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
     private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
     {
-        (RejoinRepair Repair, Player Registration) outcome = default;
-        GameThread.Run(() =>
-        {
-            // A throwing repair must not cancel later actions dequeued in the same batch.
-            try
-            {
-                outcome = RepairAndBindPeer(peer, player);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(ex, "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner", player.HeroId, peer.Id);
-                outcome = (RejoinRepair.RepairFailed, player);
-            }
-        }, blocking: true);
-
+        var outcome = (RejoinRepair.RepairFailed, player);
+        GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
+            blocking: true, context: "ResolveCharacterState.RejoinRepair");
         return outcome;
     }
 
@@ -317,9 +305,8 @@ public class ResolveCharacterState : ConnectionStateBase
 
         if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _))
         {
-            return playerManager.RemovePlayer(player)
-                ? (RejoinRepair.HeroMissing, player)
-                : (RejoinRepair.RegistrationChanged, player);
+            if (!playerManager.RemovePlayer(player)) return (RejoinRepair.RegistrationChanged, player);
+            return (RejoinRepair.HeroMissing, player);
         }
 
         if (!playerPartyRestorer.TryRestore(player, out var restoredPlayer)) return (RejoinRepair.NotRecoverable, player);
@@ -334,8 +321,7 @@ public class ResolveCharacterState : ConnectionStateBase
         if (playerManager.TrySetPeer(restoredPlayer, peer))
             return (RejoinRepair.Ready, restoredPlayer);
 
-        // A failed bind while the peer is still connected means the registration changed.
-        if (peer.ConnectionState == ConnectionState.Connected)
+        if (!playerManager.IsCurrentRegistration(restoredPlayer))
             return (RejoinRepair.RegistrationChanged, restoredPlayer);
 
         messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(restoredPlayer, $"peer {peer.Id} disconnected during rejoin repair"));

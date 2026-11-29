@@ -134,6 +134,8 @@ public class SaveGameHandlerTests
         var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
         var broken = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");
         var third = new Player("PlayerThree", "Hero_Third", "Party_Third", "Clan_Three", "Character_C");
+        var restoredFirst = new Player(first.ControllerId, "Hero_RestoredOne", "Party_RestoredOne", first.ClanId, first.CharacterObjectId);
+        var restoredThird = new Player(third.ControllerId, "Hero_RestoredThree", "Party_RestoredThree", third.ClanId, third.CharacterObjectId);
         var registered = new List<Player>();
 
         var playerRegistry = new Mock<IPlayerManager>();
@@ -143,10 +145,8 @@ public class SaveGameHandlerTests
             .Returns(true);
 
         var restorer = new Mock<IPlayerPartyRestorer>();
-        restorer
-            .Setup(value => value.TryRestore(It.IsAny<Player>(), out It.Ref<Player>.IsAny))
-            .Callback(new TryRestoreCallback((Player input, out Player output) => output = input))
-            .Returns(true);
+        restorer.Setup(value => value.TryRestore(first, out restoredFirst)).Returns(true);
+        restorer.Setup(value => value.TryRestore(third, out restoredThird)).Returns(true);
         restorer
             .Setup(value => value.TryRestore(broken, out It.Ref<Player>.IsAny))
             .Throws(new InvalidOperationException("party roster broken"));
@@ -156,7 +156,9 @@ public class SaveGameHandlerTests
             new[] { first, broken, third },
             restorer: restorer.Object);
 
-        Assert.Equal(new[] { first, third }, registered);
+        Assert.Collection(registered,
+            player => Assert.Same(restoredFirst, player),
+            player => Assert.Same(restoredThird, player));
     }
 
     private delegate void TryRestoreCallback(Player input, out Player restored);

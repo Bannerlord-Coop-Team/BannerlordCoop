@@ -99,12 +99,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
     {
         if (ModInformation.IsClient) return;
 
-        var player = payload.What.Player;
-        if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
-        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-            return;
-
-        ParkParty(player, party, payload.What.Reason, queueArmyLeave: false);
+        ParkIfOffline(payload.What.Player, payload.What.Reason);
     }
 
     private void Handle_SavedPlayerRegistrationsRestored(
@@ -141,15 +136,15 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (player == null) return;
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
-        GameThread.RunSafe(() =>
-        {
-            // Recheck on the game thread so a delayed disconnect from a superseded peer cannot park the replacement's live party.
-            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
-            if (objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-            {
-                ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
-            }
-        });
+        GameThread.RunSafe(() => ParkIfOffline(player, $"peer {peer.Id} disconnected"));
+    }
+
+    private void ParkIfOffline(Player player, string reason)
+    {
+        // A reconnect may have bound a live peer to a replacement registration for this controller.
+        if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
+        if (objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
+            ParkParty(player, party, reason, queueArmyLeave: false);
     }
 
     private void ParkParty(Player player, MobileParty party, string reason, bool queueArmyLeave)

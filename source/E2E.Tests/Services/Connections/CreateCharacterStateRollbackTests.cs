@@ -128,13 +128,13 @@ public class CreateCharacterStateRollbackTests
 
         // Nothing pumps while the poller waits, so the blocking rollback expires before it starts.
         Assert.Null(fixture.TransferHeroOnWorker().Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
         fixture.Pump();
         fixture.Pump();
 
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
         Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
         Assert.Empty(fixture.SentToOthers);
         Assert.Equal(0, fixture.Queue.Count);
@@ -157,7 +157,7 @@ public class CreateCharacterStateRollbackTests
 
         Assert.True(pollerReturnedDuringRollback, "the poller did not time out while the rollback ran");
         Assert.Null(transfer.Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
         Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
         Assert.Empty(fixture.SentToOthers);
         Assert.Equal(0, fixture.Queue.Count);
@@ -251,6 +251,8 @@ public class CreateCharacterStateRollbackTests
                 .Returns(true);
             playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), Peer)).Returns(true);
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);
+            Rollback.Setup(value => value.RollbackUnannounced(It.IsAny<Player>()))
+                .Callback(() => DuringRollback?.Invoke());
             Rollback.Setup(value => value.CaptureRegistrationIds(It.IsAny<Player>())).Returns(RegistrationIds);
             Rollback.Setup(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()))
                 .Callback(() => DuringRollback?.Invoke());
