@@ -364,7 +364,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return ForceActionConclusionDecision.Ignore;
 
         if (!HasNoHealthyDefenders(mapEvent) || ServerBattleModeArbiter.IsClaimed(mapEventId))
-            return ForceActionConclusionDecision.ReturnToEncounter;
+            return ForceActionConclusionDecision.Deny;
 
         return ForceActionConclusionDecision.Conclude;
     }

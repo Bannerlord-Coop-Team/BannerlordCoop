@@ -30,21 +30,16 @@ internal class VillageForceActionSuccessConsequencePatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
         var mapEvent = PlayerEncounter.Battle;
-        if (mapEvent.IsOpen())
+        if (!mapEvent.IsOpen())
         {
-            MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
+            Logger.Debug(
+                "Ignoring force-action Continue because battle {MapEventId} is not open ({BattleState})",
+                mapEvent?.StringId,
+                mapEvent?.BattleState);
             return false;
         }
 
-        // Wait for server finalization when a winner is already set on the unfinalized map event.
-        if (mapEvent != null && !mapEvent.IsFinalized)
-        {
-            Logger.Debug(
-                "Ignoring force-action Continue while battle {MapEventId} is already concluding ({BattleState})",
-                mapEvent.StringId,
-                mapEvent.BattleState);
-        }
-
+        MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
         return false;
     }
 }

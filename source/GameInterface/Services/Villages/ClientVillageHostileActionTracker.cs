@@ -64,7 +64,7 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
     }
 
     public bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent) =>
-        ReferenceEquals(deniedForceActionEncounterReturn, mapEvent);
+        mapEvent != null && ReferenceEquals(deniedForceActionEncounterReturn, mapEvent);
 
     private void SwitchToEncounterFromDeniedForceAction(MapEvent deniedMapEvent)
     {

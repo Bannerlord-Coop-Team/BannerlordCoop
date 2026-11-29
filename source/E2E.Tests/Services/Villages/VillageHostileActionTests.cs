@@ -1898,32 +1898,44 @@ public class VillageHostileActionTests : MapEventTestBase
         leader.Call(() => leader.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne"));
         joiner.Call(() => joiner.Resolve<IControllerIdProvider>().SetControllerId("PlayerTwo"));
 
-        string? joinerMobilePartyId = null;
+        string joinerMobilePartyId = null!;
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var joinerParty = mapEvent.AttackerSide.Parties
-                .Select(party => party.Party.MobileParty)
-                .Single(party => party != mapEvent.AttackerSide.LeaderParty.MobileParty);
-            Assert.True(Server.ObjectManager.TryGetId(joinerParty, out joinerMobilePartyId));
+            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer("PlayerTwo", out var player));
+            joinerMobilePartyId = player.MobilePartyId;
         }, MapEventDisabledMethods);
 
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() =>
-            {
-                using (new AllowedThread())
-                {
-                    var village = instance.GetRegisteredObject<Settlement>(context.SettlementId);
-                    instance.GetRegisteredObject<MobileParty>(context.AttackerMobilePartyId).CurrentSettlement = village;
-                }
-            }, MapEventDisabledMethods);
-        }
+        PlaceAttackerInVillage(context);
+        var leaderEncounter = SetupForceActionEncounter(leader, context, VillageHostileAction.ForceSupplies);
 
-        var leaderEncounter = SetupForceActionEncounter(
-            leader, context, context.AttackerMobilePartyId, VillageHostileAction.ForceSupplies, isJoiner: false);
-        SetupForceActionEncounter(
-            joiner, context, joinerMobilePartyId!, VillageHostileAction.ForceSupplies, isJoiner: true);
+        var joinerEncounter = SetMockPlayerEncounter(joiner, encounteredPartyId: context.AttackerMobilePartyId);
+        EnableHeadlessEncounterFinish(joiner);
+        RegisterRealEncounterMenu(joiner);
+        ActivateForceActionMenu(joiner, "join_encounter");
+        joiner.Call(() =>
+        {
+            var joinerParty = joiner.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
+            Campaign.Current.MainParty = joinerParty;
+            joinerEncounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
+            var mapEvent = joiner.GetRegisteredObject<MapEvent>(context.MapEventId);
+            Assert.Same(mapEvent, PlayerEncounter.EncounteredBattle);
+            Assert.False(joinerEncounter.IsJoinedBattle);
+
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_help_attackers");
+            helpAttackers.RunConsequence(menuContext);
+            Assert.True(joinerEncounter.IsJoinedBattle);
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.Equal(BattleSideEnum.Attacker, joinerEncounter.PlayerSide);
+
+            // Teardown can promote the remaining attacker. Keep its settlement check eligible too.
+            using (new AllowedThread())
+            {
+                mapEvent.AttackerSide.LeaderParty = joinerParty.Party;
+                joinerParty.CurrentSettlement = joiner.GetRegisteredObject<Settlement>(context.SettlementId);
+            }
+        }, MapEventDisabledMethods.Append(
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) })));
 
         RegisterRealVillageHostileActionMenus(joiner);
         ActivateForceActionMenu(leader, "force_supplies_village");
@@ -1964,6 +1976,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
         ClearDefenderRosters(context.MapEventId, client);
+        // Encounter menu initialization needs the state vanilla sets before opening it.
+        client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
         ActivateForceActionMenu(client, "force_supplies_village");
@@ -1987,6 +2001,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         ClearDefenderRosters(context.MapEventId);
+        // Encounter menu initialization needs the state vanilla sets before opening it.
+        client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
         ActivateForceActionMenu(client, "force_supplies_village");
@@ -2171,33 +2187,27 @@ public class VillageHostileActionTests : MapEventTestBase
                 new EncounterGameMenuBehavior().OnSessionLaunched(
                     new CampaignGameStarter(gameMenus, Campaign.Current.ConversationManager));
             }
-
-            if (PlayerEncounter.Current != null)
-                PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait;
         }, MapEventDisabledMethods);
     }
 
     private PlayerEncounter SetupForceActionEncounter(
         EnvironmentInstance client,
         RaidMapEventContext context,
-        string mobilePartyId,
-        VillageHostileAction action,
-        bool isJoiner)
+        VillageHostileAction action)
     {
         EnableHeadlessEncounterFinish(client);
         var encounter = SetMockPlayerEncounter(client, mapEventId: context.MapEventId);
         client.Call(() =>
         {
-            Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(mobilePartyId);
+            Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(context.AttackerMobilePartyId);
             var village = client.GetRegisteredObject<Settlement>(context.SettlementId);
             encounter._attackerParty = MobileParty.MainParty.Party;
             encounter._defenderParty = village.Party;
             encounter._encounteredParty = village.Party;
             encounter.EncounterSettlementAux = village;
             encounter.PlayerSide = BattleSideEnum.Attacker;
-            encounter.ForceSupplies = !isJoiner && action == VillageHostileAction.ForceSupplies;
-            encounter.ForceVolunteers = !isJoiner && action == VillageHostileAction.ForceVolunteers;
-            encounter.IsJoinedBattle = isJoiner;
+            encounter.ForceSupplies = action == VillageHostileAction.ForceSupplies;
+            encounter.ForceVolunteers = action == VillageHostileAction.ForceVolunteers;
             encounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
         }, MapEventDisabledMethods);
         return encounter;
@@ -2262,6 +2272,12 @@ public class VillageHostileActionTests : MapEventTestBase
         var context = CreateHostileActionWithOnePlayerParty(action);
         TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
         client.Call(() => client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne"));
+        PlaceAttackerInVillage(context);
+        return (context, SetupForceActionEncounter(client, context, action));
+    }
+
+    private void PlaceAttackerInVillage(RaidMapEventContext context)
+    {
         foreach (var instance in Clients.Prepend(Server))
         {
             instance.Call(() =>
@@ -2273,11 +2289,6 @@ public class VillageHostileActionTests : MapEventTestBase
                 }
             }, MapEventDisabledMethods);
         }
-
-        var encounter = SetupForceActionEncounter(
-            client, context, context.AttackerMobilePartyId, action, isJoiner: false);
-
-        return (context, encounter);
     }
 
     // Clicks Leave on the village menu and checks the party ends up outside with no encounter everywhere.

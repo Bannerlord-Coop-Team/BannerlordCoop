@@ -4,6 +4,6 @@
 public enum ForceActionConclusionDecision
 {
     Ignore,
-    ReturnToEncounter,
+    Deny,
     Conclude
 }

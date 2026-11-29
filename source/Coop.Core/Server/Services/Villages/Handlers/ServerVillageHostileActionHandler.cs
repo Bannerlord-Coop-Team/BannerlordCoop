@@ -105,14 +105,22 @@ internal class ServerVillageHostileActionHandler : IHandler
 
     private void TryConcludeForceAction(NetPeer peer, string mapEventId)
     {
-        // Resolve the current controller inside RunSafe so a disconnect before this runs cannot conclude the battle.
+        // A reconnect can replace the peer while the request waits on the game thread.
         if (!playerManager.TryGetCurrentController(peer, out var controllerId) ||
             !playerManager.TryGetPlayer(controllerId, out var player))
+        {
+            Logger.Debug("Ignoring force-action Continue for {MapEventId} from stale or unregistered peer {Peer}",
+                mapEventId, peer);
             return;
+        }
 
         // A second click before the reply reaches the client can arrive after the map event was already destroyed.
         if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId} from {ControllerId}",
+                mapEventId, controllerId);
             return;
+        }
 
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var requesterParty))
             return;
@@ -129,7 +137,7 @@ internal class ServerVillageHostileActionHandler : IHandler
             return;
         }
 
-        if (decision == ForceActionConclusionDecision.ReturnToEncounter)
+        if (decision == ForceActionConclusionDecision.Deny)
         {
             Logger.Information(
                 "Denied undefended force action conclusion for {MapEventId} from {ControllerId}: defenders or active battle present",
