@@ -39,11 +39,13 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
     {
         using (new AllowedThread())
         {
-            RollbackAnnounced(player);
+            RollbackGraph(player);
         }
     }
 
-    public string[] RollbackAnnounced(Player player)
+    public string[] RollbackAnnounced(Player player) => RollbackGraph(player);
+
+    private string[] RollbackGraph(Player player)
     {
         var registrationIds = CaptureRegistrationIds(player);
         // The clients still need the captured IDs if local removal fails.
@@ -51,7 +53,7 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
         return registrationIds;
     }
 
-    internal string[] CaptureRegistrationIds(Player player)
+    private string[] CaptureRegistrationIds(Player player)
     {
         if (player == null) return Array.Empty<string>();
 
