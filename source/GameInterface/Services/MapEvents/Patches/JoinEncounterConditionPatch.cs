@@ -68,8 +68,10 @@ internal class JoinEncounterConditionPatch
         if (ModInformation.IsServer || !__result) return;
 
         var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+        var mainParty = Campaign.Current?.MainParty?.Party;
+        var isHelpOption = __originalMethod.Name == HelpAttackersCondition || __originalMethod.Name == HelpDefendersCondition;
         if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.IsWaitingFor(Campaign.Current?.MainParty?.Party, battle))
+            (isHelpOption ? joinRequests.TryGetWaiting(mainParty, out _, out _) : joinRequests.IsWaitingFor(mainParty, battle)))
         {
             args.IsEnabled = false;
             args.Tooltip = BattleJoinRequestTracker.PendingTooltip;
