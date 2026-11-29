@@ -172,6 +172,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         _ => HideoutPhase.BossBattle,
     };
 
+    internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
+
+    private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
+        => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
+
+    internal bool IsSentry(Agent agent)
+        => _stealthAreaData.Any(area => area.StealthAreaMarkers.Values.Any(sentries => sentries.Contains(agent)));
+
     public Agent Boss => _bossAgent;
     public BattleSideEnum PlayerSide => BattleSideEnum.Attacker;
     public void StartSpawner(BattleSideEnum side) { }
@@ -291,11 +299,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     {
         var area = _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
         if (area == null || Phase != HideoutPhase.Stealth) return;
-        if (area.StealthAreaMarkers.Values.Any(agents => agents.Any(agent => agent.IsActive()))) return;
         var areas = Mission.GetMissionBehavior<CoopHideoutStealthAreaLogic>();
         if (areas == null || !areas.CallReinforcements(Mission.MainAgent, area.StealthAreaUsePoint)) return;
         foreach (var agent in _stealthAreaData.SelectMany(value => value.StealthAreaMarkers.Values).SelectMany(agents => agents))
             coop.RecordHidden(agent);
+        // Native lets the fire be lit with sentries still alive, and this fades them out.
         base.OnObjectUsed(Mission.MainAgent, area.StealthAreaUsePoint);
     }
 
@@ -346,6 +354,9 @@ internal sealed class CoopHideoutStealthAreaLogic : StealthAreaMissionLogic
         base.OnObjectUsed(userAgent, point);
         return area.IsReinforcementCalled;
     }
+
+    public bool IsReinforcementCalled(StealthAreaUsePoint point)
+        => _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint == point)?.IsReinforcementCalled == true;
 
     public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
     {

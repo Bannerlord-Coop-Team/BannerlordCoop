@@ -336,7 +336,7 @@ internal class BattleFinalizeHandler : IHandler
 
             try
             {
-                playerPartyIds = FinalizeOnGameThread(mapEvent, knownPlayerPartyIds);
+                FinalizeOnGameThread(mapEvent, knownPlayerPartyIds, out playerPartyIds);
             }
             finally
             {
@@ -347,7 +347,7 @@ internal class BattleFinalizeHandler : IHandler
         return playerPartyIds ?? Array.Empty<string>();
     }
 
-    private string[] FinalizeOnGameThread(MapEvent mapEvent, string[] knownPlayerPartyIds)
+    private void FinalizeOnGameThread(MapEvent mapEvent, string[] knownPlayerPartyIds, out string[] finalizedPlayerPartyIds)
     {
         if (siegeMapEventLeaderReconciler.RestoreBeforeFinalize(
                 mapEvent,
@@ -364,7 +364,8 @@ internal class BattleFinalizeHandler : IHandler
             knownPlayerPartyIds,
             MapEventPlayerPartyCollector.CollectPartyIds(mapEvent, objectManager));
 
-        var excludedIds = CollectExcludedPlayerPartyIds(mapEvent);
+        var capturingLeader = SiegeAftermathPatches.GetPlayerCaptureLeader(mapEvent);
+        var excludedIds = CollectExcludedPlayerPartyIds(mapEvent, capturingLeader);
         if (excludedIds.Count > 0)
             playerPartyIds = playerPartyIds.Where(id => !excludedIds.Contains(id)).ToArray();
         var raidAftermath = CaptureRaidAftermath(mapEvent);
@@ -402,13 +403,15 @@ internal class BattleFinalizeHandler : IHandler
 
         using (CreateHideoutFinalizeContext(mapEvent))
             mapEvent.FinalizeEventAux();
+
+        // Keep the close ids available to the caller if a post-finalize action throws.
+        finalizedPlayerPartyIds = playerPartyIds;
+
         ApplyRaidAftermath(raidAftermath);
 
         // After the destroy (same game thread, so behind it on the reliable-ordered channel).
         if (!string.IsNullOrEmpty(defenderVictorySettlementId))
             network.SendAll(new NetworkPromptSiegeDefenderVictory(defenderVictorySettlementId, defenderVictoryPartyIds));
-
-        return playerPartyIds;
     }
 
     private RaidAftermath CaptureRaidAftermath(MapEvent mapEvent)
@@ -508,12 +511,10 @@ internal class BattleFinalizeHandler : IHandler
     // [Server, game thread] Player parties that must keep their encounter through the finalize:
     // a capturing leader enters the settlement-taken flow, and a winning inside defender sits on
     // its vanilla victory menu — the close's Finish + ExitToLast would tear either down.
-    private HashSet<string> CollectExcludedPlayerPartyIds(MapEvent mapEvent)
+    private HashSet<string> CollectExcludedPlayerPartyIds(MapEvent mapEvent, MobileParty capturingLeader)
     {
         var excluded = new HashSet<string>();
         if (mapEvent?.AttackerSide == null || mapEvent.DefenderSide == null) return excluded;
-
-        SiegeAftermathPatches.TryGetPlayerCaptureLeader(mapEvent, out var capturingLeader, out _);
 
         foreach (var party in mapEvent.InvolvedParties)
         {
@@ -567,6 +568,10 @@ internal class BattleFinalizeHandler : IHandler
 
             // A late reply cannot identify or close the new village encounter opened by a raid continuation.
             if (ModInformation.IsClient && PlayerEncounter.Battle == null && mainParty?.CurrentSettlement?.IsVillage == true)
+                return;
+
+            // A late finalize reply has no battle id and must leave the pending capture choice open.
+            if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
 
             // The local player's battle has ended — clear the recorded mode so the encounter-menu gate
