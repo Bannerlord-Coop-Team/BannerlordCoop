@@ -40,18 +40,19 @@ internal class VillageHostileActionJoinEncounterPatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
-        // TryStart refuses any new join while the party's last one waits for the server reply,
+        var mapEvent = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+
+        // TryStart refuses any new join while this battle's request awaits the server reply,
         // so Help (village or field battle) must not mutate the encounter or open the encounter menu either.
         if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.HasRequest(Campaign.Current?.MainParty?.Party))
+            joinRequests.IsWaitingFor(Campaign.Current?.MainParty?.Party, mapEvent))
         {
             Logger.Debug("Ignored Help while the main party's battle join awaits the server reply");
             InformationManager.DisplayMessage(new InformationMessage(
-                JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString()));
+                BattleJoinRequestTracker.PendingTooltip.ToString()));
             return false;
         }
 
-        var mapEvent = PlayerEncounter.Current.GetEncounteredBattleOrNull();
         if (!mapEvent.IsVillageHostileAction())
             return true;
 

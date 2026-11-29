@@ -12,23 +12,27 @@ public class BattleJoinRequestTrackerTests
     private readonly PartyBase party = ObjectHelper.SkipConstructor<PartyBase>();
     private readonly MapEvent joinedEvent = ObjectHelper.SkipConstructor<MapEvent>();
 
-    // A waiting join blocks duplicate starts and ignores wrong reply ids until its matching reply completes it.
+    // A waiting join blocks duplicate starts, scopes waiting checks to its map event, and completes by request id without needing a party lookup.
     [Fact]
-    public void TryStart_WhileWaiting_BlocksDuplicatesUntilMatchingTryComplete()
+    public void TryStart_WhileWaiting_ScopesToMapEventAndCompletesByRequestId()
     {
+        var otherEvent = ObjectHelper.SkipConstructor<MapEvent>();
         Assert.True(tracker.TryStart(party, joinedEvent, "request"));
         Assert.False(tracker.TryStart(party, joinedEvent, "second-request"));
-        Assert.True(tracker.HasRequest(party));
+        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
+        Assert.False(tracker.IsWaitingFor(party, otherEvent));
+        Assert.False(tracker.IsWaitingFor(null, joinedEvent));
         Assert.True(tracker.TryGetWaiting(party, out var waitingEvent, out var waitingRequestId));
         Assert.Same(joinedEvent, waitingEvent);
         Assert.Equal("request", waitingRequestId);
 
-        Assert.False(tracker.TryComplete(party, "other-request"));
-        Assert.True(tracker.HasRequest(party));
+        Assert.False(tracker.TryComplete("other-request", out _, out _));
+        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
 
-        Assert.True(tracker.TryComplete(party, "request"));
-        Assert.False(tracker.HasRequest(party));
-        Assert.False(tracker.HasRequest(null));
+        Assert.True(tracker.TryComplete("request", out var completedParty, out var completedEvent));
+        Assert.Same(party, completedParty);
+        Assert.Same(joinedEvent, completedEvent);
+        Assert.False(tracker.IsWaitingFor(party, joinedEvent));
         Assert.False(tracker.TryGetWaiting(party, out _, out _));
         Assert.True(tracker.TryStart(party, joinedEvent, "next-request"));
     }

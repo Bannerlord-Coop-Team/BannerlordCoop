@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -16,21 +17,23 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Returns the party's waiting join request's map event and request id; false if none is waiting.</summary>
     bool TryGetWaiting(PartyBase party, out MapEvent mapEvent, out string requestId);
 
-    /// <summary>Whether the party has a waiting join, which makes <see cref="TryStart"/> refuse a new one.</summary>
-    bool HasRequest(PartyBase party);
+    /// <summary>Whether the party currently has a waiting join request for <paramref name="mapEvent"/>.</summary>
+    bool IsWaitingFor(PartyBase party, MapEvent mapEvent);
 
-    /// <summary>Ends a waiting request answered by a reply; false for an unknown or older request.</summary>
-    bool TryComplete(PartyBase party, string requestId);
+    /// <summary>Ends a waiting request by stored request id without needing a party lookup; false for an unknown id.</summary>
+    bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent);
 
     /// <summary>Drops every request.</summary>
     void Clear();
 }
 
 /// <summary>
-/// Holds each waiting join request by party and map event.
+/// Holds each waiting join request by party and map event, plus the shared pending encounter tooltip text.
 /// </summary>
 internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
 {
+    internal static readonly TextObject PendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
     private readonly struct JoinRequest
     {
         public JoinRequest(string requestId, MapEvent mapEvent)
@@ -63,14 +66,31 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         return false;
     }
 
-    public bool HasRequest(PartyBase party) => party != null && requests.ContainsKey(party);
+    public bool IsWaitingFor(PartyBase party, MapEvent mapEvent) =>
+        party != null &&
+        mapEvent != null &&
+        requests.TryGetValue(party, out var request) &&
+        ReferenceEquals(request.MapEvent, mapEvent);
 
-    public bool TryComplete(PartyBase party, string requestId)
+    public bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent)
     {
-        if (party == null || !requests.TryGetValue(party, out var request)) return false;
-        if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)) return false;
+        if (!string.IsNullOrEmpty(requestId))
+        {
+            foreach (var entry in requests)
+            {
+                if (string.Equals(entry.Value.RequestId, requestId, StringComparison.Ordinal) &&
+                    requests.TryRemove(entry.Key, out var removed))
+                {
+                    party = entry.Key;
+                    mapEvent = removed.MapEvent;
+                    return true;
+                }
+            }
+        }
 
-        return requests.TryRemove(party, out _);
+        party = null;
+        mapEvent = null;
+        return false;
     }
 
     public void Clear() => requests.Clear();

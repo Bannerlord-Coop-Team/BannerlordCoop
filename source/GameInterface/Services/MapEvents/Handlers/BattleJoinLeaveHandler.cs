@@ -19,6 +19,7 @@ using GameInterface.Services.SiegeEvents.Interfaces;
 using LiteNetLib;
 using Serilog;
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -53,6 +54,10 @@ internal class BattleJoinLeaveHandler : IHandler
     private readonly ISiegeJoinMenuDeferralTracker siegeJoinMenuDeferralTracker;
     private readonly IBattleJoinRequestTracker joinRequests;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly ConcurrentDictionary<string, System.Threading.Timer> pendingReplyTimers = new(StringComparer.Ordinal);
+    private int disposed;
+
+    internal TimeSpan ClientJoinReplyTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     public BattleJoinLeaveHandler(
         IMessageBroker messageBroker,
@@ -97,6 +102,8 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
+        Interlocked.Exchange(ref disposed, 1);
+        CancelAllJoinReplyDeadlines();
         joinRequests.Clear();
         siegeJoinMenuDeferralTracker.Clear();
     }
@@ -233,13 +240,30 @@ internal class BattleJoinLeaveHandler : IHandler
             // On a client, SendAll targets the server (its only connected peer).
             network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
         }
-        catch
+        catch (Exception ex)
         {
-            joinRequests.TryComplete(data.JoiningParty, requestId);
-            throw;
+            Logger.Error(ex, "Failed to send battle join request for party {PartyId} and map event {MapEventId}", partyId, mapEventId);
+            if (joinRequests.TryComplete(requestId, out var party, out var mapEvent))
+            {
+                var failedEncounter = PlayerEncounter.Current;
+                // JoinBattleInternal still sets _mapEvent and IsJoinedBattle after this handler returns,
+                // so queue a local rollback to run once it unwinds on the same unattached encounter.
+                GameThread.EnqueueSafe(() =>
+                {
+                    if (ReferenceEquals(PlayerEncounter.Current, failedEncounter))
+                        RollbackUnattachedJoin(party, mapEvent);
+                    RefreshOpenJoinMenu();
+                }, context: nameof(Handle_PlayerJoinBattleAttempted));
+            }
+            return;
         }
 
-        GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
+        if (joinRequests.TryGetWaiting(data.JoiningParty, out _, out var activeRequestId) &&
+            string.Equals(activeRequestId, requestId, StringComparison.Ordinal))
+        {
+            ScheduleJoinReplyDeadline(requestId);
+            GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
+        }
     }
 
     private void Handle_NetworkJoinBattleReply(MessagePayload<NetworkJoinBattleReply> payload)
@@ -249,47 +273,106 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (!objectManager.TryGetObjectWithLogging<PartyBase>(reply.PartyId, out var party)) return;
-            if (!joinRequests.TryComplete(party, reply.RequestId)) return;
+            CancelJoinReplyDeadline(reply.RequestId);
+            if (!joinRequests.TryComplete(reply.RequestId, out var party, out var mapEvent)) return;
 
-            if (reply.Accepted)
+            try
             {
-                RefreshOpenJoinMenu();
-                return;
+                if (reply.Accepted) return;
+
+                siegeJoinMenuDeferralTracker.Clear(reply.RequestId);
+                Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
+                    reply.PartyId, reply.MapEventId);
+
+                RollbackUnattachedJoin(party, mapEvent);
             }
-
-            siegeJoinMenuDeferralTracker.Clear(reply.RequestId);
-
-            Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
-                reply.PartyId, reply.MapEventId);
-
-            if (Campaign.Current == null) return;
-            if (!objectManager.TryGetObjectWithLogging<MapEvent>(reply.MapEventId, out var mapEvent))
+            finally
             {
-                RefreshOpenJoinMenu();
-                return;
-            }
-
-            var encounter = PlayerEncounter.Current;
-            if (!ReferenceEquals(party, PartyBase.MainParty) ||
-                party.MapEventSide != null ||
-                mapEvent.FindMapEventParty(party) != null ||
-                encounter == null ||
-                !encounter.IsJoinedBattle ||
-                !ReferenceEquals(encounter._mapEvent, mapEvent))
-            {
-                RefreshOpenJoinMenu();
-                return;
-            }
-
-            PlayerEncounter.LeaveBattle();
-            if (Campaign.Current.CurrentMenuContext != null)
-            {
-                if (Campaign.Current.CurrentMenuContext.GameMenu?.StringId != "join_encounter")
-                    GameMenu.SwitchToMenu("join_encounter");
                 RefreshOpenJoinMenu();
             }
         }, context: nameof(Handle_NetworkJoinBattleReply));
+    }
+
+    private void ExpirePendingJoinRequest(string requestId)
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+
+        GameThread.RunSafe(() =>
+        {
+            CancelJoinReplyDeadline(requestId);
+            if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent)) return;
+
+            siegeJoinMenuDeferralTracker.Clear(requestId);
+            Logger.Warning("Timed out waiting for battle join reply for request {RequestId}; restoring join options", requestId);
+
+            // A late authoritative add after this deadline is handled by MapEventSideDataHandler.SwitchVillageMenuToEncounterIfNeeded.
+            try
+            {
+                RollbackUnattachedJoin(party, mapEvent);
+            }
+            finally
+            {
+                RefreshOpenJoinMenu();
+            }
+        }, context: nameof(ExpirePendingJoinRequest));
+    }
+
+    private void ScheduleJoinReplyDeadline(string requestId)
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+
+        var timer = new System.Threading.Timer(_ => ExpirePendingJoinRequest(requestId), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        if (!pendingReplyTimers.TryAdd(requestId, timer))
+        {
+            timer.Dispose();
+            return;
+        }
+
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            CancelJoinReplyDeadline(requestId);
+            return;
+        }
+
+        try
+        {
+            timer.Change(ClientJoinReplyTimeout, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Completed and disposed before the initial arm ran.
+        }
+    }
+
+    private void CancelJoinReplyDeadline(string requestId)
+    {
+        if (!string.IsNullOrEmpty(requestId) && pendingReplyTimers.TryRemove(requestId, out var timer))
+            timer.Dispose();
+    }
+
+    private void CancelAllJoinReplyDeadlines()
+    {
+        foreach (var requestId in pendingReplyTimers.Keys)
+            CancelJoinReplyDeadline(requestId);
+    }
+
+    private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent)
+    {
+        if (Campaign.Current == null || party == null || mapEvent == null) return;
+
+        var encounter = PlayerEncounter.Current;
+        if (!ReferenceEquals(party, PartyBase.MainParty) ||
+            party.MapEventSide != null ||
+            mapEvent.FindMapEventParty(party) != null ||
+            encounter == null ||
+            !encounter.IsJoinedBattle ||
+            !ReferenceEquals(encounter._mapEvent, mapEvent))
+            return;
+
+        PlayerEncounter.LeaveBattle();
+        if (Campaign.Current.CurrentMenuContext != null &&
+            Campaign.Current.CurrentMenuContext.GameMenu?.StringId != "join_encounter")
+            GameMenu.SwitchToMenu("join_encounter");
     }
 
     private void RefreshOpenJoinMenu()

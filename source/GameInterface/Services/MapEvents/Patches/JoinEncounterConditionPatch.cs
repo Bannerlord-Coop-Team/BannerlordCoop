@@ -23,8 +23,6 @@ internal class JoinEncounterConditionPatch
     private const string LeaveNoArmyCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_leave_no_army_on_condition);
     private const string AbandonArmyCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_abandon_army_on_condition);
 
-    internal static readonly TextObject JoinRequestPendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
-
     private static IEnumerable<MethodBase> TargetMethods()
     {
         yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), HelpAttackersCondition);
@@ -69,11 +67,12 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
+        var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
         if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.HasRequest(Campaign.Current?.MainParty?.Party))
+            joinRequests.IsWaitingFor(Campaign.Current?.MainParty?.Party, battle))
         {
             args.IsEnabled = false;
-            args.Tooltip = JoinRequestPendingTooltip;
+            args.Tooltip = BattleJoinRequestTracker.PendingTooltip;
         }
     }
 }

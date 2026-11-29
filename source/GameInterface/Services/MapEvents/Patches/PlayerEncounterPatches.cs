@@ -381,7 +381,7 @@ internal class PlayerEncounterPatches
         {
             Logger.Debug("Ignored encounter Finish while the main party's village join awaits the server reply");
             InformationManager.DisplayMessage(new InformationMessage(
-                JoinEncounterConditionPatch.JoinRequestPendingTooltip.ToString()));
+                BattleJoinRequestTracker.PendingTooltip.ToString()));
             return false;
         }
 
@@ -404,8 +404,7 @@ internal class PlayerEncounterPatches
         var mapEvent = PlayerEncounter.Battle;
         if (!mapEvent.IsVillageHostileAction()) return false;
         return ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.TryGetWaiting(Campaign.Current?.MainParty?.Party, out var pendingMapEvent, out _) &&
-            ReferenceEquals(pendingMapEvent, mapEvent);
+            joinRequests.IsWaitingFor(Campaign.Current?.MainParty?.Party, mapEvent);
     }
 
     // When an open-map encounter finishes on a client (e.g. you close a conversation with a lord party), the
