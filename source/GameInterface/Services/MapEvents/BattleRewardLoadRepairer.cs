@@ -36,7 +36,7 @@ internal sealed class BattleRewardLoadRepairer : IBattleRewardLoadRepairer
 
             party._moraleDueToEvents = 0f;
             // The load already cached a NaN estimated strength from the NaN morale, and that cache only refreshes on roster changes
-            party.Party._lastEstimatedStrengthVersionNo = -1;
+            party.Party.InitCache();
             repaired++;
             logger.Warning("Reset NaN morale of party {PartyId} after load", party.StringId);
         }

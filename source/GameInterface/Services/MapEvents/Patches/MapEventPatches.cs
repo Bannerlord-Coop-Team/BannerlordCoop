@@ -398,7 +398,7 @@ internal class MapEventPatches
         {
             MapEventSide side = retreatedSide.Key;
             float retreatedStrength = retreatedSide.Sum(removedParty => removedParty.Party.Party.GetCustomStrength(side.MissionSide, __instance.SimulationContext));
-            float remainingStrength = side.Parties.Sum(party => party.Party.GetCustomStrength(side.MissionSide, __instance.SimulationContext));
+            float remainingStrength = side.RecalculateStrengthOfSide();
             // A retreater can count for more than it added when it joined (its morale got back over 30), and a side below
             // its remaining parties makes the winners' rewards negative, or NaN once it drops under 0 (#4999)
             int index = (int)side.MissionSide;

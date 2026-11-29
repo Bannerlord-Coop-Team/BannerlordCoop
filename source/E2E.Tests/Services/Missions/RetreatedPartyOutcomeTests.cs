@@ -184,6 +184,7 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
         }, MapEventDisabledMethods);
     }
 
+    // 10 troops leave the losing side below its remaining parties (negative gains), 100 take it below 0 (NaN gains)
     [Theory]
     [InlineData(10)]
     [InlineData(100)]
@@ -223,8 +224,9 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             mapEvent._battleState = BattleState.AttackerVictory;
             mapEvent.CalculateMapEventResults();
 
-            Assert.True(enemyMapEventParty.GainedRenown >= 0f);
-            Assert.True(enemyMapEventParty.GainedInfluence >= 0f);
+            // The remaining defender lost nothing, so the floor leaves nothing to reward
+            Assert.Equal(0f, enemyMapEventParty.GainedRenown);
+            Assert.Equal(0f, enemyMapEventParty.GainedInfluence);
             Assert.True(enemyMapEventParty.GainedMorale > 0f);
         }, MapEventDisabledMethods);
     }
