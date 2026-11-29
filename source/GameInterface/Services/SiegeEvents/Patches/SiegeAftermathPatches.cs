@@ -111,9 +111,7 @@ internal class SiegeAftermathPatches
 
     /// <summary>
     /// The co-op player's party that captured a settlement in this map event, or null when it isn't a player
-    /// capture. The same winner/settlement computation OnMapEventEndedPrefix uses; BattleFinalizeHandler calls
-    /// it to keep the capturing player's encounter open, and SiegeCaptureEntryPatches to enter the leader into
-    /// the captured settlement after finalization.
+    /// capture. The same winner/settlement computation OnMapEventEndedPrefix uses.
     /// </summary>
     internal static MobileParty GetPlayerCaptureLeader(MapEvent mapEvent)
     {

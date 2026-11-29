@@ -70,6 +70,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
 
             var garrisons = new GarrisonTroopsCampaignBehavior();
             Settlement? conqueredAfterCapture = null;
+            Settlement? enteredEarly = null;
             CampaignEvents.OnSettlementOwnerChangedEvent.AddNonSerializedListener(garrisons, garrisons.OnSettlementOwnerChanged);
             CampaignEvents.SettlementEntered.AddNonSerializedListener(garrisons, garrisons.OnSettlementEntered);
             // What KingdomManager.SiegeCompleted does for the capture, without the campaign's kingdom and army state
@@ -81,6 +82,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 ChangeOwnerOfSettlementAction.ApplyBySiege(party.LeaderHero, party.LeaderHero, captured);
                 conqueredAfterCapture = garrisons._newlyConqueredFortification;
                 EnterSettlementAction.ApplyForParty(party, captured);
+                enteredEarly = party.CurrentSettlement;
             });
             bool threwAfterCapture = false;
             if (finalizeThrowsAfterCapture)
@@ -102,6 +104,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 Assert.True(mapEvent.IsFinalized);
                 Assert.Equal(finalizeThrowsAfterCapture, threwAfterCapture);
                 Assert.Same(settlement, conqueredAfterCapture);
+                Assert.Null(enteredEarly);
                 Assert.Same(settlement, capturer.CurrentSettlement);
                 Assert.Null(garrisons._newlyConqueredFortification);
             }

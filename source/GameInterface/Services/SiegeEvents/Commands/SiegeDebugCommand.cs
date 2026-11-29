@@ -2139,7 +2139,7 @@ public class SiegeDebugCommand
                 return Failed($"Failed to start an AI siege assault against {settlement.Name}");
             }
 
-            // A besieger this cheat placed never picked the siege itself, so its next hourly AI think would pick
+            // A besieger placed by coop.debug.siege.start never picked the siege itself, so its next hourly AI think would pick
             // something else and AiPartyThinkBehavior would end the assault and the siege without a result
             attacker.Ai.DisableForHours(AssaultAiHoldHours);
 
