@@ -9,6 +9,7 @@ using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Services.Villages;
 using GameInterface.Services.Villages.Messages;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using Serilog;
 
@@ -91,7 +92,11 @@ internal class ClientVillageHostileActionHandler : IHandler
     {
         var mapEventId = payload.What.MapEventId;
         GameThread.RunSafe(
-            () => villageHostileActionInterface.ReturnFromRejectedForceAction(mapEventId),
+            () =>
+            {
+                if (objectManager.TryGetObject<MapEvent>(mapEventId, out var rejectedMapEvent))
+                    clientVillageHostileActionTracker.ReturnFromRejectedForceAction(rejectedMapEvent);
+            },
             context: nameof(Handle_NetworkConcludeForceActionRejected));
     }
 

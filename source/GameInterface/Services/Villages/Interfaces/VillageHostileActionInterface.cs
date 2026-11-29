@@ -42,8 +42,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private static readonly ILogger Logger = LogManager.GetLogger<VillageHostileActionInterface>();
 
     private const int ForceActionCooldownDays = 10;
-    private const string ForceSuppliesMenuId = "force_supplies_village";
-    private const string ForceVolunteersMenuId = "force_volunteers_village";
     private static readonly TimeSpan MapEventStartApprovalTimeout = TimeSpan.FromSeconds(30);
     // An earned pool stays valid until it is consumed one-shot, superseded by a
     // newer authorization for the same party, or evicted by the cap below.
@@ -62,9 +60,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly object deferredForceScreenGate = new object();
     // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
     private DeferredForceScreen deferredForceScreen;
-    private MapEvent refusedForceActionEncounterReturn;
-    // Keyed weakly by PlayerEncounter so replacing PlayerEncounter.Current (e.g. PlayerEncounter.Start) cannot retain old graphs.
-    private readonly ConditionalWeakTable<PlayerEncounter, ForceActionReentrySnapshot> forceActionReentrySnapshots = new();
 
     public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
     {
@@ -83,7 +78,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         {
             deferredForceScreen = null;
         }
-        refusedForceActionEncounterReturn = null;
         pendingForceTransfers.Clear();
     }
 
@@ -357,7 +351,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         MapEvent mapEvent,
         PartyBase requesterParty)
     {
-        if (mapEvent.IsFinalized || mapEvent.BattleState != BattleState.None)
+        if (!ClientVillageHostileActionTracker.IsOpenMapEvent(mapEvent))
             return ForceActionConclusionDecision.Ignore;
 
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
@@ -375,15 +369,14 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     public ForceActionConclusionDecision EvaluateServerUndefendedForceActionConclusion(
         MapEvent mapEvent,
-        PartyBase requesterParty,
-        string mapEventId)
+        PartyBase requesterParty)
     {
-        if (string.IsNullOrWhiteSpace(mapEventId))
-            throw new ArgumentException("MapEventId is required for server force-action admission.", nameof(mapEventId));
-
         var decision = EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty);
         if (decision != ForceActionConclusionDecision.Conclude)
             return decision;
+
+        if (!objectManager.TryGetId(mapEvent, out var mapEventId))
+            return ForceActionConclusionDecision.Ignore;
 
         bool battleActiveOnServer =
             ServerBattleModeArbiter.IsClaimed(mapEventId) ||
@@ -391,86 +384,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         return battleActiveOnServer
             ? ForceActionConclusionDecision.ReturnToEncounter
             : ForceActionConclusionDecision.Conclude;
-    }
-
-    public bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent)
-    {
-        if (mapEvent == null || !ReferenceEquals(refusedForceActionEncounterReturn, mapEvent))
-            return false;
-
-        refusedForceActionEncounterReturn = null;
-        return true;
-    }
-
-    public void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent)
-    {
-        if (refusedMapEvent == null) return;
-
-        // Scope encounter suppression to one matching init during this switch, preserving any outer scope.
-        var previous = refusedForceActionEncounterReturn;
-        refusedForceActionEncounterReturn = refusedMapEvent;
-        try
-        {
-            GameMenu.SwitchToMenu("encounter");
-        }
-        finally
-        {
-            refusedForceActionEncounterReturn = previous;
-        }
-    }
-
-    public void ReturnFromRejectedForceAction(string mapEventId)
-    {
-        var activeMapEvent = PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
-        if (activeMapEvent == null || activeMapEvent.IsFinalized || activeMapEvent.BattleState != BattleState.None)
-            return;
-
-        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var rejectedMapEvent) ||
-            !ReferenceEquals(activeMapEvent, rejectedMapEvent))
-            return;
-
-        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
-        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
-            return;
-
-        SwitchToEncounterFromRefusedForceAction(rejectedMapEvent);
-    }
-
-    public void CaptureForceActionReentrySettlement(MapEvent mapEvent)
-    {
-        var encounter = PlayerEncounter.Current;
-        var mainParty = MobileParty.MainParty;
-        if (encounter == null || mainParty == null || mapEvent.AttackerSide?.LeaderParty != mainParty.Party)
-            return;
-        if (!ReferenceEquals(encounter._mapEvent, mapEvent))
-            return;
-
-        var settlement = mapEvent.MapEventSettlement;
-        if (settlement == null)
-            return;
-
-        forceActionReentrySnapshots.Remove(encounter);
-        forceActionReentrySnapshots.Add(encounter, new ForceActionReentrySnapshot(mapEvent, settlement));
-    }
-
-    public void ClearForceActionReentrySettlement(PlayerEncounter encounter)
-    {
-        if (encounter != null)
-            forceActionReentrySnapshots.Remove(encounter);
-    }
-
-    public bool TryConsumeForceActionReentrySettlement(PlayerEncounter encounter, MapEvent mapEvent, out Settlement settlement)
-    {
-        settlement = null;
-        if (encounter == null || mapEvent == null || !forceActionReentrySnapshots.TryGetValue(encounter, out var snapshot))
-            return false;
-
-        ClearForceActionReentrySettlement(encounter);
-        if (!ReferenceEquals(snapshot.MapEvent, mapEvent) || !mapEvent.HasWinner)
-            return false;
-
-        settlement = snapshot.Settlement;
-        return true;
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

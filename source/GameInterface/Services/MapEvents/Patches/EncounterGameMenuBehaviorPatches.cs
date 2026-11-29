@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.Villages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -29,9 +29,12 @@ internal class EncounterGameMenuBehaviorPatches
 
         // Suppress reopening the force-action menu or running vanilla's surrender once while returning from a refused Continue.
         if (battle.IsForceHostileAction() &&
-            ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions) &&
-            hostileActions.TryConsumeRefusedForceActionEncounterReturn(battle))
-            return false;
+            ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker))
+        {
+            bool consumed = tracker.TryConsumeRefusedForceActionEncounterReturn(battle);
+            if (consumed)
+                return false;
+        }
 
         return true;
     }

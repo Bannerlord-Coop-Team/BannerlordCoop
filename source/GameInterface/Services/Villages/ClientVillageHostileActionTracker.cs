@@ -7,8 +7,11 @@ using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Villages;
@@ -23,18 +26,28 @@ public interface IClientVillageHostileActionTracker
     void CompleteDenied();
     /// <summary>[Client, game thread] Park a raid continuation until the current encounter ends.</summary>
     void ParkRaidContinuation(Settlement settlement);
+    /// <summary>[Client, game thread] Consume one-shot suppression for a refused Continue returning to the encounter menu.</summary>
+    bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent);
+    /// <summary>[Client, game thread] Return to the encounter menu once without reopening the force-action menu.</summary>
+    void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent);
+    /// <summary>[Client, game thread] Return to the encounter menu if still on a force-action menu for the open rejected battle.</summary>
+    void ReturnFromRejectedForceAction(MapEvent rejectedMapEvent);
 }
 
-// Tracks client hostile-action requests and raid continuations for one lifetime scope.
+// Tracks client hostile-action requests, raid continuations, and refused force-action menu returns for one lifetime scope.
 internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileActionTracker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClientVillageHostileActionTracker>();
+
+    private const string ForceSuppliesMenuId = "force_supplies_village";
+    private const string ForceVolunteersMenuId = "force_volunteers_village";
 
     private readonly IMessageBroker messageBroker;
     // A won raid's continuation, waiting for the current encounter to end.
     private ParkedRaidContinuation parkedRaidContinuation;
     // The encounter a continuation request opened, finished if the server denies it.
     private PlayerEncounter continuationEncounter;
+    private MapEvent refusedForceActionEncounterReturn;
     private bool pending;
 
     public ClientVillageHostileActionTracker(IMessageBroker messageBroker)
@@ -49,6 +62,52 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         pending = false;
         parkedRaidContinuation = null;
         continuationEncounter = null;
+        refusedForceActionEncounterReturn = null;
+    }
+
+    internal static bool IsOpenMapEvent(MapEvent mapEvent) =>
+        !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
+
+    internal static bool TryGetOpenForceAction(out MapEvent mapEvent)
+    {
+        mapEvent = PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
+        return mapEvent != null && IsOpenMapEvent(mapEvent);
+    }
+
+    public bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent)
+    {
+        if (!ReferenceEquals(refusedForceActionEncounterReturn, mapEvent))
+            return false;
+
+        refusedForceActionEncounterReturn = null;
+        return true;
+    }
+
+    public void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent)
+    {
+        // Scope encounter suppression to one matching init during this switch.
+        refusedForceActionEncounterReturn = refusedMapEvent;
+        try
+        {
+            GameMenu.SwitchToMenu("encounter");
+        }
+        finally
+        {
+            refusedForceActionEncounterReturn = null;
+        }
+    }
+
+    public void ReturnFromRejectedForceAction(MapEvent rejectedMapEvent)
+    {
+        if (!TryGetOpenForceAction(out var activeMapEvent) ||
+            !ReferenceEquals(activeMapEvent, rejectedMapEvent))
+            return;
+
+        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
+        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
+            return;
+
+        SwitchToEncounterFromRefusedForceAction(rejectedMapEvent);
     }
 
     public bool TryBeginRequest()

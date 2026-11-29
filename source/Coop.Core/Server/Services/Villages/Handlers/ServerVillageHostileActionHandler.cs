@@ -119,10 +119,15 @@ internal class ServerVillageHostileActionHandler : IHandler
 
         var decision = villageHostileActionInterface.EvaluateServerUndefendedForceActionConclusion(
             mapEvent,
-            requesterParty.Party,
-            mapEventId);
+            requesterParty.Party);
         if (decision == ForceActionConclusionDecision.Ignore)
+        {
+            Logger.Debug(
+                "Ignoring undefended force action conclusion for {MapEventId} from {ControllerId}",
+                mapEventId,
+                controllerId);
             return;
+        }
 
         if (decision == ForceActionConclusionDecision.ReturnToEncounter)
         {
