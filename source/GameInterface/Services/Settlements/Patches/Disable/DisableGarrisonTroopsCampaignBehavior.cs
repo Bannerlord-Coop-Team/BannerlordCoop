@@ -41,7 +41,7 @@ internal class DisableGarrisonTroopsCampaignBehavior
             __instance._newlyConqueredFortification = null;
     }
 
-    // Vanilla only leaves out MainParty and Clan.PlayerClan, which are never a co-op player's on the server, and its newly conquered exception can stay open after AI captures, so player clan parties are dropped outright
+    // Vanilla only leaves out MainParty and Clan.PlayerClan, which are never a co-op player's on the server, so player clan parties are dropped outright
     [HarmonyPatch(nameof(GarrisonTroopsCampaignBehavior.CalculateMobilePartiesIdealPartySizes))]
     [HarmonyPostfix]
     private static void CalculateMobilePartiesIdealPartySizesPostfix(List<(MobileParty, int)> __result)

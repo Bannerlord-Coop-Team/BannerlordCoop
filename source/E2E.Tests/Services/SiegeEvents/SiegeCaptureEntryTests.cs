@@ -82,10 +82,14 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 conqueredAfterCapture = garrisons._newlyConqueredFortification;
                 EnterSettlementAction.ApplyForParty(party, captured);
             });
+            bool threwAfterCapture = false;
             if (finalizeThrowsAfterCapture)
             {
                 CampaignEvents.AfterSiegeCompletedEvent.AddNonSerializedListener(this, (Settlement captured, MobileParty party, bool won, MapEvent.BattleTypes _) =>
-                    throw new InvalidOperationException("A listener failed after the capture"));
+                {
+                    threwAfterCapture = true;
+                    throw new InvalidOperationException("A listener failed after the capture");
+                });
             }
             bool gameStarted = Campaign.Current.GameStarted;
             // GarrisonTroopsCampaignBehavior.OnSettlementEntered returns early until the game has started
@@ -96,6 +100,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 mapEvent.FinalizeEvent();
 
                 Assert.True(mapEvent.IsFinalized);
+                Assert.Equal(finalizeThrowsAfterCapture, threwAfterCapture);
                 Assert.Same(settlement, conqueredAfterCapture);
                 Assert.Same(settlement, capturer.CurrentSettlement);
                 Assert.Null(garrisons._newlyConqueredFortification);
