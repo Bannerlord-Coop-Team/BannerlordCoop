@@ -22,7 +22,8 @@ public interface IAgentPositionInterpolator
     /// <summary>Record the latest continuous frame the owner reported for a mount puppet.</summary>
     void SetMountTarget(Agent mountAgent, AgentMountData data);
 
-    /// <summary>Stop tracking an agent (e.g. it dismounted or was removed).</summary>
+    /// <summary>Stop tracking an agent (e.g. it dismounted or was removed). A puppet running without its target frame
+    /// also has its movement input cleared, so call this before the agent's next driver writes input.</summary>
     void Forget(Agent agent);
 
     /// <summary>Read the latest owner-reported locomotion flags retained for a puppet.</summary>
@@ -49,7 +50,8 @@ public interface IAgentPositionInterpolator
 
 /// <summary>
 /// [Game thread] Drives received puppets toward the position their owner last reported. On-foot puppets use the
-/// engine's native target-frame path; mounted puppets are eased directly onto the owner's reported mount position.
+/// engine's native target-frame path unless their owner outruns it; mounted puppets are eased directly onto the owner's
+/// reported mount position.
 /// A visible guard may snap meaningful drift once per received owner frame, but never chases the same stale frame.
 /// Teleport handles large spawn/desync gaps.
 /// <para>
@@ -66,6 +68,10 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     private const float RiderSnapDistance = 6f;
     private const float MountSnapDistance = 12f;
     private const float StaleTargetSeconds = 1f;
+    // The engine moves a frame-locked agent at 4 m/s at most, so a faster owner is followed without the frame. It is
+    // taken back at a lower speed, otherwise an owner near the threshold toggles it every sample.
+    private const float ReleaseFrameSpeed = 3.5f;
+    private const float RetakeFrameSpeed = 3f;
     // Exponential ease rate for the mounted-puppet position follow: fraction MountedFollowRate*dt of the gap is
     // closed each frame, so it tracks the owner with a small lag and settles when the owner stops.
     private const float MountedFollowRate = 12f;
@@ -74,6 +80,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     private readonly Dictionary<Agent, TargetFrame> _targets = new Dictionary<Agent, TargetFrame>();
     private readonly Dictionary<Agent, long> _mountedGuardProcessedSequences =
         new Dictionary<Agent, long>();
+    // On-foot puppets this class released from their target frame and has not taken back.
+    private readonly HashSet<Agent> _releasedPuppets = new HashSet<Agent>();
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly ILocationNpcAuthorityState locationAuthorityState;
     // Reused scratch list so eviction doesn't allocate every tick.
@@ -118,14 +126,19 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             Vec3.Zero,
             default,
             updatedAt: elapsed,
-            updateSequence: GetNextUpdateSequence());
+            updateSequence: GetNextUpdateSequence(),
+            ownerSpeed: data.Speed);
     }
 
     /// <summary>[Game thread] Configures the hull frame resolver; clearing it drops every deck target.</summary>
     internal void ConfigureNavalDeck(NavalDeckFrameResolver resolver)
     {
         foreach (Agent agent in _targets.Where(pair => pair.Value.Deck.HasValue).Select(pair => pair.Key).ToList())
+        {
+            // A released puppet may hold a deck target it has not been ticked on yet.
+            StopIfReleased(agent);
             _targets.Remove(agent);
+        }
         navalDeckFrame = resolver;
         deckDiagnostics.Reset();
         _deckTeleportSequences.Clear();
@@ -184,7 +197,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             Vec3.Zero,
             default,
             stored.UpdatedAt,
-            stored.UpdateSequence);
+            stored.UpdateSequence,
+            stored.OwnerSpeed);
         return true;
     }
 
@@ -261,10 +275,21 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     {
         if (agent == null) return;
 
+        StopIfReleased(agent);
         _targets.Remove(agent);
         _mountedGuardProcessedSequences.Remove(agent);
         _deckTeleportSequences.Remove(agent);
         deckDiagnostics.Forget(agent);
+    }
+
+    // Ends a release: nothing else stops a released puppet once the follow lets go of it. No frame is set, because a
+    // caller may be handing the agent to AI.
+    private void StopIfReleased(Agent agent)
+    {
+        if (!_releasedPuppets.Remove(agent) || !agent.IsActive() || agent.Health <= 0f) return;
+
+        AgentData.ApplyMovementInput(agent, Vec2.Zero);
+        AgentData.ApplyLocomotionMovementFlags(agent, Agent.MovementControlFlag.None);
     }
 
     /// <summary>[Game thread] Forgets the puppet's target and, if it had one, halts it, so it keeps no walk input or seek point
@@ -325,6 +350,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
     public void Clear()
     {
         _targets.Clear();
+        _releasedPuppets.Clear();
         _mountedGuardProcessedSequences.Clear();
         _deckTeleportSequences.Clear();
         deckDiagnostics.Clear();
@@ -424,6 +450,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             // Mounted riders are eased onto their horse's reported position directly, so they don't use snapDistance.
             if (agent.MountAgent != null)
             {
+                _releasedPuppets.Remove(agent);
                 FollowMounted(agent, target, dt);
                 continue;
             }
@@ -434,12 +461,27 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             // (replicated semantically via NetworkNpcPointUse). Driving movement here would only
             // fight it. When the use ends, the point plays its leave action and this seek resumes.
             if (LocationPoseLock.IsPointOwned(locationAuthorityState, agent))
+            {
+                StopIfReleased(agent);
                 continue;
+            }
 
             if (teleport)
+            {
+                _releasedPuppets.Remove(agent);
                 Teleport(agent, target);
+            }
+            else if (!deck && OutrunsTargetFrame(agent, target))
+            {
+                // A deck puppet never gets here, so it always keeps its target frame.
+                _releasedPuppets.Add(agent);
+                agent.ClearTargetFrame();
+            }
             else
+            {
+                _releasedPuppets.Remove(agent);
                 MoveTowardTarget(agent, target);
+            }
             target.AgentState.Apply(agent);
         }
 
@@ -515,6 +557,12 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             sampleTarget.Position,
             sampleTarget.UpdateSequence);
     }
+
+    // Whether the puppet runs on the replicated input alone; a released puppet stays so down to the retake speed.
+    private bool OutrunsTargetFrame(Agent agent, TargetFrame target) =>
+        target.OwnerSpeed > (_releasedPuppets.Contains(agent) ? RetakeFrameSpeed : ReleaseFrameSpeed);
+
+    // Seeks the agent to the target position through the native target frame, which locks it until cleared.
     private static void MoveTowardTarget(Agent agent, TargetFrame target)
     {
         Vec2 targetPosition = target.Position.AsVec2;
@@ -642,7 +690,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             Vec3 mountSnapPosition,
             ContinuousState mountedRiderState,
             float updatedAt,
-            long updateSequence)
+            long updateSequence,
+            float ownerSpeed = 0f)
         {
             Position = position;
             AgentState = agentState;
@@ -652,6 +701,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             UpdatedAt = updatedAt;
             UpdateSequence = updateSequence;
             Deck = null;
+            OwnerSpeed = ownerSpeed;
         }
 
         public Vec3 Position { get; }
@@ -663,6 +713,8 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         public long UpdateSequence { get; }
         // A deck-relative pose; the stored world position is only its receive-time fallback.
         public NavalDeckTarget? Deck { get; private set; }
+        // The owner's ground speed for an on-foot rider pose; 0 for mounted and mount targets.
+        public float OwnerSpeed { get; }
 
         // A copy of this target that follows the given deck pose.
         public TargetFrame WithDeck(NavalDeckTarget deck)
