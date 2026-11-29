@@ -19,7 +19,7 @@
                         MarginLeft="-10" MarginRight="-10" MarginTop="-6" MarginBottom="-14"
                         Sprite="rounded_frame_shadow_9" Color="#000000FF" AlphaFactor="0.7" DoNotAcceptEvents="true"/>
 
-                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                <ButtonWidget Id="NoticeCard" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
                               DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenLink">
                   <Children>
                     <Widget DataSource="{Notices}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
@@ -31,9 +31,10 @@
                   </Children>
                 </ButtonWidget>
 
-                <!-- Previous / next. Visuals are plain Widgets because a ButtonWidget ignores Color on its own sprite. -->
-                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
-                              HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="10"
+                <!-- Previous / next straddle the card edges so they don't cover the image's text. Visuals are plain
+                     Widgets because a ButtonWidget ignores Color on its own sprite. -->
+                <ButtonWidget Id="PreviousNotice" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="-20"
                               DoNotPassEventsToChildren="true" Command.Click="ExecutePrevious" IsVisible="@HasMultipleNotices">
                   <Children>
                     <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
@@ -44,8 +45,8 @@
                   </Children>
                 </ButtonWidget>
 
-                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
-                              HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="10"
+                <ButtonWidget Id="NextNotice" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="40" SuggestedHeight="40"
+                              HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="-20"
                               DoNotPassEventsToChildren="true" Command.Click="ExecuteNext" IsVisible="@HasMultipleNotices">
                   <Children>
                     <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
@@ -63,7 +64,7 @@
               <Children>
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
                         Sprite="rounded_canvas_9" Color="#070806FF" AlphaFactor="0.7"/>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                <TextWidget Id="NoticeCaption" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
                             MarginLeft="12" MarginRight="12" MarginTop="6" MarginBottom="6"
                             Brush="InitialMenuButtonBrush" Brush.FontSize="24"
                             Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"

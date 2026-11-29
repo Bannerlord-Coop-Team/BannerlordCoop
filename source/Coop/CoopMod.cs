@@ -643,10 +643,18 @@ namespace Coop
         {
             if (isServer || mainMenuNotices != null) return;
 
-            var builder = new ContainerBuilder();
-            builder.RegisterModule(new MainMenuNoticesModule(GetMainMenuNoticesManifestUrl()));
-            mainMenuNoticesContainer = builder.Build();
-            mainMenuNotices = mainMenuNoticesContainer.Resolve<IMainMenuNoticesPanel>();
+            try
+            {
+                var builder = new ContainerBuilder();
+                builder.RegisterModule(new MainMenuNoticesModule(GetMainMenuNoticesManifestUrl()));
+                mainMenuNoticesContainer = builder.Build();
+                mainMenuNotices = mainMenuNoticesContainer.Resolve<IMainMenuNoticesPanel>();
+            }
+            catch (Exception exception)
+            {
+                // The notices are optional, so a failure here must not stop the main menu from opening.
+                Logger.Error(exception, "Main menu notices could not be started");
+            }
         }
 
         private static Uri GetMainMenuNoticesManifestUrl()
