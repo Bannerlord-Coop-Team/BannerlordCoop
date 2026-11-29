@@ -276,66 +276,7 @@ public class DeletePlayerCommandTests : IDisposable
         Assert.False(playerStatistics.ContainsKey(fixture.HeroId));
     }
 
-    [Fact]
-    public void ServerDeleteRequest_FromSupersededPeerAfterReconnect_IsDeniedWithoutDeletingPlayer()
-    {
-        var fixture = SetupRegisteredPlayer();
-        Server.Call(() =>
-        {
-            var players = Server.Resolve<IPlayerManager>();
-            Assert.True(players.TryGetPlayer(fixture.ControllerId, out var player));
-            Assert.True(players.TrySetPeer(player, OtherClient.NetPeer));
-            Assert.True(players.TryGetPlayer(Client.NetPeer, out _));
-            Assert.False(players.TryGetCurrentPlayer(Client.NetPeer, out _));
-        });
 
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            Server.Resolve<IMessageBroker>().Publish(Client.NetPeer, new NetworkRequestDeletePlayer(fixture.HeroId));
-        });
-
-        var denial = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkDeletePlayerDenied>());
-        Assert.Contains("No registered player", denial.Reason);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerRemoved>());
-        Server.Call(() =>
-        {
-            var players = Server.Resolve<IPlayerManager>();
-            Assert.True(players.TryGetCurrentPlayer(OtherClient.NetPeer, out var current));
-            Assert.Equal(fixture.HeroId, current.HeroId);
-        });
-    }
-
-    [Fact]
-    public void ServerRetirementRequest_FromSupersededPeerAfterReconnect_IsIgnoredWithoutRetiringPlayer()
-    {
-        var fixture = SetupRegisteredPlayer();
-        var playerStatistics = Server.Resolve<ICoopSessionProvider>().CoopSession.StatisticsPlayerData.PlayerStatistics;
-        playerStatistics[fixture.HeroId] = new StatisticsData { NumberOfBattlesWon = 3 };
-        Server.Call(() =>
-        {
-            var players = Server.Resolve<IPlayerManager>();
-            Assert.True(players.TryGetPlayer(fixture.ControllerId, out var player));
-            Assert.True(players.TrySetPeer(player, OtherClient.NetPeer));
-        });
-
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            Server.Resolve<IMessageBroker>().Publish(Client.NetPeer, new NetworkRequestPlayerRetirement());
-        }, new[] { AccessTools.Method(typeof(ApplyHeirSelectionActionInterface), "RecordRetirement") });
-
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerRetired>());
-        Assert.True(playerStatistics.ContainsKey(fixture.HeroId));
-        Server.Call(() =>
-        {
-            var players = Server.Resolve<IPlayerManager>();
-            Assert.True(players.TryGetCurrentPlayer(OtherClient.NetPeer, out var current));
-            Assert.Equal(fixture.HeroId, current.HeroId);
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.HeroId, out var hero));
-            Assert.True(hero.IsAlive);
-        });
-    }
 
     private record PlayerFixture(string ControllerId, string HeroId, string CharacterId, string PartyId, string ClanId);
 

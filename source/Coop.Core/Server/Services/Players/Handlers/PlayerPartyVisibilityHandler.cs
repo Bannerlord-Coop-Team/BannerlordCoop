@@ -20,7 +20,6 @@ using GameInterface.Services.Players.Data;
 using GameInterface.Services.Players.Messages;
 using GameInterface.Services.SiegeEvents.Interfaces;
 using GameInterface.Services.Stances.Interfaces;
-using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -94,10 +93,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
         deferredMapEventParking.Clear();
     }
 
-    private bool IsCurrentPeerConnected(string controllerId) =>
-        playerManager.TryGetPeer(controllerId, out var currentPeer) &&
-        currentPeer.ConnectionState == ConnectionState.Connected;
-
     private void Handle_OfflinePlayerPartyParkingRequested(
         MessagePayload<OfflinePlayerPartyParkingRequested> payload)
     {
@@ -105,7 +100,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         var player = payload.What.Player;
         if (!playerManager.IsCurrentRegistration(player)) return;
-        if (IsCurrentPeerConnected(player.ControllerId)) return;
+        if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return;
 
@@ -119,7 +114,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         foreach (var player in playerManager.Players)
         {
-            if (IsCurrentPeerConnected(player.ControllerId)) continue;
+            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) continue;
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
                 continue;
 
@@ -154,7 +149,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         GameThread.RunSafe(() =>
         {
             // Recheck on the game thread so a delayed disconnect from a superseded peer cannot park the replacement's live party.
-            if (IsCurrentPeerConnected(player.ControllerId)) return;
+            if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
             if (objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             {
                 ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
@@ -295,8 +290,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!TryGetPlayer(party, out var player) ||
             IsPlayerHeroDead(player) ||
-            !playerManager.IsConnected(player) ||
-            !playerManager.TryGetPeer(player.ControllerId, out var peer) ||
+            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer) ||
             !connectionCollection.HasCompletedCampaignSynchronization(peer))
         {
             Logger.Information(
@@ -346,7 +340,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
             deferredMapEventParking.Remove(party);
             if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player) ||
-                (playerManager.IsConnected(player) && !IsPlayerHeroDead(player)))
+                (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) && !IsPlayerHeroDead(player)))
             {
                 continue;
             }

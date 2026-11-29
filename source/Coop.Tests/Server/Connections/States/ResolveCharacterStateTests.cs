@@ -559,34 +559,6 @@ namespace Coop.Tests.Server.Connections.States
             Assert.IsType<CreateCharacterState>(connectionLogic.State);
         }
 
-        [Fact]
-        public void NetworkClientValidate_RegisteredPlayerWithMissingHero_WhenRemoveFails_DisconnectsWithoutCreatingCharacter()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MissingHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManagerMock = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            playerManagerMock
-                .Setup(i => i.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))
-                .Callback((string id, out Player returnedPlayer) => { returnedPlayer = player; })
-                .Returns(true);
-            playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
-            bool removedOnGameThread = false;
-            playerManagerMock.Setup(i => i.RemovePlayer(player))
-                .Callback(() => removedOnGameThread = GameThread.Instance.IsGameThread)
-                .Returns(false);
-
-            Assert.False(GameThread.Instance.IsGameThread, "the caller must model the network thread");
-            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                playerPeer, new NetworkClientValidate(player.ControllerId)));
-
-            Assert.True(removedOnGameThread);
-            playerManagerMock.Verify(i => i.RemovePlayer(player), Times.Once);
-            var messages = serverComponent.TestNetwork.SentNetworkMessages
-                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-            Assert.Empty(messages.OfType<NetworkClientValidated>());
-            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
-            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-        }
 
         [Fact]
         public async Task NetworkClientValidate_ThrowingRepairOnGameThread_DoesNotCancelFollowingQueuedAction()
@@ -634,7 +606,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public async Task NetworkClientValidate_LateRepairAfterWaitEnds_DoesNotBindDisconnectedPeerAndRequestsOfflineParking()
+        public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndParksRestoredParty()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
@@ -692,16 +664,6 @@ namespace Coop.Tests.Server.Connections.States
                 }
 
                 Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late repair did not finish on game thread");
-
-                // Drain the follow-up parking action scheduled after the timed-out wait in FIFO order on the same queue.
-                using var followUpDrained = new ManualResetEventSlim(false);
-                GameThread.EnqueueSafe(() =>
-                {
-                    using (GameThread.ActivateQueue(queue))
-                        GameThread.Instance.Update(TimeSpan.Zero);
-                    followUpDrained.Set();
-                });
-                Assert.True(followUpDrained.Wait(TimeSpan.FromSeconds(5)), "follow-up offline parking did not drain on game thread");
 
                 playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
                 playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);

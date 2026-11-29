@@ -7,7 +7,9 @@ using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Handlers;
 using Coop.Core.Server.Services.Players.Messages;
 using Coop.Core.Server.Services.Save.Messages;
+using Coop.Tests.Mocks;
 using GameInterface.Services.Armies;
+using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
@@ -20,6 +22,7 @@ using GameInterface.Services.Stances.Interfaces;
 using HarmonyLib;
 using LiteNetLib;
 using Moq;
+using Serilog;
 using System;
 using System.Runtime.Serialization;
 using System.Threading;
@@ -63,7 +66,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var party = CreateParty(isActive);
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager
@@ -87,7 +89,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var currentPeer = CreateConnectedPeer();
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out currentPeer)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         var broker = new TestMessageBroker();
@@ -108,7 +110,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager
@@ -300,10 +301,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty();
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        var mapEvent = (MapEvent)FormatterServices.GetUninitializedObject(typeof(MapEvent));
-        var mapEventSide = (MapEventSide)FormatterServices.GetUninitializedObject(typeof(MapEventSide));
-        AccessTools.Field(typeof(MapEventSide), "_mapEvent").SetValue(mapEventSide, mapEvent);
-        party.Party._mapEventSide = mapEventSide;
+        var mapEvent = AttachToMapEvent(party);
 
         var (playerManager, connectionCollection, objectManager) =
             CreateReleaseMocks(player, party, peer, isConnected: false, isSynchronized: false);
@@ -394,7 +392,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         NetPeer? noPeer = null;
         var playerManager = new Mock<IPlayerManager>();
         playerManager.Setup(manager => manager.TryGetPlayer(supersededPeer, out player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out noPeer)).Returns(false);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out noPeer)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
@@ -411,7 +409,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
             Assert.Equal(1, queue.Count);
         }
 
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out replacementPeer)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out replacementPeer)).Returns(true);
 
         using var drained = new ManualResetEventSlim(false);
         GameThread.EnqueueSafe(() =>
@@ -437,7 +435,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var currentPeer = CreateConnectedPeer();
         var playerManager = new Mock<IPlayerManager>();
         playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out currentPeer)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
@@ -461,7 +459,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         // but controllerToPeer has no current peer for the controller.
         playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
         NetPeer? noCurrentPeer = null;
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out noCurrentPeer)).Returns(false);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out noCurrentPeer)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
@@ -475,6 +473,49 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         Assert.False(party.IsActive);
         Assert.False(party.IsVisible);
         partyVisuals.Verify(visuals => visuals.RemoveVisual(party), Times.Once);
+    }
+
+    [Fact]
+    public void MapEventFinalized_AfterCurrentPeerDisconnects_ParksPartyEvenIfStalePeerIsConnected()
+    {
+        var player = CreatePlayer();
+        var party = CreateParty();
+        var mapEvent = AttachToMapEvent(party);
+        var network = new TestNetwork();
+        var stalePeer = network.CreatePeer("10.0.0.8");
+        var currentPeer = network.CreatePeer();
+
+        var objectManager = new Mock<IObjectManager>();
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, stalePeer));
+        Assert.True(playerManager.TrySetPeer(player, currentPeer));
+        Assert.True(playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var connectedPeer));
+        Assert.Same(currentPeer, connectedPeer);
+        var broker = new TestMessageBroker();
+        using var handler = CreateHandler(broker, playerManager, objectManager.Object);
+
+        broker.Publish(this, new PlayerDisconnected(currentPeer, default));
+        GameThread.Run(() => { }, blocking: true);
+        Assert.True(playerManager.IsConnected(player));
+        Assert.True(party.IsActive);
+        Assert.Single(broker.GetMessagesFromType<PlayerDisconnectedFromMapEvent>());
+
+        party.Party._mapEventSide = null;
+        broker.Publish(this, new MapEventFinalized(mapEvent));
+
+        Assert.False(party.IsActive);
+        Assert.False(party.IsVisible);
+    }
+
+    private static MapEvent AttachToMapEvent(MobileParty party)
+    {
+        var mapEvent = (MapEvent)FormatterServices.GetUninitializedObject(typeof(MapEvent));
+        var side = (MapEventSide)FormatterServices.GetUninitializedObject(typeof(MapEventSide));
+        AccessTools.Field(typeof(MapEventSide), "_mapEvent").SetValue(side, mapEvent);
+        party.Party._mapEventSide = side;
+        return mapEvent;
     }
 
     private static PlayerPartyVisibilityHandler CreateHandler(
@@ -508,7 +549,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
         playerManager.Setup(manager => manager.TryGetPlayer(peer, out player)).Returns(true);
         playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out peer)).Returns(true);
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(isConnected);
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer)).Returns(isConnected);
 
         string partyId = player.MobilePartyId;
         var objectManager = new Mock<IObjectManager>();

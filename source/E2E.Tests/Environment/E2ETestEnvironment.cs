@@ -9,6 +9,7 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
 using Coop.Core.Server.Services.Time.Handlers;
+using E2E.Tests.Environment.Extensions;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface;
@@ -123,11 +124,7 @@ public class E2ETestEnvironment : IDisposable
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(
-                playerManager.TryGetPlayer(controllerId, out var player),
-                $"Player '{controllerId}' must be registered before connecting its peer.");
-
-            Assert.True(playerManager.TrySetPeer(player, client.NetPeer));
+            playerManager.BindRegisteredPeer(controllerId, client.NetPeer);
 
             var connections = Server.Resolve<ConnectionCollection>();
             if (!connections.ConnectionStates.TryGetValue(client.NetPeer, out var connection))
@@ -138,7 +135,7 @@ public class E2ETestEnvironment : IDisposable
             connection.SetState<CampaignState>();
 
             Assert.True(
-                playerManager.IsConnected(player),
+                playerManager.TryGetCurrentConnectedPeer(controllerId, out var peer) && ReferenceEquals(peer, client.NetPeer),
                 $"Player '{controllerId}' was not connected to the supplied client peer.");
         });
     }

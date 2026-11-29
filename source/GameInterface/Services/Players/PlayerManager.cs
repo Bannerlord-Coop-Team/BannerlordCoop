@@ -120,6 +120,9 @@ public interface IPlayerManager
     /// </summary>
     bool IsConnected(Player player);
 
+    /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
+    bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
+
     /// <summary>
     /// Checks whether the given mobileParty's owner is disconnected.
     /// </summary>
@@ -528,6 +531,19 @@ public class PlayerManager : IPlayerManager
     {
         return peerToPlayer.Any(kvp =>
          kvp.Value == player && kvp.Key.ConnectionState == ConnectionState.Connected);
+    }
+
+    public bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer)
+    {
+        lock (registrySync)
+        {
+            if (controllerToPeer.TryGetValue(controllerId, out peer) &&
+                peer.ConnectionState == ConnectionState.Connected)
+                return true;
+
+            peer = null;
+            return false;
+        }
     }
 
     public bool IsOwnerOfPartyDisconnected(MobileParty party) =>

@@ -147,6 +147,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         });
 
         var client = environment.Clients.First();
+        // Validation needs an address even when the test peer has no real socket.
         var endPoint = (IPEndPoint)client.NetPeer;
         if (endPoint.Address == null)
         {

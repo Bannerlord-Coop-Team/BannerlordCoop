@@ -231,7 +231,7 @@ public class ResolveCharacterState : ConnectionStateBase
     {
         if (playerManager.TryGetPlayer(controllerId, out var player))
         {
-            var (repair, registration) = RunRepairOnGameThread(peer, player);
+            var (repair, registration) = RepairOnGameThread(peer, player);
             switch (repair)
             {
                 case RejoinRepair.RegistrationChanged:
@@ -286,46 +286,30 @@ public class ResolveCharacterState : ConnectionStateBase
 
     // Resolve campaign objects, repair the registration, and bind the peer in one game-thread step.
     // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
-    private (RejoinRepair Repair, Player Registration) RunRepairOnGameThread(NetPeer peer, Player player)
+    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
     {
         (RejoinRepair Repair, Player Registration) outcome = default;
-        var waitAbandoned = false;
-
-        try
+        GameThread.Run(() =>
         {
-            GameThread.Run(() =>
+            // A throwing repair must not cancel later actions dequeued in the same batch.
+            try
             {
-                // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
-                try
-                {
-                    outcome = RepairOnGameThread(peer, player, () => Volatile.Read(ref waitAbandoned));
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(ex, "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner", player.HeroId, peer.Id);
-                    outcome = (RejoinRepair.RepairFailed, player);
-                }
-            }, blocking: true);
-        }
-        catch
-        {
-            Volatile.Write(ref waitAbandoned, true);
-            // The game-thread queue is ordered, so a follow-up park runs after any late repair and parks the
-            // controller's current registration if no current peer is connected.
-            GameThread.RunSafe(
-                () => PublishOfflineParking(player.ControllerId, $"peer {peer.Id} stopped waiting during rejoin repair"),
-                context: nameof(ResolveCharacterState));
-            throw;
-        }
+                outcome = RepairAndBindPeer(peer, player);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner", player.HeroId, peer.Id);
+                outcome = (RejoinRepair.RepairFailed, player);
+            }
+        }, blocking: true);
 
         return outcome;
     }
 
     // Checks the registration, repairs its party, and binds the peer in one game-thread step.
-    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(
+    private (RejoinRepair Repair, Player Registration) RepairAndBindPeer(
         NetPeer peer,
-        Player player,
-        Func<bool> isWaitAbandoned)
+        Player player)
     {
         // A retirement with an heir or a deletion queued ahead of this step can replace the registration the caller
         // read, and restoring its retired hero would build a party nobody plays
@@ -346,8 +330,6 @@ public class ResolveCharacterState : ConnectionStateBase
             // Sent in the same game thread step as the swap, so a later heir swap or deletion reaches clients after it
             network.SendAllBut(peer, new NetworkPlayerRegistrationUpdated(restoredPlayer));
         }
-
-        if (isWaitAbandoned()) return (RejoinRepair.PeerDisconnected, restoredPlayer);
 
         if (peer.ConnectionState != ConnectionState.Connected)
         {

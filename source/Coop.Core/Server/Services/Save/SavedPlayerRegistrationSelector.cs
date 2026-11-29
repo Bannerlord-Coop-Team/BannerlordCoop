@@ -43,14 +43,23 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
+        var rows = savedPlayers.Where(player => player != null).ToArray();
+        foreach (var player in rows.Where(IsBlankControllerId))
+        {
+            Logger.Error(
+                "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
+                CopySessionFileHint,
+                player.HeroId);
+        }
+
         // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var claims = ResolveClaims(FilterValidControllerIds(savedPlayers));
-        return SelectValidRows(claims);
+        var resolved = ResolveSavedHeroes(ValidRows(rows)).ToArray();
+        return SelectValidRows(ResolveClaims(resolved));
     }
 
     public IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored)
     {
-        var savedHeroes = ResolveSavedHeroes(savedPlayers);
+        var savedHeroes = ExistingHeroes(ResolveSavedHeroes(ValidRows(savedPlayers)));
         var kept = new List<Player>(restored.Count);
 
         foreach (var registration in restored)
@@ -84,23 +93,8 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     private static bool IsBlankControllerId(Player player) => string.IsNullOrWhiteSpace(player.ControllerId);
 
-    private static IEnumerable<Player> FilterValidControllerIds(IEnumerable<Player> savedPlayers)
-    {
-        foreach (var player in savedPlayers)
-        {
-            if (player == null) continue;
-            if (IsBlankControllerId(player))
-            {
-                Logger.Error(
-                    "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
-                    CopySessionFileHint,
-                    player.HeroId);
-                continue;
-            }
-
-            yield return player;
-        }
-    }
+    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
+        rows.Where(player => player != null && !IsBlankControllerId(player));
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
     {
@@ -122,47 +116,35 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return SelectOneRowPerController(claims.Where(claim => !shared.Contains(claim.Player))).ToArray();
     }
 
-    private Hero[] ResolveSavedHeroes(IEnumerable<Player> rows)
+    private IEnumerable<(Player Player, Hero Hero)> ResolveSavedHeroes(IEnumerable<Player> validRows)
     {
-        var heroes = new List<Hero>();
-        foreach (var player in rows)
+        foreach (var player in validRows)
         {
-            // Blank controller ids were already logged during Select.
-            if (player == null || IsBlankControllerId(player))
-                continue;
-
-            if (objectManager.TryGetObject(player.HeroId, out Hero hero))
-                heroes.Add(hero);
+            var found = objectManager.TryGetObject(player.HeroId, out Hero hero);
+            yield return (player, found ? hero : null);
         }
-
-        return heroes.ToArray();
     }
 
-    private SavedRowClaim[] ResolveClaims(IEnumerable<Player> rows)
+    private static Hero[] ExistingHeroes(IEnumerable<(Player Player, Hero Hero)> rows) =>
+        rows.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
+
+    private SavedRowClaim[] ResolveClaims((Player Player, Hero Hero)[] resolved)
     {
-        var resolved = new List<(Player Player, Hero Hero, MobileParty Party)>();
-        foreach (var player in rows)
+        var savedHeroes = ExistingHeroes(resolved);
+        var claims = new List<SavedRowClaim>(resolved.Length);
+        foreach (var (player, hero) in resolved)
         {
-            Hero hero = null;
-            if (objectManager.TryGetObject(player.HeroId, out Hero resolvedHero))
-                hero = resolvedHero;
+            if (!objectManager.TryGetObject(player.MobilePartyId, out MobileParty party))
+                party = null;
 
-            MobileParty party = null;
-            if (objectManager.TryGetObject(player.MobilePartyId, out MobileParty resolvedParty))
-                party = resolvedParty;
-
-            resolved.Add((player, hero, party));
+            claims.Add(new SavedRowClaim(
+                player,
+                hero,
+                party,
+                hero != null && party != null && playerPartyRestorer.KeepsParty(hero, party, savedHeroes)));
         }
 
-        var savedHeroes = resolved.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
-
-        return resolved
-            .Select(row => new SavedRowClaim(
-                row.Player,
-                row.Hero,
-                row.Party,
-                row.Hero != null && row.Party != null && playerPartyRestorer.KeepsParty(row.Hero, row.Party, savedHeroes)))
-            .ToArray();
+        return claims.ToArray();
     }
 
     private static IEnumerable<Player> SharedClaims<T>(IEnumerable<(Player Player, T Claimed)> claims) =>
