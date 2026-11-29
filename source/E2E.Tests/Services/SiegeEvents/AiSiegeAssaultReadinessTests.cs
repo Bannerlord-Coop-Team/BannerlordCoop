@@ -33,6 +33,7 @@ public class AiSiegeAssaultReadinessTests : MapEventTestBase
                 settlement.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Town>());
                 attacker = GameObjectCreator.CreateInitializedObject<MobileParty>();
                 defender = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                // the defender only counts while inside the settlement with aggressiveness above 0.01
                 defender._currentSettlement = settlement;
                 defender.Aggressiveness = 1f;
                 CreateReplicableSiegeEvent(settlement, attacker);

@@ -1950,6 +1950,17 @@ public class SiegeDebugCommand
         }
     }
 
+    // Deploys a fixture engine and returns its slot, or null when the slot is missing or holds another type.
+    private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
+        BattleSideEnum side, SiegeEngineType type, int index)
+    {
+        siegeEventInterface.DeploySiegeEngine(siegeEvent, side, type, index);
+        var engines = siegeEvent.GetSiegeEventSide(side).SiegeEngines;
+        var slots = type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
+        var engine = index < slots.Length ? slots[index] : null;
+        return engine?.SiegeEngine == type ? engine : null;
+    }
+
 #if DEBUG
     /// <summary>Stages the unfinished-equipment case for the AI siege assault roll.</summary>
     public sealed class StageAiReadinessCoopCommand : ICoopCommand
@@ -1983,7 +1994,10 @@ public class SiegeDebugCommand
 
             var siegeEvent = settlement.SiegeEvent;
             var camp = siegeEvent?.BesiegerCamp;
-            var leader = camp?.LeaderParty;
+            if (camp == null)
+                return Failed($"{settlement.Name} is not under siege");
+
+            var leader = camp.LeaderParty;
             if (leader == null || leader.IsPlayerParty())
                 return Failed("The assault readiness fixture needs an AI siege leader.");
 
@@ -2011,10 +2025,8 @@ public class SiegeDebugCommand
             var staged = new List<string>();
             foreach (var machine in machines)
             {
-                siegeEventInterface.DeploySiegeEngine(siegeEvent, BattleSideEnum.Attacker, machine.Type, machine.Index);
-                var slots = machine.Type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
-                var engine = slots[machine.Index];
-                if (engine == null || engine.SiegeEngine != machine.Type)
+                var engine = DeployAndFindEngine(siegeEventInterface, siegeEvent, BattleSideEnum.Attacker, machine.Type, machine.Index);
+                if (engine == null)
                     return Failed($"Failed to stage {machine.Type.StringId} at {settlement.Name}.");
 
                 engine.SetProgress(machine.Progress);
@@ -2105,16 +2117,13 @@ public class SiegeDebugCommand
             var staged = new List<string>();
             foreach (var machine in machines)
             {
-                siegeEventInterface.DeploySiegeEngine(siegeEvent, machine.Side, machine.Type, machine.Index);
-                var side = siegeEvent.GetSiegeEventSide(machine.Side);
-                var slots = machine.Type.IsRanged
-                    ? side.SiegeEngines.DeployedRangedSiegeEngines
-                    : side.SiegeEngines.DeployedMeleeSiegeEngines;
-                var progress = machine.Index < slots.Length ? slots[machine.Index] : null;
-                if (progress?.SiegeEngine != machine.Type)
+                var progress = DeployAndFindEngine(siegeEventInterface, siegeEvent, machine.Side, machine.Type, machine.Index);
+                if (progress == null)
                 {
                     return Failed($"Failed to stage {machine.Type.StringId} for {machine.Side}");
                 }
+
+                var side = siegeEvent.GetSiegeEventSide(machine.Side);
 
                 bool needsSiegeObject = !progress.IsConstructed
                     || (machine.Type.IsRanged && progress.RangedSiegeEngine == null);
