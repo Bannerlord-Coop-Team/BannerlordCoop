@@ -108,7 +108,7 @@ public interface IPlayerManager
     /// </summary>
     bool TryGetSenderHero(object sender, out Hero hero);
 
-    /// <summary>Checks for any connected peer of this player, including superseded peers.</summary>
+    /// <summary>Checks whether this registration has a current connected peer.</summary>
     bool IsConnected(Player player);
 
     /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
@@ -522,21 +522,30 @@ public class PlayerManager : IPlayerManager
 
     public bool IsConnected(Player player)
     {
-        return peerToPlayer.Any(kvp =>
-         kvp.Value == player && kvp.Key.ConnectionState == ConnectionState.Connected);
+        if (player == null) return false;
+
+        lock (registrySync)
+        {
+            return IsCurrentRegistration(player) && TryGetConnectedPeerUnderLock(player.ControllerId, out _);
+        }
     }
 
     public bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer)
     {
         lock (registrySync)
         {
-            if (controllerToPeer.TryGetValue(controllerId, out peer) &&
-                peer.ConnectionState == ConnectionState.Connected)
-                return true;
-
-            peer = null;
-            return false;
+            return TryGetConnectedPeerUnderLock(controllerId, out peer);
         }
+    }
+
+    private bool TryGetConnectedPeerUnderLock(string controllerId, out NetPeer peer)
+    {
+        if (controllerToPeer.TryGetValue(controllerId, out peer) &&
+            peer.ConnectionState == ConnectionState.Connected)
+            return true;
+
+        peer = null;
+        return false;
     }
 
     public bool IsOwnerOfPartyDisconnected(MobileParty party) =>

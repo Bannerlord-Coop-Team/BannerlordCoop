@@ -336,8 +336,7 @@ public class ResolveCharacterState : ConnectionStateBase
         if (peer.ConnectionState == ConnectionState.Connected)
             return (RejoinRepair.RegistrationChanged, restoredPlayer);
 
-        if (playerManager.TryGetPlayer(restoredPlayer.ControllerId, out var current))
-            messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(current, $"peer {peer.Id} disconnected during rejoin repair"));
+        messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(restoredPlayer, $"peer {peer.Id} disconnected during rejoin repair"));
         return (RejoinRepair.PeerDisconnected, restoredPlayer);
     }
 

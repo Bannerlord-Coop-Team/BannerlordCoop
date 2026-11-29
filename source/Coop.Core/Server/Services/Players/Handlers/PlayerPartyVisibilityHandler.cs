@@ -230,6 +230,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
+            // LiteNetLib marks a dropped peer disconnected before the poller clears its binding.
             if (peer.ConnectionState != ConnectionState.Connected) return;
             if (!playerManager.TryGetCurrentPlayer(peer, out var player))
             {

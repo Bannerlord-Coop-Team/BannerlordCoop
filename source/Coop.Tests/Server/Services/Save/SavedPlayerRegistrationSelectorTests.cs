@@ -57,6 +57,7 @@ public class SavedPlayerRegistrationSelectorTests
     {
         var stale = new Player(ControllerId, StaleHeroId, "Party_Gone", "Clan_One", "Character_Stale");
         var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
+
         var rows = Select(stale, live);
 
         Assert.Equal(new[] { live }, rows);

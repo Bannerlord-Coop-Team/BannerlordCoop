@@ -160,6 +160,7 @@ public class CreateCharacterState : ConnectionStateBase
     {
         GameThread.RunCleanupSafe(() =>
         {
+            // If the registration changed, its replacement or deletion owns the cleanup.
             if (!playerManager.RemovePlayer(player)) return;
             RollbackUnannouncedGraph(player);
         }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");

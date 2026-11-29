@@ -43,7 +43,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
         var rows = savedPlayers.ToArray();
-        foreach (var player in rows.Where(row => row != null && string.IsNullOrWhiteSpace(row.ControllerId)))
+        foreach (var player in rows.Where(row => row != null && !HasControllerId(row)))
         {
             Logger.Error(
                 "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
@@ -91,7 +91,9 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     }
 
     private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
-        rows.Where(player => player != null && !string.IsNullOrWhiteSpace(player.ControllerId));
+        rows.Where(player => player != null && HasControllerId(player));
+
+    private static bool HasControllerId(Player player) => !string.IsNullOrWhiteSpace(player.ControllerId);
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
     {
@@ -180,8 +182,9 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         }
     }
 
-    // One saved row with its hero and party resolved once (null on a miss), and whether the campaign still gives
-    // the row that party
+    /// <summary>
+    /// A saved row with its resolved hero and party (null on a miss) and whether the campaign still gives it that party.
+    /// </summary>
     private sealed class SavedRowClaim
     {
         public SavedRowClaim(Player player, Hero hero, MobileParty party, bool keepsParty)
