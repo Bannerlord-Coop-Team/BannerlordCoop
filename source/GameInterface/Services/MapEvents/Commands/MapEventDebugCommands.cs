@@ -2642,6 +2642,43 @@ public class MapEventDebugCommands
         }
     }
 
+    // coop.debug.map_event.request_finalize MapEvent_Created_45739
+    /// <summary>
+    /// Sends this client's finalize request for a map event id, including one the server already finalized, so the
+    /// server's finalized reply for an older battle can be produced while the player is in a newer one.
+    /// </summary>
+    public sealed class RequestFinalizeCoopCommand : ICoopCommand
+    {
+        private readonly INetwork network;
+
+        public RequestFinalizeCoopCommand(INetwork network)
+        {
+            this.network = network;
+        }
+
+        public string Prefix => "coop.debug.map_event";
+
+        public string Name => "request_finalize";
+
+        public string Description => "Sends a finalize request for a map event id.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("map_event_id", "The map event id.", true),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (ModInformation.IsServer)
+                return Failed("Run this command on a client.");
+
+            network.SendAll(new NetworkMapEventFinalizeAttempted(args[0]));
+            return Succeeded($"Requested finalize of {args[0]}.");
+        }
+    }
+
     public sealed class EnterCurrentBattleCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.map_event";

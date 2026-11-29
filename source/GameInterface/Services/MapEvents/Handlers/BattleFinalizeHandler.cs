@@ -565,7 +565,10 @@ internal class BattleFinalizeHandler : IHandler
             // A delayed reply must only close the encounter for the battle it finalized.
             if (battle == null || !objectManager.TryGetId(battle, out var battleId) ||
                 battleId != payload.What.MapEventId)
+            {
+                Logger.Debug("Ignored finalized reply for {MapEventId}", payload.What.MapEventId);
                 return;
+            }
 
             // The matching reply must still leave the pending capture choice open.
             if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
