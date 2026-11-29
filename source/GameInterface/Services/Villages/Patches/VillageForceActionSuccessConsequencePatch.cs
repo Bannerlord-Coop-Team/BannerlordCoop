@@ -1,16 +1,11 @@
 using Common.Logging;
 using Common.Messaging;
 using GameInterface.Policies;
-using GameInterface.Services.Villages.Data;
-using GameInterface.Services.Villages.Interfaces;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.Villages.Messages;
 using HarmonyLib;
 using Serilog;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Villages.Patches;
 
@@ -33,9 +28,10 @@ internal class VillageForceActionSuccessConsequencePatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
-        if (ClientVillageHostileActionTracker.TryGetOpenForceAction(out var mapEvent))
+        var mapEvent = ClientVillageHostileActionTracker.GetActiveClientMapEvent();
+        if (mapEvent.IsOpenMapEvent())
         {
-            HandleActiveForceAction(mapEvent);
+            MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
             return false;
         }
 
@@ -46,58 +42,8 @@ internal class VillageForceActionSuccessConsequencePatch
                 "Ignoring force-action Continue while battle {MapEventId} is already concluding ({BattleState})",
                 mapEvent.StringId,
                 mapEvent.BattleState);
-            return false;
         }
 
-        CloseLocalForceActionMenu();
         return false;
-    }
-
-    private static void HandleActiveForceAction(MapEvent mapEvent)
-    {
-        if (!ContainerProvider.TryResolve<IVillageHostileActionInterface>(out var hostileActions))
-        {
-            Logger.Debug("Ignoring force-action Continue for {MapEventId}: hostile action interface unavailable", mapEvent.StringId);
-            return;
-        }
-
-        var decision = hostileActions.EvaluateUndefendedForceActionConclusion(mapEvent, PartyBase.MainParty);
-        if (decision == ForceActionConclusionDecision.ReturnToEncounter)
-        {
-            if (ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker))
-                tracker.SwitchToEncounterFromRefusedForceAction(mapEvent);
-            else
-                Logger.Debug("Ignoring force-action encounter return for {MapEventId}: client tracker unavailable", mapEvent.StringId);
-            return;
-        }
-
-        if (decision == ForceActionConclusionDecision.Conclude)
-        {
-            MessageBroker.Instance.Publish(mapEvent, new ForceActionConclusionAttempted(mapEvent));
-            return;
-        }
-
-        Logger.Debug("Ignoring force-action Continue for {MapEventId}: decision={Decision}", mapEvent.StringId, decision);
-    }
-
-    private static void CloseLocalForceActionMenu()
-    {
-        var encounter = PlayerEncounter.Current;
-        if (encounter == null)
-        {
-            GameMenu.ExitToLast();
-            return;
-        }
-
-        encounter.ForceSupplies = false;
-        encounter.ForceVolunteers = false;
-
-        if (MobileParty.MainParty.CurrentSettlement?.IsVillage == true)
-        {
-            GameMenu.SwitchToMenu("village");
-            return;
-        }
-
-        PlayerEncounter.Finish(true);
     }
 }

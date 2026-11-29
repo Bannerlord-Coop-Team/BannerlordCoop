@@ -349,9 +349,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
         MapEvent mapEvent,
+        string mapEventId,
         PartyBase requesterParty)
     {
-        if (!ClientVillageHostileActionTracker.IsOpenMapEvent(mapEvent))
+        if (!mapEvent.IsOpenMapEvent())
             return ForceActionConclusionDecision.Ignore;
 
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
@@ -361,29 +362,13 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
         bool hasHealthyDefenders = mapEvent.PartiesOnSide(BattleSideEnum.Defender)
             .Any(party => party.Party.NumberOfHealthyMembers > 0);
-        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders)
+        bool battleActiveOnServer =
+            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
+            mapEvent.HasActiveServerSimulation();
+        if (!mapEvent.IsForceHostileAction() || hasHealthyDefenders || battleActiveOnServer)
             return ForceActionConclusionDecision.ReturnToEncounter;
 
         return ForceActionConclusionDecision.Conclude;
-    }
-
-    public ForceActionConclusionDecision EvaluateServerUndefendedForceActionConclusion(
-        MapEvent mapEvent,
-        PartyBase requesterParty)
-    {
-        var decision = EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty);
-        if (decision != ForceActionConclusionDecision.Conclude)
-            return decision;
-
-        if (!objectManager.TryGetId(mapEvent, out var mapEventId))
-            return ForceActionConclusionDecision.Ignore;
-
-        bool battleActiveOnServer =
-            ServerBattleModeArbiter.IsClaimed(mapEventId) ||
-            mapEvent.BattleObserver is ForwardingBattleObserver;
-        return battleActiveOnServer
-            ? ForceActionConclusionDecision.ReturnToEncounter
-            : ForceActionConclusionDecision.Conclude;
     }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)

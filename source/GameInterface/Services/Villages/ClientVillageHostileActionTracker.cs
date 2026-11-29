@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Logging;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Villages.Messages;
@@ -26,15 +27,17 @@ public interface IClientVillageHostileActionTracker
     void CompleteDenied();
     /// <summary>[Client, game thread] Park a raid continuation until the current encounter ends.</summary>
     void ParkRaidContinuation(Settlement settlement);
-    /// <summary>[Client, game thread] Consume one-shot suppression for a refused Continue returning to the encounter menu.</summary>
-    bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent);
-    /// <summary>[Client, game thread] Return to the encounter menu once without reopening the force-action menu.</summary>
-    void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent);
+    /// <summary>[Client, game thread] Consume one-shot suppression for a rejected Continue returning to the encounter menu.</summary>
+    bool TryConsumeRejectedForceActionEncounterReturn(MapEvent mapEvent);
     /// <summary>[Client, game thread] Return to the encounter menu if still on a force-action menu for the open rejected battle.</summary>
     void ReturnFromRejectedForceAction(MapEvent rejectedMapEvent);
+    /// <summary>[Client, game thread] Remember the original attacker leader and village before teardown promotes a joiner.</summary>
+    void CaptureForceActionLeaderBeforeTeardown(MapEvent mapEvent);
+    /// <summary>[Client, game thread] Consume the captured leader and village if they match the finishing encounter and map event.</summary>
+    bool TryConsumeForceActionLeaderBeforeTeardown(PlayerEncounter encounter, MapEvent mapEvent, out PartyBase leaderParty, out Settlement settlement);
 }
 
-// Tracks client hostile-action requests, raid continuations, and refused force-action menu returns for one lifetime scope.
+// Tracks client hostile-action requests, raid continuations, and rejected force-action menu returns for one lifetime scope.
 internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileActionTracker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClientVillageHostileActionTracker>();
@@ -47,7 +50,9 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
     private ParkedRaidContinuation parkedRaidContinuation;
     // The encounter a continuation request opened, finished if the server denies it.
     private PlayerEncounter continuationEncounter;
-    private MapEvent refusedForceActionEncounterReturn;
+    private MapEvent rejectedForceActionEncounterReturn;
+    // On a two-attacker force action, teardown can promote the joiner before Finish runs; keep the original leader and village.
+    private (PlayerEncounter Encounter, MapEvent MapEvent, Settlement Settlement, PartyBase LeaderParty) forceActionBeforeTeardown;
     private bool pending;
 
     public ClientVillageHostileActionTracker(IMessageBroker messageBroker)
@@ -62,52 +67,82 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         pending = false;
         parkedRaidContinuation = null;
         continuationEncounter = null;
-        refusedForceActionEncounterReturn = null;
+        forceActionBeforeTeardown = default;
     }
 
-    internal static bool IsOpenMapEvent(MapEvent mapEvent) =>
-        !mapEvent.IsFinalized && mapEvent.BattleState == BattleState.None;
+    internal static MapEvent GetActiveClientMapEvent() => PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
 
-    internal static bool TryGetOpenForceAction(out MapEvent mapEvent)
+    public void CaptureForceActionLeaderBeforeTeardown(MapEvent mapEvent)
     {
-        mapEvent = PlayerEncounter.Battle ?? MapEvent.PlayerMapEvent;
-        return mapEvent != null && IsOpenMapEvent(mapEvent);
+        if (!mapEvent.IsForceHostileAction()) return;
+
+        var encounter = PlayerEncounter.Current;
+        if (encounter == null || !ReferenceEquals(encounter._mapEvent, mapEvent)) return;
+        if (ReferenceEquals(forceActionBeforeTeardown.Encounter, encounter) &&
+            ReferenceEquals(forceActionBeforeTeardown.MapEvent, mapEvent))
+            return;
+
+        var leaderParty = mapEvent.AttackerSide?.LeaderParty;
+        var settlement = mapEvent.MapEventSettlement;
+        if (leaderParty == null || settlement == null) return;
+
+        forceActionBeforeTeardown = (encounter, mapEvent, settlement, leaderParty);
     }
 
-    public bool TryConsumeRefusedForceActionEncounterReturn(MapEvent mapEvent)
+    public bool TryConsumeForceActionLeaderBeforeTeardown(
+        PlayerEncounter encounter,
+        MapEvent mapEvent,
+        out PartyBase leaderParty,
+        out Settlement settlement)
     {
-        if (!ReferenceEquals(refusedForceActionEncounterReturn, mapEvent))
+        var captured = forceActionBeforeTeardown;
+        if (ReferenceEquals(captured.Encounter, encounter) && ReferenceEquals(captured.MapEvent, mapEvent))
+        {
+            forceActionBeforeTeardown = default;
+            leaderParty = captured.LeaderParty;
+            settlement = captured.Settlement;
+            return true;
+        }
+
+        leaderParty = null;
+        settlement = null;
+        return false;
+    }
+
+    public bool TryConsumeRejectedForceActionEncounterReturn(MapEvent mapEvent)
+    {
+        if (!ReferenceEquals(rejectedForceActionEncounterReturn, mapEvent))
             return false;
 
-        refusedForceActionEncounterReturn = null;
+        rejectedForceActionEncounterReturn = null;
         return true;
     }
 
-    public void SwitchToEncounterFromRefusedForceAction(MapEvent refusedMapEvent)
+    private void SwitchToEncounterFromRejectedForceAction(MapEvent rejectedMapEvent)
     {
         // Scope encounter suppression to one matching init during this switch.
-        refusedForceActionEncounterReturn = refusedMapEvent;
+        rejectedForceActionEncounterReturn = rejectedMapEvent;
         try
         {
             GameMenu.SwitchToMenu("encounter");
         }
         finally
         {
-            refusedForceActionEncounterReturn = null;
+            rejectedForceActionEncounterReturn = null;
         }
     }
 
     public void ReturnFromRejectedForceAction(MapEvent rejectedMapEvent)
     {
-        if (!TryGetOpenForceAction(out var activeMapEvent) ||
-            !ReferenceEquals(activeMapEvent, rejectedMapEvent))
+        var activeMapEvent = GetActiveClientMapEvent();
+        if (!activeMapEvent.IsOpenMapEvent() || !ReferenceEquals(activeMapEvent, rejectedMapEvent))
             return;
 
         var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
             return;
 
-        SwitchToEncounterFromRefusedForceAction(rejectedMapEvent);
+        SwitchToEncounterFromRejectedForceAction(rejectedMapEvent);
     }
 
     public bool TryBeginRequest()

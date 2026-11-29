@@ -356,7 +356,7 @@ internal class BattleJoinLeaveHandler : IHandler
                         // the encounter menu. A ForwardingBattleObserver on the event means a server-driven simulation is running.
                         // Sent after the add above so the joiner applies the replicated battle-party add (and so builds its own
                         // party into its scoreboard) before this open arrives; the simulation handler then opens it as a spectator.
-                        if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
+                        if (mapEvent.HasActiveServerSimulation() && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
                             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
                     }
                     finally

@@ -16,6 +16,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Ships;
 using GameInterface.Services.Players;
+using GameInterface.Services.Villages;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
@@ -247,9 +248,15 @@ internal class MapEventPatches
     [HarmonyPriority(Priority.First)]
     private static bool Prefix_BattleState(MapEvent __instance, BattleState value)
     {
-        if (ModInformation.IsServer &&
-            (value == BattleState.AttackerVictory || value == BattleState.DefenderVictory))
+        bool isVictory = value == BattleState.AttackerVictory || value == BattleState.DefenderVictory;
+        if (ModInformation.IsServer && isVictory)
             MessageBroker.Instance.Publish(__instance, new MapEventContributionFlushRequested(__instance));
+
+        if (ModInformation.IsClient &&
+            isVictory &&
+            __instance.IsForceHostileAction() &&
+            ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker))
+            tracker.CaptureForceActionLeaderBeforeTeardown(__instance);
 
         if (CallOriginalPolicy.IsOriginalAllowed())
         {
