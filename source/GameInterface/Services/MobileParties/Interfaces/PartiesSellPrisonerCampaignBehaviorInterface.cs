@@ -26,11 +26,11 @@ public class PartiesSellPrisonerCampaignBehaviorInterface : IPartiesSellPrisoner
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PartiesSellPrisonerCampaignBehaviorInterface>();
 
-    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
 
-    public PartiesSellPrisonerCampaignBehaviorInterface(IExecutionCampaignBehaviorInterface executionInterface)
+    public PartiesSellPrisonerCampaignBehaviorInterface(ISessionBloodFeudPlayerDataInterface bloodFeuds)
     {
-        this.executionInterface = executionInterface;
+        this.bloodFeuds = bloodFeuds;
     }
 
     public void OnSettlementEntered(PartiesSellPrisonerCampaignBehavior behavior, MobileParty mobileParty, Settlement settlement)
@@ -61,7 +61,7 @@ public class PartiesSellPrisonerCampaignBehaviorInterface : IPartiesSellPrisoner
 
                     // Blood-feud heroes stay out of other factions' prisons.
                     bool isOwnFactionPrison = mobileParty.MapFaction == settlement.MapFaction;
-                    if (!isOwnFactionPrison && executionInterface.HasBloodFeudWithAnyPlayer(prisonerHero.Clan)) continue;
+                    if (!isOwnFactionPrison && bloodFeuds.HasBloodFeudWithAnyPlayer(prisonerHero.Clan)) continue;
 
                     troopRoster.Add(troopRosterElement);
                 }

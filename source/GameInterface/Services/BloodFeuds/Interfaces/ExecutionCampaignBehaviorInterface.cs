@@ -1,7 +1,6 @@
 ﻿using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using GameInterface.CoopSessionData;
 using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes;
@@ -9,7 +8,7 @@ using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using Helpers;
+using GameInterface.Services.Players.Interfaces;
 using Serilog;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,21 +16,17 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
-using TaleWorlds.CampaignSystem.Conversation;
-using TaleWorlds.CampaignSystem.MapNotificationTypes;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
-using TaleWorlds.Localization;
 using static TaleWorlds.CampaignSystem.Actions.ChangeBloodFeudStateAction;
 
 namespace GameInterface.Services.BloodFeuds.Interfaces;
 
 /// <summary>
-/// Server side <see cref="ExecutionCampaignBehavior"/> with its blood feud state kept per player clan in <see cref="BloodFeudPlayerData"/>.
-/// The server's clan blood feud fields stay unset, each client mirrors only its own clan's feuds into them.
+/// Server side <see cref="ExecutionCampaignBehavior"/> listeners and feud changes, with the feuds kept per player clan by <see cref="ISessionBloodFeudPlayerDataInterface"/>.
+/// The server's clan blood feud fields stay unset, each client mirrors only its own clan's feuds through <see cref="IBloodFeudClientInterface"/>.
 /// </summary>
 public interface IExecutionCampaignBehaviorInterface : IGameAbstraction
 {
@@ -44,54 +39,59 @@ public interface IExecutionCampaignBehaviorInterface : IGameAbstraction
     void DailyTickHero(Hero hero);
     void QuarterHourlyTick();
     void CanHeroBeReleased(Hero hero, ref bool result);
-    void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan);
-    void RequestSettleBloodFeudByRansomPayment(Clan clan);
+    void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney);
     void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan);
-    bool HasBloodFeud(Clan playerClan, Clan clan);
-    bool HasBloodFeudWithAnyPlayer(Clan clan);
-    void ApplyBloodFeuds(Dictionary<string, BloodFeudData> feuds);
-    void ShowSettlementExecutionNotice(Hero clanMember, Clan clanWithFeud, Settlement settlement, CampaignTime executionDate);
 }
 
 internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ExecutionCampaignBehaviorInterface>();
 
-    private readonly ICoopSessionProvider coopSessionProvider;
+    // Vanilla QuarterHourlyTick's chance a clan party executes a held lord once its battle is over
+    private const float MapEventEndExecutionChance = 0.125f;
+    // Vanilla conversation_ransom_broker_end_feud_on_consequence's relation with the clan leader after paying
+    private const int RelationAfterRansom = -49;
+
+    private readonly ISessionBloodFeudPlayerDataInterface store;
+    private readonly IBloodFeudRules rules;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
+    private readonly IPlayerMessageInterface playerMessageInterface;
     private readonly INetwork network;
 
-    private BloodFeudPlayerData Data => coopSessionProvider.CoopSession.BloodFeudPlayerData;
-
     public ExecutionCampaignBehaviorInterface(
-        ICoopSessionProvider coopSessionProvider,
+        ISessionBloodFeudPlayerDataInterface store,
+        IBloodFeudRules rules,
         IObjectManager objectManager,
         IPlayerManager playerManager,
+        IPlayerMessageInterface playerMessageInterface,
         INetwork network)
     {
-        this.coopSessionProvider = coopSessionProvider;
+        this.store = store;
+        this.rules = rules;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
+        this.playerMessageInterface = playerMessageInterface;
         this.network = network;
     }
 
     public void OnPrisonerDonatedToSettlement(MobileParty oldOwner, FlattenedTroopRoster prisonerRoster)
     {
         Clan feudedClan = oldOwner.ActualClan;
-        var playerClans = GroupPlayersByCurrentClan();
+        var playerClans = store.GroupPlayersByCurrentClan();
         // Players decide what happens to the captives their clan holds
         if (playerClans.Any(playerClan => playerClan.Clan == feudedClan)) return;
 
         foreach (var playerClan in playerClans)
         {
-            if (!HasBloodFeud(playerClan.ClanId, feudedClan)) continue;
+            if (!store.HasBloodFeud(playerClan.ClanId, feudedClan)) continue;
 
             foreach (CharacterObject troop in prisonerRoster.Troops)
             {
                 Hero prisoner = troop.HeroObject;
                 if (!troop.IsHero || prisoner.IsPlayerHero() || prisoner.Clan != playerClan.Clan) continue;
                 if (!HeroExecutionRules.IsExecutable(prisoner, out _)) continue;
+                if (store.IsHeldByPlayers(prisoner.PartyBelongedToAsPrisoner, prisoner)) continue;
                 if (TryGetPendingSettlementExecution(playerClan.ClanId, prisoner, out _)) continue;
 
                 StartClanMemberExecutionAtSettlement(playerClan, prisoner, feudedClan);
@@ -104,46 +104,14 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (detail == KillCharacterAction.KillCharacterActionDetail.Executed && victim.Clan != null && killer?.Clan != null)
         {
             // The executing clan goes first, so a feud between two player clans starts from the executing side like vanilla
-            var playerClans = GroupPlayersByCurrentClan().OrderByDescending(playerClan => playerClan.Clan == killer.Clan).ToList();
-            foreach (var playerClan in playerClans)
-            {
-                if (killer.Clan == playerClan.Clan && killer.IsPlayerHero())
-                {
-                    OnPlayerExecutedHero(playerClan, victim);
-                }
-                else if (victim.Clan == playerClan.Clan)
-                {
-                    OnPlayerClanMemberExecuted(playerClan, victim, killer);
-                }
-                else if (killer.Clan == playerClan.Clan && HasBloodFeud(playerClan.ClanId, victim.Clan))
-                {
-                    OnPlayerMemberExecutedAHero(playerClan, victim, killer);
-                }
-            }
-
-            // Counted in a second pass, so a feud the first pass started on both player clans already exists
-            foreach (var playerClan in playerClans)
-            {
-                if (killer.Clan == playerClan.Clan && TryGetBloodFeud(playerClan.ClanId, victim.Clan, out var victimClanFeud) && victimClanFeud.HasBloodFeud)
-                {
-                    victimClanFeud.ExecutionsReceivedCount++;
-                    SendBloodFeuds(playerClan);
-                }
-                else if (victim.Clan == playerClan.Clan && TryGetBloodFeud(playerClan.ClanId, killer.Clan, out var killerClanFeud) && killerClanFeud.HasBloodFeud)
-                {
-                    killerClanFeud.ExecutionsDoneCount++;
-                    SendBloodFeuds(playerClan);
-                }
-            }
+            var playerClans = store.GroupPlayersByCurrentClan().OrderByDescending(playerClan => playerClan.Clan == killer.Clan).ToList();
+            StartFeudsFromExecution(playerClans, victim, killer);
+            // Counted after every feud started, so a feud between two player clans already exists on both sides
+            CountExecution(playerClans, victim, killer);
         }
 
-        if (!objectManager.TryGetId(victim, out var victimId)) return;
-
-        foreach (var pendingExecutions in Data.PlayerClanHeroesPendingMapEventEndExecution.Values)
-            pendingExecutions.Remove(victimId);
-
-        foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions.Values)
-            pendingExecutions.Remove(victimId);
+        if (objectManager.TryGetId(victim, out var victimId))
+            store.RemovePendingExecutions(victimId);
     }
 
     public void OnHeroRelationChanged(Hero effectiveHero, Hero effectiveHeroGainedRelationWith)
@@ -153,15 +121,15 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (effectiveClan == null || gainedRelationWithClan == null) return;
         if (effectiveClan.GetRelationWithClan(gainedRelationWithClan) < ExecutionCampaignBehavior.BloodFeudEndRelationLevel) return;
 
-        foreach (var playerClan in GroupPlayersByCurrentClan())
+        foreach (var playerClan in store.GroupPlayersByCurrentClan())
         {
             if (effectiveClan != playerClan.Clan && gainedRelationWithClan != playerClan.Clan) continue;
 
-            if (HasBloodFeud(playerClan.ClanId, effectiveClan))
+            if (store.HasBloodFeud(playerClan.ClanId, effectiveClan))
             {
                 ChangeBloodFeudState(playerClan, effectiveClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRelationIncrease);
             }
-            else if (HasBloodFeud(playerClan.ClanId, gainedRelationWithClan))
+            else if (store.HasBloodFeud(playerClan.ClanId, gainedRelationWithClan))
             {
                 ChangeBloodFeudState(playerClan, gainedRelationWithClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRelationIncrease);
             }
@@ -171,20 +139,20 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     public void OnHeroTakenPrisoner(PartyBase capturer, Hero prisoner)
     {
         Hero capturerLeader = capturer?.LeaderHero;
-        if (capturerLeader == null || IsHeldByPlayer(capturer)) return;
+        if (capturerLeader == null || store.IsHeldByPlayers(capturer, prisoner)) return;
 
         // PlayerCaptivityServerHandler rolls a captured player's execution
         if (prisoner.IsPlayerHero()) return;
         if (!HeroExecutionRules.IsExecutable(prisoner, out _)) return;
 
-        foreach (var playerClan in GroupPlayersByCurrentClan())
+        foreach (var playerClan in store.GroupPlayersByCurrentClan())
         {
             if (capturerLeader.Clan == playerClan.Clan)
             {
-                if (HasBloodFeud(playerClan.ClanId, prisoner.Clan))
-                    AddPendingMapEventEndExecution(playerClan.ClanId, prisoner);
+                if (store.HasBloodFeud(playerClan.ClanId, prisoner.Clan) && objectManager.TryGetIdWithLogging(prisoner, out var prisonerId))
+                    store.AddPendingMapEventEndExecution(playerClan.ClanId, prisonerId);
             }
-            else if (prisoner.Clan == playerClan.Clan && HasBloodFeud(playerClan.ClanId, capturerLeader.Clan))
+            else if (prisoner.Clan == playerClan.Clan && store.HasBloodFeud(playerClan.ClanId, capturerLeader.Clan))
             {
                 if (!objectManager.TryGetIdWithLogging(prisoner, out var prisonerId)) continue;
                 if (!objectManager.TryGetIdWithLogging(capturerLeader.Clan, out var feudedClanId)) continue;
@@ -204,88 +172,16 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         Dictionary<string, PendingSettlementExecution> pendingExecutions = null;
         if (hero.Clan != null && objectManager.TryGetIdWithLogging(hero.Clan, out var clanId))
         {
-            Data.PlayerClanBloodFeuds.TryGetValue(clanId, out feuds);
-            Data.PlayerClanPendingSettlementExecutions.TryGetValue(clanId, out pendingExecutions);
+            feuds = store.GetBloodFeuds(clanId);
+            pendingExecutions = store.GetPendingSettlementExecutions(clanId);
         }
 
-        SendToPlayer(player, new NetworkUpdateBloodFeuds(feuds));
-        if (pendingExecutions == null) return;
-
-        foreach (var pendingExecution in pendingExecutions)
-        {
-            if (!objectManager.TryGetObjectWithLogging<Hero>(pendingExecution.Key, out var clanMember)) continue;
-
-            Settlement settlement = clanMember.PartyBelongedToAsPrisoner?.Settlement;
-            if (settlement == null || !objectManager.TryGetIdWithLogging(settlement, out var settlementId)) continue;
-
-            SendToPlayer(player, new NetworkNotifyBloodFeudSettlementExecutionStarted(
-                pendingExecution.Key, pendingExecution.Value.CapturerClanId, settlementId, pendingExecution.Value.ExecutionDateTicks));
-        }
-    }
-
-    // Pending executions are kept under a player clan, so a hero who changes clan takes them along or they end
-    private void MovePendingExecutions(Hero hero)
-    {
-        if (!objectManager.TryGetId(hero, out var heroId)) return;
-        var playerClans = GroupPlayersByCurrentClan();
-        var newPlayerClan = playerClans.FirstOrDefault(candidate => candidate.Clan == hero.Clan);
-
-        PendingSettlementExecution movedExecution = null;
-        foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions)
-        {
-            if (pendingExecutions.Key == newPlayerClan?.ClanId) continue;
-            if (!pendingExecutions.Value.TryGetValue(heroId, out var pendingExecution)) continue;
-
-            pendingExecutions.Value.Remove(heroId);
-            movedExecution = pendingExecution;
-
-            var oldPlayerClan = playerClans.FirstOrDefault(candidate => candidate.ClanId == pendingExecutions.Key);
-            if (oldPlayerClan != null)
-                SendToClan(oldPlayerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(heroId, pendingExecution.CapturerClanId));
-        }
-
-        if (newPlayerClan != null && !hero.IsPlayerHero())
-        {
-            Clan capturerClan = null;
-            bool newClanTakesOverExecution = movedExecution != null && hero.PartyBelongedToAsPrisoner?.Settlement != null &&
-                objectManager.TryGetObjectWithLogging(movedExecution.CapturerClanId, out capturerClan) &&
-                HasBloodFeud(newPlayerClan.ClanId, capturerClan);
-
-            if (newClanTakesOverExecution)
-            {
-                StartClanMemberExecutionAtSettlement(newPlayerClan, hero, capturerClan, movedExecution.ExecutionDateTicks);
-            }
-            else
-            {
-                UpdateClanMemberExecutionState(newPlayerClan, hero);
-            }
-        }
-
-        // After battle executions are kept under the captor's clan, so a party leader takes their prisoners' along
-        MobileParty party = hero.PartyBelongedTo;
-        if (party?.LeaderHero != hero) return;
-
-        foreach (var prisonerElement in party.PrisonRoster.GetTroopRoster())
-        {
-            Hero prisoner = prisonerElement.Character.HeroObject;
-            if (prisoner == null || !objectManager.TryGetId(prisoner, out var prisonerId)) continue;
-
-            bool wasPending = false;
-            foreach (var pendingExecutions in Data.PlayerClanHeroesPendingMapEventEndExecution)
-            {
-                if (pendingExecutions.Key == newPlayerClan?.ClanId) continue;
-
-                wasPending |= pendingExecutions.Value.Remove(prisonerId);
-            }
-
-            if (wasPending && newPlayerClan != null && HasBloodFeud(newPlayerClan.ClanId, prisoner.Clan))
-                AddPendingMapEventEndExecution(newPlayerClan.ClanId, prisoner);
-        }
+        SendToPlayer(player, new NetworkUpdateBloodFeuds(feuds, pendingExecutions));
     }
 
     public void UpdateAllPlayerClanMemberExecutionStates()
     {
-        foreach (var playerClan in GroupPlayersByCurrentClan())
+        foreach (var playerClan in store.GroupPlayersByCurrentClan())
         {
             UpdateAllPlayerClanMemberExecutionStates(playerClan);
         }
@@ -296,33 +192,35 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!HeroExecutionRules.IsExecutable(hero, out _)) return;
         if (!objectManager.TryGetId(hero, out var heroId)) return;
 
-        foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions.Values)
+        // A pending settlement execution replaces the daily roll, like vanilla's else
+        if (store.TryFindPendingSettlementExecution(heroId, out var pendingPlayerClanId, out var pendingExecution))
         {
-            if (!pendingExecutions.TryGetValue(heroId, out var pendingExecution)) continue;
-
-            if (new CampaignTime(pendingExecution.ExecutionDateTicks).IsPast &&
-                objectManager.TryGetObjectWithLogging<Clan>(pendingExecution.CapturerClanId, out var capturerClan))
+            // DestroyClanAction unregisters the capturer clan, which leaves nobody to carry it out
+            if (!objectManager.TryGetObject<Clan>(pendingExecution.CapturerClanId, out var capturerClan))
+            {
+                store.RemovePendingSettlementExecution(pendingPlayerClanId, heroId);
+            }
+            else if (new CampaignTime(pendingExecution.ExecutionDateTicks).IsPast)
             {
                 KillCharacterAction.ApplyByExecution(hero, capturerClan.Leader);
             }
-            // A pending settlement execution replaces the daily roll, like vanilla's else
             return;
         }
 
         if (hero.IsPlayerHero() || hero.PartyBelongedToAsPrisoner == null) return;
 
-        if (!TryGetPlayerClan(hero.Clan, out var playerClan)) return;
+        if (!store.TryGetPlayerClan(hero.Clan, out var playerClan)) return;
 
         PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
-        if (IsHeldByPlayer(captorParty)) return;
+        if (store.IsHeldByPlayers(captorParty, hero)) return;
 
         Hero executor = captorParty.IsMobile ? captorParty.LeaderHero : captorParty.Settlement.OwnerClan.Leader;
         if (executor == null) return;
 
-        bool hasBloodFeud = HasBloodFeud(playerClan.ClanId, executor.Clan);
+        bool hasBloodFeud = store.HasBloodFeud(playerClan.ClanId, executor.Clan);
         int relation = executor.Clan.GetRelationWithClan(hero.Clan);
         int mercy = executor.GetTraitLevel(DefaultTraits.Mercy);
-        if (MBRandom.RandomFloat <= PlayerClanMemberExecutionChance(hasBloodFeud, hero.CaptivityStartTime.ElapsedDaysUntilNow, relation, mercy))
+        if (MBRandom.RandomFloat <= rules.PlayerClanMemberExecutionChance(hasBloodFeud, hero.CaptivityStartTime.ElapsedDaysUntilNow, relation, mercy))
         {
             KillCharacterAction.ApplyByExecution(hero, executor);
         }
@@ -330,15 +228,13 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
     public void QuarterHourlyTick()
     {
-        foreach (var playerClan in GroupPlayersByCurrentClan())
+        foreach (var playerClan in store.GroupPlayersByCurrentClan())
         {
-            if (!Data.PlayerClanHeroesPendingMapEventEndExecution.TryGetValue(playerClan.ClanId, out var pendingExecutions)) continue;
-
-            foreach (var heroId in pendingExecutions.ToArray())
+            foreach (var heroId in store.GetPendingMapEventEndExecutions(playerClan.ClanId))
             {
                 if (!objectManager.TryGetObjectWithLogging<Hero>(heroId, out var hero))
                 {
-                    pendingExecutions.Remove(heroId);
+                    store.RemovePendingMapEventEndExecution(playerClan.ClanId, heroId);
                     continue;
                 }
                 if (!HeroExecutionRules.IsExecutable(hero, out _)) continue;
@@ -346,10 +242,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
                 PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
                 Hero captor = captorParty?.LeaderHero;
                 if (!hero.IsPrisoner || captor == null || captor.Clan != playerClan.Clan) continue;
-                if (IsHeldByPlayer(captorParty) || captorParty.MapEvent != null) continue;
-                if (MBRandom.RandomFloat > 0.125f) continue;
+                if (store.IsHeldByPlayers(captorParty, hero) || captorParty.MapEvent != null) continue;
+                if (MBRandom.RandomFloat > MapEventEndExecutionChance) continue;
 
                 KillCharacterAction.ApplyByExecution(hero, captor);
+                // Vanilla breaks after one execution, so at most one happens per tick
                 return;
             }
         }
@@ -362,11 +259,9 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!objectManager.TryGetId(hero, out var heroId)) return;
 
         PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
-        if (IsHeldByPlayer(captorParty)) return;
+        if (store.IsHeldByPlayers(captorParty, hero)) return;
 
-        bool isPendingExecution = Data.PlayerClanPendingSettlementExecutions.Values.Any(pendingExecutions => pendingExecutions.ContainsKey(heroId)) ||
-            Data.PlayerClanHeroesPendingMapEventEndExecution.Values.Any(pendingExecutions => pendingExecutions.Contains(heroId));
-        if (isPendingExecution)
+        if (store.IsPendingExecution(heroId))
         {
             result = false;
             return;
@@ -375,89 +270,89 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!hero.IsPrisoner || captorParty?.IsMobile != true || captorParty.LeaderHero == null) return;
 
         Clan captorClan = captorParty.MobileParty.ActualClan;
-        if (TryGetPlayerClan(hero.Clan, out var playerClan) && HasBloodFeud(playerClan.ClanId, captorClan))
+        if (store.TryGetPlayerClan(hero.Clan, out var playerClan) && store.HasBloodFeud(playerClan.ClanId, captorClan))
         {
             result = false;
         }
     }
 
-    public void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan)
+    public void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney)
     {
         // Ending a feud is the clan's decision, vanilla's player always leads their clan
         if (!playerHero.IsClanLeader) return;
-        if (!TryGetPlayerClan(playerHero.Clan, out var playerClan)) return;
+        if (!store.TryGetPlayerClan(playerHero.Clan, out var playerClan)) return;
         // Player clans end their feuds with each other by agreement in a trade
-        if (TryGetPlayerClan(clan, out _)) return;
-        if (!TryGetBloodFeud(playerClan.ClanId, clan, out var feud) || !feud.HasBloodFeud) return;
+        if (store.TryGetPlayerClan(clan, out _)) return;
+        if (!store.TryGetBloodFeud(playerClan.ClanId, clan, out var feud) || !feud.HasBloodFeud) return;
 
-        // The client priced it from its last counts, which can be behind the server's
-        int bloodMoney = GetBloodMoneyForPlayerToPayAgainstClan(feud);
+        // The client priced it from its last counts, which an execution since can have changed, and vanilla's dialog has already said it's done
+        int serverBloodMoney = rules.BloodMoney(feud);
+        if (bloodMoney != serverBloodMoney)
+        {
+            playerMessageInterface.SendInformationMessageToHero(playerHero, GameTexts.FindText("str_coop_blood_feud_blood_money_changed")
+                .SetTextVariable("CLAN", clan.Name).SetTextVariable("BLOOD_MONEY", serverBloodMoney).ToString());
+            return;
+        }
         if (playerHero.Gold < bloodMoney)
         {
             Logger.Warning("{Hero} can't pay the {BloodMoney} blood money to end the feud with {Clan}, they have {Gold}", playerHero.Name, bloodMoney, clan.Name, playerHero.Gold);
+            playerMessageInterface.SendInformationMessageToHero(playerHero, GameTexts.FindText("str_coop_blood_feud_not_enough_gold")
+                .SetTextVariable("CLAN", clan.Name).ToString());
             return;
         }
 
         GiveGoldAction.ApplyBetweenCharacters(playerHero, null, bloodMoney);
         ChangeBloodFeudState(playerClan, clan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRansomPayment);
-        ChangeRelationAction.SetRelationBetweenHeroes(playerClan.Clan.Leader, clan.Leader, -49);
+        ChangeRelationAction.SetRelationBetweenHeroes(playerClan.Clan.Leader, clan.Leader, RelationAfterRansom);
     }
 
     public void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan)
     {
-        if (!TryGetPlayerClan(playerClan, out var feudingPlayerClan)) return;
-        if (!HasBloodFeud(feudingPlayerClan.ClanId, otherPlayerClan)) return;
+        if (!store.TryGetPlayerClan(playerClan, out var feudingPlayerClan)) return;
+        if (!store.HasBloodFeud(feudingPlayerClan.ClanId, otherPlayerClan)) return;
 
         // Vanilla has no agreement detail, and the ransom one also clears the execution counts
         ChangeBloodFeudState(feudingPlayerClan, otherPlayerClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRansomPayment, settledByAgreement: true);
     }
 
-    public void RequestSettleBloodFeudByRansomPayment(Clan clan)
+    private void StartFeudsFromExecution(List<BloodFeudPlayerClan> playerClans, Hero victim, Hero killer)
     {
-        if (!objectManager.TryGetIdWithLogging(clan, out var clanId)) return;
-
-        network.SendAll(new NetworkSettleBloodFeudByRansomPayment(clanId));
-    }
-
-    public bool HasBloodFeud(Clan playerClan, Clan clan)
-    {
-        return objectManager.TryGetId(playerClan, out var playerClanId) && HasBloodFeud(playerClanId, clan);
-    }
-
-    public bool HasBloodFeudWithAnyPlayer(Clan clan)
-    {
-        return GroupPlayersByCurrentClan().Any(playerClan => HasBloodFeud(playerClan.ClanId, clan));
-    }
-
-    public void ApplyBloodFeuds(Dictionary<string, BloodFeudData> feuds)
-    {
-        foreach (Clan clan in Clan.All)
+        foreach (var playerClan in playerClans)
         {
-            BloodFeudData feud = null;
-            if (feuds != null && objectManager.TryGetId(clan, out var clanId))
-                feuds.TryGetValue(clanId, out feud);
-
-            clan.HasBloodFeudWithPlayer = feud?.HasBloodFeud ?? false;
-            clan.BloodFeudExecutionsDoneCount = feud?.ExecutionsDoneCount ?? 0;
-            clan.BloodFeudExecutionsReceivedCount = feud?.ExecutionsReceivedCount ?? 0;
+            if (killer.Clan == playerClan.Clan && killer.IsPlayerHero())
+            {
+                OnPlayerExecutedHero(playerClan, victim);
+            }
+            else if (victim.Clan == playerClan.Clan)
+            {
+                OnPlayerClanMemberExecuted(playerClan, victim, killer);
+            }
+            else if (killer.Clan == playerClan.Clan && store.HasBloodFeud(playerClan.ClanId, victim.Clan))
+            {
+                OnPlayerMemberExecutedAHero(playerClan, victim, killer);
+            }
         }
     }
 
-    public void ShowSettlementExecutionNotice(Hero clanMember, Clan clanWithFeud, Settlement settlement, CampaignTime executionDate)
+    private void CountExecution(List<BloodFeudPlayerClan> playerClans, Hero victim, Hero killer)
     {
-        TextObject textObject = new TextObject("{=8IP5qoyq}{CLAN_MEMBER.NAME}, your {RELATION}, is held prisoner by the {OTHER_CLAN} in {SETTLEMENT}. As your two clans have a blood feud, they plan to execute {?CLAN_MEMBER.GENDER}her{?}him{\\?} in {DAYS} {?DAYS > 1}days{?}day{\\?}.");
-        StringHelpers.SetCharacterProperties("CLAN_MEMBER", clanMember.CharacterObject, textObject);
-        textObject.SetTextVariable("SETTLEMENT", settlement.Name);
-        textObject.SetTextVariable("DAYS", executionDate.RemainingDaysFromNow);
-        textObject.SetTextVariable("OTHER_CLAN", clanWithFeud.Name);
-        textObject.SetTextVariable("RELATION", ConversationHelper.GetHeroRelationToHeroTextShort(clanMember, Hero.MainHero, uppercaseFirst: false));
-        Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudClanMemberCapturedMapNotification(clanMember, executionDate, settlement, textObject));
+        foreach (var playerClan in playerClans)
+        {
+            if (killer.Clan == playerClan.Clan && store.CountExecution(playerClan.ClanId, victim.Clan, executedByPlayerClan: true))
+            {
+                SendBloodFeuds(playerClan);
+            }
+            else if (victim.Clan == playerClan.Clan && store.CountExecution(playerClan.ClanId, killer.Clan, executedByPlayerClan: false))
+            {
+                SendBloodFeuds(playerClan);
+            }
+        }
     }
 
     private void OnPlayerExecutedHero(BloodFeudPlayerClan playerClan, Hero victim)
     {
-        // KillCharacterActionPatches charges the trait penalty, since it runs before this event
-        if (!HasBloodFeud(playerClan.ClanId, victim.Clan))
+        // KillCharacterActionPatches charges the trait penalty, before DestroyClanAction can unregister the victim's clan
+        if (!store.HasBloodFeud(playerClan.ClanId, victim.Clan))
         {
             ChangeBloodFeudState(playerClan, victim.Clan, victim, ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero);
         }
@@ -465,7 +360,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
     private void OnPlayerClanMemberExecuted(BloodFeudPlayerClan playerClan, Hero executedHero, Hero executor)
     {
-        if (!HasBloodFeud(playerClan.ClanId, executor.Clan))
+        if (!store.HasBloodFeud(playerClan.ClanId, executor.Clan))
         {
             ChangeBloodFeudState(playerClan, executor.Clan, executedHero, ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative);
         }
@@ -509,31 +404,33 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             }
         }
 
-        ApplyBloodFeudState(playerClan, clanWithFeudId, executedHero, detail, penalizedClanCount, settledByAgreement);
+        ApplyBloodFeudState(playerClan, clanWithFeud, clanWithFeudId, detail, penalizedClanCount, settledByAgreement);
 
         // A feud between two player clans is one feud, so the other clan starts or ends it too
-        if (!TryGetPlayerClan(clanWithFeud, out var otherPlayerClan)) return;
-        bool otherClanAlreadyInState = HasBloodFeud(otherPlayerClan.ClanId, playerClan.Clan) == hasBloodFeud;
+        if (!store.TryGetPlayerClan(clanWithFeud, out var otherPlayerClan)) return;
+        bool otherClanAlreadyInState = store.HasBloodFeud(otherPlayerClan.ClanId, playerClan.Clan) == hasBloodFeud;
         if (otherClanAlreadyInState) return;
 
-        ApplyBloodFeudState(otherPlayerClan, playerClan.ClanId, executedHero, GetOtherSideDetail(detail), penalizedClanCount: 0, settledByAgreement);
+        ApplyBloodFeudState(otherPlayerClan, playerClan.Clan, playerClan.ClanId, GetOtherSideDetail(detail), penalizedClanCount: 0, settledByAgreement);
     }
 
     // ChangeBloodFeudStateAction's clan fields and OnBloodFeudStateChanged for one player clan
-    private void ApplyBloodFeudState(BloodFeudPlayerClan playerClan, string clanId, Hero executedHero, ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
+    private void ApplyBloodFeudState(BloodFeudPlayerClan playerClan, Clan clanWithFeud, string clanId, ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
     {
-        BloodFeudData feud = GetOrAddBloodFeud(playerClan.ClanId, clanId);
-        feud.HasBloodFeud = IsBloodFeudStart(detail);
-        if (detail == ChangeBloodFeudActionDetail.SettledByRansomPayment)
-        {
-            feud.ExecutionsDoneCount = 0;
-            feud.ExecutionsReceivedCount = 0;
-        }
+        bool hasBloodFeud = IsBloodFeudStart(detail);
+        store.SetBloodFeud(playerClan.ClanId, clanId, hasBloodFeud, clearExecutionCounts: detail == ChangeBloodFeudActionDetail.SettledByRansomPayment);
         SendBloodFeuds(playerClan);
+        SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, hasBloodFeud, detail, penalizedClanCount, settledByAgreement));
 
-        // Null when the change didn't come from an execution
-        objectManager.TryGetId(executedHero, out var executedHeroId);
-        SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, executedHeroId, detail, penalizedClanCount, settledByAgreement));
+        // Vanilla never drops these when a feud ends, but a feud the clan has settled shouldn't still execute that clan's lords
+        if (!hasBloodFeud)
+        {
+            foreach (var heroId in store.GetPendingMapEventEndExecutions(playerClan.ClanId))
+            {
+                if (objectManager.TryGetObject<Hero>(heroId, out var hero) && hero.Clan == clanWithFeud)
+                    store.RemovePendingMapEventEndExecution(playerClan.ClanId, heroId);
+            }
+        }
 
         UpdateAllPlayerClanMemberExecutionStates(playerClan);
     }
@@ -553,10 +450,71 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         };
     }
 
+    // Pending executions are kept under a player clan, so a hero who changes clan takes them along or they end
+    private void MovePendingExecutions(Hero hero)
+    {
+        if (!objectManager.TryGetId(hero, out var heroId)) return;
+        var playerClans = store.GroupPlayersByCurrentClan();
+        var newPlayerClan = playerClans.FirstOrDefault(candidate => candidate.Clan == hero.Clan);
+
+        MoveSettlementExecution(hero, heroId, newPlayerClan, playerClans);
+        MovePrisonerExecutions(hero, newPlayerClan);
+    }
+
+    // The execution only stays pending when the new clan also feuds with the captor
+    private void MoveSettlementExecution(Hero hero, string heroId, BloodFeudPlayerClan newPlayerClan, List<BloodFeudPlayerClan> playerClans)
+    {
+        PendingSettlementExecution movedExecution = null;
+        if (store.TryFindPendingSettlementExecution(heroId, out var oldPlayerClanId, out var pendingExecution) && oldPlayerClanId != newPlayerClan?.ClanId)
+        {
+            store.RemovePendingSettlementExecution(oldPlayerClanId, heroId);
+            movedExecution = pendingExecution;
+
+            var oldPlayerClan = playerClans.FirstOrDefault(candidate => candidate.ClanId == oldPlayerClanId);
+            if (oldPlayerClan != null)
+                SendToClan(oldPlayerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(heroId, pendingExecution.CapturerClanId));
+        }
+
+        if (newPlayerClan == null || hero.IsPlayerHero()) return;
+
+        Clan capturerClan = null;
+        if (movedExecution != null && hero.PartyBelongedToAsPrisoner?.Settlement != null)
+        {
+            // DestroyClanAction can have unregistered the capturer clan, which ends the execution
+            objectManager.TryGetObject(movedExecution.CapturerClanId, out capturerClan);
+        }
+
+        if (capturerClan != null && store.HasBloodFeud(newPlayerClan.ClanId, capturerClan))
+        {
+            StartClanMemberExecutionAtSettlement(newPlayerClan, hero, capturerClan, movedExecution.ExecutionDateTicks);
+        }
+        else
+        {
+            UpdateClanMemberExecutionState(newPlayerClan, hero);
+        }
+    }
+
+    // After battle executions are kept under the captor's clan, so a party leader takes their prisoners' along
+    private void MovePrisonerExecutions(Hero hero, BloodFeudPlayerClan newPlayerClan)
+    {
+        MobileParty party = hero.PartyBelongedTo;
+        if (party?.LeaderHero != hero) return;
+
+        foreach (var prisonerElement in party.PrisonRoster.GetTroopRoster())
+        {
+            Hero prisoner = prisonerElement.Character.HeroObject;
+            if (prisoner == null || !objectManager.TryGetId(prisoner, out var prisonerId)) continue;
+            if (!store.RemovePendingMapEventEndExecutionsForHero(prisonerId)) continue;
+
+            if (newPlayerClan != null && store.HasBloodFeud(newPlayerClan.ClanId, prisoner.Clan))
+                store.AddPendingMapEventEndExecution(newPlayerClan.ClanId, prisonerId);
+        }
+    }
+
     private void UpdateAllPlayerClanMemberExecutionStates(BloodFeudPlayerClan playerClan)
     {
-        bool hasBloodFeud = Data.PlayerClanBloodFeuds.TryGetValue(playerClan.ClanId, out var feuds) && feuds.Values.Any(feud => feud.HasBloodFeud);
-        bool hasPendingExecution = Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClan.ClanId, out var pendingExecutions) && pendingExecutions.Count > 0;
+        bool hasBloodFeud = store.GetBloodFeuds(playerClan.ClanId).Values.Any(feud => feud.HasBloodFeud);
+        bool hasPendingExecution = store.GetPendingSettlementExecutions(playerClan.ClanId).Count > 0;
         if (!hasBloodFeud && !hasPendingExecution) return;
 
         foreach (Hero hero in playerClan.Clan.Heroes.ToList())
@@ -573,7 +531,9 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         Clan pendingClan = null;
         if (TryGetPendingSettlementExecution(playerClan.ClanId, clanMember, out var pendingExecution))
         {
-            objectManager.TryGetObjectWithLogging(pendingExecution.CapturerClanId, out pendingClan);
+            // DestroyClanAction unregisters the capturer clan before its OnClanDestroyed reaches here
+            if (!objectManager.TryGetObject(pendingExecution.CapturerClanId, out pendingClan))
+                CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingExecution.CapturerClanId);
         }
 
         if (HeroExecutionRules.IsExecutable(clanMember, out _) &&
@@ -585,24 +545,24 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             }
             else if (pendingClan != currentExecutorClan)
             {
-                CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingClan);
+                CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingExecution.CapturerClanId);
                 StartClanMemberExecutionAtSettlement(playerClan, clanMember, currentExecutorClan);
             }
         }
         else if (pendingClan != null)
         {
-            CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingClan);
+            CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingExecution.CapturerClanId);
         }
     }
 
     private bool GetClanMemberCurrentExecutionData(BloodFeudPlayerClan playerClan, Hero hero, Clan pendingClan, out Clan currentExecutorClan)
     {
         currentExecutorClan = null;
-        if (IsHeldByPlayer(hero.PartyBelongedToAsPrisoner)) return false;
+        if (store.IsHeldByPlayers(hero.PartyBelongedToAsPrisoner, hero)) return false;
 
         Settlement prison = hero.PartyBelongedToAsPrisoner?.Settlement;
 
-        bool pendingClanCanStillExecute = pendingClan != null && HasBloodFeud(playerClan.ClanId, pendingClan) &&
+        bool pendingClanCanStillExecute = pendingClan != null && store.HasBloodFeud(playerClan.ClanId, pendingClan) &&
             prison?.OwnerClan.MapFaction == pendingClan.MapFaction && !pendingClan.IsEliminated;
         if (pendingClanCanStillExecute)
         {
@@ -610,7 +570,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             return true;
         }
 
-        if (prison != null && HasBloodFeud(playerClan.ClanId, prison.OwnerClan))
+        if (prison != null && store.HasBloodFeud(playerClan.ClanId, prison.OwnerClan))
         {
             currentExecutorClan = prison.OwnerClan;
             return true;
@@ -627,54 +587,30 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!objectManager.TryGetIdWithLogging(settlement, out var settlementId)) return;
 
         long executionDateTicks = movedExecutionDateTicks ?? CampaignTime.DaysFromNow(ExecutionCampaignBehavior.DaysTillBloodFeudExecutionInSettlement).NumTicks;
-        if (!Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClan.ClanId, out var pendingExecutions))
-        {
-            pendingExecutions = new Dictionary<string, PendingSettlementExecution>();
-            Data.PlayerClanPendingSettlementExecutions[playerClan.ClanId] = pendingExecutions;
-        }
-        pendingExecutions[clanMemberId] = new PendingSettlementExecution(clanId, executionDateTicks);
+        store.AddPendingSettlementExecution(playerClan.ClanId, clanMemberId, new PendingSettlementExecution(clanId, executionDateTicks));
 
         SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionStarted(clanMemberId, clanId, settlementId, executionDateTicks));
     }
 
-    private void CancelClanMemberExecutionAtSettlement(BloodFeudPlayerClan playerClan, Hero clanMember, Clan capturerClan)
+    private void CancelClanMemberExecutionAtSettlement(BloodFeudPlayerClan playerClan, Hero clanMember, string capturerClanId)
     {
         if (!objectManager.TryGetIdWithLogging(clanMember, out var clanMemberId)) return;
-        if (!objectManager.TryGetIdWithLogging(capturerClan, out var clanId)) return;
 
-        Data.PlayerClanPendingSettlementExecutions[playerClan.ClanId].Remove(clanMemberId);
+        store.RemovePendingSettlementExecution(playerClan.ClanId, clanMemberId);
 
-        SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(clanMemberId, clanId));
+        SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(clanMemberId, capturerClanId));
     }
 
-    // Vanilla ExecutionCampaignBehavior.CalculatePlayerClanMemberExecutionProbability
-    private static float PlayerClanMemberExecutionChance(bool hasBloodFeud, float captivityDays, int relation, int mercy)
+    private bool TryGetPendingSettlementExecution(string playerClanId, Hero hero, out PendingSettlementExecution pendingExecution)
     {
-        if (hasBloodFeud)
-        {
-            float chance = MBMath.ClampFloat(captivityDays * 0.1f, 0f, 1f);
-            return chance * chance;
-        }
-
-        if (relation > ExecutionCampaignBehavior.PlayerExecutionRelationThreshold) return 0f;
-
-        return MathF.Max(((-relation * 0.3f) - (mercy * 5f)) * 0.01f, 0f);
-    }
-
-    private static int GetBloodMoneyForPlayerToPayAgainstClan(BloodFeudData feud)
-    {
-        int bloodMoney = 5000;
-        if (feud.ExecutionsDoneCount < feud.ExecutionsReceivedCount)
-        {
-            bloodMoney += 50000 * (feud.ExecutionsReceivedCount - feud.ExecutionsDoneCount);
-        }
-        return bloodMoney;
+        pendingExecution = null;
+        return objectManager.TryGetId(hero, out var heroId) &&
+            store.TryGetPendingSettlementExecution(playerClanId, heroId, out pendingExecution);
     }
 
     private void SendBloodFeuds(BloodFeudPlayerClan playerClan)
     {
-        Data.PlayerClanBloodFeuds.TryGetValue(playerClan.ClanId, out var feuds);
-        SendToClan(playerClan, new NetworkUpdateBloodFeuds(feuds));
+        SendToClan(playerClan, new NetworkUpdateBloodFeuds(store.GetBloodFeuds(playerClan.ClanId)));
     }
 
     private void SendToClan(BloodFeudPlayerClan playerClan, IMessage message)
@@ -690,101 +626,5 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
         network.Send(peer, message);
-    }
-
-    private void AddPendingMapEventEndExecution(string playerClanId, Hero hero)
-    {
-        if (!objectManager.TryGetIdWithLogging(hero, out var heroId)) return;
-
-        if (!Data.PlayerClanHeroesPendingMapEventEndExecution.TryGetValue(playerClanId, out var pendingExecutions))
-        {
-            pendingExecutions = new List<string>();
-            Data.PlayerClanHeroesPendingMapEventEndExecution[playerClanId] = pendingExecutions;
-        }
-        if (!pendingExecutions.Contains(heroId))
-            pendingExecutions.Add(heroId);
-    }
-
-    private bool TryGetPendingSettlementExecution(string playerClanId, Hero hero, out PendingSettlementExecution pendingExecution)
-    {
-        pendingExecution = null;
-        return objectManager.TryGetId(hero, out var heroId) &&
-            Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions) &&
-            pendingExecutions.TryGetValue(heroId, out pendingExecution);
-    }
-
-    private bool HasBloodFeud(string playerClanId, Clan clan)
-    {
-        return TryGetBloodFeud(playerClanId, clan, out var feud) && feud.HasBloodFeud;
-    }
-
-    private bool TryGetBloodFeud(string playerClanId, Clan clan, out BloodFeudData feud)
-    {
-        feud = null;
-        return clan != null &&
-            objectManager.TryGetId(clan, out var clanId) &&
-            Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds) &&
-            feuds.TryGetValue(clanId, out feud);
-    }
-
-    private BloodFeudData GetOrAddBloodFeud(string playerClanId, string clanId)
-    {
-        if (!Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds))
-        {
-            feuds = new Dictionary<string, BloodFeudData>();
-            Data.PlayerClanBloodFeuds[playerClanId] = feuds;
-        }
-
-        if (!feuds.TryGetValue(clanId, out var feud))
-        {
-            feud = new BloodFeudData();
-            feuds[clanId] = feud;
-        }
-        return feud;
-    }
-
-    // Players decide what happens to the captives they or their clan's dungeons hold, vanilla only executes for AI captors
-    private bool IsHeldByPlayer(PartyBase captorParty)
-    {
-        return captorParty?.LeaderHero?.IsPlayerHero() == true || TryGetPlayerClan(captorParty?.Settlement?.OwnerClan, out _);
-    }
-
-    private bool TryGetPlayerClan(Clan clan, out BloodFeudPlayerClan playerClan)
-    {
-        playerClan = clan == null ? null : GroupPlayersByCurrentClan().FirstOrDefault(candidate => candidate.Clan == clan);
-        return playerClan != null;
-    }
-
-    private List<BloodFeudPlayerClan> GroupPlayersByCurrentClan()
-    {
-        var playerClans = new List<BloodFeudPlayerClan>();
-        foreach (var player in playerManager.Players)
-        {
-            if (!objectManager.TryGetObject<Hero>(player.HeroId, out var hero) || hero.Clan == null) continue;
-
-            var playerClan = playerClans.FirstOrDefault(candidate => candidate.Clan == hero.Clan);
-            if (playerClan == null)
-            {
-                if (!objectManager.TryGetId(hero.Clan, out var clanId)) continue;
-
-                playerClan = new BloodFeudPlayerClan(hero.Clan, clanId);
-                playerClans.Add(playerClan);
-            }
-            playerClan.Players.Add(player);
-        }
-        return playerClans;
-    }
-
-    private sealed class BloodFeudPlayerClan
-    {
-        public Clan Clan { get; }
-        public string ClanId { get; }
-        public List<Player> Players { get; } = new();
-
-        public BloodFeudPlayerClan(Clan clan, string clanId)
-        {
-            Clan = clan;
-            ClanId = clanId;
-        }
     }
 }

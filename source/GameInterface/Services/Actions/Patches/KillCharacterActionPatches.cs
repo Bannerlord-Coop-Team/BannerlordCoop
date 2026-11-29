@@ -167,14 +167,15 @@ internal class KillCharacterActionPatches
         return false;
     }
 
-    // ExecutionCampaignBehavior only charges this when the killer is Hero.MainHero, so a player's execution is charged here, once per blood feud.
+    // Vanilla charges this in OnPlayerExecutedHero for Hero.MainHero, so a player's execution is charged here, once per blood feud.
+    // It runs before DestroyClanAction, which unregisters the victim's clan and so would hide an existing feud with it from OnHeroKilled.
     private static void ApplyExecutionTraitPenalty(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail actionDetail)
     {
         if (actionDetail != KillCharacterAction.KillCharacterActionDetail.Executed) return;
         if (victim.Clan == null || killer?.Clan == null) return;
         if (!killer.IsPlayerHero()) return;
-        if (ContainerProvider.TryResolve<IExecutionCampaignBehaviorInterface>(out var executionInterface) &&
-            executionInterface.HasBloodFeud(killer.Clan, victim.Clan)) return;
+        if (!ContainerProvider.TryResolve<ISessionBloodFeudPlayerDataInterface>(out var store)) return;
+        if (store.HasBloodFeud(killer.Clan, victim.Clan)) return;
 
         using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
         {

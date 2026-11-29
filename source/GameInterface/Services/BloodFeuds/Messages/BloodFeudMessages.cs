@@ -24,10 +24,14 @@ internal readonly struct NetworkUpdateBloodFeuds : ICommand
 {
     [ProtoMember(1)]
     public readonly Dictionary<string, BloodFeudData> Feuds;
+    // Only sent when the player enters a clan, so a count change doesn't show the notices again
+    [ProtoMember(2)]
+    public readonly Dictionary<string, PendingSettlementExecution> PendingExecutions;
 
-    public NetworkUpdateBloodFeuds(Dictionary<string, BloodFeudData> feuds)
+    public NetworkUpdateBloodFeuds(Dictionary<string, BloodFeudData> feuds, Dictionary<string, PendingSettlementExecution> pendingExecutions = null)
     {
         Feuds = feuds;
+        PendingExecutions = pendingExecutions;
     }
 }
 
@@ -37,7 +41,7 @@ internal readonly struct NetworkNotifyBloodFeudStateChanged : ICommand
     [ProtoMember(1)]
     public readonly string ClanId;
     [ProtoMember(2)]
-    public readonly string ExecutedHeroId;
+    public readonly bool HasBloodFeud;
     [ProtoMember(3)]
     public readonly ChangeBloodFeudStateAction.ChangeBloodFeudActionDetail Detail;
     [ProtoMember(4)]
@@ -46,10 +50,10 @@ internal readonly struct NetworkNotifyBloodFeudStateChanged : ICommand
     [ProtoMember(5)]
     public readonly bool SettledByAgreement;
 
-    public NetworkNotifyBloodFeudStateChanged(string clanId, string executedHeroId, ChangeBloodFeudStateAction.ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
+    public NetworkNotifyBloodFeudStateChanged(string clanId, bool hasBloodFeud, ChangeBloodFeudStateAction.ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
     {
         ClanId = clanId;
-        ExecutedHeroId = executedHeroId;
+        HasBloodFeud = hasBloodFeud;
         Detail = detail;
         PenalizedClanCount = penalizedClanCount;
         SettledByAgreement = settledByAgreement;
@@ -142,9 +146,13 @@ internal readonly struct NetworkSettleBloodFeudByRansomPayment : ICommand
 {
     [ProtoMember(1)]
     public readonly string ClanId;
+    // The price the player agreed to, which the server's counts can have moved past
+    [ProtoMember(2)]
+    public readonly int BloodMoney;
 
-    public NetworkSettleBloodFeudByRansomPayment(string clanId)
+    public NetworkSettleBloodFeudByRansomPayment(string clanId, int bloodMoney)
     {
         ClanId = clanId;
+        BloodMoney = bloodMoney;
     }
 }

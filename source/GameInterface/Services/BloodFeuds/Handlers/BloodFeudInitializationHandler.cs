@@ -6,8 +6,6 @@ using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.BloodFeuds.Handlers;
 
@@ -18,18 +16,18 @@ internal class BloodFeudInitializationHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
-    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly IBloodFeudClientInterface clientInterface;
 
     private BloodFeudPlayerData bloodFeudPlayerData;
 
     public BloodFeudInitializationHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
-        IExecutionCampaignBehaviorInterface executionInterface)
+        IBloodFeudClientInterface clientInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
-        this.executionInterface = executionInterface;
+        this.clientInterface = clientInterface;
 
         messageBroker.Subscribe<InitializeClientBloodFeudData>(Handle_InitializeClientBloodFeudData);
         messageBroker.Subscribe<PlayerHeroChanged>(Handle_PlayerHeroChanged);
@@ -58,24 +56,11 @@ internal class BloodFeudInitializationHandler : IHandler
             if (!objectManager.TryGetIdWithLogging(newHero.Clan, out var playerClanId)) return;
 
             Dictionary<string, BloodFeudData> feuds = null;
-            bloodFeudPlayerData?.PlayerClanBloodFeuds?.TryGetValue(playerClanId, out feuds);
-            executionInterface.ApplyBloodFeuds(feuds);
-
-            // The notice only lives on the client, so a rejoining player needs pending executions shown again
             Dictionary<string, PendingSettlementExecution> pendingExecutions = null;
+            bloodFeudPlayerData?.PlayerClanBloodFeuds?.TryGetValue(playerClanId, out feuds);
             bloodFeudPlayerData?.PlayerClanPendingSettlementExecutions?.TryGetValue(playerClanId, out pendingExecutions);
-            if (pendingExecutions == null) return;
 
-            foreach (var pendingExecution in pendingExecutions)
-            {
-                if (!objectManager.TryGetObjectWithLogging<Hero>(pendingExecution.Key, out var clanMember)) continue;
-                if (!objectManager.TryGetObjectWithLogging<Clan>(pendingExecution.Value.CapturerClanId, out var clanWithFeud)) continue;
-
-                Settlement settlement = clanMember.PartyBelongedToAsPrisoner?.Settlement;
-                if (settlement == null) continue;
-
-                executionInterface.ShowSettlementExecutionNotice(clanMember, clanWithFeud, settlement, new CampaignTime(pendingExecution.Value.ExecutionDateTicks));
-            }
+            clientInterface.ApplyBloodFeuds(feuds, pendingExecutions);
         });
     }
 }

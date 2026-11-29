@@ -48,7 +48,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     private readonly ICoopSessionProvider coopSessionProvider;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
-    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
 
     private Dictionary<string, MarriageOfferData> PlayerMarriageOffers => coopSessionProvider.CoopSession.AgingPlayerData.PlayerMarriageOffers;
 
@@ -58,12 +58,12 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         ICoopSessionProvider coopSessionProvider,
         IObjectManager objectManager,
         INetwork network,
-        IExecutionCampaignBehaviorInterface executionInterface)
+        ISessionBloodFeudPlayerDataInterface bloodFeuds)
     {
         this.coopSessionProvider = coopSessionProvider;
         this.objectManager = objectManager;
         this.network = network;
-        this.executionInterface = executionInterface;
+        this.bloodFeuds = bloodFeuds;
     }
 
     public void DailyTickClan(Clan consideringClan)
@@ -88,7 +88,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
                 new CampaignTime(offer.LastMarriageOfferTimeNumTicks).ElapsedDaysUntilNow < MarriageOfferCampaignBehavior.MarriageOfferCooldownDurationAsDays ||
                 playerHero.IsPrisoner ||
                 playerHero.PartyBelongedTo?.IsInRaftState != false ||
-                executionInterface.HasBloodFeud(playerClan, consideringClan) ||
+                bloodFeuds.HasBloodFeud(playerClan, consideringClan) ||
                 !MarriageModel.ShouldNpcMarriageBetweenClansBeAllowed(playerClan, consideringClan)) continue;
 
             float distance = Campaign.Current.Models.MapDistanceModel.GetDistance(playerClan.FactionMidSettlement, consideringClan.FactionMidSettlement, false, false, navigationType);

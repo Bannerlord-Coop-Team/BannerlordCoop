@@ -1,6 +1,5 @@
 ﻿using Common;
 using GameInterface.Services.BloodFeuds.Interfaces;
-using GameInterface.Services.Clans.Extensions;
 using HarmonyLib;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -15,8 +14,8 @@ using TaleWorlds.Localization;
 namespace GameInterface.Services.BloodFeuds.Patches;
 
 /// <summary>
-/// Runs every <see cref="ExecutionCampaignBehavior"/> listener through <see cref="IExecutionCampaignBehaviorInterface"/> on the server,
-/// the private helpers they call are only reached from these listeners.
+/// Runs the <see cref="ExecutionCampaignBehavior"/> gameplay listeners through <see cref="IExecutionCampaignBehaviorInterface"/> on the server,
+/// turns off <c>OnBloodFeudStateChanged</c>, <c>OnGameMenuOpened</c> and <c>OnDeathMarkAdded</c>, and adds the session's dialogs on clients only.
 /// </summary>
 [HarmonyPatch(typeof(ExecutionCampaignBehavior))]
 internal class ExecutionCampaignBehaviorPatches
@@ -193,7 +192,9 @@ internal class ExecutionCampaignBehaviorPatches
     // Player clans end their feuds with each other by agreement in a trade
     private static bool RansomBrokerFeudClanClickableCondition(out TextObject explanation)
     {
-        if (ConversationSentence.CurrentProcessedRepeatObject is Clan clan && clan.IsPlayerClan())
+        if (ConversationSentence.CurrentProcessedRepeatObject is Clan clan &&
+            ContainerProvider.TryResolve<ISessionBloodFeudPlayerDataInterface>(out var store) &&
+            store.TryGetPlayerClan(clan, out _))
         {
             explanation = GameTexts.FindText("str_coop_blood_feud_player_clan_agreement_only");
             return false;
@@ -207,12 +208,12 @@ internal class ExecutionCampaignBehaviorPatches
     [HarmonyPrefix]
     private static bool RansomBrokerEndFeudConsequencePrefix(ExecutionCampaignBehavior __instance)
     {
-        if (!ContainerProvider.TryResolve<IExecutionCampaignBehaviorInterface>(out var executionInterface)) return true;
+        if (!ContainerProvider.TryResolve<IBloodFeudClientInterface>(out var clientInterface)) return true;
 
         Clan selectedClan = __instance._selectedBloodFeudClan;
         if (selectedClan != null && selectedClan.HasBloodFeudWithPlayer)
         {
-            executionInterface.RequestSettleBloodFeudByRansomPayment(selectedClan);
+            clientInterface.RequestSettleBloodFeudByRansomPayment(selectedClan, ExecutionCampaignBehavior.GetBloodMoneyForPlayerToPayAgainstClan(selectedClan));
         }
         return false;
     }

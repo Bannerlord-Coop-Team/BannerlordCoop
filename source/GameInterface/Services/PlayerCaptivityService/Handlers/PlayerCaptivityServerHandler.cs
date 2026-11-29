@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
@@ -62,7 +63,8 @@ internal class PlayerCaptivityServerHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly IPartyVisualInterface partyVisuals;
-    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
+    private readonly IBloodFeudRules bloodFeudRules;
     private readonly Dictionary<Hero, Hero> pendingExecutions = new();
 
     public PlayerCaptivityServerHandler(
@@ -72,7 +74,8 @@ internal class PlayerCaptivityServerHandler : IHandler
         IPlayerManager playerManager,
         ConversationPartyTracker conversationPartyTracker,
         IPartyVisualInterface partyVisuals,
-        IExecutionCampaignBehaviorInterface executionInterface)
+        ISessionBloodFeudPlayerDataInterface bloodFeuds,
+        IBloodFeudRules bloodFeudRules)
     {
         this.objectManager = objectManager;
         this.network = network;
@@ -80,7 +83,8 @@ internal class PlayerCaptivityServerHandler : IHandler
         this.playerManager = playerManager;
         this.conversationPartyTracker = conversationPartyTracker;
         this.partyVisuals = partyVisuals;
-        this.executionInterface = executionInterface;
+        this.bloodFeuds = bloodFeuds;
+        this.bloodFeudRules = bloodFeudRules;
 
         // ModInformation is evaluated per call (tests flip it per instance), so each handler
         // guards itself instead of gating the subscriptions here.
@@ -185,24 +189,15 @@ internal class PlayerCaptivityServerHandler : IHandler
     private void RollPlayerExecution(Hero hero, PartyBase captor)
     {
         var executer = captor?.LeaderHero;
-        if (executer == null || executer.IsPlayerHero()) return;
+        if (executer == null || bloodFeuds.IsHeldByPlayers(captor, hero)) return;
         if (!HeroExecutionRules.IsExecutable(hero, out _)) return;
 
         int mercy = executer.GetTraitLevel(DefaultTraits.Mercy);
         // Against the captured player's clan instead of vanilla's Clan.PlayerClan
         int relation = executer.Clan.GetRelationWithClan(hero.Clan);
-        bool hasBloodFeud = executionInterface.HasBloodFeud(hero.Clan, executer.Clan);
-        if (MBRandom.RandomFloat <= PlayerExecutionChance(hasBloodFeud, mercy, relation))
+        bool hasBloodFeud = bloodFeuds.HasBloodFeud(hero.Clan, executer.Clan);
+        if (MBRandom.RandomFloat <= bloodFeudRules.PlayerExecutionChance(hasBloodFeud, relation, mercy))
             pendingExecutions[hero] = executer;
-    }
-
-    // Vanilla ExecutionCampaignBehavior.CalculatePlayerExecutionProbability
-    private static float PlayerExecutionChance(bool hasBloodFeud, int mercy, int relation)
-    {
-        if (hasBloodFeud) return 1f;
-        if (relation >= (mercy * 10) - 50) return 0f;
-
-        return Math.Max(((-relation * 0.3f) - (mercy * 5f)) * 0.01f, 0f);
     }
 
     // Same release the client's PlayerEncounter.Finish would send through NetworkConversationEnded

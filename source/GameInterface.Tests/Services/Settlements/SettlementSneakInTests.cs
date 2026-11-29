@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Network;
 using Common.Util;
 using GameInterface.Policies;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Extensions;
@@ -132,7 +133,8 @@ public class SettlementSneakInTests
                 playerManager.Object,
                 conversationPartyTracker,
                 Mock.Of<IPartyVisualInterface>(),
-                Mock.Of<IExecutionCampaignBehaviorInterface>());
+                Mock.Of<ISessionBloodFeudPlayerDataInterface>(),
+                Mock.Of<IBloodFeudRules>());
 
             using (ContainerProvider.UseContainerThreadSafe(container))
             {

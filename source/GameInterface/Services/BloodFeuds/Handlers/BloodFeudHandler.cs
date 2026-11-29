@@ -4,23 +4,13 @@ using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using Helpers;
-using SandBox.GauntletUI.Map;
-using SandBox.View.Map;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Conversation;
-using TaleWorlds.CampaignSystem.MapNotificationTypes;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Core;
-using TaleWorlds.Localization;
-using static TaleWorlds.CampaignSystem.Actions.ChangeBloodFeudStateAction;
 
 namespace GameInterface.Services.BloodFeuds.Handlers;
 
 /// <summary>
-/// Mirrors the server's per player clan blood feuds into this client's clans and shows the vanilla <see cref="TaleWorlds.CampaignSystem.CampaignBehaviors.ExecutionCampaignBehavior"/> notices
+/// Hands the server's blood feud messages to <see cref="IBloodFeudClientInterface"/> on clients and ransom requests to <see cref="IExecutionCampaignBehaviorInterface"/> on the server
 /// </summary>
 internal class BloodFeudHandler : IHandler
 {
@@ -28,17 +18,20 @@ internal class BloodFeudHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly IBloodFeudClientInterface clientInterface;
 
     public BloodFeudHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         IPlayerManager playerManager,
-        IExecutionCampaignBehaviorInterface executionInterface)
+        IExecutionCampaignBehaviorInterface executionInterface,
+        IBloodFeudClientInterface clientInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.executionInterface = executionInterface;
+        this.clientInterface = clientInterface;
 
         messageBroker.Subscribe<NetworkUpdateBloodFeuds>(Handle_NetworkUpdateBloodFeuds);
         messageBroker.Subscribe<NetworkNotifyBloodFeudStateChanged>(Handle_NetworkNotifyBloodFeudStateChanged);
@@ -64,11 +57,11 @@ internal class BloodFeudHandler : IHandler
 
     private void Handle_NetworkUpdateBloodFeuds(MessagePayload<NetworkUpdateBloodFeuds> payload)
     {
-        var feuds = payload.What.Feuds;
+        var data = payload.What;
 
         GameThread.RunSafe(() =>
         {
-            executionInterface.ApplyBloodFeuds(feuds);
+            clientInterface.ApplyBloodFeuds(data.Feuds, data.PendingExecutions);
         });
     }
 
@@ -79,53 +72,8 @@ internal class BloodFeudHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<Clan>(data.ClanId, out var clanWithFeud)) return;
-            Hero executedHero = null;
-            if (data.ExecutedHeroId != null) objectManager.TryGetObjectWithLogging(data.ExecutedHeroId, out executedHero);
 
-            if (clanWithFeud.HasBloodFeudWithPlayer)
-            {
-                TextObject textObject;
-                if (data.Detail == ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero)
-                {
-                    textObject = new TextObject("{=3RvhG1HN}You have started a blood feud with the {CLAN}.");
-                }
-                else
-                {
-                    textObject = new TextObject("{=99k8PGvq}The {CLAN} have started a blood feud with your clan, the {PLAYER_CLAN}.");
-                    textObject.SetTextVariable("PLAYER_CLAN", Clan.PlayerClan.Name);
-                }
-                textObject.SetTextVariable("CLAN", clanWithFeud.Name);
-                Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudStartedMapNotification(textObject));
-
-                if (data.PenalizedClanCount > 0)
-                {
-                    TextObject relationText = new TextObject("{=oqO9kjeW}The execution has hurt your relations with {COUNT} {?IS_PLURAL}clans{?}clan{\\?}.");
-                    MBTextManager.SetTextVariable("IS_PLURAL", (data.PenalizedClanCount > 1) ? 1 : 0);
-                    relationText.SetTextVariable("COUNT", data.PenalizedClanCount);
-                    MBInformationManager.AddQuickInformation(relationText);
-                }
-            }
-            else
-            {
-                TextObject textObject = new TextObject("{=Px3DDMvV}You have decided not to pursue your blood feud with the {CLAN}, and it has ended.");
-                switch (data.Detail)
-                {
-                    case ChangeBloodFeudActionDetail.SettledByRansomPayment when data.SettledByAgreement:
-                        textObject = GameTexts.FindText("str_coop_blood_feud_ended_by_agreement");
-                        break;
-                    case ChangeBloodFeudActionDetail.SettledByRansomPayment:
-                        textObject = new TextObject("{=fsfeamMz}Your blood feud with the {CLAN} has ended, as you paid them money to settle it.");
-                        break;
-                    case ChangeBloodFeudActionDetail.SettledByRelationIncrease:
-                        textObject = new TextObject("{=iNPcIqUj}Your blood feud with the {CLAN} has ended after relations between your clans improved.");
-                        break;
-                }
-                textObject.SetTextVariable("CLAN", clanWithFeud.Name);
-                Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudEndedMapNotification(textObject));
-            }
-
-            // Refreshes the feud icons, the server already applied the feud
-            CampaignEventDispatcher.Instance.OnBloodFeudStateChanged(clanWithFeud, executedHero, data.Detail);
+            clientInterface.OnBloodFeudStateChanged(clanWithFeud, data.HasBloodFeud, data.Detail, data.PenalizedClanCount, data.SettledByAgreement);
         });
     }
 
@@ -138,11 +86,7 @@ internal class BloodFeudHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ExecutedHeroId, out var executedHero)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ExecutorHeroId, out var executor)) return;
 
-            TextObject textObject = new TextObject("{=xwMNKupG}The {EXECUTOR_CLAN} pursues their feud against you by executing your {RELATION} {CLAN_MEMBER.NAME}.");
-            StringHelpers.SetCharacterProperties("CLAN_MEMBER", executedHero.CharacterObject, textObject);
-            textObject.SetTextVariable("EXECUTOR_CLAN", executor.Clan.Name);
-            textObject.SetTextVariable("RELATION", ConversationHelper.GetHeroRelationToHeroTextShort(executedHero, Hero.MainHero, uppercaseFirst: false));
-            Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudClanMemberGotExecutedMapNotification(executedHero, executor, CampaignTime.Now, textObject));
+            clientInterface.ShowClanMemberExecutedNotice(executedHero, executor);
         });
     }
 
@@ -155,7 +99,7 @@ internal class BloodFeudHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ExecutedHeroId, out var heroToExecute)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ClanMemberId, out var clanMember)) return;
 
-            Campaign.Current.GetCampaignBehavior<ExecutionCampaignBehavior>()?.OnPlayerMemberExecutedAHero(heroToExecute, clanMember);
+            clientInterface.ShowLordExecutedNotice(heroToExecute, clanMember);
         });
     }
 
@@ -168,7 +112,7 @@ internal class BloodFeudHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ClanMemberId, out var clanMember)) return;
             if (!objectManager.TryGetObjectWithLogging<Clan>(data.FeudedClanId, out var feudedClan)) return;
 
-            Campaign.Current.GetCampaignBehavior<ExecutionCampaignBehavior>()?.ShowClanMemberCapturedByFeudedClanNotification(clanMember, feudedClan);
+            clientInterface.ShowClanMemberCapturedNotice(clanMember, feudedClan);
         });
     }
 
@@ -182,7 +126,7 @@ internal class BloodFeudHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Clan>(data.FeudedClanId, out var clanWithFeud)) return;
             if (!objectManager.TryGetObjectWithLogging<Settlement>(data.SettlementId, out var settlement)) return;
 
-            executionInterface.ShowSettlementExecutionNotice(clanMember, clanWithFeud, settlement, new CampaignTime(data.ExecutionDateTicks));
+            clientInterface.ShowSettlementExecutionNotice(clanMember, clanWithFeud, settlement, new CampaignTime(data.ExecutionDateTicks));
         });
     }
 
@@ -193,18 +137,10 @@ internal class BloodFeudHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ClanMemberId, out var clanMember)) return;
-            if (!objectManager.TryGetObjectWithLogging<Clan>(data.FeudedClanId, out var feudedClan)) return;
+            // A destroyed capturer clan is already gone from the registry, and its countdown notice still has to go
+            objectManager.TryGetObject<Clan>(data.FeudedClanId, out var feudedClan);
 
-            // Vanilla leaves the pending notice counting down when the execution is cancelled while the hero stays imprisoned
-            var notificationItems = MapScreen.Instance?.GetMapView<GauntletMapNotificationView>()?._dataSource?.NotificationItems;
-            var pendingNotice = notificationItems?.FirstOrDefault(item => item.Data is BloodFeudClanMemberCapturedMapNotification notice && notice.CaptiveHero == clanMember && notice.Settlement != null);
-            pendingNotice?.ExecuteRemove();
-
-            TextObject textObject = new TextObject("{=*}Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}.");
-            StringHelpers.SetCharacterProperties("CLAN_MEMBER", clanMember.CharacterObject, textObject);
-            textObject.SetTextVariable("FEUDED_CLAN", feudedClan.Name);
-            textObject.SetTextVariable("RELATION", ConversationHelper.GetHeroRelationToHeroTextShort(clanMember, Hero.MainHero, uppercaseFirst: false));
-            Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudClanMemberExecuteCancelledMapNotification(clanMember, textObject));
+            clientInterface.ShowSettlementExecutionCancelledNotice(clanMember, feudedClan);
         });
     }
 
@@ -217,7 +153,7 @@ internal class BloodFeudHandler : IHandler
             if (!playerManager.TryGetSenderHero(payload.Who, out var playerHero)) return;
             if (!objectManager.TryGetObjectWithLogging<Clan>(data.ClanId, out var clan)) return;
 
-            executionInterface.SettleBloodFeudByRansomPayment(playerHero, clan);
+            executionInterface.SettleBloodFeudByRansomPayment(playerHero, clan, data.BloodMoney);
         });
     }
 }
