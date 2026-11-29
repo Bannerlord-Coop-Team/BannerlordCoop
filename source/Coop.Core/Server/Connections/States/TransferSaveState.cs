@@ -140,6 +140,12 @@ public class TransferSaveState : ConnectionStateBase
             return null;
         }
 
+        if (peer.ConnectionState != ConnectionState.Connected)
+        {
+            Logger.Warning("Join save transfer to peer {PeerId} skipped before snapshot because the peer is no longer connected", peer.Id);
+            return null;
+        }
+
         try
         {
             heldLootShipIds = BeginSnapshot();

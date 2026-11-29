@@ -35,6 +35,7 @@ public class ResolveCharacterState : ConnectionStateBase
     private enum RejoinRepair
     {
         RegistrationChanged,
+        PeerDisconnected,
         HeroMissing,
         NotRecoverable,
         Ready,
@@ -231,28 +232,19 @@ public class ResolveCharacterState : ConnectionStateBase
         if (playerManager.TryGetPlayer(controllerId, out var player))
         {
             var (repair, registration) = RunRepairOnGameThread(peer, player);
-            if (repair == RejoinRepair.Ready)
-            {
-                if (peer.ConnectionState != ConnectionState.Connected)
-                {
-                    GameThread.RunSafe(() =>
-                        messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(
-                            registration, $"peer {peer.Id} disconnected during rejoin repair")),
-                        context: nameof(ResolveCharacterState));
-                    repair = RejoinRepair.RegistrationChanged;
-                }
-                else if (!playerManager.TrySetPeer(registration, peer))
-                {
-                    repair = RejoinRepair.RegistrationChanged;
-                }
-            }
-
             switch (repair)
             {
                 case RejoinRepair.RegistrationChanged:
                     Logger.Warning(
                         "The registration for hero {HeroId} changed before peer {Peer} rejoined it; disconnecting the joiner",
                         registration.HeroId, peer.Id);
+                    peer.Disconnect();
+                    return;
+
+                case RejoinRepair.PeerDisconnected:
+                    Logger.Warning(
+                        "Peer {Peer} disconnected during rejoin repair for hero {HeroId}; disconnecting the joiner",
+                        peer.Id, registration.HeroId);
                     peer.Disconnect();
                     return;
 
@@ -287,12 +279,13 @@ public class ResolveCharacterState : ConnectionStateBase
         ConnectionLogic.CreateCharacter();
     }
 
-    // Resolve campaign objects and repair the registration in one game-thread step.
+    // Resolve campaign objects, repair the registration, and bind the peer in one game-thread step.
     // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
     private (RejoinRepair Repair, Player Registration) RunRepairOnGameThread(NetPeer peer, Player player)
     {
         Exception failure = null;
         (RejoinRepair Repair, Player Registration) outcome = default;
+        var waitAbandoned = false;
 
         try
         {
@@ -301,27 +294,25 @@ public class ResolveCharacterState : ConnectionStateBase
                 // Catch inside the queued action so a throwing repair cannot cancel other actions dequeued in the same batch.
                 try
                 {
-                    outcome = RepairOnGameThread(peer, player);
+                    outcome = RepairOnGameThread(peer, player, () => Volatile.Read(ref waitAbandoned));
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error(ex, "Rejoin repair for hero {HeroId} failed for peer {Peer}", player.HeroId, peer.Id);
                     failure = ex;
+                    // Log here only when the poll thread already stopped waiting; otherwise Handle_ClientValidate logs once.
+                    if (Volatile.Read(ref waitAbandoned))
+                        Logger.Error(ex, "Rejoin repair for hero {HeroId} failed after peer {Peer} stopped waiting", player.HeroId, peer.Id);
                 }
             }, blocking: true);
         }
         catch
         {
+            Volatile.Write(ref waitAbandoned, true);
             // The game-thread queue is ordered, so a follow-up park runs after any late repair and parks the
             // controller's current registration if no current peer is connected.
-            GameThread.RunSafe(() =>
-            {
-                if (playerManager.TryGetPlayer(player.ControllerId, out var current))
-                {
-                    messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(
-                        current, $"peer {peer.Id} stopped waiting during rejoin repair"));
-                }
-            }, context: nameof(ResolveCharacterState));
+            GameThread.RunSafe(
+                () => PublishOfflineParking(player.ControllerId, $"peer {peer.Id} stopped waiting during rejoin repair"),
+                context: nameof(ResolveCharacterState));
             throw;
         }
 
@@ -329,8 +320,11 @@ public class ResolveCharacterState : ConnectionStateBase
         return outcome;
     }
 
-    // Checks the registration and repairs its party in one game-thread step before the poll thread binds the peer.
-    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
+    // Checks the registration, repairs its party, and binds the peer in one game-thread step.
+    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(
+        NetPeer peer,
+        Player player,
+        Func<bool> isWaitAbandoned)
     {
         // A retirement with an heir or a deletion queued ahead of this step can replace the registration the caller
         // read, and restoring its retired hero would build a party nobody plays
@@ -352,7 +346,23 @@ public class ResolveCharacterState : ConnectionStateBase
             network.SendAllBut(peer, new NetworkPlayerRegistrationUpdated(restoredPlayer));
         }
 
-        return (RejoinRepair.Ready, restoredPlayer);
+        if (isWaitAbandoned()) return (RejoinRepair.PeerDisconnected, restoredPlayer);
+
+        if (peer.ConnectionState != ConnectionState.Connected)
+        {
+            PublishOfflineParking(restoredPlayer.ControllerId, $"peer {peer.Id} disconnected during rejoin repair");
+            return (RejoinRepair.PeerDisconnected, restoredPlayer);
+        }
+
+        return playerManager.TrySetPeer(restoredPlayer, peer)
+            ? (RejoinRepair.Ready, restoredPlayer)
+            : (RejoinRepair.RegistrationChanged, restoredPlayer);
+    }
+
+    private void PublishOfflineParking(string controllerId, string reason)
+    {
+        if (playerManager.TryGetPlayer(controllerId, out var current))
+            messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(current, reason));
     }
 
     public override void CreateCharacter()

@@ -16,8 +16,11 @@ namespace Coop.Core.Server.Services.Save;
 /// </summary>
 public interface ISavedPlayerRegistrationSelector
 {
-    /// <summary>Selects one valid row per controller, restores each row's player graph, and drops any whose party still belongs to another hero.</summary>
-    IReadOnlyList<Player> SelectAndRestore(IEnumerable<Player> savedPlayers);
+    /// <summary>Selects one valid row per controller, dropping rows with blank controller ids or hero/party claims shared across controllers.</summary>
+    IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers);
+
+    /// <summary>Keeps only restored registrations whose party still belongs to their hero instead of another saved player's hero.</summary>
+    IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored);
 }
 
 /// <inheritdoc cref="ISavedPlayerRegistrationSelector"/>
@@ -38,13 +41,39 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         this.playerPartyRestorer = playerPartyRestorer;
     }
 
-    public IReadOnlyList<Player> SelectAndRestore(IEnumerable<Player> savedPlayers)
+    public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
         // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var (claims, savedHeroes) = ResolveClaims(FilterValidControllerIds(savedPlayers));
-        var selected = SelectValidRows(claims);
-        var restored = RestoreSelected(selected);
-        return KeepOwnedParties(restored, savedHeroes);
+        var claims = ResolveClaims(FilterValidControllerIds(savedPlayers));
+        return SelectValidRows(claims);
+    }
+
+    public IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored)
+    {
+        var savedHeroes = ResolveSavedHeroes(FilterValidControllerIds(savedPlayers));
+        var kept = new List<Player>(restored.Count);
+
+        foreach (var registration in restored)
+        {
+            var ownsParty =
+                objectManager.TryGetObject(registration.HeroId, out Hero hero) &&
+                objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party) &&
+                playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
+
+            if (!ownsParty)
+            {
+                Logger.Error(
+                    "Skipped saved registration for hero {HeroId}: its saved party {PartyId} belongs to another hero. " +
+                    CopySessionFileHint,
+                    registration.HeroId,
+                    registration.MobilePartyId);
+                continue;
+            }
+
+            kept.Add(registration);
+        }
+
+        return kept;
     }
 
     private static IEnumerable<Player> FilterValidControllerIds(IEnumerable<Player> savedPlayers)
@@ -85,89 +114,37 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return SelectOneRowPerController(claims.Where(claim => !shared.Contains(claim.Player))).ToArray();
     }
 
-    private List<Player> RestoreSelected(IReadOnlyList<Player> rows)
+    private Hero[] ResolveSavedHeroes(IEnumerable<Player> rows)
     {
-        var restored = new List<Player>(rows.Count);
+        var heroes = new List<Hero>();
         foreach (var player in rows)
         {
-            // The restorer calls vanilla party code, and one bad row must not cost every other player
-            // their registration.
-            Player registration;
-            bool restoredGraph;
-            try
-            {
-                restoredGraph = playerPartyRestorer.TryRestore(player, out registration);
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(ex, "Skipped saved registration for hero {HeroId}: restoring its party threw", player.HeroId);
-                continue;
-            }
-
-            if (!restoredGraph)
-            {
-                Logger.Error(
-                    "Skipped saved registration for controller {ControllerId} (hero {HeroId}): " +
-                    "the player graph could not be restored",
-                    player.ControllerId,
-                    player.HeroId);
-                continue;
-            }
-
-            restored.Add(registration);
+            if (objectManager.TryGetObject(player.HeroId, out Hero hero))
+                heroes.Add(hero);
         }
 
-        return restored;
+        return heroes.ToArray();
     }
 
-    private IReadOnlyList<Player> KeepOwnedParties(IReadOnlyList<Player> restored, Hero[] savedHeroes)
-    {
-        var kept = new List<Player>(restored.Count);
-
-        foreach (var registration in restored)
-        {
-            var ownsParty =
-                objectManager.TryGetObject(registration.HeroId, out Hero hero) &&
-                objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party) &&
-                playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
-
-            if (!ownsParty)
-            {
-                Logger.Error(
-                    "Skipped saved registration for hero {HeroId}: its saved party {PartyId} belongs to another hero. " +
-                    CopySessionFileHint,
-                    registration.HeroId,
-                    registration.MobilePartyId);
-                continue;
-            }
-
-            kept.Add(registration);
-        }
-
-        return kept;
-    }
-
-    private (SavedRowClaim[] Claims, Hero[] SavedHeroes) ResolveClaims(IEnumerable<Player> rows)
+    private SavedRowClaim[] ResolveClaims(IEnumerable<Player> rows)
     {
         var resolved = new List<(Player Player, Hero Hero, MobileParty Party)>();
         foreach (var player in rows)
         {
-            objectManager.TryGetObject(player.HeroId, out Hero hero);
-            objectManager.TryGetObject(player.MobilePartyId, out MobileParty party);
+            var hero = objectManager.TryGetObject(player.HeroId, out Hero resolvedHero) ? resolvedHero : null;
+            var party = objectManager.TryGetObject(player.MobilePartyId, out MobileParty resolvedParty) ? resolvedParty : null;
             resolved.Add((player, hero, party));
         }
 
         var savedHeroes = resolved.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
 
-        var claims = resolved
+        return resolved
             .Select(row => new SavedRowClaim(
                 row.Player,
                 row.Hero,
                 row.Party,
                 row.Hero != null && row.Party != null && playerPartyRestorer.KeepsParty(row.Hero, row.Party, savedHeroes)))
             .ToArray();
-
-        return (claims, savedHeroes);
     }
 
     private static IEnumerable<Player> SharedClaims<T>(IEnumerable<(Player Player, T Claimed)> claims) =>

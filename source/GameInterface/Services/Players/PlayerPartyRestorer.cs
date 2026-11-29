@@ -176,6 +176,7 @@ internal class PlayerPartyRestorer : IPlayerPartyRestorer
 
         var copy = new Player(player.ControllerId, heroId, partyId, clanId, characterObjectId, player.OriginalClanId ?? player.ClanId);
         copy.CopyMetadataFrom(player);
+        copy.CrimeRatings = player.CrimeRatings;
         return copy;
     }
 

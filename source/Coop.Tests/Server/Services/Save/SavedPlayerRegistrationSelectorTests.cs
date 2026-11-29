@@ -36,58 +36,43 @@ public class SavedPlayerRegistrationSelectorTests
     private readonly MobileParty deadParty = ObjectHelper.SkipConstructor<MobileParty>();
     private readonly Mock<IPlayerPartyRestorer> playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
 
-    private delegate void TryRestoreCallback(Player input, out Player restored);
-
-    public SavedPlayerRegistrationSelectorTests()
-    {
-        // By default, TryRestore leaves a valid row unchanged; tests override individual rows to simulate repair or failure.
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(It.IsAny<Player>(), out It.Ref<Player>.IsAny))
-            .Callback(new TryRestoreCallback((Player input, out Player restored) => restored = input))
-            .Returns(true);
-    }
-
     [Theory]
     // A save written before controller ids were unique can hold the duplicates in either order,
     // and the dead one comes first as often as not.
     [InlineData(true)]
     [InlineData(false)]
-    public void SelectAndRestore_DuplicateController_KeepsTheRowWhoseGraphExists(bool missingFirst)
+    public void Select_DuplicateController_KeepsTheRowWhoseGraphExists(bool missingFirst)
     {
         var missing = new Player(ControllerId, MissingHeroId, "Party_Missing", "Clan_One", "Character_Missing");
         var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         Keeps(liveHero, liveParty);
 
-        var rows = SelectAndRestore(missingFirst ? new[] { missing, live } : new[] { live, missing });
+        var rows = Select(missingFirst ? new[] { missing, live } : new[] { live, missing });
 
         Assert.Equal(new[] { live }, rows);
     }
 
     [Fact]
-    public void SelectAndRestore_DuplicateController_DropsTheRowWithAMissingParty()
+    public void Select_DuplicateController_DropsTheRowWithAMissingParty()
     {
         var stale = new Player(ControllerId, StaleHeroId, "Party_Gone", "Clan_One", "Character_Stale");
         var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         Keeps(liveHero, liveParty);
 
-        var rows = SelectAndRestore(stale, live);
+        var rows = Select(stale, live);
 
         Assert.Equal(new[] { live }, rows);
     }
 
     [Fact]
-    public void SelectAndRestore_DuplicateControllerWithStaleParties_RepairsTheRowWhoseHeroExists()
+    public void Select_DuplicateControllerWithStaleParties_KeepsTheRowWhoseHeroExists()
     {
         var missing = new Player(ControllerId, MissingHeroId, "Party_Missing", "Clan_One", "Character_Missing");
         var recoverable = new Player(ControllerId, LiveHeroId, "Party_Gone", "Clan_One", "Character_Live");
-        var repaired = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var restoredPlayer = repaired;
-        playerPartyRestorer.Setup(restorer => restorer.TryRestore(recoverable, out restoredPlayer)).Returns(true);
-        Keeps(liveHero, liveParty);
 
-        var rows = SelectAndRestore(missing, recoverable);
+        var rows = Select(missing, recoverable);
 
-        Assert.Equal(new[] { repaired }, rows);
+        Assert.Equal(new[] { recoverable }, rows);
     }
 
     [Theory]
@@ -95,49 +80,54 @@ public class SavedPlayerRegistrationSelectorTests
     // hero owns. Only the owner's row can keep that party, in either order.
     [InlineData(true)]
     [InlineData(false)]
-    public void SelectAndRestore_DuplicateController_KeepsTheRowThatOwnsItsParty(bool staleFirst)
+    public void Select_DuplicateController_KeepsTheRowThatOwnsItsParty(bool staleFirst)
     {
         var stale = new Player(ControllerId, StaleHeroId, LivePartyId, "Clan_One", "Character_Stale");
         var owner = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         Keeps(liveHero, liveParty);
 
-        var rows = SelectAndRestore(staleFirst ? new[] { stale, owner } : new[] { owner, stale });
+        var rows = Select(staleFirst ? new[] { stale, owner } : new[] { owner, stale });
 
         Assert.Equal(new[] { owner }, rows);
     }
 
     [Theory]
-    // The file can't tell which controller really owns the hero, so neither gets it, whichever id each row spells
+    // The file can't tell which controller really owns the hero, so neither gets it, whichever id each row spells.
+    // Both rows have distinct owned parties so only shared-hero detection can drop them.
     [InlineData(LiveHeroId)]
     [InlineData(LiveHeroFullId)]
-    public void SelectAndRestore_TwoControllersClaimOneHero_SelectsNeither(string secondHeroId)
+    public void Select_TwoControllersClaimOneHero_SelectsNeither(string secondHeroId)
     {
         var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var second = new Player("PlayerTwo", secondHeroId, LivePartyId, "Clan_One", "Character_Live");
+        var second = new Player("PlayerTwo", secondHeroId, DeadPartyId, "Clan_Two", "Character_Live");
         var other = new Player("PlayerThree", StaleHeroId, StalePartyId, "Clan_Three", "Character_Stale");
+        Keeps(liveHero, liveParty);
+        Keeps(liveHero, deadParty);
         Keeps(staleHero, staleParty);
 
-        var rows = SelectAndRestore(first, second, other);
+        var rows = Select(first, second, other);
 
         Assert.Equal(new[] { other }, rows);
     }
 
     [Fact]
-    public void SelectAndRestore_SharedHeroInDuplicateController_KeepsTheControllersOtherHero()
+    public void Select_SharedHeroInDuplicateController_KeepsTheControllersOtherHero()
     {
         var own = new Player("PlayerOne", StaleHeroId, StalePartyId, "Clan_One", "Character_Stale");
         // Both of PlayerOne's rows have a live graph, and the shared row spells the hero by its full id
         var shared = new Player("PlayerOne", LiveHeroFullId, LivePartyId, "Clan_One", "Character_Live");
-        var claimed = new Player("PlayerTwo", LiveHeroId, LivePartyId, "Clan_Two", "Character_Live");
+        var claimed = new Player("PlayerTwo", LiveHeroId, DeadPartyId, "Clan_Two", "Character_Live");
+        Keeps(liveHero, liveParty);
+        Keeps(liveHero, deadParty);
         Keeps(staleHero, staleParty);
 
-        var rows = SelectAndRestore(shared, own, claimed);
+        var rows = Select(shared, own, claimed);
 
         Assert.Equal(new[] { own }, rows);
     }
 
     [Fact]
-    public void SelectAndRestore_PartySharedWithAnotherController_KeepsTheControllersOtherRow()
+    public void Select_PartySharedWithAnotherController_KeepsTheControllersOtherRow()
     {
         // Two controllers' dead heroes can both still be given one party, which neither then owns
         var sharedRow = new Player(ControllerId, DeadHeroId, LivePartyId, "Clan_One", "Character_Dead");
@@ -147,21 +137,18 @@ public class SavedPlayerRegistrationSelectorTests
         Keeps(staleHero, staleParty);
         Keeps(otherDeadHero, liveParty);
 
-        var rows = SelectAndRestore(sharedRow, livingRow, otherDeadRow);
+        var rows = Select(sharedRow, livingRow, otherDeadRow);
 
         Assert.Equal(new[] { livingRow }, rows);
     }
 
     [Fact]
-    public void SelectAndRestore_OwnerRestoreFails_DeadHeroStillDoesNotGetTheParty()
+    public void KeepOwnedParties_OwnerRowNotRestored_DeadHeroStillDoesNotGetTheParty()
     {
         var owner = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         var deadClaim = new Player("PlayerTwo", DeadHeroId, LivePartyId, "Clan_Two", "Character_Dead");
         var unrelated = new Player("PlayerThree", StaleHeroId, StalePartyId, "Clan_Three", "Character_Stale");
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(owner, out It.Ref<Player>.IsAny))
-            .Returns(false);
-        // Dead hero keeps the party only when the saved owner hero isn't in the player-heroes list
+        // Dead hero keeps the party only when the saved owner hero isn't in the saved player-heroes list
         playerPartyRestorer
             .Setup(restorer => restorer.KeepsParty(
                 It.Is<Hero>(value => ReferenceEquals(value, deadHero)),
@@ -170,42 +157,25 @@ public class SavedPlayerRegistrationSelectorTests
             .Returns(true);
         Keeps(staleHero, staleParty);
 
-        var kept = SelectAndRestore(deadClaim, owner, unrelated);
+        var kept = CreateSelector().KeepOwnedParties(
+            new[] { deadClaim, owner, unrelated },
+            new[] { deadClaim, unrelated });
 
         Assert.Equal(new[] { unrelated }, kept);
     }
 
-    [Fact]
-    public void SelectAndRestore_RestorerThrowsForOneRow_RestoresTheOthers()
-    {
-        var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
-        var broken = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");
-        var third = new Player("PlayerThree", DeadHeroId, DeadPartyId, "Clan_Three", "Character_C");
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(broken, out It.Ref<Player>.IsAny))
-            .Throws(new InvalidOperationException("party roster broken"));
-        Keeps(liveHero, liveParty);
-        Keeps(staleHero, staleParty);
-        Keeps(deadHero, deadParty);
-
-        var kept = SelectAndRestore(first, broken, third);
-
-        Assert.Equal(new[] { first, third }, kept);
-    }
-
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void SelectAndRestore_BlankControllerIdSharingHero_DoesNotSuppressValidRow(string? blankControllerId)
+    public void Select_BlankControllerIdSharingHero_DoesNotSuppressValidRow(string blankControllerId)
     {
         var invalidRow = new Player(blankControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         var validRow = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
         Keeps(liveHero, liveParty);
 
-        var kept = SelectAndRestore(invalidRow, validRow);
+        var rows = Select(invalidRow, validRow);
 
-        Assert.Equal(new[] { validRow }, kept);
+        Assert.Equal(new[] { validRow }, rows);
     }
 
     // The restorer says the campaign still gives the hero this party
@@ -218,8 +188,8 @@ public class SavedPlayerRegistrationSelectorTests
             .Returns(true);
 
     // The live, stale and dead heroes and the live, stale and dead parties resolve in the object manager
-    private IReadOnlyList<Player> SelectAndRestore(params Player[] savedPlayers) =>
-        CreateSelector().SelectAndRestore(savedPlayers);
+    private IReadOnlyList<Player> Select(params Player[] savedPlayers) =>
+        CreateSelector().Select(savedPlayers);
 
     private SavedPlayerRegistrationSelector CreateSelector()
     {

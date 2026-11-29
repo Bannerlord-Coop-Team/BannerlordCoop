@@ -83,9 +83,10 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     {
         var player = CreatePlayer();
         var party = CreateParty();
+        var currentPeer = CreateConnectedPeer();
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out currentPeer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         var broker = new TestMessageBroker();
@@ -382,13 +383,16 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void OfflinePlayerPartyParkingRequested_OfflineCurrentPlayer_ParksParty()
+    public void PlayerDisconnected_SupersededPeerAfterReplacementRebound_LeavesReplacementPartyActive()
     {
+        var supersededPeer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var replacementPeer = CreateConnectedPeer();
         var player = CreatePlayer();
-        var party = CreateParty();
+        var party = CreateParty(isActive: true);
+
         var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(false);
+        playerManager.Setup(manager => manager.TryGetPlayer(supersededPeer, out player)).Returns(true);
+        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out replacementPeer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
@@ -397,11 +401,14 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var broker = new TestMessageBroker();
         using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object, partyVisuals: partyVisuals.Object);
 
-        broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "late rejoin repair"));
+        broker.Publish(this, new PlayerDisconnected(supersededPeer, default));
+        GameThread.Run(() => { }, blocking: true);
 
-        Assert.False(party.IsActive);
-        Assert.False(party.IsVisible);
-        partyVisuals.Verify(visuals => visuals.RemoveVisual(party), Times.Once);
+        playerManager.Verify(manager => manager.ClearPeer(supersededPeer), Times.Once);
+        Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        Assert.True(party.IsActive);
+        Assert.True(party.IsVisible);
+        partyVisuals.Verify(visuals => visuals.RemoveVisual(It.IsAny<MobileParty>()), Times.Never);
     }
 
     [Fact]

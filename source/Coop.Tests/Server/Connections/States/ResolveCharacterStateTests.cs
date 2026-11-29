@@ -789,6 +789,7 @@ namespace Coop.Tests.Server.Connections.States
 
                 Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late throwing repair did not finish on game thread");
 
+                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
                 Assert.Single(lateLogs);
                 playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
             }

@@ -77,9 +77,13 @@ public class CreateCharacterStateRollbackTests
     public void SetupFailure_WhoseRollbackTimesOutBeforeItStarts_RollsBackOnceThenTellsTheOthersAndDisconnects()
     {
         using var fixture = new Fixture(handleCaptureFails: false);
+        var transfer = fixture.TransferHeroOnWorker();
+        fixture.WaitUntilQueued();
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
+        // Pump registration so SetupServerHero throws and queues the rollback under the short timeout.
+        fixture.Pump();
 
-        Assert.Null(fixture.TransferHeroOnWorker().Join());
+        Assert.Null(transfer.Join());
         fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
@@ -98,6 +102,9 @@ public class CreateCharacterStateRollbackTests
         bool pollerReturnedDuringRollback = false;
         fixture.DuringRollback = () => pollerReturnedDuringRollback = transfer!.TryJoin(LongTimeout);
         transfer = fixture.TransferHeroOnWorker();
+        fixture.WaitUntilQueued();
+        // Pump registration so SetupServerHero throws and queues the rollback.
+        fixture.Pump();
         fixture.WaitUntilQueued();
 
         // The rollback starts and holds the game thread until the poller gave up on both waits.
@@ -157,7 +164,11 @@ public class CreateCharacterStateRollbackTests
             heroInterface.Setup(value => value.SetupServerHero(hero)).Throws(new InvalidOperationException("setup failed"));
 
             playerManager.Setup(value => value.AddPlayer(It.IsAny<Player>()))
-                .Callback<Player>(player => createdPlayer = player)
+                .Callback<Player>(player =>
+                {
+                    Assert.True(GameThread.Instance.IsGameThread);
+                    createdPlayer = player;
+                })
                 .Returns(true);
             playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>())).Returns(true);
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);

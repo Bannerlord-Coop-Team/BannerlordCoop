@@ -86,7 +86,15 @@ public class CreateCharacterState : ConnectionStateBase
             return;
         }
 
-        if (!playerManager.AddPlayer(player))
+        var added = false;
+        var peerBound = false;
+        GameThread.Run(() =>
+        {
+            added = playerManager.AddPlayer(player);
+            if (added) peerBound = playerManager.TrySetPeer(player, netPeer);
+        }, blocking: true);
+
+        if (!added)
         {
             // Two joins for this controller raced into character creation, or the created hero or party is already
             // another player's. Carrying on would bind and announce the refused registration, so drop the connection.
@@ -100,7 +108,7 @@ public class CreateCharacterState : ConnectionStateBase
 
         // First join: associate this peer with the player it just created. A deletion or heir swap on the game thread
         // can already have changed that registration, so bind only to it.
-        if (!playerManager.TrySetPeer(player, netPeer))
+        if (!peerBound)
         {
             Logger.Warning(
                 "The registration for hero {HeroId} changed while peer {Peer} was joining; disconnecting the joiner",

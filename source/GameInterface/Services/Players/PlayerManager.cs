@@ -142,8 +142,8 @@ public class PlayerManager : IPlayerManager
     private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new();
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
-    // Guards _players and controllerToPeer: registrations mutate on the game thread (e.g. a
-    // player deletion) while join handlers read them on the network thread.
+    // Guards _players, controllerToPeer, the hero/party hold check, and PlayerObjects marker writes/removals:
+    // registrations mutate on the game thread (e.g. a player deletion) while join handlers read them on the network thread.
     private readonly object registrySync = new();
 
     public IReadOnlyCollection<Player> Players
@@ -227,9 +227,9 @@ public class PlayerManager : IPlayerManager
 
             if (IsHeroOrPartyHeldByAnotherPlayer(replacementPlayer)) return false;
 
-            replacementPlayer.CopyMetadataFrom(
-                registeredPlayer,
-                includeCrimeRatings: ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId);
+            replacementPlayer.CopyMetadataFrom(registeredPlayer);
+            if (ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId)
+                replacementPlayer.CrimeRatings = registeredPlayer.CrimeRatings;
             _players[registeredPlayer.ControllerId] = replacementPlayer;
 
             foreach (var peer in peerToPlayer
@@ -510,7 +510,7 @@ public class PlayerManager : IPlayerManager
     public bool IsSenderControllingParty(object sender, string mobilePartyId)
     {
         var peer = sender as NetPeer;
-        if (peer != null && !string.IsNullOrEmpty(mobilePartyId) && TryGetCurrentPlayer(peer, out var player) &&
+        if (!string.IsNullOrEmpty(mobilePartyId) && TryGetCurrentPlayer(peer, out var player) &&
             player.MobilePartyId == mobilePartyId) return true;
 
         logger.Warning("Ignoring a request for party {PartyId} from peer {PeerId}, which does not control it", mobilePartyId, peer?.Id);

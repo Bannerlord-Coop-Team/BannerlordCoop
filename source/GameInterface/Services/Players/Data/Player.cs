@@ -51,11 +51,10 @@ public class Player
         OriginalClanId = originalClanId ?? clanId;
     }
 
-    public void CopyMetadataFrom(Player source, bool includeCrimeRatings = true)
+    /// <summary>Copies non-campaign player metadata shared across registration updates.</summary>
+    public void CopyMetadataFrom(Player source)
     {
         PlatformName = source.PlatformName;
         MapTrackedControllerIds = source.MapTrackedControllerIds;
-        if (includeCrimeRatings)
-            CrimeRatings = source.CrimeRatings;
     }
 }
