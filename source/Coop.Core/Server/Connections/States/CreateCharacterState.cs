@@ -100,9 +100,9 @@ public class CreateCharacterState : ConnectionStateBase
         if (!playerManager.TrySetPeer(player, netPeer))
         {
             Logger.Warning(
-                "The registration for hero {HeroId} changed while peer {Peer} was joining; disconnecting the joiner",
-                player.HeroId, netPeer.Id);
-            ConnectionLogic.Peer.Disconnect();
+                "Could not bind peer {Peer} to the new registration for hero {HeroId}; disconnecting the joiner",
+                netPeer.Id, player.HeroId);
+            RollbackUnannouncedCreation(player, registered: true);
             return;
         }
 
@@ -151,10 +151,13 @@ public class CreateCharacterState : ConnectionStateBase
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
     }
 
-    private void RollbackUnannouncedCreation(Player player)
+    private void RollbackUnannouncedCreation(Player player, bool registered = false)
     {
         GameThread.RunCleanupSafe(() =>
         {
+            // A replacement or deletion already owns cleanup if this registration has changed.
+            if (registered && !playerManager.RemovePlayer(player)) return;
+
             // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
             using (new AllowedThread())
             {

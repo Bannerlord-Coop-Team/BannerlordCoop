@@ -505,6 +505,44 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         Assert.False(party.IsVisible);
     }
 
+    [Fact]
+    public void OfflineParkingThenOldPeerDisconnect_DoesNotPublishMapEventDisconnectTwice()
+    {
+        var player = CreatePlayer();
+        var party = CreateParty();
+        var mapEvent = AttachToMapEvent(party);
+        var network = new TestNetwork();
+        var oldPeer = network.CreatePeer();
+        var joiningPeer = network.CreatePeer();
+        var objectManager = new Mock<IObjectManager>();
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, oldPeer));
+
+        var broker = new TestMessageBroker();
+        using var handler = CreateHandler(broker, playerManager, objectManager.Object);
+
+        oldPeer.Disconnect();
+        joiningPeer.Disconnect();
+        Assert.False(playerManager.TrySetPeer(player, joiningPeer));
+
+        GameThread.Run(() => broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "rejoin bind failed")),
+            blocking: true);
+        broker.Publish(this, new PlayerDisconnected(oldPeer, default));
+        GameThread.Run(() => { }, blocking: true);
+
+        var disconnect = Assert.Single(broker.GetMessagesFromType<PlayerDisconnectedFromMapEvent>());
+        Assert.Same(mapEvent, disconnect.MapEvent);
+        Assert.True(party.IsActive);
+
+        party.Party._mapEventSide = null;
+        broker.Publish(this, new MapEventFinalized(mapEvent));
+
+        Assert.False(party.IsActive);
+        Assert.False(party.IsVisible);
+    }
+
     private static MapEvent AttachToMapEvent(MobileParty party)
     {
         var mapEvent = (MapEvent)FormatterServices.GetUninitializedObject(typeof(MapEvent));

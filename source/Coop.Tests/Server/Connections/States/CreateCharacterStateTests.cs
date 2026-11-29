@@ -1,5 +1,6 @@
 ﻿using Autofac;
 using Common.Messaging;
+using Common.Util;
 using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server;
@@ -7,6 +8,7 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
 using Coop.Tests.Mocks;
+using GameInterface.Services.Entity;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Heroes.Interfaces;
@@ -311,6 +313,45 @@ namespace Coop.Tests.Server.Connections.States
             playerRegistryMock.Verify(p => p.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
             Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
             Assert.IsType<CreateCharacterState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public void NetworkTransferNewHero_DisconnectBetweenAddAndBind_RollsBackUnannouncedRegistration()
+        {
+            var hero = SetupUnpackedHero();
+            var playerRegistry = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            var rollback = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
+            var manager = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider());
+            Player addedPlayer = null;
+            playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns((Player player) =>
+            {
+                bool added = manager.AddPlayer(player);
+                addedPlayer = player;
+                playerPeer.Disconnect();
+                return added;
+            });
+            playerRegistry.Setup(registry => registry.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()))
+                .Returns((Player player, NetPeer peer) => manager.TrySetPeer(player, peer));
+            playerRegistry.Setup(registry => registry.RemovePlayer(It.IsAny<Player>()))
+                .Returns((Player player) => manager.RemovePlayer(player));
+
+            string[] registrationIds = { "Hero_test", "MobileParty_test" };
+            rollback.Setup(handler => handler.CaptureRegistrationIds(It.IsAny<Player>())).Returns(registrationIds);
+            bool cleanupStayedLocal = false;
+            rollback.Setup(handler => handler.Rollback(It.IsAny<Player>(), registrationIds))
+                .Callback(() => cleanupStayedLocal = AllowedThread.IsThisThreadAllowed());
+            var state = connectionLogic.SetState<CreateCharacterState>();
+            state.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
+                playerPeer, new NetworkTransferNewHero("MyId", Array.Empty<byte>())));
+
+            Assert.NotNull(addedPlayer);
+            Assert.Empty(manager.Players);
+            Assert.False(manager.TryGetPlayer(playerPeer, out _));
+            Assert.True(cleanupStayedLocal);
+            rollback.Verify(handler => handler.Rollback(addedPlayer, registrationIds), Times.Once);
+            serverComponent.Container.Resolve<Mock<IHeroInterface>>().Verify(service => service.SetupServerHero(hero), Times.Never);
+            Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
         }
 
         /// <summary>

@@ -684,7 +684,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public async Task NetworkClientValidate_DisconnectAtBind_ParksRepairedPartyWithoutBindingDeadPeer()
+        public async Task NetworkClientValidate_DisconnectAtBind_RequestsOfflineParkingWithoutBindingDeadPeer()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");

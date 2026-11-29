@@ -49,7 +49,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
     private readonly ISiegeEventInterface siegeEventInterface;
     private readonly IArmyLeaver armyLeaver;
     private readonly IPartyDiplomaticHandlerCampaignBehaviorInterface diplomaticHandler;
-    private readonly Dictionary<MobileParty, (MapEvent MapEvent, string ControllerId)> deferredMapEventParking = new();
+    private readonly Dictionary<MobileParty, (MapEvent MapEvent, Player Registration)> deferredMapEventParking = new();
 
     public PlayerPartyVisibilityHandler(
         IMessageBroker messageBroker,
@@ -157,7 +157,12 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
         {
-            deferredMapEventParking[party] = (mapEvent, player.ControllerId);
+            if (deferredMapEventParking.TryGetValue(party, out var deferred) &&
+                ReferenceEquals(deferred.MapEvent, mapEvent) &&
+                ReferenceEquals(deferred.Registration, player))
+                return;
+
+            deferredMapEventParking[party] = (mapEvent, player);
             messageBroker.Publish(this, new PlayerDisconnectedFromMapEvent(player.ControllerId, mapEvent));
             Logger.Information(
                 "Keeping party {PartyId} active in MapEvent {MapEventId} because {Reason}",
@@ -334,7 +339,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
             if (!deferredMapEventParking.TryGetValue(party, out var deferred)) continue;
 
             deferredMapEventParking.Remove(party);
-            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player)) continue;
+            if (!playerManager.TryGetPlayer(deferred.Registration.ControllerId, out var player)) continue;
 
             bool connectedAndAlive = playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) &&
                 !IsPlayerHeroDead(player);

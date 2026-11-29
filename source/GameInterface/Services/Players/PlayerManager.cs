@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
@@ -141,7 +142,7 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
-    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new();
+    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(ReferenceComparer<NetPeer>.Instance);
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
     // Guards _players, controllerToPeer, the hero/party hold check, and PlayerObjects marker writes/removals:

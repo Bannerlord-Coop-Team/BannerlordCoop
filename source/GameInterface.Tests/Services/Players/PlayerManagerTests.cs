@@ -315,6 +315,29 @@ public class PlayerManagerTests
     }
 
     [Fact]
+    public void ClearPeer_TwoPeersAtSameEndpoint_DetachesOnlyTheRequestedInstance()
+    {
+        var playerManager = CreatePlayerManager(out _);
+        var network = new TestNetwork();
+        var first = network.CreatePeer();
+        var second = network.CreatePeer();
+        Assert.Equal(first, second);
+        Assert.NotSame(first, second);
+
+        var previous = new Player(ControllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        var current = new Player(OtherControllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        Assert.True(playerManager.AddPlayer(previous));
+        Assert.True(playerManager.AddPlayer(current));
+        Assert.True(playerManager.TrySetPeer(previous, first));
+        Assert.True(playerManager.TrySetPeer(current, second));
+
+        Assert.Same(previous, playerManager.ClearPeer(first));
+        Assert.False(playerManager.TryGetPlayer(first, out _));
+        Assert.True(playerManager.TryGetCurrentPlayer(second, out var bound));
+        Assert.Same(current, bound);
+    }
+
+    [Fact]
     public void TryGetCurrentController_UnregisteredPeer_ReturnsFalse()
     {
         var playerManager = CreatePlayerManager(out _);
