@@ -38,6 +38,7 @@ public class AiSiegeAssaultReadinessTests
             equipmentBuilt: 2,
             maximumEquipmentProgress: 0.5f));
 
+        // 2 * 2/3 * (1 - 0.85) * 0.1 with the cap; uncapped, the 1.25 penalty makes it negative
         Assert.Equal(0.02f, result.AssaultChance, precision: 4);
     }
 

@@ -1899,12 +1899,7 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            ClearSiegeEngines(attackerEngines);
-            ClearSiegeEngines(defenderEngines);
-            if (attackerEngines.DeployedSiegeEngines.Count > 0
-                || attackerEngines.ReservedSiegeEngines.Count > 0
-                || defenderEngines.DeployedSiegeEngines.Count > 0
-                || defenderEngines.ReservedSiegeEngines.Count > 0)
+            if (!ClearSiegeEngines(attackerEngines) || !ClearSiegeEngines(defenderEngines))
             {
                 return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
             }
@@ -1922,7 +1917,8 @@ public class SiegeDebugCommand
         }
     }
 
-    private static void ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
+    // Removes every deployed and reserved engine and reports whether the container ended up empty.
+    private static bool ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
     {
         for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
         {
@@ -1948,6 +1944,8 @@ public class SiegeDebugCommand
                 break;
             }
         }
+
+        return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
     }
 
     // Deploys a fixture engine and returns its slot, or null when the slot is missing or holds another type.
@@ -2005,8 +2003,7 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} already has an active map event.");
 
             var engines = camp.SiegeEngines;
-            ClearSiegeEngines(engines);
-            if (engines.DeployedSiegeEngines.Count > 0 || engines.ReservedSiegeEngines.Count > 0)
+            if (!ClearSiegeEngines(engines))
                 return Failed($"Failed to clear the attacker siege engines at {settlement.Name}.");
 
             var preparations = engines.SiegePreparations;
@@ -2016,6 +2013,7 @@ public class SiegeDebugCommand
                 siegeEvent.CreateSiegeObject(preparations, camp);
             }
 
+            // 2 built engines and a half-built one give vanilla's penalty 0.5 + 0.25 * 3 = 1.25, which the cap holds at 1
             var machines = new (SiegeEngineType Type, int Index, float Progress)[]
             {
                 (DefaultSiegeEngineTypes.Ram, 0, 1f),
@@ -2123,8 +2121,6 @@ public class SiegeDebugCommand
                     return Failed($"Failed to stage {machine.Type.StringId} for {machine.Side}");
                 }
 
-                var side = siegeEvent.GetSiegeEventSide(machine.Side);
-
                 bool needsSiegeObject = !progress.IsConstructed
                     || (machine.Type.IsRanged && progress.RangedSiegeEngine == null);
                 if (!progress.IsConstructed)
@@ -2137,7 +2133,7 @@ public class SiegeDebugCommand
                 }
                 if (needsSiegeObject)
                 {
-                    siegeEvent.CreateSiegeObject(progress, side);
+                    siegeEvent.CreateSiegeObject(progress, siegeEvent.GetSiegeEventSide(machine.Side));
                 }
                 if (!progress.IsActive)
                 {
