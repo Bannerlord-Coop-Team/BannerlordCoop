@@ -186,7 +186,8 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         if (ModInformation.IsClient || !questOutcomes.TryGetValue(quest, out var observation)) return;
 
         // A throwing outer dispatch must not overwrite a completed inner ending; AnnounceIfEnded gates on manager removal.
-        if (exception != null && (snapshot.Issue == null || observation.Sequence != snapshot.Sequence)) return;
+        bool innerEndingRan = snapshot.Issue == null || observation.Sequence != snapshot.Sequence;
+        if (exception != null && innerEndingRan) return;
 
         var outcome = MapQuestCompletionDetail(detail);
         if (!outcome.HasValue) return;

@@ -207,12 +207,51 @@ public class NestedQuestEndingTests : IDisposable
 
         scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
         Pump();
-        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
-        Pump();
 
         scenario.Server.Call(() => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
         var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Equal(IssueOutcome.QuestTimeOut, observed.Outcome);
+        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
+        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Timeout, TimeoutText().ToString());
+
+        // A second daily tick must not duplicate the observation or announcement.
+        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
+        Pump();
+        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    [Fact]
+    public void OwnerRequestBetweenThrowingListenerAndDailyRetry_IsRejectedAndDailyRetryAnnouncesTimeout()
+    {
+        serverQuest.Behavior = TimeoutBehavior.PlainTimeout;
+        var outerDispatchFailure = new InvalidOperationException("listener threw before issue removal");
+        CompleteTimeoutWithThrowingCompletionListener((quest, detail) =>
+        {
+            if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                throw outerDispatchFailure;
+        }, outerDispatchFailure, () =>
+        {
+            Assert.True(serverQuest.IsFinalized);
+            Assert.NotNull(IssueManager.GetIssueOfQuest(serverQuest));
+        });
+
+        // Owner still has an active client quest before daily retry and sends normal outcome and proof branch requests.
+        scenario.ClientA.Call(() => ownerQuest.CompleteQuestWithSuccess());
+        Pump();
+        scenario.Server.SimulateMessage(scenario.ClientA.NetPeer,
+            new RequestQuestBranch(scenario.NotableId, QuestScenario.IssueId, proof: 1));
+        Pump();
+
+        Assert.Equal(0, serverQuest.SuccessCalls);
+        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+
+        scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
+        Pump();
+
+        scenario.Server.Call(() => Assert.Null(IssueManager.GetIssueOfQuest(serverQuest)));
         var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.QuestTimeOut, finalized.Outcome);
         AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Timeout, TimeoutText().ToString());

@@ -122,9 +122,10 @@ internal class AlternativeSolutionJournalHandler : IHandler
         var isAcceptance = data.Ending == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if ((!isAcceptance && !AlternativeSolutionEndingObserved.IsEnding(data.Ending)) || !resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
-                !issue.IsSolvingWithAlternative || !owners.TryGetOwnerControllerId(issue, out var owner) ||
-                owner != controller.ControllerId) return;
+            if (!isAcceptance && !AlternativeSolutionEndingObserved.IsEnding(data.Ending)) return;
+            if (!resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
+            if (!issue.IsSolvingWithAlternative) return;
+            if (!owners.TryGetOwnerControllerId(issue, out var owner) || owner != controller.ControllerId) return;
 
             using (new AllowedThread())
             {
