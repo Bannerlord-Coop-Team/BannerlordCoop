@@ -94,8 +94,13 @@ internal class ClientVillageHostileActionHandler : IHandler
         GameThread.RunSafe(
             () =>
             {
-                if (objectManager.TryGetObject<MapEvent>(mapEventId, out var deniedMapEvent))
-                    clientVillageHostileActionTracker.ReturnFromDeniedForceAction(deniedMapEvent);
+                if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var deniedMapEvent))
+                {
+                    Logger.Debug("Ignoring force-action denial for missing battle {MapEventId}", mapEventId);
+                    return;
+                }
+
+                clientVillageHostileActionTracker.ReturnFromDeniedForceAction(deniedMapEvent);
             },
             context: nameof(Handle_NetworkConcludeForceActionDenied));
     }

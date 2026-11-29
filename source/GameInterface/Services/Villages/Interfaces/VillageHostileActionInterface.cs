@@ -349,18 +349,22 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
 
     public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
-        MapEvent mapEvent,
+        string mapEventId,
         PartyBase requesterParty)
     {
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId}", mapEventId);
+            return ForceActionConclusionDecision.Ignore;
+        }
+
         if (!mapEvent.IsOpen())
             return ForceActionConclusionDecision.Ignore;
 
+        // Help Attackers puts an army leader in encounter even without defenders. Its init can open the force-action menu for that joiner.
         bool requesterIsAttacker = mapEvent.AttackerSide.Parties
             .Any(party => party.Party == requesterParty);
         if (!requesterIsAttacker)
-            return ForceActionConclusionDecision.Ignore;
-
-        if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
             return ForceActionConclusionDecision.Ignore;
 
         if (!HasNoHealthyDefenders(mapEvent) || ServerBattleModeArbiter.IsClaimed(mapEventId))

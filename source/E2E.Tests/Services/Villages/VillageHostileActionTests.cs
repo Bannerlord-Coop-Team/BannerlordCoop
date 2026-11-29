@@ -1864,7 +1864,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, action);
-        ClearDefenderRosters(context.MapEventId);
+        ClearDefenderRostersOnAllInstances(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
         StageMenuContext(client, menuId);
         using var menus = RecordMenuSwitches();
@@ -1975,14 +1975,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
-        ClearDefenderRosters(context.MapEventId, client);
-        // Encounter menu initialization needs the state vanilla sets before opening it.
-        client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
-        RegisterRealEncounterMenu(client);
-        RegisterRealVillageHostileActionMenus(client);
-        StageMenuContext(client, "force_supplies_village");
-        client.NetworkSentMessages.Clear();
-        Server.NetworkSentMessages.Clear();
+        ClearDefenderRosters(context.MapEventId, new[] { client });
+        ArrangeForceSuppliesDenialMenu(client);
 
         InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
 
@@ -2000,14 +1994,8 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ClearDefenderRosters(context.MapEventId);
-        // Encounter menu initialization needs the state vanilla sets before opening it.
-        client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
-        RegisterRealEncounterMenu(client);
-        RegisterRealVillageHostileActionMenus(client);
-        StageMenuContext(client, "force_supplies_village");
-        client.NetworkSentMessages.Clear();
-        Server.NetworkSentMessages.Clear();
+        ClearDefenderRostersOnAllInstances(context.MapEventId);
+        ArrangeForceSuppliesDenialMenu(client);
 
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(context.MapEventId)),
             MapEventDisabledMethods);
@@ -2042,6 +2030,37 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ForceSuppliesContinue_ServerConcludesOnlyForAnAttackingParty(bool requesterIsAttacker)
+    {
+        var requester = Clients.Last();
+        var context = requesterIsAttacker
+            ? CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies)
+            : CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
+        if (!requesterIsAttacker)
+        {
+            CreatePlayerHeroParty("PlayerTwo");
+            TestEnvironment.ConnectRegisteredPlayer(requester, "PlayerTwo");
+        }
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
+            new NetworkRequestConcludeForceAction(context.MapEventId)), MapEventDisabledMethods);
+
+        var conclusions = Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>();
+        if (requesterIsAttacker)
+            Assert.Equal(context.MapEventId, Assert.Single(conclusions).MapEventId);
+        else
+        {
+            Assert.Empty(conclusions);
+            AssertServerBattleStillOpen(context.MapEventId);
+        }
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
+    }
+
     [Fact]
     public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
     {
@@ -2049,7 +2068,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var oldClient = clients[0];
         var replacementClient = clients[1];
         var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
-        ClearDefenderRosters(context.MapEventId);
+        ClearDefenderRostersOnAllInstances(context.MapEventId);
         Server.InternalMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2078,7 +2097,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ClearDefenderRosters(context.MapEventId);
+        ClearDefenderRostersOnAllInstances(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
         StageMenuContext(client, "force_supplies_village");
         using var menus = RecordMenuSwitches();
@@ -2147,6 +2166,17 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
+    private void ArrangeForceSuppliesDenialMenu(EnvironmentInstance client)
+    {
+        // Encounter menu initialization needs the state vanilla sets before opening it.
+        client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
+        RegisterRealEncounterMenu(client);
+        RegisterRealVillageHostileActionMenus(client);
+        StageMenuContext(client, "force_supplies_village");
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+    }
+
     private void AssertDeniedToEncounter(EnvironmentInstance client, string mapEventId)
     {
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
@@ -2157,9 +2187,11 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertServerBattleStillOpen(mapEventId);
     }
 
-    private void ClearDefenderRosters(string mapEventId, params EnvironmentInstance[] targetInstances)
+    private void ClearDefenderRostersOnAllInstances(string mapEventId) =>
+        ClearDefenderRosters(mapEventId, Clients.Prepend(Server));
+
+    private void ClearDefenderRosters(string mapEventId, IEnumerable<EnvironmentInstance> instances)
     {
-        var instances = targetInstances.Length > 0 ? targetInstances : Clients.Prepend(Server);
         foreach (var instance in instances)
         {
             instance.Call(() =>

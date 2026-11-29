@@ -114,28 +114,11 @@ internal class ServerVillageHostileActionHandler : IHandler
             return;
         }
 
-        // A second click before the reply reaches the client can arrive after the map event was already destroyed.
-        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
-        {
-            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId} from {ControllerId}",
-                mapEventId, controllerId);
-            return;
-        }
-
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var requesterParty))
             return;
 
-        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(
-            mapEvent,
-            requesterParty.Party);
-        if (decision == ForceActionConclusionDecision.Ignore)
-        {
-            Logger.Debug(
-                "Ignoring undefended force action conclusion for {MapEventId} from {ControllerId}",
-                mapEventId,
-                controllerId);
-            return;
-        }
+        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEventId, requesterParty.Party);
+        if (decision == ForceActionConclusionDecision.Ignore) return;
 
         if (decision == ForceActionConclusionDecision.Deny)
         {

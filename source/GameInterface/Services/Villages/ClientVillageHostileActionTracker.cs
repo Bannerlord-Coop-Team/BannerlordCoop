@@ -66,8 +66,23 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
     public bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent) =>
         mapEvent != null && ReferenceEquals(deniedForceActionEncounterReturn, mapEvent);
 
-    private void SwitchToEncounterFromDeniedForceAction(MapEvent deniedMapEvent)
+    public void ReturnFromDeniedForceAction(MapEvent deniedMapEvent)
     {
+        var activeMapEvent = PlayerEncounter.Battle;
+        if (!activeMapEvent.IsOpen() || !ReferenceEquals(activeMapEvent, deniedMapEvent))
+        {
+            Logger.Debug("Ignoring force-action denial for {MapEventId} after leaving its open encounter",
+                deniedMapEvent.StringId);
+            return;
+        }
+
+        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
+        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
+        {
+            Logger.Debug("Ignoring force-action denial for {MapEventId} on menu {MenuId}", deniedMapEvent.StringId, menuId);
+            return;
+        }
+
         // Scope encounter suppression to this switch; cleared in one place on exit.
         deniedForceActionEncounterReturn = deniedMapEvent;
         try
@@ -78,19 +93,6 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         {
             deniedForceActionEncounterReturn = null;
         }
-    }
-
-    public void ReturnFromDeniedForceAction(MapEvent deniedMapEvent)
-    {
-        var activeMapEvent = PlayerEncounter.Battle;
-        if (!activeMapEvent.IsOpen() || !ReferenceEquals(activeMapEvent, deniedMapEvent))
-            return;
-
-        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
-        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
-            return;
-
-        SwitchToEncounterFromDeniedForceAction(deniedMapEvent);
     }
 
     public bool TryBeginRequest()

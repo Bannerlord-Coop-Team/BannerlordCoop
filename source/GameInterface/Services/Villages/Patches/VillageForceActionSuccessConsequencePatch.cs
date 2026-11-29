@@ -10,8 +10,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 
 namespace GameInterface.Services.Villages.Patches;
 
-// Vanilla's Continue consequence grants rewards and finalizes locally; in co-op the server validates
-// the undefended state and applies force-action outcomes when the map event finalizes.
+/// <summary>Routes force-action Continue through server validation and battle finalization.</summary>
 [HarmonyPatch(typeof(VillageHostileActionCampaignBehavior))]
 internal class VillageForceActionSuccessConsequencePatch
 {
