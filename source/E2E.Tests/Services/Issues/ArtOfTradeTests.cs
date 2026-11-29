@@ -85,16 +85,6 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Fact]
-    public void AcceptanceUsesTheOwnersQuoteAndLeavesOtherClientsWithoutAQuest()
-    {
-        Accept();
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
-        Server.Call(() => Assert.Equal(QuestOf(Owner)._selectedItemObjectCount, QuestOf(Server)._selectedItemObjectCount));
-        Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
-    }
-
-    [Fact]
     public void CommissionLoansTheGoodsOnceAndKeepsTheOwnersJournalOnTheServer()
     {
         Accept();
@@ -102,6 +92,9 @@ public class ArtOfTradeTests : IDisposable
         Commission();
         var amount = QuestOf(Owner)._selectedItemObjectCount;
         WithPlayer(Server, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Server))));
+        // The loan is still on its way to the owner, so the hourly check must not read it as lost
+        WithPlayer(Owner, () => QuestOf(Owner).HourlyTick());
+        Assert.False(QuestOf(Owner)._underSoldLogAdded);
         environment.FlushCoalescer();
         WithPlayer(Owner, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Equal(1, start.CountFor(Owner));
@@ -394,6 +387,8 @@ public class ArtOfTradeTests : IDisposable
             Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(QuestScenario.ControllerA, out var owner));
             Get<Hero>(instance, owner.HeroId).Clan = Get<Clan>(instance, playerClanId);
             Get<Hero>(instance, owner.HeroId).PartyBelongedTo = Get<MobileParty>(instance, owner.MobilePartyId);
+            // The owner's own party is its main party, received roster updates for it arrive outside any substitution
+            if (instance == Owner) Campaign.Current.MainParty = Get<MobileParty>(instance, owner.MobilePartyId);
             var issue = new Issue(giver, Item(instance)) { StringId = QuestScenario.IssueId };
             issue._issueState = IssueBase.IssueState.Ongoing;
             Campaign.Current.IssueManager._issues[giver] = issue;

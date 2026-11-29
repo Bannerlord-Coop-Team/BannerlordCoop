@@ -5,8 +5,12 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Helpers;
+using System;
+using System.Collections.Generic;
+using System.Reflection.Emit;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
-using TaleWorlds.Localization;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBehavior.LandLordTheArtOfTheTradeIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.ArtOfTrade.Patches;
@@ -15,32 +19,37 @@ namespace GameInterface.Services.Issues.Quests.ArtOfTrade.Patches;
 [HarmonyPatch]
 internal class ArtOfTradeBranchPatches
 {
-    // The owner starts its quest and journal like vanilla, the server loans the goods
+    // The owner starts its quest and journal like vanilla, the server loans the goods through the commission branch
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
-    [HarmonyPrefix]
-    private static bool Commission(Quest __instance)
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> CommissionGoods(IEnumerable<CodeInstruction> instructions)
     {
-        if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed()) return true;
-        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
+        var add = AccessTools.Method(typeof(ItemRoster), nameof(ItemRoster.AddToCounts), new[] { typeof(ItemObject), typeof(int) });
+        var replaced = 0;
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(add))
+            {
+                instruction.opcode = OpCodes.Call;
+                instruction.operand = AccessTools.Method(typeof(ArtOfTradeBranchPatches), nameof(LoanGoods));
+                replaced++;
+            }
+            yield return instruction;
+        }
+        if (replaced != 1) throw new InvalidOperationException("The Art of the Trade commission item grant changed");
+    }
 
-        __instance.StartQuest();
-        __instance.AddTrackedObject(__instance.QuestGiver.CurrentSettlement);
-        var loaned = new TextObject("{=jKHkGzUn}As agreed, {SELECTED_ITEM_COUNT} {?IS_PLURAL}{.%}{PLURAL(SELECTED_ITEM)}{.%} have been{?}{.%}{SELECTED_ITEM}{.%} has been{\\?} added to your inventory.");
-        loaned.SetTextVariable("SELECTED_ITEM", __instance._selectedItemObject.Name);
-        loaned.SetTextVariable("SELECTED_ITEM_COUNT", __instance._selectedItemObjectCount);
-        loaned.SetTextVariable("IS_PLURAL", __instance._selectedItemObjectCount > 1 ? 1 : 0);
-        MBInformationManager.AddQuickInformation(loaned);
-        __instance.AddLog(__instance.QuestStartedLogText1);
-        __instance.AddLog(__instance.QuestStartedLogText2);
-        __instance.AddLog(__instance.QuestStartedLogText3);
-        var sold = new TextObject("{=GaXEmoFy}Sold {.%}{SELECTED_ITEM}{.%} amount:");
-        sold.SetTextVariable("SELECTED_ITEM", __instance._selectedItemObject.Name);
-        var gathered = new TextObject("{=pwnqk0Nj}Gathered denars from {.%}{SELECTED_ITEM}{.%}");
-        gathered.SetTextVariable("SELECTED_ITEM", __instance._selectedItemObject.Name);
-        __instance._soldItemAmountLog = __instance.AddDiscreteLog(TextObject.GetEmpty(), sold, __instance._soldCount, __instance._selectedItemObjectCount);
-        __instance._gatheredDenarsLog = __instance.AddDiscreteLog(TextObject.GetEmpty(), gathered, __instance._gatheredDenars, __instance._targetDenarsToAchieve);
+    private static int LoanGoods(ItemRoster roster, ItemObject item, int count) => -1;
+
+    [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
+    [HarmonyPostfix]
+    private static void Commission(Quest __instance)
+    {
+        if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed() ||
+            !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return;
+
+        if (ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) loans.Await(__instance);
         dispatcher.BeforeQuestBranch(__instance, (byte)ArtOfTradeBranch.SellOnCommission);
-        return false;
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestFinishedPlayerBoughtTheGoods))]
@@ -65,18 +74,13 @@ internal class ArtOfTradeBranchPatches
 
         // Sales run only on the owner's client, the server needs its totals to settle the choice
         if (ModInformation.IsClient && !CallOriginalPolicy.IsOriginalAllowed() && quest._soldItemAmountLog != null)
-            MessageBroker.Instance.Publish(quest, new ArtOfTradeProgressChanged(quest));
+            MessageBroker.Instance.Publish(quest, new ArtOfTradeChoiceMade(quest));
 
         if (dispatcher.BeforeQuestBranch(quest, (byte)branch)) return true;
 
         MapEventHelper.OnConversationEnd();
         return false;
     }
-
-    // The server's quest is never started, its listeners run through the owner relays
-    [HarmonyPatch(typeof(Quest), nameof(Quest.RegisterEvents))]
-    [HarmonyPrefix]
-    private static bool RegisterEvents() => ModInformation.IsClient;
 
     // Bought goods start the quest before the server ends it, sales count only after a commission
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
@@ -87,6 +91,21 @@ internal class ArtOfTradeBranchPatches
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
     [HarmonyPostfix]
     private static void SaleJournal(Quest __instance) => MessageBroker.Instance.Publish(__instance, new QuestJournalChanged(__instance));
+
+    // Bought goods or a loan the server hasn't delivered yet would read as lost
+    [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
+    [HarmonyPrefix]
+    private static bool LostGoods(Quest __instance) =>
+        __instance._soldItemAmountLog != null &&
+        !(ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans) && loans.IsAwaiting(__instance));
+
+    [HarmonyPatch(typeof(ItemRoster), nameof(ItemRoster.AddToCounts), new[] { typeof(EquipmentElement), typeof(int) })]
+    [HarmonyPostfix]
+    private static void LoanArrived(ItemRoster __instance, int number)
+    {
+        if (ModInformation.IsClient && number > 0 && __instance == MobileParty.MainParty?.ItemRoster &&
+            ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) loans.OnPartyGoodsAdded();
+    }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnTimedOut))]
     [HarmonyPrefix]

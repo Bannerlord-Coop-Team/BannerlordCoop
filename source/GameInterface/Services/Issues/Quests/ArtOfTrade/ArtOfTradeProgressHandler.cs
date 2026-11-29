@@ -11,11 +11,11 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBeha
 namespace GameInterface.Services.Issues.Quests.ArtOfTrade;
 
 /// <summary>The owner is about to send a choice that the server settles with the sale totals.</summary>
-public readonly struct ArtOfTradeProgressChanged : IEvent
+public readonly struct ArtOfTradeChoiceMade : IEvent
 {
     public readonly Quest Quest;
 
-    public ArtOfTradeProgressChanged(Quest quest) => Quest = quest;
+    public ArtOfTradeChoiceMade(Quest quest) => Quest = quest;
 }
 
 /// <summary>Sales only run on the owner's client, so its totals are copied to the server's quest before each choice.</summary>
@@ -37,21 +37,21 @@ internal class ArtOfTradeProgressHandler : IHandler
         this.issues = issues;
         this.ownership = ownership;
         this.players = players;
-        broker.Subscribe<ArtOfTradeProgressChanged>(Send);
+        broker.Subscribe<ArtOfTradeChoiceMade>(Send);
         broker.Subscribe<RequestArtOfTradeProgress>(Receive);
     }
 
     public void Dispose()
     {
-        broker.Unsubscribe<ArtOfTradeProgressChanged>(Send);
+        broker.Unsubscribe<ArtOfTradeChoiceMade>(Send);
         broker.Unsubscribe<RequestArtOfTradeProgress>(Receive);
     }
 
-    private void Send(MessagePayload<ArtOfTradeProgressChanged> payload)
+    private void Send(MessagePayload<ArtOfTradeChoiceMade> payload)
     {
         var quest = payload.What.Quest;
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !objects.TryGetIdWithLogging(quest.QuestGiver, out var giverId)) return;
+        if (issue == null || !objects.TryGetIdWithLogging(issue.IssueOwner, out var giverId)) return;
         network.SendAll(new RequestArtOfTradeProgress(giverId, issue.StringId, quest._soldCount, quest._gatheredDenars, quest._daysPassed));
     }
 
