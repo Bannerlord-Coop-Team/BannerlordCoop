@@ -136,14 +136,9 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var peer = payload.What.PlayerId;
-        if (!playerManager.TryGetPlayer(peer, out var player))
-        {
-            // Not every disconnect belongs to a player mid-campaign so a miss can be expected, not an error
-            return;
-        }
-
-        // Drop the peer link before touching campaign objects so a missing party never leaves a disconnected peer bound.
-        playerManager.ClearPeer(peer);
+        // Detach under the registry lock even when a rejoin has not finished binding.
+        var player = playerManager.ClearPeer(peer);
+        if (player == null) return;
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
         GameThread.RunSafe(() =>
@@ -230,7 +225,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var peer = payload.What.PlayerId;
 
         if (!playerManager.TryGetPlayer(peer, out var player) ||
-            !playerManager.TryGetPeer(player.ControllerId, out var currentPeer) ||
+            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var currentPeer) ||
             !ReferenceEquals(currentPeer, peer))
         {
             Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
@@ -339,11 +334,11 @@ internal class PlayerPartyVisibilityHandler : IHandler
             if (!deferredMapEventParking.TryGetValue(party, out var deferred)) continue;
 
             deferredMapEventParking.Remove(party);
-            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player) ||
-                (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) && !IsPlayerHeroDead(player)))
-            {
-                continue;
-            }
+            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player)) continue;
+
+            bool connectedAndAlive = playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _) &&
+                !IsPlayerHeroDead(player);
+            if (connectedAndAlive) continue;
 
             // A party already pulled into another battle is deferred again, to that battle's end.
             // The army leave is queued because the battle can finalize while vanilla is still looping over the leader's attached parties

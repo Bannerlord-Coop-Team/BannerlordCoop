@@ -471,7 +471,8 @@ namespace Coop.Tests.Server.Connections.States
             playerManager
                 .Setup(manager => manager.IsCurrentRegistration(It.IsAny<Player>()))
                 .Returns((Player candidate) => ReferenceEquals(candidate, registered));
-            playerManager.Setup(manager => manager.TrySetPeer(repaired, It.IsAny<NetPeer>())).Returns(true);
+            playerManager.Setup(manager => manager.TrySetPeer(repaired, It.IsAny<NetPeer>()))
+                .Returns((Player _, NetPeer peer) => peer.ConnectionState == ConnectionState.Connected);
             playerManager
                 .Setup(manager => manager.TryGetCurrentPlayer(IsPeer(playerPeer), out It.Ref<Player>.IsAny))
                 .Callback((NetPeer _, out Player current) => { current = registered; })
@@ -666,7 +667,7 @@ namespace Coop.Tests.Server.Connections.States
                 Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late repair did not finish on game thread");
 
                 playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
-                playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
+                playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
                 var parked = Assert.Single(parkingRequests);
                 Assert.Same(repaired, parked.Player);
                 Assert.True(parked.OnGameThread);
@@ -678,6 +679,62 @@ namespace Coop.Tests.Server.Connections.States
             finally
             {
                 shortWait?.Dispose();
+                broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            }
+        }
+
+        [Fact]
+        public async Task NetworkClientValidate_DisconnectAtBind_ParksRepairedPartyWithoutBindingDeadPeer()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
+            var repaired = new Player("MyPlayer", "MyHero", "RecoveryParty", "MyClan", "MyCharacter");
+            var playerManager = SetupStalePartyRepair(player, repaired);
+            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(),
+                new global::GameInterface.Services.Entity.ControllerIdProvider());
+            Assert.True(registry.AddPlayer(repaired));
+            var bindReached = new TaskCompletionSource<ConnectionState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var resumeBind = new ManualResetEventSlim(false);
+            playerManager.Setup(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)))
+                .Returns((Player registration, NetPeer peer) =>
+                {
+                    bindReached.SetResult(peer.ConnectionState);
+                    if (!resumeBind.Wait(TimeSpan.FromSeconds(5)))
+                        throw new TimeoutException("disconnect did not release the bind");
+                    return registry.TrySetPeer(registration, peer);
+                });
+
+            var broker = serverComponent.Container.Resolve<IMessageBroker>();
+            var parkingRequests = new List<Player>();
+            void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> message) =>
+                parkingRequests.Add(message.What.Player);
+            broker.Subscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            var validate = Task.Run(() => currentState.Handle_ClientValidate(
+                new MessagePayload<NetworkClientValidate>(playerPeer, new NetworkClientValidate(player.ControllerId))));
+            try
+            {
+                try
+                {
+                    Assert.Equal(ConnectionState.Connected, await bindReached.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+                    playerPeer.Disconnect();
+                    Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+                    Assert.Null(registry.ClearPeer(playerPeer));
+                }
+                finally
+                {
+                    resumeBind.Set();
+                    await validate.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+
+                Assert.False(registry.TryGetPlayer(playerPeer, out _));
+                Assert.Same(repaired, Assert.Single(parkingRequests));
+                var messages = serverComponent.TestNetwork.SentNetworkMessages
+                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+                Assert.Empty(messages.OfType<NetworkClientValidated>());
+                Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+            }
+            finally
+            {
                 broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
             }
         }
@@ -805,7 +862,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkClientValidate_PeerDisconnectsDuringRepair_SkipsBindAndRequestsOfflineParking()
+        public void NetworkClientValidate_PeerDisconnectsDuringRepair_RefusesBindAndRequestsOfflineParking()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
@@ -832,7 +889,7 @@ namespace Coop.Tests.Server.Connections.States
                     playerPeer, new NetworkClientValidate(player.ControllerId)));
                 GameThread.Run(() => { }, blocking: true);
 
-                playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
+                playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
                 Assert.Same(repaired, Assert.Single(parkingRequests));
                 var messages = serverComponent.TestNetwork.SentNetworkMessages
                     .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();

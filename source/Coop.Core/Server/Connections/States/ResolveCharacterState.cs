@@ -331,15 +331,13 @@ public class ResolveCharacterState : ConnectionStateBase
             network.SendAllBut(peer, new NetworkPlayerRegistrationUpdated(restoredPlayer));
         }
 
-        if (peer.ConnectionState != ConnectionState.Connected)
-        {
-            PublishOfflineParking(restoredPlayer.ControllerId, $"peer {peer.Id} disconnected during rejoin repair");
-            return (RejoinRepair.PeerDisconnected, restoredPlayer);
-        }
+        if (playerManager.TrySetPeer(restoredPlayer, peer))
+            return (RejoinRepair.Ready, restoredPlayer);
+        if (peer.ConnectionState == ConnectionState.Connected)
+            return (RejoinRepair.RegistrationChanged, restoredPlayer);
 
-        return playerManager.TrySetPeer(restoredPlayer, peer)
-            ? (RejoinRepair.Ready, restoredPlayer)
-            : (RejoinRepair.RegistrationChanged, restoredPlayer);
+        PublishOfflineParking(restoredPlayer.ControllerId, $"peer {peer.Id} disconnected during rejoin repair");
+        return (RejoinRepair.PeerDisconnected, restoredPlayer);
     }
 
     private void PublishOfflineParking(string controllerId, string reason)

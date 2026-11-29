@@ -45,9 +45,9 @@ public interface IPlayerManager
     bool Contains(object obj);
 
     /// <summary>
-    /// Associates a peer with <paramref name="player"/>, but only while it is still its controller's registration.
+    /// Associates a connected peer with its controller's current registration.
     /// </summary>
-    /// <returns>false, binding nothing, if the registration was removed or replaced since the caller read it</returns>
+    /// <returns>Whether the peer was bound to the specified registration.</returns>
     bool TrySetPeer(Player player, NetPeer peer);
 
     /// <summary>
@@ -56,10 +56,9 @@ public interface IPlayerManager
     bool TryGetPeer(string controllerId, out NetPeer peer);
 
     /// <summary>
-    /// Removes a peer's association, for example, on disconnect. The Player
-    /// registration is untouched, only the live peer link is dropped.
+    /// Detaches a peer and returns its former registration, or null if it was unbound.
     /// </summary>
-    void ClearPeer(NetPeer peer);
+    Player ClearPeer(NetPeer peer);
 
     /// <summary>
     /// Deletes a player's registration entirely: the Player entry, every peer link, and the
@@ -375,8 +374,8 @@ public class PlayerManager : IPlayerManager
     {
         lock (registrySync)
         {
-            // Checked under the same lock as the write, so a removal or replacement can't slip in between
-            if (!IsCurrentRegistration(player)) return false;
+            // Disconnect removes the binding under this same lock. If it ran first, the peer can no longer bind.
+            if (!IsCurrentRegistration(player) || peer.ConnectionState != ConnectionState.Connected) return false;
 
             peerToPlayer[peer] = player;
             controllerToPeer[player.ControllerId] = peer;
@@ -393,15 +392,17 @@ public class PlayerManager : IPlayerManager
         }
     }
 
-    public void ClearPeer(NetPeer peer)
+    public Player ClearPeer(NetPeer peer)
     {
         lock (registrySync)
         {
-            if (!peerToPlayer.TryRemove(peer, out var player)) return;
+            if (!peerToPlayer.TryRemove(peer, out var player)) return null;
 
             if (controllerToPeer.TryGetValue(player.ControllerId, out var currentPeer) &&
                 ReferenceEquals(currentPeer, peer))
                 controllerToPeer.Remove(player.ControllerId);
+
+            return player;
         }
     }
 

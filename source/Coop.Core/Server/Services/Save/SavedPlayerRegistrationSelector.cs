@@ -43,17 +43,12 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
-        var rows = savedPlayers.Where(player => player != null).ToArray();
-        foreach (var player in rows.Where(IsBlankControllerId))
-        {
+        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
+        var resolved = ResolveSavedHeroes(ValidRows(savedPlayers, player =>
             Logger.Error(
                 "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
                 CopySessionFileHint,
-                player.HeroId);
-        }
-
-        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var resolved = ResolveSavedHeroes(ValidRows(rows)).ToArray();
+                player.HeroId))).ToArray();
         return SelectValidRows(ResolveClaims(resolved));
     }
 
@@ -91,10 +86,20 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return kept;
     }
 
-    private static bool IsBlankControllerId(Player player) => string.IsNullOrWhiteSpace(player.ControllerId);
+    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows, Action<Player> onBlankControllerId = null)
+    {
+        foreach (var player in rows)
+        {
+            if (player == null) continue;
+            if (string.IsNullOrWhiteSpace(player.ControllerId))
+            {
+                onBlankControllerId?.Invoke(player);
+                continue;
+            }
 
-    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
-        rows.Where(player => player != null && !IsBlankControllerId(player));
+            yield return player;
+        }
+    }
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
     {

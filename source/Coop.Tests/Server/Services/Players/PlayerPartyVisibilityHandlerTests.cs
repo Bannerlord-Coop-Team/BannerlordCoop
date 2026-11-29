@@ -144,7 +144,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
             .Setup(manager => manager.TryGetPlayer(peer, out player))
             .Returns(true);
         playerManager
-            .Setup(manager => manager.TryGetPeer(player.ControllerId, out peer))
+            .Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer))
             .Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
@@ -181,7 +181,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
             .Setup(manager => manager.TryGetPlayer(supersededPeer, out player))
             .Returns(true);
         playerManager
-            .Setup(manager => manager.TryGetPeer(player.ControllerId, out currentPeer))
+            .Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out currentPeer))
             .Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
@@ -337,9 +337,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty();
         var playerManager = new Mock<IPlayerManager>();
-        playerManager
-            .Setup(manager => manager.TryGetPlayer(peer, out player))
-            .Returns(true);
+        playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager
@@ -361,9 +359,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
         var playerManager = new Mock<IPlayerManager>();
-        playerManager
-            .Setup(manager => manager.TryGetPlayer(peer, out player))
-            .Returns(true);
+        playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
 
         MobileParty? missingParty = null;
         var objectManager = new Mock<IObjectManager>();
@@ -391,7 +387,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         NetPeer? noPeer = null;
         var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.TryGetPlayer(supersededPeer, out player)).Returns(true);
+        playerManager.Setup(manager => manager.ClearPeer(supersededPeer)).Returns(player);
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out noPeer)).Returns(false);
 
         var objectManager = new Mock<IObjectManager>();
@@ -548,7 +544,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
         playerManager.Setup(manager => manager.TryGetPlayer(peer, out player)).Returns(true);
-        playerManager.Setup(manager => manager.TryGetPeer(player.ControllerId, out peer)).Returns(true);
+        playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer)).Returns(isConnected);
 
         string partyId = player.MobilePartyId;
