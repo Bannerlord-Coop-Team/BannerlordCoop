@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -21,12 +20,12 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Whether the party currently has a waiting join request for <paramref name="mapEvent"/>.</summary>
     bool IsWaitingFor(PartyBase party, MapEvent mapEvent);
 
-    /// <summary>Ends a waiting request by stored request id without needing a party lookup; false for an unknown id.</summary>
+    /// <summary>Applies a reply. A provisional acceptance waits for membership or a correction.</summary>
     bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent, out PlayerEncounter encounter,
-        bool mayAttach = false);
+        bool awaitingAttachment = false);
 
-    /// <summary>Consumes a late attachment only for the rejected request that created this membership.</summary>
-    bool TryConsumeRejectedJoin(string requestId, PartyBase party, MapEvent mapEvent, out PlayerEncounter encounter);
+    /// <summary>Forgets a provisional acceptance after the party has attached to its battle.</summary>
+    void ConfirmAttachment(PartyBase party, MapEvent mapEvent);
 
     /// <summary>Drops every request.</summary>
     void Clear();
@@ -39,24 +38,22 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
 {
     private readonly struct JoinRequest
     {
-        public JoinRequest(string requestId, MapEvent mapEvent, PlayerEncounter encounter)
+        public JoinRequest(string requestId, MapEvent mapEvent, PlayerEncounter encounter, bool awaitingAttachment = false)
         {
             RequestId = requestId;
             MapEvent = mapEvent;
             Encounter = encounter;
+            AwaitingAttachment = awaitingAttachment;
         }
 
         public string RequestId { get; }
         public MapEvent MapEvent { get; }
         public PlayerEncounter Encounter { get; }
+        public bool AwaitingAttachment { get; }
     }
 
     private readonly ConcurrentDictionary<PartyBase, JoinRequest> requests =
         new ConcurrentDictionary<PartyBase, JoinRequest>();
-
-    // Dropped battles must not retain old encounters if an admitted attachment never arrived.
-    private ConditionalWeakTable<MapEvent, ConcurrentDictionary<string, (PartyBase Party, PlayerEncounter Encounter)>>
-        rejectedJoins = new ConditionalWeakTable<MapEvent, ConcurrentDictionary<string, (PartyBase, PlayerEncounter)>>();
 
     public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId, PlayerEncounter encounter = null) =>
         requests.TryAdd(party, new JoinRequest(requestId, mapEvent, encounter));
@@ -68,20 +65,24 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         ReferenceEquals(request.MapEvent, mapEvent);
 
     public bool TryComplete(string requestId, out PartyBase party, out MapEvent mapEvent,
-        out PlayerEncounter encounter, bool mayAttach = false)
+        out PlayerEncounter encounter, bool awaitingAttachment = false)
     {
         foreach (var entry in requests)
         {
-            if (string.Equals(entry.Value.RequestId, requestId, StringComparison.Ordinal) &&
-                requests.TryRemove(entry.Key, out var removed))
-            {
-                party = entry.Key;
-                mapEvent = removed.MapEvent;
-                encounter = removed.Encounter;
-                if (mayAttach && encounter != null && !ReferenceEquals(party.MapEvent, mapEvent))
-                    rejectedJoins.GetOrCreateValue(mapEvent)[requestId] = (party, encounter);
-                return true;
-            }
+            var request = entry.Value;
+            if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)) continue;
+
+            bool attachmentPending = awaitingAttachment && !ReferenceEquals(entry.Key.MapEvent, request.MapEvent);
+            bool updated = attachmentPending
+                ? requests.TryUpdate(entry.Key, new JoinRequest(requestId, request.MapEvent, request.Encounter,
+                    awaitingAttachment: true), request)
+                : requests.TryRemove(entry.Key, out _);
+            if (!updated) continue;
+
+            party = entry.Key;
+            mapEvent = request.MapEvent;
+            encounter = request.Encounter;
+            return true;
         }
 
         party = null;
@@ -90,21 +91,12 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         return false;
     }
 
-    public bool TryConsumeRejectedJoin(string requestId, PartyBase party, MapEvent mapEvent, out PlayerEncounter encounter)
+    public void ConfirmAttachment(PartyBase party, MapEvent mapEvent)
     {
-        encounter = null;
-        if (requestId == null || !rejectedJoins.TryGetValue(mapEvent, out var rejected) ||
-            !rejected.TryGetValue(requestId, out var original) || !ReferenceEquals(original.Party, party) ||
-            !rejected.TryRemove(requestId, out var consumed))
-            return false;
-
-        encounter = consumed.Encounter;
-        return true;
+        if (requests.TryGetValue(party, out var request) &&
+            request.AwaitingAttachment && ReferenceEquals(request.MapEvent, mapEvent))
+            requests.TryRemove(party, out _);
     }
 
-    public void Clear()
-    {
-        requests.Clear();
-        rejectedJoins = new ConditionalWeakTable<MapEvent, ConcurrentDictionary<string, (PartyBase, PlayerEncounter)>>();
-    }
+    public void Clear() => requests.Clear();
 }

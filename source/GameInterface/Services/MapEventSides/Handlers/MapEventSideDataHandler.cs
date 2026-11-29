@@ -7,7 +7,6 @@ using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Initialization;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -16,7 +15,6 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEventSides.Handlers;
 internal class MapEventSideDataHandler : IHandler
@@ -149,17 +147,14 @@ internal class MapEventSideDataHandler : IHandler
 
     private void Handle_MapEventPartyBattlePartyAdded(MessagePayload<MapEventPartyBattlePartyAdded> payload)
     {
-        var data = payload.What;
-        var party = data.MapEventParty.Party;
-        if (!objectManager.TryGetIdWithLogging(data.MapEventParty, out var mapEventPartyId))
+        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventParty, out var mapEventPartyId))
             return;
-        if (!objectManager.TryGetIdWithLogging(data.MapEventSide, out var mapEventSideId))
+        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventSide, out var mapEventSideId))
             return;
-        if (!objectManager.TryGetIdWithLogging(party, out var partyId))
+        if (!objectManager.TryGetIdWithLogging(payload.What.MapEventParty.Party, out var partyId))
             return;
 
-        var requestId = BattleJoinAttachment.GetRequestId(data.MapEventSide.MapEvent, party);
-        var message = new NetworkAddBattleParty(mapEventSideId, mapEventPartyId, partyId, requestId);
+        var message = new NetworkAddBattleParty(mapEventSideId, mapEventPartyId, partyId);
         network.SendAll(message);
     }
 
@@ -185,7 +180,7 @@ internal class MapEventSideDataHandler : IHandler
                 initializationBarrier.AttachClient(
                     mapEventSide,
                     mapEventParty,
-                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party, data));
+                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party));
             }
             catch (Exception e)
             {
@@ -194,32 +189,13 @@ internal class MapEventSideDataHandler : IHandler
         });
     }
 
-    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party, NetworkAddBattleParty data)
+    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party)
     {
-        if (ModInformation.IsServer) return;
+        if (ModInformation.IsServer)
+            return;
 
-        if (party == PartyBase.MainParty &&
-            joinRequests.TryConsumeRejectedJoin(data.JoinRequestId, party, mapEvent, out var originalEncounter))
-        {
-            if (!ReferenceEquals(PlayerEncounter.Current, originalEncounter) ||
-                !ReferenceEquals(originalEncounter.GetEncounteredBattleOrNull(), mapEvent))
-            {
-                // Leave already closed the original encounter. Remove only this membership and leave the current menu alone.
-                bool breakSiege = mapEvent.IsSallyOut && party.Side == BattleSideEnum.Defender;
-                network.SendAll(new NetworkRequestLeaveBattle(data.PartyId, finishLocalMenus: false, breakSiege,
-                    expectedMapEventPartyId: data.MapEventPartyId));
-                return;
-            }
-
-            originalEncounter._mapEvent = mapEvent;
-            originalEncounter.IsJoinedBattle = true;
-            if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "join_encounter")
-                GameMenu.SwitchToMenu("encounter");
-        }
-        else
-        {
-            SwitchVillageMenuToEncounterIfNeeded(mapEvent);
-        }
+        joinRequests.ConfirmAttachment(party, mapEvent);
+        SwitchVillageMenuToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
 

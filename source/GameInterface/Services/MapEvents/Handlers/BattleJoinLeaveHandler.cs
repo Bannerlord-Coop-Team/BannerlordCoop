@@ -166,47 +166,16 @@ internal class BattleJoinLeaveHandler : IHandler
         }
     }
 
-    /// <summary>Opens the join menu deferred until this snapshot, otherwise moves an already-open siege joiner to the encounter.</summary>
+    /// <summary>Opens the siege join menu deferred for this encounter until the snapshot arrived.</summary>
     private void OpenSiegeJoinMenuIfNeeded(MapEvent mapEvent)
     {
         var campaign = Campaign.Current;
         var result = siegeJoinMenuDeferralTracker.Consume(mapEvent, campaign?.PlayerEncounter, campaign?.MainParty?.Party);
-        if (result == SiegeJoinMenuDeferralResult.None)
-        {
-            SwitchSiegeJoinerToEncounterIfNeeded(mapEvent);
-            return;
-        }
-
         if (result != SiegeJoinMenuDeferralResult.Open)
             return;
 
-        GameMenu.ActivateGameMenu("join_siege_event");
-        GameMenu.SwitchToMenu("encounter");
-    }
-
-    private static void SwitchSiegeJoinerToEncounterIfNeeded(MapEvent mapEvent)
-    {
-        if (!mapEvent.IsSiegeStyleJoin())
-            return;
-
-        if (MobileParty.MainParty?.MapEvent != mapEvent)
-            return;
-
-        var encounter = PlayerEncounter.Current;
-        if (encounter == null)
-            return;
-
-        var menuId = Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId;
-        if (menuId != "join_siege_event")
-            return;
-
-        // Involved-party snapshots can arrive before the encountered party is ready.
-        if (encounter._mapEvent == null && encounter._encounteredParty == null)
-            return;
-
-        if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
-            return;
-
+        if (campaign.CurrentMenuContext?.GameMenu?.StringId != "join_siege_event")
+            GameMenu.ActivateGameMenu("join_siege_event");
         GameMenu.SwitchToMenu("encounter");
     }
 
@@ -254,7 +223,7 @@ internal class BattleJoinLeaveHandler : IHandler
         var reply = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (CompleteJoinRequest(reply.RequestId, reply.Accepted, reply.MayAttach) && !reply.Accepted)
+            if (CompleteJoinRequest(reply.RequestId, reply.Accepted, reply.AwaitingAttachment) && !reply.Accepted)
             {
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                     reply.PartyId, reply.MapEventId);
@@ -262,9 +231,9 @@ internal class BattleJoinLeaveHandler : IHandler
         }, context: nameof(Handle_NetworkJoinBattleReply));
     }
 
-    private bool CompleteJoinRequest(string requestId, bool accepted, bool mayAttach = false)
+    private bool CompleteJoinRequest(string requestId, bool accepted, bool awaitingAttachment = false)
     {
-        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent, out var encounter, mayAttach))
+        if (!joinRequests.TryComplete(requestId, out var party, out var mapEvent, out var encounter, awaitingAttachment))
             return false;
 
         try
@@ -288,14 +257,16 @@ internal class BattleJoinLeaveHandler : IHandler
         if (Campaign.Current == null) return;
 
         if (!ReferenceEquals(party, PartyBase.MainParty) ||
-            party.MapEventSide != null ||
+            ReferenceEquals(party.MapEvent, mapEvent) ||
             mapEvent.FindMapEventParty(party) != null ||
             encounter == null || !ReferenceEquals(PlayerEncounter.Current, encounter) ||
             !encounter.IsJoinedBattle ||
             !ReferenceEquals(encounter._mapEvent, mapEvent))
             return;
 
-        PlayerEncounter.LeaveBattle();
+        // Vanilla LeaveBattle operates on the party's current battle, which may be a different encounter.
+        encounter.IsJoinedBattle = false;
+        encounter._mapEvent = null;
         var menuContext = Campaign.Current.CurrentMenuContext;
         if (menuContext != null && menuContext.GameMenu?.StringId != "join_encounter")
             GameMenu.SwitchToMenu("join_encounter");
@@ -316,18 +287,26 @@ internal class BattleJoinLeaveHandler : IHandler
         var data = payload.What;
         var requestingPeer = payload.Who as NetPeer;
 
-        const int waiting = 0, attaching = 1, expired = 2;
-        int joinProgress = waiting;
-        bool joined = false;
+        int decision = (int)JoinDecision.Waiting;
+        int correctionSignals = 0;
+
+        void SendCorrectionWhenReady()
+        {
+            // Correct only after both the failed attach and the provisional reply queued on the poller.
+            int signals = Interlocked.Increment(ref correctionSignals);
+            if (signals == 2)
+                network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, false));
+        }
 
         try
         {
             GameThread.RunSafe(
                 () =>
                 {
-                    if (Volatile.Read(ref joinProgress) == expired) return;
+                    if (Volatile.Read(ref decision) == (int)JoinDecision.Rejected) return;
                     var reservationId = Guid.NewGuid();
                     string reservedControllerId = null;
+                    bool joined = false;
                     try
                     {
                         reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
@@ -356,28 +335,35 @@ internal class BattleJoinLeaveHandler : IHandler
                             return;
                         }
 
-                        // Admission and timeout compete before the first attachment side effect.
-                        if (Interlocked.CompareExchange(ref joinProgress, attaching, waiting) != waiting) return;
+                        // Once the deadline commits to rejection, no native join side effects may run.
+                        int previous = Interlocked.CompareExchange(ref decision,
+                            (int)JoinDecision.Committed, (int)JoinDecision.Waiting);
+                        if (previous != (int)JoinDecision.Waiting) return;
 
-                        var mobileParty = party.MobileParty;
-                        if (data.Side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
-                            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement)
+                        try
                         {
-                            // The client's vanilla join consequence cannot apply this authoritative exit itself.
-                            LeaveSettlementAction.ApplyForParty(mobileParty);
-                            if (mobileParty.CurrentSettlement != null) return;
+                            AttachToBattle(party, side, mapEvent);
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Error(ex, "Native battle join failed for party {PartyId} in map event {MapEventId}",
+                                data.PartyId, data.MapEventId);
                         }
 
-                        // The setter runs the native MapEventSide.AddPartyInternal on the server (NOT under AllowedThread), so the
-                        // AddIntercept publishes the battle-party add and it replicates to every client through the map-event sync.
-                        using (new BattleJoinAttachment(mapEvent, party, data.RequestId))
-                            party.MapEventSide = side;
-                        bool attached = mapEvent.FindMapEventParty(party) != null;
-                        Volatile.Write(ref joined, attached);
-                        if (!attached)
+                        joined = ReferenceEquals(party.MapEventSide, side) &&
+                            mapEvent.FindMapEventParty(party) != null;
+                        if (!joined && ReferenceEquals(party.MapEventSide, side))
                         {
-                            Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
-                                data.PartyId, data.MapEventId);
+                            // The native setter writes the side before adding its entry. Native removal requires that entry.
+                            party._mapEventSide = null;
+                        }
+
+                        var result = joined ? JoinDecision.Attached : JoinDecision.Rejected;
+                        previous = Interlocked.CompareExchange(ref decision, (int)result, (int)JoinDecision.Committed);
+                        if (!joined)
+                        {
+                            if (previous == (int)JoinDecision.ProvisionalAcceptance)
+                                SendCorrectionWhenReady();
                             return;
                         }
 
@@ -407,28 +393,52 @@ internal class BattleJoinLeaveHandler : IHandler
                     {
                         if (!joined && reservedControllerId != null)
                             PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
-
                     }
                 },
                 blocking: true,
                 context: nameof(Handle_NetworkRequestJoinBattle));
         }
-        catch (TimeoutException)
-        {
-            Interlocked.CompareExchange(ref joinProgress, expired, waiting);
-            throw;
-        }
         finally
         {
-            // The receiver replies even if the game thread stalled. An attach already in progress still replicates.
             if (requestingPeer != null)
             {
-                bool mayAttach = Volatile.Read(ref joinProgress) == attaching;
-                bool accepted = Volatile.Read(ref joined);
+                Interlocked.CompareExchange(ref decision, (int)JoinDecision.Rejected, (int)JoinDecision.Waiting);
+                var result = (JoinDecision)Interlocked.CompareExchange(ref decision,
+                    (int)JoinDecision.ProvisionalAcceptance, (int)JoinDecision.Committed);
+
+                bool awaitingAttachment = result == JoinDecision.Committed;
+                bool accepted = awaitingAttachment || result == JoinDecision.Attached;
                 network.Send(requestingPeer, new NetworkJoinBattleReply(
-                    data.RequestId, data.MapEventId, data.PartyId, accepted, !accepted && mayAttach));
+                    data.RequestId, data.MapEventId, data.PartyId, accepted, awaitingAttachment));
+
+                if (awaitingAttachment)
+                    SendCorrectionWhenReady();
             }
         }
+    }
+
+    private static void AttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent)
+    {
+        var mobileParty = party.MobileParty;
+        if (side.MissionSide == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
+            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement)
+        {
+            // The client's vanilla join consequence cannot apply this authoritative exit itself.
+            LeaveSettlementAction.ApplyForParty(mobileParty);
+            if (mobileParty.CurrentSettlement != null) return;
+        }
+
+        // The native setter publishes the membership through AddIntercept. Run it with patches active.
+        party.MapEventSide = side;
+    }
+
+    private enum JoinDecision
+    {
+        Waiting,
+        Committed,
+        Attached,
+        Rejected,
+        ProvisionalAcceptance
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
@@ -451,8 +461,7 @@ internal class BattleJoinLeaveHandler : IHandler
             payload.What.PartyId,
             payload.What.FinishLocalMenus,
             payload.Who as NetPeer,
-            payload.What.BreakSiege,
-            payload.What.ExpectedMapEventPartyId);
+            payload.What.BreakSiege);
     }
 
     // Single-party removal does not auto-replicate (RemovePartyInternal uses RemoveAt, bypassing the
@@ -462,15 +471,12 @@ internal class BattleJoinLeaveHandler : IHandler
         string partyId,
         bool finishLocalMenus = true,
         NetPeer requestingPeer = null,
-        bool breakSiege = false,
-        string expectedMapEventPartyId = null)
+        bool breakSiege = false)
     {
         GameThread.RunCleanupSafe(
             () =>
             {
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(partyId, out var party)) return;
-
-                if (!MatchesBattleMembership(party, expectedMapEventPartyId)) return;
 
                 var mapEvent = party.MapEvent;
                 bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
@@ -479,8 +485,7 @@ internal class BattleJoinLeaveHandler : IHandler
                 network.SendAll(new NetworkPartyLeftBattle(
                     partyId,
                     leaveSiege,
-                    finishLocalMenus,
-                    expectedMapEventPartyId));
+                    finishLocalMenus));
 
                 if (leaveSiege && party.MobileParty?.BesiegerCamp != null)
                     party.MobileParty.BesiegerCamp = null;
@@ -507,7 +512,6 @@ internal class BattleJoinLeaveHandler : IHandler
             {
                 if (Campaign.Current == null) return;
                 if (!objectManager.TryGetObjectWithLogging<PartyBase>(message.PartyId, out var party)) return;
-                if (!MatchesBattleMembership(party, message.ExpectedMapEventPartyId)) return;
 
                 ApplyNetworkLeave(
                     party,
@@ -515,15 +519,6 @@ internal class BattleJoinLeaveHandler : IHandler
                     message.FinishLocalMenus);
             },
             context: nameof(Handle_NetworkPartyLeftBattle));
-    }
-
-    private bool MatchesBattleMembership(PartyBase party, string expectedMapEventPartyId)
-    {
-        if (expectedMapEventPartyId == null) return true;
-
-        var membership = party.MapEvent?.FindMapEventParty(party);
-        return membership != null && objectManager.TryGetId(membership, out var actualId) &&
-            actualId == expectedMapEventPartyId;
     }
 
     // Authoritative campaign logic runs with patches live so removal, finalization, and replication stay ordered.

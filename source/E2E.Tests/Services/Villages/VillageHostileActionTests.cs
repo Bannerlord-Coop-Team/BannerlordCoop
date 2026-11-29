@@ -3571,7 +3571,7 @@ public class VillageHostileActionTests : MapEventTestBase
     [InlineData(VillageHostileAction.ForceSupplies, true)]
     public void VillageEncounterMenu_ServerDefenderAttach_OpensEncounterAndAllowsLeaving(
         VillageHostileAction action,
-        bool rejectedBeforeAttach)
+        bool deadlineDuringAttach)
     {
         // The raid row needs no defenders, otherwise the existing raid check skips vanilla before it reads the side.
         var join = OpenVillageJoinEncounter(action, defended: false);
@@ -3593,7 +3593,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(join.MapEventId, request.MapEventId);
         Assert.Equal(BattleSideEnum.Defender, request.Side);
 
-        if (rejectedBeforeAttach)
+        if (deadlineDuringAttach)
             JoinPastServerDeadline(join, request, duringNativeAttach: true);
         else
             AddJoinerOnServer(join, BattleSideEnum.Defender);
@@ -3620,7 +3620,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
         Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
 
-        if (!rejectedBeforeAttach)
+        if (!deadlineDuringAttach)
         {
             // The acceptance can arrive after that click. The Leave request already takes the joiner out.
             client.NetworkSentMessages.Clear();
@@ -3912,6 +3912,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Exception? failure = null;
             NetworkJoinBattleReply[]? repliesAtDeadline = null;
             bool clientJoinClearedAtDeadline = false;
+            bool clientStillWaitingAtDeadline = false;
             var wait = TimeSpan.FromSeconds(10);
 
             void HoldUntilDeadline()
@@ -3924,12 +3925,13 @@ public class VillageHostileActionTests : MapEventTestBase
                 join.Client.Call(() =>
                 {
                     clientJoinClearedAtDeadline = PlayerEncounter.Battle == null && !PlayerEncounter.Current.IsJoinedBattle;
+                    clientStillWaitingAtDeadline = join.Client.Resolve<IBattleJoinRequestTracker>().IsWaiting(PartyBase.MainParty);
                 });
             }
 
             Action<MessagePayload<BattleJoinAccepted>> holdReservation = _ => HoldUntilDeadline();
             var party = Server.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId).Party;
-            using var holdAttach = duringNativeAttach ? new BeforeBattlePartyAttachScope(party, HoldUntilDeadline) : null;
+            using var holdAttach = duringNativeAttach ? new BattlePartyAttachScope(party, HoldUntilDeadline) : null;
             if (!duringNativeAttach)
                 broker.Subscribe(holdReservation);
             try
@@ -3948,9 +3950,11 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.IsType<TimeoutException>(failure?.GetBaseException());
             Assert.NotNull(repliesAtDeadline);
             var deadlineReply = Assert.Single(repliesAtDeadline);
-            Assert.False(deadlineReply.Accepted);
+            Assert.Equal(duringNativeAttach, deadlineReply.Accepted);
+            Assert.Equal(duringNativeAttach, deadlineReply.AwaitingAttachment);
             Assert.Equal(request.RequestId, deadlineReply.RequestId);
-            Assert.True(clientJoinClearedAtDeadline, "the client waited for the held game-thread action");
+            Assert.Equal(!duringNativeAttach, clientJoinClearedAtDeadline);
+            Assert.Equal(duringNativeAttach, clientStillWaitingAtDeadline);
             if (duringNativeAttach)
                 Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
             else

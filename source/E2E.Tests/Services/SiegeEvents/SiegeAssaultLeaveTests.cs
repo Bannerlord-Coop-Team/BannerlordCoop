@@ -361,14 +361,14 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData("encounter", "absent", false)]
-    [InlineData("join_siege_event", "absent", false)]
-    [InlineData("join_siege_event", "empty", false)]
-    [InlineData("join_siege_event", "settlement", true)]
-    [InlineData("join_siege_event", "matching", true)]
-    [InlineData("join_siege_event", "other-battle", false)]
-    public void InvolvedParties_PreservesSnapshotAndOnlyResumesMatchingJoinMenu(
-        string menuId, string encounterState, bool expectMenuSwitch)
+    [InlineData("encounter", "absent")]
+    [InlineData("join_siege_event", "absent")]
+    [InlineData("join_siege_event", "empty")]
+    [InlineData("join_siege_event", "settlement")]
+    [InlineData("join_siege_event", "matching")]
+    [InlineData("join_siege_event", "other-battle")]
+    public void InvolvedParties_WithoutDeferredJoinPreservesSnapshotAndCurrentMenu(
+        string menuId, string encounterState)
     {
         var context = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
@@ -420,8 +420,7 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
                 AssertTrackerMatchesSides(mapEvent);
             });
             Assert.Equal(0, Volatile.Read(ref applyFailures));
-            Assert.Equal(expectMenuSwitch ? new[] { "encounter" } : Array.Empty<string>(),
-                menuSwitchRecorder.MenusFor(client));
+            Assert.Empty(menuSwitchRecorder.MenusFor(client));
         }
         finally
         {

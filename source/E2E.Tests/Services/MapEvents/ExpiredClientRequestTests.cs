@@ -97,7 +97,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
-        Assert.False(reply.MayAttach);
+        Assert.False(reply.AwaitingAttachment);
         Assert.Empty(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
 
         // The rejection reached the client and cleared its pending join, so the next attempt reaches the server.
@@ -110,7 +110,35 @@ public class ExpiredClientRequestTests : MapEventTestBase
     }
 
     [Fact]
-    public void ClientJoin_TimingOutDuringNativeAttach_RejectsOnceAndKeepsMembership()
+    public void ClientJoin_DeadlineWinsDuringValidation_DoesNotEnterNativeSetter()
+    {
+        var mapEventCtx = CreateServerMapEvent();
+        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
+        var client = Clients.First();
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+        var request = RequestJoin(client, mapEventCtx.MapEventId, partyId);
+
+        Server.NetworkSentMessages.Clear();
+        bool setterRan = false;
+        Server.Call(() =>
+        {
+            using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
+            var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
+            using var attach = new BattlePartyAttachScope(party, beforeAttach: () => setterRan = true);
+            RunHeldUntilThePollerGivesUp<NetworkRequestJoinBattle, BattleJoinAccepted>(client, request).AssertTimedOut();
+            Assert.Null(party.MapEventSide);
+        }, MapEventDisabledMethods);
+
+        Assert.False(setterRan);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.False(reply.Accepted);
+        Assert.False(reply.AwaitingAttachment);
+    }
+
+    [Fact]
+    public void ClientJoin_TimingOutDuringNativeAttach_AcceptsOnceAndReplicatesMembership()
     {
         var mapEventCtx = CreateServerMapEvent();
         var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -128,7 +156,8 @@ public class ExpiredClientRequestTests : MapEventTestBase
 
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
-        Assert.False(reply.Accepted);
+        Assert.True(reply.Accepted);
+        Assert.True(reply.AwaitingAttachment);
         foreach (var instance in Clients.Prepend(Server))
         {
             instance.Call(() =>

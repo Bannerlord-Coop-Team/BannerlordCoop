@@ -37,22 +37,32 @@ public class BattleJoinRequestTrackerTests
     }
 
     [Fact]
-    public void TryConsumeRejectedJoin_RequiresOriginalRequestAndMembershipAndConsumesOnce()
+    public void TryComplete_ProvisionalAcceptance_KeepsJoinPendingUntilCorrection()
     {
-        var original = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        var retry = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        var otherParty = ObjectHelper.SkipConstructor<PartyBase>();
-        var otherEvent = ObjectHelper.SkipConstructor<MapEvent>();
-        Assert.True(tracker.TryStart(party, joinedEvent, "original-request", original));
-        Assert.True(tracker.TryComplete("original-request", out _, out _, out _, mayAttach: true));
-        Assert.True(tracker.TryStart(party, joinedEvent, "retry-request", retry));
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        Assert.True(tracker.TryStart(party, joinedEvent, "request", encounter));
 
-        Assert.False(tracker.TryConsumeRejectedJoin("retry-request", party, joinedEvent, out _));
-        Assert.False(tracker.TryConsumeRejectedJoin("original-request", otherParty, joinedEvent, out _));
-        Assert.False(tracker.TryConsumeRejectedJoin("original-request", party, otherEvent, out _));
-        Assert.True(tracker.TryConsumeRejectedJoin("original-request", party, joinedEvent, out var rejectedEncounter));
-        Assert.Same(original, rejectedEncounter);
-        Assert.False(tracker.TryConsumeRejectedJoin("original-request", party, joinedEvent, out _));
+        Assert.True(tracker.TryComplete("request", out _, out _, out _, awaitingAttachment: true));
+
         Assert.True(tracker.IsWaitingFor(party, joinedEvent));
+        Assert.False(tracker.TryStart(party, joinedEvent, "new-request"));
+        Assert.False(tracker.TryComplete("different-request", out _, out _, out _));
+        Assert.True(tracker.TryComplete("request", out _, out _, out var correctedEncounter));
+        Assert.Same(encounter, correctedEncounter);
+        Assert.False(tracker.TryComplete("request", out _, out _, out _));
+    }
+
+    [Fact]
+    public void ConfirmAttachment_EndsProvisionalJoinOnlyForItsBattle()
+    {
+        Assert.True(tracker.TryStart(party, joinedEvent, "request"));
+        Assert.True(tracker.TryComplete("request", out _, out _, out _, awaitingAttachment: true));
+
+        tracker.ConfirmAttachment(party, ObjectHelper.SkipConstructor<MapEvent>());
+        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
+
+        tracker.ConfirmAttachment(party, joinedEvent);
+        Assert.False(tracker.IsWaiting(party));
+        Assert.False(tracker.TryComplete("request", out _, out _, out _));
     }
 }

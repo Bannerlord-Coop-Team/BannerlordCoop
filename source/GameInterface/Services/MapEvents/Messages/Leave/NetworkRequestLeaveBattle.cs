@@ -15,16 +15,10 @@ internal readonly struct NetworkRequestLeaveBattle : ICommand
     [ProtoMember(3)]
     public readonly bool BreakSiege;
 
-    // A late-join departure only applies to the membership that triggered it.
-    [ProtoMember(4)]
-    public readonly string ExpectedMapEventPartyId;
-
-    public NetworkRequestLeaveBattle(string partyId, bool finishLocalMenus = true, bool breakSiege = false,
-        string expectedMapEventPartyId = null)
+    public NetworkRequestLeaveBattle(string partyId, bool finishLocalMenus = true, bool breakSiege = false)
     {
         PartyId = partyId;
         FinishLocalMenus = finishLocalMenus;
         BreakSiege = breakSiege;
-        ExpectedMapEventPartyId = expectedMapEventPartyId;
     }
 }

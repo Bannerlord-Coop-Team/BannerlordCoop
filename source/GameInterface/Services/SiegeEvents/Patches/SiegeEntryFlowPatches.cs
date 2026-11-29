@@ -128,6 +128,9 @@ internal class SiegeEntryFlowPatches
             // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
             if (MobileParty.MainParty?.MapEvent == mapEvent)
                 GameMenu.SwitchToMenu("encounter");
+            else if (ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker) &&
+                !deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
+                Logger.Debug("No pending siege join for the current encounter");
             return false;
         }
 

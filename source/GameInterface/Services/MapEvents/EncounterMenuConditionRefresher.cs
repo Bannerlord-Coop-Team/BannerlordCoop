@@ -51,8 +51,8 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
 
         if (IsMissingMainPartyBattle(mapEvent, encounter))
         {
-            // The menu opened after the client's battle request timed out, so it was built without a battle and
-            // its option conditions dereference PlayerEncounter.Battle. Re-entering it runs vanilla's
+            // The menu opened before the server's membership arrived. The option conditions need
+            // PlayerEncounter.Battle, so re-entering runs vanilla's
             // game_menu_encounter_on_init, which adopts MainParty.MapEvent through PlayerEncounter.Init().
             GameMenu.SwitchToMenu("encounter");
             return;
@@ -82,7 +82,7 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         if (!encounter.IsJoinedBattle)
             return;
 
-        // Siege and sally joins are rebound by BattleJoinLeaveHandler.SwitchSiegeJoinerToEncounterIfNeeded.
+        // Siege joins waiting in join_siege_event resume through the scoped deferral on the involved-party snapshot.
         if (!mapEvent.IsFieldBattle)
             return;
 
