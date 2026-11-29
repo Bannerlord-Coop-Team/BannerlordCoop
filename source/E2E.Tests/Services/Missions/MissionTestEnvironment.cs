@@ -86,6 +86,22 @@ public class MissionTestEnvironment : E2ETestEnvironment
             .Append(AccessTools.Method(typeof(MapEventRegistry), "CloseDestroyedMapEventEncounterIfNeeded"))
             .ToList();
 
+    /// <summary>
+    /// Registers a pre-existing skill on every instance, which the headless environment skips at join. Each instance
+    /// has its own game, so <paramref name="skill"/> is read inside each one.
+    /// </summary>
+    protected void RegisterSkill(Func<SkillObject> skill, string id)
+    {
+        uint handle = 0;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.AddExisting(id, skill()));
+            Assert.True(Server.ObjectManager.TryGetHandle(skill(), out handle));
+        });
+        foreach (var client in Clients)
+            client.Call(() => Assert.True(client.ObjectManager.AddExisting(id, skill(), handle)));
+    }
+
     /// <summary>Sets a client's network identity — the value host election ranks by.</summary>
     protected void SetControllerId(EnvironmentInstance instance, string controllerId)
     {
@@ -121,14 +137,14 @@ public class MissionTestEnvironment : E2ETestEnvironment
     /// ambush controller as its <see cref="CoopHideoutMissionLogic.Native"/>, starting in <paramref name="phase"/>.
     /// </summary>
     internal static (CoopHideoutMissionLogic logic, MissionLogic native, Team attackerTeam, Team defenderTeam) CreateHideout(
-        MockMission mock, IMessageBroker broker, bool direct, HideoutPhase phase)
+        MockMission mock, IMessageBroker broker, bool direct, HideoutPhase phase, IBattleNetwork network = null)
     {
         var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
         mock.PlayerTeam = mock.AttackerTeam;
         var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
         var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
         var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
-        var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), broker,
+        var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
             Mock.Of<IMissionContext>(), defender, attacker, direct);
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "initialized").SetValue(logic, true);

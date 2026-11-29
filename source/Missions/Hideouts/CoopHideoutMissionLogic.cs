@@ -388,6 +388,9 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         if (state == null || IsAuthority) return;
         var boss = Mission.Agents.FirstOrDefault(agent => agent.Origin?.UniqueSeed == state.BossSeed);
         Native.Apply(state.Phase, boss, state.InitialPopulation);
+        // Only the battle host sees the sentries, so a lost ghost bonus it reports holds for whoever hosts next.
+        if (Native is CoopHideoutAmbushController ambush)
+            ambush._isClearedAsGhost &= state.ClearedAsGhost;
         speakerSeed = state.SpeakerSeed;
         winner = state.Winner;
         var mode = state.Phase switch
@@ -456,7 +459,8 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
                     new HideoutDefenderState(agent.Origin.UniqueSeed, (int)agent.CurrentWatchState,
                         agent.IsAlarmed(), -1, false)).ToArray(),
             Mission.Agents.Where(agent => agent.IsActive() && agent.IsHero && agent.Origin != null)
-                .Select(agent => agent.Origin.UniqueSeed).ToArray());
+                .Select(agent => agent.Origin.UniqueSeed).ToArray(),
+            Native is CoopHideoutAmbushController ambush && ambush._isClearedAsGhost);
 
     private void BroadcastState()
     {

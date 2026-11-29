@@ -545,27 +545,16 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             RunWithSceneShims(() => Clients.First().Call(() =>
             {
                 var mission = fixture.CreateMission(Clients.First());
-                var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateHideout(mission, Mock.Of<IMessageBroker>(), direct: false, HideoutPhase.Camp);
+                var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateHideout(mission, Mock.Of<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
                 var native = (CoopHideoutAmbushController)nativeLogic;
                 var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
                 var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI)
                     .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == 7)));
                 mission.MainAgent = hero;
                 AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(value => value.IsLocalHost));
-                var areaLogic = new CoopHideoutStealthAreaLogic();
-                areaLogic.Mission = mission.Shell;
-                mission.Shell.MissionBehaviors.Add(areaLogic);
-                // native OnObjectUsed completes the objective and awards the ghost-clear skill, neither of which the harness has
-                native._missionObjectiveLogic = new MissionObjectiveLogic();
+                var (areaLogic, fire, marker) = AttachSignalFire(mission, native, sentry);
+                // This one is about the call; HideoutRogueryXpTests covers the ghost bonus.
                 native._isClearedAsGhost = false;
-                mission.Shell._missionMode = MissionMode.Stealth;
-                native.Apply(HideoutPhase.Stealth, null, 25);
-
-                // Native's ambush controller and area logic each keep their own copy of the area's sentries.
-                var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
-                var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
-                native._stealthAreaData.Add(SignalFireArea(fire, marker, sentry));
-                areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker, sentry));
                 var reinforcedMarkers = new List<StealthAreaMarker>();
                 areaLogic.SpawnReinforcementAllyTroopsEvent += (_, calledMarker) =>
                 {
@@ -584,6 +573,23 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             }));
         }
         finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    /// <summary>Puts the ambush in stealth with one signal fire guarded by <paramref name="sentries"/>, wired the way native wires its stealth areas.</summary>
+    internal static (CoopHideoutStealthAreaLogic areaLogic, StealthAreaUsePoint fire, StealthAreaMarker marker) AttachSignalFire(
+        MockMission mission, CoopHideoutAmbushController native, params Agent[] sentries)
+    {
+        var areaLogic = new CoopHideoutStealthAreaLogic { Mission = mission.Shell };
+        mission.Shell.MissionBehaviors.Add(areaLogic);
+        // native OnObjectUsed completes the current objective
+        native._missionObjectiveLogic = new MissionObjectiveLogic();
+        mission.Shell._missionMode = MissionMode.Stealth;
+        // Native's ambush controller and area logic each keep their own copy of the area's sentries.
+        var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
+        var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
+        native._stealthAreaData.Add(SignalFireArea(fire, marker, sentries));
+        areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker, sentries));
+        return (areaLogic, fire, marker);
     }
 
     internal static StealthAreaMissionLogic.StealthAreaData SignalFireArea(StealthAreaUsePoint fire, StealthAreaMarker marker, params Agent[] sentries)
