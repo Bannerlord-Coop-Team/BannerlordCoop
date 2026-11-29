@@ -135,6 +135,7 @@ internal abstract class TestComponentBase
         RegisterMock<IPlayerCreationRollback>(builder);
         RegisterMock<IPlayerMapTracking>(builder);
         RegisterMock<ITimeControlInterface>(builder);
+        RegisterMock<IPeerTerminator>(builder);
         RegisterMock<ITroopRosterInterface>(builder);
         RegisterMock<IMapTimeTrackerInterface>(builder);
         RegisterMock<IJoinCampaignBaselineSender>(builder);

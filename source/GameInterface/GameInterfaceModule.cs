@@ -9,6 +9,7 @@ using Autofac.Core.Resolving.Pipeline;
 using Common;
 using Common.Commands;
 using Common.Logging;
+using Common.Network;
 using Common.PacketHandlers;
 using GameInterface.AutoSync;
 using GameInterface.Configuration;
@@ -159,6 +160,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<CommandObjectResolver>().As<ICommandObjectResolver>().InstancePerDependency();
         builder.RegisterType<RglCommandLineRegistry>().As<IRglCommandLineRegistry>().InstancePerDependency();
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
+        builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&
                            !type.IsAbstract &&
