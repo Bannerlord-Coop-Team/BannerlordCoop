@@ -335,6 +335,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         _remainingSentryCount = _stealthAreaData.Sum(area => area.StealthAreaMarkers.Values.Sum(agents => agents.Count));
     }
 
+    // Natively only the bandits can be alarmed while sneaking. CallTroops spawns the called troops alarmed
+    // before native OnObjectUsed leaves stealth, which otherwise costs the raid its ghost bonus.
+    public override void OnAgentAlarmedStateChanged(Agent agent, Agent.AIStateFlag flag)
+    {
+        if (agent.Team?.Side == BattleSideEnum.Defender)
+            base.OnAgentAlarmedStateChanged(agent, flag);
+    }
+
     public override void OnEndMission()
     {
         CampaignEventDispatcher.Instance.RemoveListeners(this);

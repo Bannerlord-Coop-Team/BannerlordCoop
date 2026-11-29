@@ -8,6 +8,8 @@ using HarmonyLib;
 using Missions.Battles;
 using Missions.Hideouts;
 using Moq;
+using SandBox.Objects.AreaMarkers;
+using SandBox.Objects.Usables;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -124,11 +126,74 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void NativeGhostBonusOnTheBattleHost_EachRaidingPlayerHeroGetsItOnceAndIsSentTheBonus()
+    public void BattleHostLightsTheSignalFireUnseen_EachRaidingPlayerHeroGetsTheGhostBonusOnceAndIsSentIt()
     {
-        // Native HideoutAmbushMissionController.OnObjectUsed gives it when the signal fire is lit unseen.
-        AssertEachRaiderGetsRogueryXpOnce(HideoutRogueryXpReward.ClearedAsGhost, GhostXp,
-            (_, _) => Campaign.Current.SkillLevelingManager.OnHideoutClearedAsGhost());
+        AssertEachRaiderGetsRogueryXpOnce(HideoutRogueryXpReward.ClearedAsGhost, GhostXp, (host, fixture) =>
+        {
+            // The engine reports each alarm change back through OnAgentAlarmedStateChanged, which the mock engine doesnt.
+            var alarms = new Harmony($"hideout-roguery-xp-alarms.{Guid.NewGuid()}");
+            alarms.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.SetAlarmState)),
+                postfix: new HarmonyMethod(typeof(HideoutRogueryXpTests), nameof(ReportAlarmChange)));
+            alarms.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
+                prefix: new HarmonyMethod(typeof(HideoutRogueryXpTests), nameof(TrackedAlarmState)) { priority = Priority.First });
+            try
+            {
+                HideoutMissionRuntimeTests.RunWithSceneShims(() =>
+                {
+                    var mock = fixture.CreateMission(host);
+                    var (logic, nativeLogic, attackerTeam, defenderTeam) =
+                        CreateHideout(mock, host.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
+                    var native = (CoopHideoutAmbushController)nativeLogic;
+                    AttachBattle(logic, Mock.Of<IBattleSession>(value => value.IsLocalHost));
+                    var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+                    var sentry = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
+                    mock.MainAgent = hero;
+                    mock.Shell._missionMode = MissionMode.Stealth;
+                    native._missionObjectiveLogic = new MissionObjectiveLogic();
+                    var areaLogic = new CoopHideoutStealthAreaLogic { Mission = mock.Shell };
+                    mock.Shell.MissionBehaviors.Add(areaLogic);
+                    var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
+                    var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
+                    native._stealthAreaData.Add(HideoutMissionRuntimeTests.SignalFireArea(fire, marker, sentry));
+                    areaLogic._stealthAreaData.Add(HideoutMissionRuntimeTests.SignalFireArea(fire, marker, sentry));
+                    // Native SpawnAllyAgent spawns each called troop alarmed, through SpawnTroop's SetWatchState.
+                    areaLogic.SpawnReinforcementAllyTroopsEvent += (_, _) =>
+                    {
+                        var troop = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
+                        troop.SetWatchState(Agent.WatchState.Alarmed);
+                        return new MBList<Agent> { troop };
+                    };
+                    try
+                    {
+                        native.OnObjectUsed(hero, fire);
+                        Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
+                    }
+                    finally { logic.OnRemoveBehavior(); }
+                });
+            }
+            finally
+            {
+                alarms.UnpatchAll(alarms.Id);
+                alarmedAgents.Clear();
+            }
+        });
+    }
+
+    private static readonly HashSet<Agent> alarmedAgents = new();
+
+    private static void ReportAlarmChange(Agent __instance, Agent.AIStateFlag alarmStateFlag)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return;
+        bool changed = alarmStateFlag == Agent.AIStateFlag.Alarmed ? alarmedAgents.Add(__instance) : alarmedAgents.Remove(__instance);
+        if (changed)
+            __instance.OnAgentAlarmedStateChanged(alarmStateFlag);
+    }
+
+    private static bool TrackedAlarmState(Agent __instance, ref Agent.AIStateFlag __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = alarmedAgents.Contains(__instance) ? Agent.AIStateFlag.Alarmed : default;
+        return false;
     }
 
     private void AssertEachRaiderGetsRogueryXpOnce(
