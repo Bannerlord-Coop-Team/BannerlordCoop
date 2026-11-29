@@ -3,9 +3,10 @@ using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
 
-/// <summary>Finds the owner of an issue journal after vanilla drops the issue's ownership.</summary>
+/// <summary>Resolves the current recipient of an issue journal.</summary>
 internal interface IIssueJournalPeerCache
 {
     void Remember(IssueBase issue, string controllerId);
+    bool TryGetRecipientForOwner(IssueBase issue, string controllerId, out NetPeer peer);
     bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer);
 }

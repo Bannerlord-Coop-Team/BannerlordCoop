@@ -8,7 +8,6 @@ using GameInterface.Services.ObjectManager;
 using Moq;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using Xunit;
@@ -117,9 +116,9 @@ public class IssueEndingCoordinatorTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TroopReturnThatThrows_RecoversOnlyIfTransferHasNotStarted(bool transferStarted)
+    [InlineData(false, "recover survivors", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce")]
+    [InlineData(true, "send cancel", "ending", "drop owner", "close journal", "announce")]
+    public void TroopReturnThatThrows_RecoversOnlyIfTransferHasNotStarted(bool transferStarted, params string[] expectedSteps)
     {
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
         {
@@ -132,8 +131,7 @@ public class IssueEndingCoordinatorTests
 
         coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
 
-        var ending = new[] { "send cancel", "ending", "drop owner", "close journal", "announce" };
-        Assert.Equal(transferStarted ? ending : new[] { "recover survivors", "troops returned log" }.Concat(ending), steps);
+        Assert.Equal(expectedSteps, steps);
     }
 
     [Fact]

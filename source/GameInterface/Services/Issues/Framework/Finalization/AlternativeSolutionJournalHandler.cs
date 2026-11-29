@@ -5,7 +5,6 @@ using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
 using Helpers;
 using LiteNetLib;
 using System;
@@ -42,13 +41,12 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IIssueResolver resolver;
     private readonly IIssueOwnerResolver owners;
     private readonly IControllerIdProvider controller;
-    private readonly IPlayerManager players;
     private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionJournalHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnerResolver owners,
-        IControllerIdProvider controller, IPlayerManager players, IIssueJournalPeerCache journalPeers,
+        IControllerIdProvider controller, IIssueJournalPeerCache journalPeers,
         IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
@@ -57,7 +55,6 @@ internal class AlternativeSolutionJournalHandler : IHandler
         this.resolver = resolver;
         this.owners = owners;
         this.controller = controller;
-        this.players = players;
         this.journalPeers = journalPeers;
         this.conversationGuard = conversationGuard;
         broker.Subscribe<AlternativeSolutionEndingObserved>(HandleObserved);
@@ -81,11 +78,11 @@ internal class AlternativeSolutionJournalHandler : IHandler
         if (payload.What.Ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
             report != null && issue.AlternativeSolutionHero != null)
             StringHelpers.SetCharacterProperties("COMPANION", issue.AlternativeSolutionHero.CharacterObject, report);
-        NetPeer peer = null;
-        var hasOwnerPeer = owners.TryGetOwnerControllerId(issue, out var controllerId) &&
-            players.TryGetPeer(controllerId, out peer);
-        if (!hasOwnerPeer && !journalPeers.TryGetAcceptingPeer(issue, out peer)) return;
-        if (peer.ConnectionState != ConnectionState.Connected) return;
+        NetPeer peer;
+        var hasRecipient = owners.TryGetOwnerControllerId(issue, out var controllerId)
+            ? journalPeers.TryGetRecipientForOwner(issue, controllerId, out peer)
+            : journalPeers.TryGetAcceptingPeer(issue, out peer);
+        if (!hasRecipient) return;
 
         var entries = issue.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray();
         network.Send(peer, new NetworkAlternativeSolutionJournal(giverId, issue.StringId, payload.What.Ending, entries));

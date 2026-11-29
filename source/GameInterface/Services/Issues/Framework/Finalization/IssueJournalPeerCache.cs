@@ -34,6 +34,18 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
         }
     }
 
+    public bool TryGetRecipientForOwner(IssueBase issue, string controllerId, out NetPeer peer)
+    {
+        if (!players.TryGetPeer(controllerId, out var ownerPeer))
+            return TryGetAcceptingPeer(issue, out peer);
+
+        peer = null;
+        if (ownerPeer.ConnectionState != ConnectionState.Connected) return false;
+
+        peer = ownerPeer;
+        return true;
+    }
+
     public bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer)
     {
         peer = null;
