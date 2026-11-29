@@ -20,8 +20,11 @@ public interface ISiegeJoinMenuDeferralTracker : IGameAbstraction
     /// <summary>Decides what the snapshot for <paramref name="mapEvent"/> does with the deferred menu; keeps the deferral only for another map event or a main party that has not joined yet.</summary>
     SiegeJoinMenuDeferralResult Consume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty);
 
-    /// <summary>Drops the deferred menu, optionally only when it belongs to <paramref name="requestId"/>.</summary>
-    void Clear(string requestId = null);
+    /// <summary>Drops any pending deferral.</summary>
+    void Clear();
+
+    /// <summary>Drops the pending deferral only when it belongs to <paramref name="requestId"/>.</summary>
+    void ClearFor(string requestId);
 }
 
 /// <summary>
@@ -81,15 +84,21 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
         return SiegeJoinMenuDeferralResult.Open;
     }
 
-    /// <summary>Drops any pending deferral, or only the one tied to <paramref name="requestId"/>.</summary>
-    public void Clear(string requestId = null)
+    /// <summary>Drops any pending deferral.</summary>
+    public void Clear()
     {
-        if (requestId != null && !string.Equals(deferredRequestId, requestId, StringComparison.Ordinal))
-            return;
-
         deferredRequestId = null;
         deferredEncounter = null;
         deferredMapEvent = null;
+    }
+
+    /// <summary>Drops the pending deferral only when it belongs to <paramref name="requestId"/>.</summary>
+    public void ClearFor(string requestId)
+    {
+        if (!string.Equals(deferredRequestId, requestId, StringComparison.Ordinal))
+            return;
+
+        Clear();
     }
 }
 

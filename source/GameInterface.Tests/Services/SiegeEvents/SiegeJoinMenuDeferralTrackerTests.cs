@@ -115,26 +115,13 @@ public class SiegeJoinMenuDeferralTrackerTests
     }
 
     [Fact]
-    public void Clear_OtherRequestId_KeepsDeferral()
+    public void ClearFor_MatchingRequestId_DropsDeferral()
     {
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
         var encounter = CreateEncounter(siege);
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
-        tracker.Clear("other-req");
-        AttachToMapEvent(mainParty, siege);
-
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
-    }
-
-    [Fact]
-    public void Clear_MatchingRequestId_DropsDeferral()
-    {
-        Assert.True(joinRequests.TryStart(mainParty, siege, "req-1"));
-        var encounter = CreateEncounter(siege);
-        Assert.True(tracker.TryDefer(encounter, mainParty));
-
-        tracker.Clear("req-1");
+        tracker.ClearFor("req-1");
         AttachToMapEvent(mainParty, siege);
 
         Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));

@@ -228,34 +228,9 @@ internal class BattleJoinLeaveHandler : IHandler
 
         mapEventLogger.DebugMapEvent(data.MapEvent, "Requesting server to join battle. PartyId={PartyId}, Side={Side}", partyId, data.Side);
 
-        try
-        {
-            // On a client, SendAll targets the server (its only connected peer).
-            network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to send battle join request for party {PartyId} and map event {MapEventId}", partyId, mapEventId);
-            if (joinRequests.TryComplete(requestId, out var party, out var mapEvent))
-            {
-                var failedEncounter = PlayerEncounter.Current;
-                // JoinBattleInternal still sets _mapEvent and IsJoinedBattle after this handler returns,
-                // so queue a local rollback to run once it unwinds on the same unattached encounter.
-                GameThread.EnqueueSafe(() =>
-                {
-                    if (ReferenceEquals(PlayerEncounter.Current, failedEncounter))
-                        RollbackUnattachedJoin(party, mapEvent);
-                    RefreshOpenJoinMenu();
-                }, context: nameof(Handle_PlayerJoinBattleAttempted));
-            }
-            return;
-        }
-
-        if (joinRequests.TryGetWaiting(data.JoiningParty, out _, out var activeRequestId) &&
-            string.Equals(activeRequestId, requestId, StringComparison.Ordinal))
-        {
-            GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
-        }
+        // On a client, SendAll targets the server (its only connected peer).
+        network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
+        GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
     }
 
     private void Handle_NetworkJoinBattleReply(MessagePayload<NetworkJoinBattleReply> payload)
@@ -269,20 +244,9 @@ internal class BattleJoinLeaveHandler : IHandler
 
             try
             {
-                if (reply.Accepted)
-                {
-                    // If the player left the encounter before the accepted reply landed, request an
-                    // authoritative leave so the party does not stay attached with no open encounter.
-                    if (PlayerEncounter.Current == null &&
-                        ReferenceEquals(party, PartyBase.MainParty) &&
-                        ReferenceEquals(MobileParty.MainParty?.MapEvent, mapEvent))
-                    {
-                        network.SendAll(new NetworkRequestLeaveBattle(reply.PartyId, finishLocalMenus: false, breakSiege: false));
-                    }
-                    return;
-                }
+                if (reply.Accepted) return;
 
-                siegeJoinMenuDeferralTracker.Clear(reply.RequestId);
+                siegeJoinMenuDeferralTracker.ClearFor(reply.RequestId);
                 Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                     reply.PartyId, reply.MapEventId);
 
@@ -453,7 +417,11 @@ internal class BattleJoinLeaveHandler : IHandler
     {
         if (ModInformation.IsClient) return;
 
-        RemovePartyFromBattleAndBroadcast(payload.What.PartyId, payload.What.FinishLocalMenus, payload.Who as NetPeer, payload.What.BreakSiege);
+        RemovePartyFromBattleAndBroadcast(
+            payload.What.PartyId,
+            payload.What.FinishLocalMenus,
+            payload.Who as NetPeer,
+            payload.What.BreakSiege);
     }
 
     // Single-party removal does not auto-replicate (RemovePartyInternal uses RemoveAt, bypassing the
@@ -474,7 +442,10 @@ internal class BattleJoinLeaveHandler : IHandler
                 bool leaveSiege = IsBesiegerInSiegeBattle(party, breakSiege);
                 ApplyAuthoritativeLeave(party);
                 // Preserve the client's PlayerSiege reference until its explicit cleanup runs.
-                network.SendAll(new NetworkPartyLeftBattle(partyId, leaveSiege, finishLocalMenus));
+                network.SendAll(new NetworkPartyLeftBattle(
+                    partyId,
+                    leaveSiege,
+                    finishLocalMenus));
 
                 if (leaveSiege && party.MobileParty?.BesiegerCamp != null)
                     party.MobileParty.BesiegerCamp = null;

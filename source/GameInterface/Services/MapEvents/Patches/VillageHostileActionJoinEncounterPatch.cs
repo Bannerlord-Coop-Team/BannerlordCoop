@@ -1,19 +1,15 @@
 ﻿using Common;
-using Common.Logging;
 using GameInterface.Policies;
 using GameInterface.Services.MapEvents.Extensions;
 using HarmonyLib;
-using Serilog;
 using System.Collections.Generic;
 using System.Reflection;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -25,8 +21,6 @@ internal class VillageHostileActionJoinEncounterPatch
 {
     private const string HelpAttackersConsequence = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_consequence);
     private const string HelpDefendersConsequence = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_consequence);
-
-    private static readonly ILogger Logger = LogManager.GetLogger<VillageHostileActionJoinEncounterPatch>();
 
     private static IEnumerable<MethodBase> TargetMethods()
     {
@@ -41,18 +35,6 @@ internal class VillageHostileActionJoinEncounterPatch
         if (ModInformation.IsServer) return true;
 
         var mapEvent = PlayerEncounter.Current.GetEncounteredBattleOrNull();
-
-        // TryStart tracks one waiting join per party, so Help must block whenever the main party already has a
-        // pending join (even from an earlier encounter that closed) before vanilla mutates the new encounter.
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.TryGetWaiting(Campaign.Current?.MainParty?.Party, out _, out _))
-        {
-            Logger.Debug("Ignored Help while the main party's battle join awaits the server reply");
-            InformationManager.DisplayMessage(new InformationMessage(
-                BattleJoinRequestTracker.PendingTooltip.ToString()));
-            return false;
-        }
-
         if (!mapEvent.IsVillageHostileAction())
             return true;
 

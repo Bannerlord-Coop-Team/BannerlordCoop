@@ -50,11 +50,11 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         new ConcurrentDictionary<PartyBase, JoinRequest>();
 
     public bool TryStart(PartyBase party, MapEvent mapEvent, string requestId) =>
-        party != null && requests.TryAdd(party, new JoinRequest(requestId, mapEvent));
+        requests.TryAdd(party, new JoinRequest(requestId, mapEvent));
 
     public bool TryGetWaiting(PartyBase party, out MapEvent mapEvent, out string requestId)
     {
-        if (party != null && requests.TryGetValue(party, out var request))
+        if (requests.TryGetValue(party, out var request))
         {
             mapEvent = request.MapEvent;
             requestId = request.RequestId;
@@ -67,7 +67,6 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
     }
 
     public bool IsWaitingFor(PartyBase party, MapEvent mapEvent) =>
-        party != null &&
         mapEvent != null &&
         requests.TryGetValue(party, out var request) &&
         ReferenceEquals(request.MapEvent, mapEvent);

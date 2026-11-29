@@ -32,7 +32,6 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
-using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -377,14 +376,6 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
-        if (!CallOriginalPolicy.IsOriginalAllowed() && IsPendingVillageJoin())
-        {
-            Logger.Debug("Ignored encounter Finish while the main party's village join awaits the server reply");
-            InformationManager.DisplayMessage(new InformationMessage(
-                BattleJoinRequestTracker.PendingTooltip.ToString()));
-            return false;
-        }
-
         // Receive callbacks must not finalize a live raid owned by this encounter.
         var mapEvent = PlayerEncounter.Battle;
         if (!mapEvent.IsRaidHostileAction() || mapEvent.IsFinalized)
@@ -397,14 +388,6 @@ internal class PlayerEncounterPatches
             MessageBroker.Instance.Publish(mapEvent, new MapEventFinalizeAttempted(mapEvent));
 
         return false;
-    }
-
-    private static bool IsPendingVillageJoin()
-    {
-        var mapEvent = PlayerEncounter.Battle;
-        if (!mapEvent.IsVillageHostileAction()) return false;
-        return ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var joinRequests) &&
-            joinRequests.IsWaitingFor(Campaign.Current?.MainParty?.Party, mapEvent);
     }
 
     // When an open-map encounter finishes on a client (e.g. you close a conversation with a lord party), the

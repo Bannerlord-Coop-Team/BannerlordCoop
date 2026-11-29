@@ -21,7 +21,6 @@ public class BattleJoinRequestTrackerTests
         Assert.False(tracker.TryStart(party, joinedEvent, "second-request"));
         Assert.True(tracker.IsWaitingFor(party, joinedEvent));
         Assert.False(tracker.IsWaitingFor(party, otherEvent));
-        Assert.False(tracker.IsWaitingFor(null, joinedEvent));
         Assert.True(tracker.TryGetWaiting(party, out var waitingEvent, out var waitingRequestId));
         Assert.Same(joinedEvent, waitingEvent);
         Assert.Equal("request", waitingRequestId);

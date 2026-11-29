@@ -214,14 +214,6 @@ internal class MapEventSideDataHandler : IHandler
         // encounter_interrupted runs the same join callbacks, but only StartBattleAction opens it, and StartBattleActionPatches skips that on clients.
         var joinerWaits = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
         if (raiderWaits || joinerWaits)
-        {
-            // Restore encounter battle attachment if _mapEvent was cleared before the authoritative add arrived.
-            if (joinerWaits && encounter._mapEvent == null)
-            {
-                encounter._mapEvent = mapEvent;
-                encounter.IsJoinedBattle = true;
-            }
             GameMenu.SwitchToMenu("encounter");
-        }
     }
 }
