@@ -2506,9 +2506,9 @@ public class VillageHostileActionTests : MapEventTestBase
             {
                 Campaign.Current.MainParty = party;
                 battle.Component = new RaidEventComponent(battle);
+                battle.State = MapEventState.WaitingRemoval;
             }
             battle._battleState = BattleState.AttackerVictory;
-            battle.State = MapEventState.WaitingRemoval;
             Assert.Null(party.CurrentSettlement);
             Assert.Null(party.MapEvent);
             Campaign.Current.MapStateData.GameMenuId = "encounter";
@@ -2549,8 +2549,8 @@ public class VillageHostileActionTests : MapEventTestBase
             {
                 Campaign.Current.MainParty = party;
                 battle.Component = new FieldBattleEventComponent(battle);
+                battle.State = MapEventState.WaitingRemoval;
             }
-            battle.State = MapEventState.WaitingRemoval;
             Campaign.Current.MapStateData.GameMenuId = "encounter";
             BattleModeRegistry.Begin(mapEventId, BattleStartMode.Mission);
         }, disabledMethods);
