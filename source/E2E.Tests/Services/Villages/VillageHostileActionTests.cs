@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Coop.Core.Server.Services.ItemRosters.Messages;
 using Coop.Core.Server.Services.Stances.Messages;
 using Coop.Core.Server.Services.Settlements.Messages;
@@ -2179,6 +2180,60 @@ public class VillageHostileActionTests : MapEventTestBase
 
             Assert.False(hostileActions.TryConsumeForceActionReentrySettlement(nextEncounter, mapEvent, out _));
         }, MapEventDisabledMethods);
+    }
+
+    [Fact]
+    public void ForceActionReentrySnapshot_ReplacedByPlayerEncounterStart_AllowsOldEncounterCollection()
+    {
+        var client = Clients.First();
+        var context = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
+        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
+
+        client.Call(() =>
+        {
+            Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(context.AttackerMobilePartyId);
+            var mapEvent = client.GetRegisteredObject<MapEvent>(context.MapEventId);
+            var hostileActions = client.Resolve<IVillageHostileActionInterface>();
+
+            // Confirm BattleState.AttackerVictory captures a snapshot before testing replacement lifetime.
+            var probeEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            probeEncounter._mapEvent = mapEvent;
+            Campaign.Current.PlayerEncounter = probeEncounter;
+            using (new AllowedThread())
+                mapEvent.BattleState = BattleState.AttackerVictory;
+            Assert.True(hostileActions.TryConsumeForceActionReentrySettlement(probeEncounter, mapEvent, out _));
+
+            using (new AllowedThread())
+                mapEvent._battleState = BattleState.None;
+
+            var weakOldEncounter = CaptureSnapshotThenReplaceEncounterWithoutFinish(mapEvent);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.False(weakOldEncounter.IsAlive);
+            GC.KeepAlive(hostileActions);
+        }, MapEventDisabledMethods);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CaptureSnapshotThenReplaceEncounterWithoutFinish(MapEvent mapEvent)
+    {
+        var oldEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        oldEncounter._mapEvent = mapEvent;
+        Campaign.Current.PlayerEncounter = oldEncounter;
+
+        using (new AllowedThread())
+            mapEvent.BattleState = BattleState.AttackerVictory;
+
+        var weakRef = new WeakReference(oldEncounter);
+        using (new AllowedThread())
+            PlayerEncounter.Start();
+
+        Assert.NotNull(PlayerEncounter.Current);
+        Assert.NotSame(oldEncounter, PlayerEncounter.Current);
+        return weakRef;
     }
 
     [Fact]
