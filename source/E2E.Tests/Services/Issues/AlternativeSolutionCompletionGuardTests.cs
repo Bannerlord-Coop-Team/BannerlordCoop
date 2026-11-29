@@ -3,6 +3,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Visibility;
@@ -122,7 +123,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     [Fact]
     public void ThrowingTroopReturnEndsTheMissionOnceAndFreesTheCompanionBeforeTheDailyRetry()
     {
-        Assert.Empty(CompleteBeforeTheDailyPostfix(TroopReturnMethod));
+        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertCompanionState(Hero.CharacterStates.Active);
 
@@ -152,7 +153,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
             });
         });
 
-        Assert.Empty(CompleteBeforeTheDailyPostfix(TroopReturnMethod));
+        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
         // Deactivating it now would leave the companion disabled with no retry left
         AssertManagerAndAnnouncements(inManager: true, announcements: 0);
         AssertCompanionState(Hero.CharacterStates.Disabled);
@@ -169,6 +170,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     {
         var settlementId = environment.CreateRegisteredObject<Settlement>();
         var otherGiverId = environment.CreateRegisteredObject<Hero>();
+        var expectedError = new InvalidOperationException("Other issue tick failed");
         var teleports = 0;
         scenario.Server.Call(() =>
         {
@@ -181,7 +183,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
             });
         });
 
-        Assert.Empty(CompleteBeforeTheDailyPostfix(TroopReturnMethod));
+        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: true, announcements: 0);
 
         scenario.Server.InternalMessages.Clear();
@@ -190,7 +192,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         {
             var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
             using (new AllowedThread())
-                Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver));
+                Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver, expectedError));
             try
             {
                 Campaign.Current.IssueManager.DailyTick();
@@ -207,16 +209,75 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         });
         environment.FlushCoalescer();
 
-        Assert.NotNull(tickError);
+        Assert.Same(expectedError, tickError);
         Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertEndedOnce();
     }
 
+    private static int retryThrowCalls;
+
+    private static void ThrowOnceFromRetryPrefix()
+    {
+        retryThrowCalls++;
+        throw new InvalidOperationException("Retry failed");
+    }
+
+    [Fact]
+    public void DailyTickThrowPreservesOriginalExceptionAndRetriesOnceWhenRetryThrows()
+    {
+        var otherGiverId = environment.CreateRegisteredObject<Hero>();
+        var expectedError = new InvalidOperationException("Original daily tick failure");
+        var retryMethod = AccessTools.Method(typeof(IssueEndingCoordinator), nameof(IssueEndingCoordinator.RetryFailedEndings));
+        var harmony = new Harmony($"test.dailyretry.{Guid.NewGuid():N}");
+        retryThrowCalls = 0;
+        harmony.Patch(retryMethod, prefix: new HarmonyMethod(typeof(AlternativeSolutionCompletionGuardTests), nameof(ThrowOnceFromRetryPrefix)));
+
+        scenario.Server.InternalMessages.Clear();
+        Exception? tickError = null;
+        try
+        {
+            scenario.Server.Call(() =>
+            {
+                var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
+                using (new AllowedThread())
+                    Campaign.Current.IssueManager._issues.Add(otherGiver, new ThrowingDailyTickIssue(otherGiver, expectedError));
+                try
+                {
+                    Campaign.Current.IssueManager.DailyTick();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    tickError = ex;
+                }
+                finally
+                {
+                    using (new AllowedThread())
+                        Campaign.Current.IssueManager._issues.Remove(otherGiver);
+                }
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        Assert.Same(expectedError, tickError);
+        Assert.Equal(1, retryThrowCalls);
+        Assert.Empty(scenario.Server.InternalMessages.GetMessages<IssueManagerDailyTicked>());
+    }
+
     private sealed class ThrowingDailyTickIssue : GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue
     {
-        public ThrowingDailyTickIssue(Hero giver) : base(giver, null) => StringId = "throwing_daily_tick_issue";
-        public override bool IssueStayAliveConditions() => throw new InvalidOperationException("Other issue tick failed");
+        private readonly Exception error;
+
+        public ThrowingDailyTickIssue(Hero giver, Exception error) : base(giver, null)
+        {
+            StringId = "throwing_daily_tick_issue";
+            this.error = error;
+        }
+
+        public override bool IssueStayAliveConditions() => throw error;
     }
 
     [Fact]
@@ -349,8 +410,8 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         return errors;
     }
 
-    // Runs the troop completion the server's daily tick runs, without the tick's postfix that retries failed endings
-    private List<Exception> CompleteBeforeTheDailyPostfix(params MethodBase[] throwing)
+    // Runs the troop completion the server's daily tick runs, without the daily tick's retry of failed endings
+    private List<Exception> CompleteWithoutDailyTickRetry(params MethodBase[] throwing)
     {
         var errors = new List<Exception>();
         scenario.Server.Call(() =>

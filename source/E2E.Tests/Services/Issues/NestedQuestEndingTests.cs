@@ -150,6 +150,35 @@ public class NestedQuestEndingTests : IDisposable
     }
 
     [Fact]
+    public void InnerFailureThenOuterDispatchThrow_AnnouncesSingleQuestFail()
+    {
+        var outerDispatchFailure = new InvalidOperationException("outer dispatch listener failed");
+        scenario.Server.Call(() =>
+        {
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (quest, detail) =>
+            {
+                if (ReferenceEquals(quest, serverQuest) && detail == QuestBase.QuestCompleteDetails.Timeout)
+                    throw outerDispatchFailure;
+            });
+            try
+            {
+                Assert.Same(outerDispatchFailure, Assert.Throws<InvalidOperationException>(() => serverQuest.CompleteQuestWithTimeOut()));
+            }
+            finally
+            {
+                CampaignEvents.OnQuestCompletedEvent.ClearListeners(this);
+            }
+        });
+        Pump();
+
+        var observed = Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
+        Assert.Equal(IssueOutcome.QuestFail, observed.Outcome);
+        var finalized = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
+        AssertOwnerEnding(scenario.ClientA, ownerQuest, QuestBase.QuestCompleteDetails.Fail, TimeoutText().ToString());
+    }
+
+    [Fact]
     public void AnotherOwnersCancellationInsideTimeout_RemainsAnIndependentEnding()
     {
         var giverId = environment.CreateRegisteredObject<Hero>();
