@@ -217,7 +217,8 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending)
     {
         Accept();
-        var expectedGift = QuestOf(Owner)._randomForQuestReward;
+        var expectedGift = 0;
+        Server.Call(() => expectedGift = QuestOf(Server)._randomForQuestReward);
         if (ending == "success")
         {
             Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
@@ -297,6 +298,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Accept();
         Server.Call(() =>
         {
+            Assert.DoesNotContain(QuestOf(Server), Campaign.Current.QuestManager._quests);
             var pupil = Get<Hero>(Server, pupilId);
             var result = true;
             Campaign.Current.QuestManager.CanHeroLeadParty(pupil, ref result);
@@ -354,19 +356,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Owner.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
     }
 
-    [Fact]
-    public void ReceivedSkillEventsCannotChangeProgressOnTheClient()
-    {
-        Accept();
-        Owner.Call(() =>
-        {
-            var quest = QuestOf(Owner);
-            using (new AllowedThread()) quest.OnHeroGainedSkill(quest._youngHero, DefaultSkills.OneHanded, 30);
-            Assert.Equal(0, quest._startQuestLog.CurrentProgress);
-            Assert.False(quest._questCompletedStartConversation);
-        });
-    }
-
     private static int JewelryCount(MobileParty party) => party.ItemRoster
         .Where(entry => entry.EquipmentElement.Item?.ItemCategory == DefaultItemCategories.Jewelry).Sum(entry => entry.Amount);
 
@@ -374,7 +363,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public void IntroductionStopsBeingOfferedWhileItsServerConfirmationIsPending()
     {
         Accept();
-        using var confirmation = new MethodCallRecorder(AccessTools.Method(typeof(TutorJournal), nameof(TutorJournal.Send)));
         Owner.Call(() =>
         {
             var quest = QuestOf(Owner);

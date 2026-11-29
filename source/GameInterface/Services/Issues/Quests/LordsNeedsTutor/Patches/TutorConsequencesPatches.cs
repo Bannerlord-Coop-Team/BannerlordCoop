@@ -1,22 +1,16 @@
 ﻿using Common;
-using GameInterface.Services.Heroes.Patches;
-using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.CharacterDevelopment;
-using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Extensions;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Extensions;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
@@ -50,17 +44,10 @@ internal class TutorConsequencesPatches
     {
         __state = null;
         if (ModInformation.IsClient) return false;
-        if (ContainerProvider.TryResolve<ITutorJournal>(out var journal)) journal.Send(__instance);
+        if (!ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) return true;
+        tutor.SendJournal(__instance);
         if (__instance._startQuestLog == null) return false;
-        // Succession finalizes as the outgoing player after their controller has been reassigned.
-        if (ResolvedMainHeroContext.ResolvedMainHero != null) return true;
-        var issue = IssueManager.GetIssueOfQuest(__instance);
-        Hero owner = null;
-        if (issue != null && ContainerProvider.TryResolve<IIssueOwnerResolver>(out var resolver))
-            resolver.TryResolveOwnerHero(issue, out owner);
-        if (owner == null) owner = __instance._youngHero.CompanionOf?.Leader;
-        if (owner != null && owner != Hero.MainHero)
-            __state = new MainHeroSubstitutionScope(owner, owner.PartyBelongedTo);
+        __state = tutor.EnterFinalizeScope(__instance);
         return true;
     }
 
@@ -102,7 +89,7 @@ internal class TutorConsequencesPatches
 
     private static void NotifyReward(TextObject message, int priority, BasicCharacterObject character, Equipment equipment, string sound)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<ITutorJournal>(out var journal)) journal.NotifyReward(message);
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) tutor.NotifyReward(message);
     }
 
     [HarmonyPatch(MethodType.Constructor, new[] { typeof(string), typeof(Hero), typeof(Hero) })]
@@ -122,43 +109,4 @@ internal class TutorConsequencesPatches
 internal class TutorMirrorStartPatch
 {
     private static bool Prefix(QuestBase __instance) => __instance is not Quest || ModInformation.IsClient;
-}
-
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch]
-internal class TutorDialogueBranchPatches
-{
-    private static IEnumerable<MethodBase> TargetMethods()
-    {
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.FirstConversationEndConsequence));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.QuestCompletedWithSuccessAfterConversation));
-        yield return typeof(Quest).GetMethods(AccessTools.all).Single(method =>
-            method.Name.StartsWith("<GetYoungHeroSecondDialogFlow>b__", StringComparison.Ordinal) &&
-            !method.IsStatic && method.GetParameters().Length == 0);
-    }
-
-    private static bool Prefix(Quest __instance, MethodBase __originalMethod)
-    {
-        if (__originalMethod.Name == nameof(Quest.QuestCompletedWithSuccessAfterConversation))
-        {
-            if (ModInformation.IsServer)
-                return __instance.IsOngoing && __instance._youngHero.IsAlive && __instance._firstConversationInitialized &&
-                    __instance._youngHero.HeroDeveloper.GetTotalSkillPoints() >= __instance._targetSkillGain;
-            return ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) &&
-                dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Success);
-        }
-        if (ModInformation.IsServer) return true;
-        var branch = __originalMethod.Name == nameof(Quest.FirstConversationEndConsequence)
-            ? LordsNeedsTutorBranch.Introduction : LordsNeedsTutorBranch.Rejoin;
-        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dialogueDispatcher)) return false;
-        if (branch == LordsNeedsTutorBranch.Introduction) __instance._firstConversationInitialized = true;
-        return dialogueDispatcher.BeforeQuestBranch(__instance, (byte)branch);
-    }
-}
-
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
-internal class TutorPresentationTickPatch
-{
-    private static bool Prefix() => ModInformation.IsClient;
 }

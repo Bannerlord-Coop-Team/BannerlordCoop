@@ -77,7 +77,7 @@ internal class IssuesModule : Module
         builder.RegisterType<QuestEventRelay>().As<IQuestEventRelay>().InstancePerDependency();
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();
         builder.RegisterType<LadysKnightOutTournamentProgress>().As<ILadysKnightOutTournamentProgress>().InstancePerLifetimeScope();
-        builder.RegisterType<TutorJournal>().As<ITutorJournal>().InstancePerDependency();
+        builder.RegisterType<LordsNeedsTutorService>().As<ILordsNeedsTutorService>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<TextObjectComparer>().As<ITextObjectComparer>().InstancePerDependency();
 

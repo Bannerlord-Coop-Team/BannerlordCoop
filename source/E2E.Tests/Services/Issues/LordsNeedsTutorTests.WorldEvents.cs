@@ -310,8 +310,12 @@ public sealed partial class LordsNeedsTutorTests
                 var pupil = Get<Hero>(Server, pupilId);
                 Assert.True(pupil.IsPlayerCompanion);
                 Assert.True(side.Parties.Single().Troops.FindIndexOfCharacter(pupil.CharacterObject).IsValid);
+                // Native capture takes the hero out of their party before it raises the event
+                var captured = Get<Hero>(Server, heroIds[ownerCaptured ? 0 : 1]);
+                captured.PartyBelongedTo.MemberRoster.AddToCounts(captured.CharacterObject, -1);
+                Assert.Null(captured.PartyBelongedTo);
             }
-            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[1]).Party,
+            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[ownerCaptured ? 1 : 0]).Party,
                 Get<Hero>(Server, heroIds[ownerCaptured ? 0 : 1]));
         });
         Assert.Equal(ownerCaptured ? 1 : 0, escape.CountFor(Server));

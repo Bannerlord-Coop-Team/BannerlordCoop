@@ -55,17 +55,9 @@ internal class TutorWorldEventPatches
 
     private static void Run(Action<Quest> listener)
     {
-        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return;
-        dispatcher.RunAsOwners<Quest>(quest =>
-        {
-            if (quest._startQuestLog == null) return;
-            var count = quest.JournalEntries.Count;
-            var progress = quest._startQuestLog.CurrentProgress;
-            var ready = quest._questCompletedStartConversation;
-            listener(quest);
-            if ((count != quest.JournalEntries.Count || progress != quest._startQuestLog.CurrentProgress || ready != quest._questCompletedStartConversation) &&
-                ContainerProvider.TryResolve<ITutorJournal>(out var journal)) journal.Send(quest);
-        });
+        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) ||
+            !ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) return;
+        dispatcher.RunAsOwners<Quest>(quest => tutor.RunListener(quest, listener));
     }
 }
 

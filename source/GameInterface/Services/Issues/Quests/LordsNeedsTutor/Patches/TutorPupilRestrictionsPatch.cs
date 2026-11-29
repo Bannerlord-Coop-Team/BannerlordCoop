@@ -1,16 +1,12 @@
 ﻿using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Issues;
 using Common;
-using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
-using Issue = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssue;
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
+// The server mirror is never started and other players have no quest, so vanilla's quest restrictions miss the pupil there
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class TutorPupilRestrictionsPatch
@@ -26,14 +22,6 @@ internal class TutorPupilRestrictionsPatch
 
     private static void Postfix(Hero hero, ref bool result)
     {
-        if (result && Campaign.Current.IssueManager.Issues.Values.OfType<Issue>()
-            .Any(issue => issue.IsSolvingWithQuest && issue._youngHero == hero)) result = false;
+        if (result && ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor) && tutor.IsTrainingPupil(hero)) result = false;
     }
-}
-
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(IssuesCampaignBehavior), nameof(IssuesCampaignBehavior.OnIssueUpdated))]
-internal class TutorIssueWorldConsequencesPatch
-{
-    private static bool Prefix(IssueBase issue) => issue is not Issue || ModInformation.IsServer;
 }
