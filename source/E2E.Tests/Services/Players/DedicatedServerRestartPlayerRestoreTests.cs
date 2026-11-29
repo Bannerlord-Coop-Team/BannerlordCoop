@@ -155,6 +155,7 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
         }
         client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
         server.NetworkSentImmediateMessages.Clear();
+        // Scoped to validation and binding; save snapshot transfer is covered separately by TransferSaveSnapshotTests.
         server.Call(() =>
         {
             server.SimulateMessage(this, new PlayerConnected(client.NetPeer));

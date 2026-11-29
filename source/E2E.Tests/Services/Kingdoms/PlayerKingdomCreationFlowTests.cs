@@ -672,7 +672,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         ConfigureClanInKingdom(ruler.ClanId, kingdomId);
         SetClanTierEverywhere(player.ClanId, 2);
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
         var kingdom = client.GetRegisteredObject<Kingdom>(kingdomId);
 
         var harmony = new Harmony($"e2e.inlined-mercenary-service.{Guid.NewGuid():N}");

@@ -356,6 +356,32 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
+    public void PlayerDisconnected_WhenPartyMissing_StillClearsPeerAndPublishesConnectionStateChanged()
+    {
+        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var player = CreatePlayer();
+        var playerManager = new Mock<IPlayerManager>();
+        playerManager
+            .Setup(manager => manager.TryGetPlayer(peer, out player))
+            .Returns(true);
+
+        MobileParty? missingParty = null;
+        var objectManager = new Mock<IObjectManager>();
+        objectManager
+            .Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out missingParty))
+            .Returns(false);
+
+        var broker = new TestMessageBroker();
+        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
+
+        broker.Publish(this, new PlayerDisconnected(peer, default));
+        GameThread.Run(() => { }, blocking: true);
+
+        playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
+        Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+    }
+
+    [Fact]
     public void OfflinePlayerPartyParkingRequested_OfflineCurrentPlayer_ParksParty()
     {
         var player = CreatePlayer();

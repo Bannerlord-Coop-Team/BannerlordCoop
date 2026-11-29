@@ -137,21 +137,22 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var peer = payload.What.PlayerId;
-
-        if (!TryResolveParty(peer, out var player, out var party))
+        if (!playerManager.TryGetPlayer(peer, out var player))
         {
             // Not every disconnect belongs to a player mid-campaign so a miss can be expected, not an error
             return;
         }
 
-        // playerManager's peer link is only needed to resolve the party above, drop it now regardless
-        // of what happens below, so a stale peer never resolves to the wrong party
+        // Drop the peer link before touching campaign objects so a missing party never leaves a disconnected peer bound.
         playerManager.ClearPeer(peer);
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
         GameThread.RunSafe(() =>
         {
-            ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
+            if (objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
+            {
+                ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
+            }
         });
     }
 
@@ -413,15 +414,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         // A party whose player went offline has no client to open the slink away menu, so a town at war with it ejects it
         diplomaticHandler.CheckSettlementSuitability(party);
-    }
-
-    private bool TryResolveParty(NetPeer peer, out Player player, out MobileParty party)
-    {
-        player = null;
-        party = null;
-
-        return playerManager.TryGetPlayer(peer, out player) &&
-            objectManager.TryGetObjectWithLogging(player.MobilePartyId, out party);
     }
 
     private bool TryGetPlayer(MobileParty party, out Player player)

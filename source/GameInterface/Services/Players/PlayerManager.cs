@@ -476,7 +476,17 @@ public class PlayerManager : IPlayerManager
     public bool TryGetCurrentPlayer(NetPeer peer, out Player player)
     {
         player = null;
-        return TryGetCurrentController(peer, out var controllerId) && TryGetPlayer(controllerId, out player);
+        if (peer == null) return false;
+
+        lock (registrySync)
+        {
+            if (!peerToPlayer.TryGetValue(peer, out var boundPlayer) ||
+                !controllerToPeer.TryGetValue(boundPlayer.ControllerId, out var currentPeer) ||
+                !ReferenceEquals(currentPeer, peer))
+                return false;
+
+            return _players.TryGetValue(boundPlayer.ControllerId, out player);
+        }
     }
 
     public bool TryGetPlayer(Hero hero, out Player player)
