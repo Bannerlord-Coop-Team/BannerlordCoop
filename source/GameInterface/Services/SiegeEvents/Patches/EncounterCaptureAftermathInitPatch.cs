@@ -50,8 +50,8 @@ internal class EncounterCaptureAftermathInitPatch
         var battle = PlayerEncounter.Battle;
         if (battle == null || !battle.IsSiegeAssault) return false;
 
-        // Our clan captured it, and we are outside it (the besieger). A relief party that joined from outside is the
-        // assault's defender and captured nothing. Like vanilla DoEnd, only the attacker goes to menu_settlement_taken.
+        // Only the attacker captured anything (vanilla DoEnd routes the same way). Then our clan must own it and we must
+        // be outside it. A relief party for its own castle passes those two as well, but it is the defender.
         if (!PlayerEncounter.PlayerIsAttacker) return false;
         if (settlement.OwnerClan == null || settlement.OwnerClan != Hero.MainHero?.Clan) return false;
         return MobileParty.MainParty?.CurrentSettlement != settlement;
