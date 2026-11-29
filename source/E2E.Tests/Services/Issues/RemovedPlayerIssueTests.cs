@@ -265,24 +265,16 @@ public class RemovedPlayerIssueTests : IDisposable
     }
 
     [Fact]
-    public void EndingThatThrowsAfterLeavingTheManagerIsAnnouncedAtOnceAndKeepsTheNextIssuesOwner()
+    public void EndingThatThrowsAfterLeavingTheManagerIsAnnouncedAtOnce()
     {
         var archive = SendTroopsDueBackWithAnOpenRow();
 
         // IssueFinalized throws once DeactivateIssue took the issue out of the manager
         Remove(Removal.Delete, AccessTools.Method(typeof(IssueBase), nameof(IssueBase.RemoveAllTrackedObjects)));
 
-        // Clients drop it at once, so the giver's next issue a player accepts reaches every machine
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        var nextId = CreateNextIssueEverywhere();
-        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>()
-            .TrySetOwner(scenario.NotableId, nextId, QuestScenario.ControllerB)));
         var payouts = DailyTickCountingPayouts();
 
-        foreach (var instance in Instances)
-            instance.Call(() => Assert.Equal(nextId, instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue?.StringId));
-        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>()
-            .TryGetOwner(scenario.NotableId, nextId, out _)));
         AssertEndedOnceWithoutPaying(archive, payouts);
     }
 

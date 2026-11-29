@@ -66,7 +66,7 @@ internal class ActiveIssueDismisser : IHandler
 
         try
         {
-            EndIssuesWhere(IsOfAGonePlayer, announce: false);
+            EndIssuesWhere(IsOfAGonePlayer);
         }
         catch (Exception e)
         {
@@ -81,7 +81,7 @@ internal class ActiveIssueDismisser : IHandler
             return;
         }
 
-        GameThread.RunSafe(() => EndIssuesWhere(IsOfAGonePlayer, announce: true), context: nameof(ActiveIssueDismisser));
+        GameThread.RunSafe(() => EndIssuesWhere(IsOfAGonePlayer), context: nameof(ActiveIssueDismisser));
     }
 
     // Owner entries point at a controller, so the removed player's issues would otherwise come back to the controller's next character.
@@ -89,12 +89,11 @@ internal class ActiveIssueDismisser : IHandler
     private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)
     {
         var controllerId = payload.What.ControllerId;
-        GameThread.RunSafe(() => EndIssuesWhere(issue => IsOwnedBy(issue, controllerId) || IsOfAGonePlayer(issue), announce: true),
+        GameThread.RunSafe(() => EndIssuesWhere(issue => IsOwnedBy(issue, controllerId) || IsOfAGonePlayer(issue)),
             context: nameof(ActiveIssueDismisser));
     }
 
-    // Startup passes announce false, nobody is connected to hear it
-    private void EndIssuesWhere(Func<IssueBase, bool> playerIsGone, bool announce)
+    private void EndIssuesWhere(Func<IssueBase, bool> playerIsGone)
     {
         var issueManager = Campaign.Current?.IssueManager;
         if (issueManager == null)
@@ -111,11 +110,11 @@ internal class ActiveIssueDismisser : IHandler
             if (!beingSolved || !playerIsGone(issue)) continue;
 
             var outcome = issue.IsSolvingWithAlternative ? IssueOutcome.AlternativeSolution : IssueOutcome.QuestCancel;
-            endings.EndWithoutOwner(issue, outcome, announce);
+            endings.EndWithoutOwner(issue, outcome);
             dismissed++;
         }
 
-        if (dismissed > 0 || !announce)
+        if (dismissed > 0)
         {
             Logger.Information("Dismissed {count} active issues, quests do not outlive their player or the server", dismissed);
         }

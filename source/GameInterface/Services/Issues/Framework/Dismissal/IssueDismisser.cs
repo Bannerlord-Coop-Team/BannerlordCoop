@@ -2,10 +2,10 @@
 using GameInterface.Services.Issues.Framework.Interface;
 using Serilog;
 using System;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -58,7 +58,8 @@ internal class IssueDismisser : IIssueDismisser
 
     // DeactivateIssue clears the hero's pointer before it removes the issue, so only the manager says it is out
     public bool IsInManager(IssueBase issue) =>
-        Campaign.Current.IssueManager.Issues.Values.Any(registered => ReferenceEquals(registered, issue));
+        Campaign.Current.IssueManager.Issues.TryGetValue(issue.IssueOwner, out var registered) &&
+        ReferenceEquals(registered, issue);
 
     public void ForceRemove(IssueBase issue)
     {
@@ -81,6 +82,15 @@ internal class IssueDismisser : IIssueDismisser
     }
 
     public void ReturnTroops(IssueBase issue) => Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
+
+    public void ReturnRegularTroops(IssueBase issue)
+    {
+        var roster = MobileParty.MainParty.MemberRoster;
+        foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
+        {
+            if (!element.Character.IsHero) roster.Add(element);
+        }
+    }
 
     private static void FreeCompanion(Hero companion, Settlement settlement)
     {

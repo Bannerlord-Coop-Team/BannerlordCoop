@@ -233,8 +233,11 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (issue.IsSolvingWithAlternative) return;
         var giverId = TryGetRememberedOwnerId(issue);
         if (string.IsNullOrEmpty(giverId) && !objectManager.TryGetIdWithLogging(issue.IssueOwner, out giverId)) return;
-        var owner = ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) ? controllerId : null;
-        if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
+        NetPeer peer = null;
+        var hasOwnerPeer = ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) &&
+            playerManager.TryGetPeer(controllerId, out peer);
+        if (!hasOwnerPeer && !journalPeers.TryGetAcceptingPeer(issue, out peer)) return;
+        if (peer.ConnectionState != ConnectionState.Connected) return;
         if (issue.IssueQuest != null && issueResolver.TryResolve(giverId, issue.StringId,
             out _, out _, out var descriptor) && descriptor is ISuppressEndingJournalSnapshotDescriptor)
             return;

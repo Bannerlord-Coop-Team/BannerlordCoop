@@ -1,6 +1,5 @@
 ﻿using GameInterface.Services.Issues.Framework.Finalization;
 using System;
-using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
@@ -10,7 +9,7 @@ public interface IIssueEndingCoordinator
 {
     // Ends the issue of a player who is gone without any vanilla outcome and drops its unfinished journal rows.
     // Each step runs even when one before it threw.
-    void EndWithoutOwner(IssueBase issue, IssueOutcome outcome, bool announce);
+    void EndWithoutOwner(IssueBase issue, IssueOutcome outcome);
 
     // Runs ending inside the owner scope the caller opened, then disposes it. Sent troops whose return or ending
     // never ran come back and the owner's open row ends as a cancel. Each step runs even when one before it threw.
@@ -20,14 +19,10 @@ public interface IIssueEndingCoordinator
     // Disposes owner and returns exception unchanged when nothing threw or no owner scope was opened; returns null once handled.
     Exception EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception);
 
-    // Daily tick: captures the failed endings already queued before vanilla's DailyTick runs so new failures wait for the next tick
-    IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> SnapshotFailedEndings();
+    // Retries previously failed endings before vanilla processes today's issues.
+    void RetryFailedEndings();
 
-    // Daily tick: retries only the failed endings captured before vanilla's DailyTick ran
-    void RetryFailedEndings(IReadOnlyList<KeyValuePair<IssueBase, IssueOutcome>> candidates);
-
-    // Before every server troop return, notes the return on the issue's claim so an ending never returns the troops again,
-    // leaves behind sent companions whose death already ran, and returns whether vanilla's troop return should still run
+    // Tracks the return, drops companions whose death already ran and lets a quest replace the native return.
     bool BeforeTroopReturn(IssueBase issue);
 
     // Records the first troop ending on the issue's claim and publishes AlternativeSolutionEndingObserved for registered alternative issues

@@ -21,38 +21,34 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
 
     public void Remember(IssueBase issue, string controllerId)
     {
-        var recipient = players.TryGetPlayer(controllerId, out var player) && players.TryGetPeer(controllerId, out var peer)
-            ? new AcceptedRecipient(player, peer)
-            : null;
+        if (!players.TryGetPlayer(controllerId, out var player) || !players.TryGetPeer(controllerId, out var peer))
+        {
+            lock (sync) recipients.Remove(issue);
+            return;
+        }
+
         lock (sync)
         {
             recipients.Remove(issue);
-            if (recipient != null) recipients.Add(issue, recipient);
+            recipients.Add(issue, new AcceptedRecipient(player, peer));
         }
     }
 
-    public bool TryGetPeer(IssueBase issue, string ownerControllerId, out NetPeer peer)
+    public bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer)
     {
-        if (ownerControllerId != null && players.TryGetPeer(ownerControllerId, out peer))
-            return peer.ConnectionState == ConnectionState.Connected;
-
+        peer = null;
         AcceptedRecipient accepted;
         lock (sync)
-        {
-            if (!recipients.TryGetValue(issue, out accepted))
-            {
-                peer = null;
-                return false;
-            }
-        }
-
-        peer = accepted.Peer;
-        if (peer.ConnectionState != ConnectionState.Connected) return false;
+            if (!recipients.TryGetValue(issue, out accepted)) return false;
+        if (accepted.Peer.ConnectionState != ConnectionState.Connected) return false;
 
         // Game over can remove the registration while keeping the connection open for character creation.
-        return players.TryGetCurrentController(peer, out var controllerId) &&
-               players.TryGetPlayer(controllerId, out var current) &&
-               ReferenceEquals(current, accepted.Player);
+        var isAcceptingRegistration = players.TryGetCurrentController(accepted.Peer, out var controllerId) &&
+            players.TryGetPlayer(controllerId, out var current) && ReferenceEquals(current, accepted.Player);
+        if (!isAcceptingRegistration) return false;
+
+        peer = accepted.Peer;
+        return true;
     }
 
     /// <summary>Identifies the exact registration and peer that accepted the issue.</summary>

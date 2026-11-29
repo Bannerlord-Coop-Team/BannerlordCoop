@@ -29,6 +29,6 @@ internal class HeadmanNeedsToDeliverAHerdDescriptor : IQuestTypeDescriptor, ITro
         this.cleanup = cleanup;
     }
 
-    // Both returns use the main party of the owner's scope, but this one empties the sent roster at once, not at finalization
+    // Both returns use the owner's scoped main party. This return empties the sent roster immediately.
     public bool ReturnTroops(IssueBase issue) => cleanup.ReturnAlternativeTroops(issue);
 }

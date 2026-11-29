@@ -126,26 +126,10 @@ public class IssueEndingCoordinatorTests
         Assert.DoesNotContain("announce", steps);
 
         steps.Clear();
-        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
-        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
+        coordinator.RetryFailedEndings();
+        coordinator.RetryFailedEndings();
 
         // The retry takes it out without running the ending again, and only the first retry finds it
-        Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
-    }
-
-    [Fact]
-    public void RetryFailedEndingsWithSnapshotSkipsIssuesQueuedAfterSnapshot()
-    {
-        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
-
-        var snapshotBeforeTick = coordinator.SnapshotFailedEndings();
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
-        steps.Clear();
-
-        coordinator.RetryFailedEndings(snapshotBeforeTick);
-        Assert.Empty(steps);
-
-        coordinator.RetryFailedEndings(coordinator.SnapshotFailedEndings());
         Assert.Equal(new[] { "force remove", "drop owner", "drop journal", "announce" }, steps);
     }
 

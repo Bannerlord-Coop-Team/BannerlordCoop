@@ -8,6 +8,8 @@ public sealed class IssueEndingClaim
     // The first troop ending published for the owner, which the owner's journal row keeps
     public IssueBase.IssueUpdateDetails? SentEnding { get; internal set; }
 
-    // The issue's troop return ran, so the troops are never returned a second time
     public bool ReturnStarted { get; internal set; }
+
+    // The roster transfer began or vanilla queued the return. Recovery must not add the same troops again.
+    public bool ReturnHandled { get; internal set; }
 }

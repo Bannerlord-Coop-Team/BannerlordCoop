@@ -142,7 +142,7 @@ public class ActiveIssueDismisserTests : IDisposable
         PublishServerStarted(Server);
 
         Assert.False(HasIssue(Server, notableId));
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         // Startup does not restore issue ownership, so dismissal cannot attribute this archive to a player.
         Server.Call(() => Assert.False(archive.IsEnded()));
     }
@@ -194,7 +194,7 @@ public class ActiveIssueDismisserTests : IDisposable
             });
         }
         Assert.False(HasIssue(Server, notableId));
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     private static LogEntryHistory RoundTripHistory(LogEntryHistory history)
@@ -335,7 +335,7 @@ public class ActiveIssueDismisserTests : IDisposable
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Dismissal_WithRetainedOwnerEndsTheServerArchive(bool silent, bool lordSolution)
+    public void Dismissal_WithRetainedOwnerEndsTheServerArchive(bool atStartup, bool lordSolution)
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var ownerHeroId = RegisterPlayer(ControllerId);
@@ -376,8 +376,7 @@ public class ActiveIssueDismisserTests : IDisposable
             Server.Resolve<IPlayerManager>().ClearPeer(Client.NetPeer);
         }, JournalTextLinks);
 
-        // This checks the silent branch with retained ownership, not ownership restoration during startup.
-        if (silent)
+        if (atStartup)
             PublishServerStarted(Server);
         else
             PublishDisconnected(Server, Client);
@@ -396,10 +395,7 @@ public class ActiveIssueDismisserTests : IDisposable
             Assert.False(unrelated.IsEnded());
             Assert.Null(issue.IssueOwner.Issue);
         });
-        if (silent)
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        else
-            Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Theory]

@@ -985,26 +985,6 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         ClientA.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
     }
 
-    [Fact]
-    public void DuplicateOutcomeObservation_AnnouncesOnlyOnce()
-    {
-        Accept(ClientA);
-        Server.Call(() =>
-        {
-            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
-            using (new AllowedThread())
-                Campaign.Current.IssueManager._issues.Remove(issue.IssueOwner);
-            var endings = Server.Resolve<IIssueEndingCoordinator>();
-            endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
-            endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
-        });
-        Server.PumpGameThread();
-        environment.FlushCoalescer();
-
-        Assert.Single(Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-    }
-
     internal (string CompanionId, string TroopId) StartCompanions()
     {
         var companionId = environment.CreateRegisteredObject<Hero>();

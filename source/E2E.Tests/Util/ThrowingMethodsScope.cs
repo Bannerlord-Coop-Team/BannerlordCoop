@@ -19,5 +19,14 @@ internal sealed class ThrowingMethodsScope : IDisposable
     // Also thrown from listeners a test adds, so every stubbed failure is the same exception
     public static bool Throw() => throw new InvalidOperationException("Stubbed failure");
 
+    public static ThrowingMethodsScope After(MethodBase method)
+    {
+        var scope = new ThrowingMethodsScope();
+        scope.harmony.Patch(method, postfix: new HarmonyMethod(typeof(ThrowingMethodsScope), nameof(ThrowAfterCall)));
+        return scope;
+    }
+
     public void Dispose() => harmony.UnpatchAll(harmony.Id);
+
+    private static void ThrowAfterCall() => Throw();
 }

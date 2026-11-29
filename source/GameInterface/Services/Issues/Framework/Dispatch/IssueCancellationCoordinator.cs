@@ -99,8 +99,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            if (CancelQuestAndIssue(issue, log) && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
-                dispatcher.After(issue, IssueOutcome.QuestCancel);
+            if (CancelQuestAndIssue(issue, log) && ModInformation.IsServer)
+                endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
             return false;
         }
 
@@ -138,7 +138,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (!ownerResolver.TryResolveOwnerHero(issue, out var ownerHero))
         {
             pending.Remove(issue);
-            endings.EndWithoutOwner(issue, IssueOutcome.QuestCancel, announce: true);
+            endings.EndWithoutOwner(issue, IssueOutcome.QuestCancel);
             return false;
         }
 

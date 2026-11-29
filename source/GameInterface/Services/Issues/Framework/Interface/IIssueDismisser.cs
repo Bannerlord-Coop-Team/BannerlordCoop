@@ -19,4 +19,7 @@ public interface IIssueDismisser
 
     // Vanilla's troop return, as the main hero
     void ReturnTroops(IssueBase issue);
+
+    // Restores survivors when companion activation interrupted the return before the roster transfer.
+    void ReturnRegularTroops(IssueBase issue);
 }

@@ -2,7 +2,10 @@
 using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using System.Collections.Generic;
+using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
@@ -22,6 +25,33 @@ internal class AlternativeTroopsReturnPatch
     [HarmonyPostfix]
     private static void Postfix(IssueBase issue)
     {
-        if (ModInformation.IsServer) MessageBroker.Instance.Publish(issue, new AlternativeTroopsReturned(issue));
+        if (!ModInformation.IsServer) return;
+        if (ContainerProvider.TryResolve<IIssueEndingClaimRegistry>(out var claims))
+            claims.NoteTroopReturnHandled(issue);
+        MessageBroker.Instance.Publish(issue, new AlternativeTroopsReturned(issue));
+    }
+}
+
+/// <summary>Marks the transfer after vanilla activates the companions and before it can add any troops.</summary>
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch(typeof(IssueManager), nameof(IssueManager.MakeAlternativeTroopsReturn))]
+internal static class AlternativeTroopTransferPatch
+{
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var add = AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.Add), new[] { typeof(TroopRoster) });
+        return new CodeMatcher(instructions)
+            .MatchStartForward(CodeMatch.Calls(add))
+            .ThrowIfInvalid("The alternative troop return has no roster transfer")
+            .Set(OpCodes.Call, AccessTools.Method(typeof(AlternativeTroopTransferPatch), nameof(Transfer)))
+            .InstructionEnumeration();
+    }
+
+    private static void Transfer(TroopRoster destination, TroopRoster troops)
+    {
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IIssueEndingClaimRegistry>(out var claims))
+            claims.NoteTroopTransferStarted(troops);
+        destination.Add(troops);
     }
 }

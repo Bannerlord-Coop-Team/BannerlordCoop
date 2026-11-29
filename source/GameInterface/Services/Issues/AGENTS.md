@@ -112,10 +112,9 @@ Keep patches thin. Owner lookups, issue scans and main hero swaps belong in a DI
 owner has no party or the sent troops cannot return, it retains the issue and retries hourly. Its pending set
 belongs to the session's DI scope and is never saved. For a missing owner, the cancellation coordinator calls
 `IssueEndingCoordinator` to release the issue and free sent companions whose death has not run. Clients cancel
-through `NetworkIssueFinalized` or when an ownership join snapshot drops a remembered issue. The snapshot path captures
-local ownership before replacing the mirror and
-queues the same replay. Clients do not run the alternative troop return again. An ongoing quest announces its own cancellation, so the enclosing
-issue cancellation does not announce it a second time.
+through `NetworkIssueFinalized` or when an ownership join snapshot drops a remembered issue. The snapshot path
+captures local ownership before replacing the mirror and queues the same replay. Clients do not run the
+alternative troop return again. An ongoing quest announces its own cancellation.
 
 ## Verification
 

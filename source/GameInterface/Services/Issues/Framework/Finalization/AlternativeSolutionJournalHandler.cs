@@ -5,7 +5,9 @@ using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using Helpers;
+using LiteNetLib;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -24,11 +26,6 @@ public readonly struct AlternativeSolutionEndingObserved : IEvent
         Issue = issue;
         Ending = ending;
     }
-
-    internal static bool IsEnding(IssueBase.IssueUpdateDetails ending) =>
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
-        ending == IssueBase.IssueUpdateDetails.IssueCancel;
 }
 
 /// <summary>Replays the owner's authoritative alternative acceptance and ending journals.</summary>
@@ -40,12 +37,14 @@ internal class AlternativeSolutionJournalHandler : IHandler
     private readonly IIssueResolver resolver;
     private readonly IIssueOwnerResolver owners;
     private readonly IControllerIdProvider controller;
+    private readonly IPlayerManager players;
     private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionJournalHandler(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnerResolver owners,
-        IControllerIdProvider controller, IIssueJournalPeerCache journalPeers, IIssueConversationGuard conversationGuard)
+        IControllerIdProvider controller, IPlayerManager players, IIssueJournalPeerCache journalPeers,
+        IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
         this.network = network;
@@ -53,6 +52,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         this.resolver = resolver;
         this.owners = owners;
         this.controller = controller;
+        this.players = players;
         this.journalPeers = journalPeers;
         this.conversationGuard = conversationGuard;
         broker.Subscribe<AlternativeSolutionEndingObserved>(HandleObserved);
@@ -65,6 +65,12 @@ internal class AlternativeSolutionJournalHandler : IHandler
         broker.Unsubscribe<NetworkAlternativeSolutionJournal>(HandleJournal);
     }
 
+
+    internal static bool IsEnding(IssueBase.IssueUpdateDetails ending) =>
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
+        ending == IssueBase.IssueUpdateDetails.IssueCancel;
+
     private void HandleObserved(MessagePayload<AlternativeSolutionEndingObserved> payload)
     {
         if (ModInformation.IsClient) return;
@@ -75,8 +81,11 @@ internal class AlternativeSolutionJournalHandler : IHandler
         if (payload.What.Ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
             report != null && issue.AlternativeSolutionHero != null)
             StringHelpers.SetCharacterProperties("COMPANION", issue.AlternativeSolutionHero.CharacterObject, report);
-        var owner = owners.TryGetOwnerControllerId(issue, out var controllerId) ? controllerId : null;
-        if (!journalPeers.TryGetPeer(issue, owner, out var peer)) return;
+        NetPeer peer = null;
+        var hasOwnerPeer = owners.TryGetOwnerControllerId(issue, out var controllerId) &&
+            players.TryGetPeer(controllerId, out peer);
+        if (!hasOwnerPeer && !journalPeers.TryGetAcceptingPeer(issue, out peer)) return;
+        if (peer.ConnectionState != ConnectionState.Connected) return;
 
         var entries = issue.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray();
         network.Send(peer, new NetworkAlternativeSolutionJournal(giverId, issue.StringId, payload.What.Ending, entries));
@@ -89,7 +98,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         var isAcceptance = data.Ending == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!isAcceptance && !AlternativeSolutionEndingObserved.IsEnding(data.Ending)) return;
+            if (!isAcceptance && !IsEnding(data.Ending)) return;
             if (!resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
             if (!issue.IsSolvingWithAlternative) return;
             if (!owners.TryGetOwnerControllerId(issue, out var owner) || owner != controller.ControllerId) return;

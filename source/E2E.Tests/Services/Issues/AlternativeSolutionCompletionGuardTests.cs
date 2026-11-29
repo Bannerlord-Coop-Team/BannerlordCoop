@@ -1,5 +1,4 @@
 ﻿using Common.Util;
-using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
@@ -9,7 +8,6 @@ using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.Party;
@@ -21,73 +19,23 @@ namespace E2E.Tests.Services.Issues;
 /// <summary>An alternative solution whose completion throws applies its outcome once and ends, instead of again on every tick.</summary>
 public class AlternativeSolutionCompletionGuardTests : IDisposable
 {
-    private static readonly MethodBase TroopReturnMethod =
-        AccessTools.Method(typeof(IssueManager), nameof(IssueManager.MakeAlternativeTroopsReturn));
-
-    private readonly E2ETestEnvironment environment;
-    private readonly QuestScenario scenario;
-    private readonly Dictionary<string, TextObject> textVariables;
-    private readonly string companionId;
-    private readonly string troopId;
+    private readonly DueTroopMission mission;
     private readonly List<IssueBase.IssueUpdateDetails> updates = new();
     private bool listeningForUpdates;
 
-    private IEnumerable<EnvironmentInstance> Instances => environment.Clients.Prepend(environment.Server);
+    private QuestScenario Scenario => mission.Scenario;
 
-    public AlternativeSolutionCompletionGuardTests(ITestOutputHelper output)
-    {
-        // Vanilla's failure report binds COMPANION into the global text context
-        lock (GameInstance.@lock)
-            textVariables = new Dictionary<string, TextObject>(MBTextManager.TextContext._variables);
-        environment = new E2ETestEnvironment(output);
-        scenario = new QuestScenario(environment);
-        companionId = environment.CreateRegisteredObject<Hero>();
-        troopId = environment.CreateRegisteredObject<CharacterObject>();
-        scenario.SendTroops(companionId, troopId);
-        scenario.Server.Call(() =>
-        {
-            // Set to fail and due back already, only the server's daily tick reads these
-            var issue = scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
-            issue._failureChance = 1f;
-            issue.AlternativeSolutionReturnTimeForTroops = CampaignTime.DaysFromNow(-1f);
-        });
-        foreach (var instance in Instances)
-        {
-            instance.Call(() =>
-            {
-                using (new AllowedThread())
-                {
-                    Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
-                    Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
-                }
-            });
-        }
-    }
+    public AlternativeSolutionCompletionGuardTests(ITestOutputHelper output) => mission = new DueTroopMission(output);
 
-    public void Dispose()
-    {
-        try
-        {
-            environment.Dispose();
-        }
-        finally
-        {
-            lock (GameInstance.@lock)
-            {
-                MBTextManager.TextContext._variables.Clear();
-                foreach (var variable in textVariables)
-                    MBTextManager.TextContext._variables.Add(variable.Key, variable.Value);
-            }
-        }
-    }
+    public void Dispose() => mission.Dispose();
 
     [Fact]
     public void CompanionWhoseDeathAlreadyRanStaysBehindAndTheTroopsReturnOnce()
     {
         using var nativeState = new NativeHeroStateScope();
-        scenario.Server.Call(() =>
+        Scenario.Server.Call(() =>
         {
-            var companion = scenario.Server.GetRegisteredObject<Hero>(companionId);
+            var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);
             using (new AllowedThread())
             {
                 companion.SetBirthDay(CampaignTime.YearsFromNow(-30f));
@@ -105,26 +53,26 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
         // Each tick on development throws the report's NRE from CharacterDevelopmentCampaignBehavior.OnHeroActivated
         Assert.Empty(errors);
-        AssertEndedOnce();
-        scenario.Server.Call(() =>
+        mission.AssertEndedOnce(updates);
+        Scenario.Server.Call(() =>
         {
-            var companion = scenario.Server.GetRegisteredObject<Hero>(companionId);
-            var roster = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster;
+            var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);
+            var roster = Scenario.Server.GetRegisteredObject<MobileParty>(Scenario.OwnerPartyId).MemberRoster;
             Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
             Assert.Equal(0, roster.GetTroopCount(companion.CharacterObject));
-            Assert.Equal(3, roster.GetTroopCount(scenario.Server.GetRegisteredObject<CharacterObject>(troopId)));
+            Assert.Equal(3, roster.GetTroopCount(Scenario.Server.GetRegisteredObject<CharacterObject>(mission.TroopId)));
         });
     }
 
     [Fact]
     public void ThrowingTroopReturnEndsTheMissionOnceAndFreesTheCompanionBeforeTheDailyRetry()
     {
-        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
+        Assert.Empty(CompleteWithoutDailyTickRetry(DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertCompanionState(Hero.CharacterStates.Active);
 
-        Assert.Empty(TickThreeDays(TroopReturnMethod));
-        AssertEndedOnce();
+        Assert.Empty(TickThreeDays(DueTroopMission.TroopReturnMethod));
+        mission.AssertEndedOnce(updates);
         AssertCompanionState(Hero.CharacterStates.Active);
     }
 
@@ -135,16 +83,16 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     public void DirectCompletion_CompanionReleaseThatThrowsWaitsForTheDailyRetry(int throwingTeleports,
         Hero.CharacterStates companionAfterRetry)
     {
-        var teleports = scenario.FailCompanionTeleports(this, throwingTeleports);
+        var teleports = Scenario.FailCompanionTeleports(this, throwingTeleports);
 
-        Assert.Empty(CompleteWithoutDailyTickRetry(TroopReturnMethod));
+        Assert.Empty(CompleteWithoutDailyTickRetry(DueTroopMission.TroopReturnMethod));
         // Deactivating it now would leave the companion disabled with no retry left
         AssertManagerAndAnnouncements(inManager: true, announcements: 0);
         AssertCompanionState(Hero.CharacterStates.Disabled);
 
-        Assert.Empty(TickThreeDays(TroopReturnMethod));
+        Assert.Empty(TickThreeDays(DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        AssertEndedOnce();
+        mission.AssertEndedOnce(updates);
         AssertCompanionState(companionAfterRetry);
         Assert.Equal(2, teleports());
     }
@@ -156,16 +104,16 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     public void DueMissionInDailyTick_CompanionReleaseThatThrowsWaitsForNextDailyTick(int throwingTeleports,
         Hero.CharacterStates companionAfterRetry)
     {
-        var teleports = scenario.FailCompanionTeleports(this, throwingTeleports);
+        var teleports = Scenario.FailCompanionTeleports(this, throwingTeleports);
 
-        Assert.Empty(TickDays(1, TroopReturnMethod));
+        Assert.Empty(TickDays(1, DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: true, announcements: 0);
         AssertCompanionState(Hero.CharacterStates.Disabled);
         Assert.Equal(1, teleports());
 
-        Assert.Empty(TickDays(1, TroopReturnMethod));
+        Assert.Empty(TickDays(1, DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        AssertEndedOnce();
+        mission.AssertEndedOnce(updates);
         AssertCompanionState(companionAfterRetry);
         Assert.Equal(2, teleports());
     }
@@ -175,38 +123,60 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     public void ConsequenceThatThrowsEndsTheOwnersRowOnceAsACancel() =>
         AssertTheOwnersRowEndsOnce(
             () => TickThreeDays(AccessTools.Method(typeof(IssueBase), nameof(IssueBase.AlternativeSolutionEndWithFailureConsequence))),
-            IssueBase.IssueUpdateDetails.IssueCancel, troopsBack: 3, "Your troops have returned from their mission.");
+            IssueBase.IssueUpdateDetails.IssueCancel, "Your troops have returned from their mission.");
 
     [Fact]
     public void EndingListenerThatThrowsEndsTheOwnersRowOnceWithTheSentEnding() =>
         AssertTheOwnersRowEndsOnce(() =>
         {
             // Added after the journal listener so it runs before it, once the owner was already sent the ending
-            scenario.Server.Call(() => CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) =>
+            Scenario.Server.Call(() => CampaignEvents.OnIssueUpdatedEvent.AddNonSerializedListener(this, (_, detail, _) =>
             {
                 if (detail == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest) ThrowingMethodsScope.Throw();
             }));
             return TickThreeDays();
-        }, IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, troopsBack: 3, "has failed to resolve the matter");
+        }, IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, "has failed to resolve the matter");
 
-    // The troop return throws after vanilla wrote the ending, and it never runs a second time
     [Fact]
-    public void TroopReturnThatThrowsEndsTheOwnersRowOnceWithTheSentEnding() =>
-        AssertTheOwnersRowEndsOnce(() => TickThreeDays(TroopReturnMethod),
-            IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, troopsBack: 0, "has failed to resolve the matter");
+    public void CompanionActivationThatThrowsRestoresTheSurvivingTroopsAndKeepsTheSentEnding()
+    {
+        using var nativeState = new NativeHeroStateScope();
+        var activations = 0;
+        AssertTheOwnersRowEndsOnce(() =>
+        {
+            Scenario.Server.Call(() =>
+            {
+                var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);
+                CampaignEvents.OnHeroActivatedEvent.AddNonSerializedListener(this, (hero, _) =>
+                {
+                    if (!ReferenceEquals(hero, companion)) return;
+                    activations++;
+                    ThrowingMethodsScope.Throw();
+                });
+            });
+            return TickThreeDays();
+        }, IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, "has failed to resolve the matter");
+        Assert.Equal(1, activations);
+    }
+
+    [Fact]
+    public void FailureAfterTheRosterTransferDoesNotReturnTheTroopsAgain() =>
+        AssertTheOwnersRowEndsOnce(
+            () => TickDays(3, () => ThrowingMethodsScope.After(DueTroopMission.TroopReturnMethod)),
+            IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, "has failed to resolve the matter");
 
     // The owner accepted with an open journal row on the server and on its client, then the daily ticks run with the fault
     private void AssertTheOwnersRowEndsOnce(Func<List<Exception>> tickWithFault, IssueBase.IssueUpdateDetails ending,
-        int troopsBack, string lastLine)
+        string lastLine)
     {
-        var instances = new[] { scenario.Server, scenario.ClientA };
+        var instances = new[] { Scenario.Server, Scenario.ClientA };
         var accepted = new Dictionary<EnvironmentInstance, string[]>();
         foreach (var instance in instances)
         {
             instance.Call(() =>
             {
-                var issue = instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
-                var owner = instance.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+                var issue = instance.GetRegisteredObject<Hero>(Scenario.NotableId).Issue;
+                var owner = instance.GetRegisteredObject<Hero>(Scenario.OwnerHeroId);
                 new JournalLogsCampaignBehavior().RegisterEvents();
                 using (new AllowedThread()) issue.IsTriedToSolveBefore = true;
                 using (new MainHeroSubstitutionScope(owner, owner.PartyBelongedTo))
@@ -224,12 +194,12 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
         Assert.Empty(errors);
         Assert.Equal(ending, Assert.Single(updates));
-        Assert.Equal(ending, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>()).Ending);
-        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        // A throw before vanilla's troop return still brings the troops home, one inside it never runs it again
-        scenario.Server.Call(() => Assert.Equal(troopsBack,
-            scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId).MemberRoster.GetTroopCount(
-                scenario.Server.GetRegisteredObject<CharacterObject>(troopId))));
+        Assert.Equal(ending, Assert.Single(Scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>()).Ending);
+        Assert.Single(Scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        // Three surviving troops return once even when vanilla's ending throws.
+        Scenario.Server.Call(() => Assert.Equal(3,
+            Scenario.Server.GetRegisteredObject<MobileParty>(Scenario.OwnerPartyId).MemberRoster.GetTroopCount(
+                Scenario.Server.GetRegisteredObject<CharacterObject>(mission.TroopId))));
         // The owner's row keeps the acceptance and gains the ending's last line once
         foreach (var instance in instances)
         {
@@ -250,12 +220,15 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
     private List<Exception> TickThreeDays(params MethodBase[] throwing) => TickDays(3, throwing);
 
-    private List<Exception> TickDays(int days, params MethodBase[] throwing)
+    private List<Exception> TickDays(int days, params MethodBase[] throwing) =>
+        TickDays(days, () => new ThrowingMethodsScope(throwing));
+
+    private List<Exception> TickDays(int days, Func<IDisposable> injectFailure)
     {
         var errors = new List<Exception>();
-        scenario.Server.Call(() =>
+        Scenario.Server.Call(() =>
         {
-            using var throwingMethods = new ThrowingMethodsScope(throwing);
+            using var failure = injectFailure();
             ListenForUpdates();
             for (var day = 0; day < days; day++)
             {
@@ -269,7 +242,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
                 }
             }
         });
-        environment.FlushCoalescer();
+        mission.Environment.FlushCoalescer();
         return errors;
     }
 
@@ -277,20 +250,20 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     private List<Exception> CompleteWithoutDailyTickRetry(params MethodBase[] throwing)
     {
         var errors = new List<Exception>();
-        scenario.Server.Call(() =>
+        Scenario.Server.Call(() =>
         {
             using var throwingMethods = new ThrowingMethodsScope(throwing);
             ListenForUpdates();
             try
             {
-                scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId).Issue.CompleteIssueWithAlternativeSolution();
+                Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId).Issue.CompleteIssueWithAlternativeSolution();
             }
             catch (Exception e)
             {
                 errors.Add(e);
             }
         });
-        environment.FlushCoalescer();
+        mission.Environment.FlushCoalescer();
         return errors;
     }
 
@@ -304,28 +277,11 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
 
     private void AssertManagerAndAnnouncements(bool inManager, int announcements)
     {
-        scenario.Server.Call(() => Assert.Equal(inManager, Campaign.Current.IssueManager.Issues.ContainsKey(
-            scenario.Server.GetRegisteredObject<Hero>(scenario.NotableId))));
-        Assert.Equal(announcements, scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>().Count());
+        Scenario.Server.Call(() => Assert.Equal(inManager, Campaign.Current.IssueManager.Issues.ContainsKey(
+            Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId))));
+        Assert.Equal(announcements, Scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>().Count());
     }
 
     private void AssertCompanionState(Hero.CharacterStates state) =>
-        scenario.Server.Call(() => Assert.Equal(state, scenario.Server.GetRegisteredObject<Hero>(companionId).HeroState));
-
-    private void AssertEndedOnce()
-    {
-        Assert.Equal(IssueBase.IssueUpdateDetails.SentTroopsFailedQuest, Assert.Single(updates));
-        foreach (var instance in Instances)
-        {
-            instance.Call(() =>
-            {
-                Assert.Null(instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue);
-                Assert.False(instance.Resolve<IIssueOwnershipRegistry>().TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _));
-            });
-        }
-        Assert.Equal(IssueOutcome.AlternativeSolution,
-            Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        Assert.Equal(IssueBase.IssueUpdateDetails.SentTroopsFailedQuest,
-            Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>()).Ending);
-    }
+        Scenario.Server.Call(() => Assert.Equal(state, Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId).HeroState));
 }
