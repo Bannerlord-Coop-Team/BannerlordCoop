@@ -12,7 +12,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
 
@@ -237,7 +236,8 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             mapEvent._battleState = BattleState.AttackerVictory;
             mapEvent.CalculateMapEventResults();
 
-            // The remaining defender lost nothing, so the floor leaves nothing to reward
+            // The remaining defender lost nothing, so renown and influence are 0. Morale gain has a base value and ignores
+            // the defeated share, so it stays positive unless it is NaN
             Assert.Equal(0f, enemyMapEventParty.GainedRenown);
             Assert.Equal(0f, enemyMapEventParty.GainedInfluence);
             Assert.True(enemyMapEventParty.GainedMorale > 0f);
@@ -247,15 +247,8 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
     // Test parties start with random troops, so the theory fixes them to decide which side of 0 the losers end up on
     private static void SetTroops(MobileParty party, CharacterObject troop, int count)
     {
-        TroopRoster roster = party.MemberRoster;
-        for (int i = roster.Count - 1; i >= 0; i--)
-        {
-            var element = roster.GetElementCopyAtIndex(i);
-            if (!element.Character.IsHero)
-                roster.AddToCountsAtIndex(i, -element.Number, -element.WoundedNumber);
-        }
-        roster.RemoveZeroCounts();
-        roster.AddToCounts(troop, count);
+        party.MemberRoster.RemoveIf(element => !element.Character.IsHero);
+        party.MemberRoster.AddToCounts(troop, count);
     }
 
     private OutcomeSetup SetupBattle()
