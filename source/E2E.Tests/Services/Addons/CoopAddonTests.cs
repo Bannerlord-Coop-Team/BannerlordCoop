@@ -1,6 +1,10 @@
 ﻿using Coop.Api;
 using E2E.TestAddon;
 using E2E.Tests.Environment;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Addons;
@@ -53,5 +57,31 @@ public class CoopAddonTests : IDisposable
             Assert.True(client.ObjectManager.TryGetObject<AddonThing>(thingId, out var thing));
             Assert.Equal(42, thing.Value);
         }
+    }
+
+    [Fact]
+    public void TryActAsPlayer_MakesMainHeroAndMainPartyThatPlayersUntilDisposed()
+    {
+        var server = TestEnvironment.Server;
+        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+
+        server.Call(() =>
+        {
+            var party = server.GetRegisteredObject<MobileParty>(partyId);
+            var hero = party.LeaderHero;
+            Assert.True(server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(server.Resolve<IPlayerManager>().AddPlayer(new Player("Actor", heroId, partyId, null, null)));
+            var players = server.Resolve<ICoopPlayers>();
+
+            Assert.True(players.TryActAsPlayer(heroId, out var scope));
+            using (scope)
+            {
+                Assert.Same(hero, Hero.MainHero);
+                Assert.Same(party, MobileParty.MainParty);
+            }
+
+            Assert.NotSame(hero, Hero.MainHero);
+            Assert.False(players.TryActAsPlayer("UnknownHero", out _));
+        });
     }
 }

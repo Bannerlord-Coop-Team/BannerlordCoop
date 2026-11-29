@@ -106,3 +106,4 @@ static Coop.Api.CoopLogManager.GetLogger<T>() -> Coop.Api.ICoopLogger
 Coop.Api.ICoopNetwork.SendToPlayer(string heroId, Common.Messaging.IMessage message) -> bool
 Coop.Api.ICoopPlayers.Disconnect(string heroId, string reason) -> bool
 Coop.Api.ICoopPlayers.ShowMessage(string heroId, string text) -> bool
+Coop.Api.ICoopPlayers.TryActAsPlayer(string heroId, out System.IDisposable scope) -> bool

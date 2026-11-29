@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace Coop.Api;
 
@@ -38,6 +39,13 @@ public interface ICoopPlayers
     /// payload <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>.
     /// </summary>
     bool TryGetSenderHeroId(object sender, out string heroId);
+
+    /// <summary>
+    /// On the server, runs code as the player who owns the hero until <paramref name="scope"/> is disposed, so
+    /// <c>Hero.MainHero</c>, <c>Clan.PlayerClan</c> and <c>MobileParty.MainParty</c> mean that player. Use it on the
+    /// game thread, in a <c>using</c>. False when the hero isn't a player's.
+    /// </summary>
+    bool TryActAsPlayer(string heroId, out IDisposable scope);
 
     /// <summary>
     /// On the server, shows <paramref name="text"/> in the message list of the player who owns the hero. False when
