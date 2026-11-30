@@ -3875,7 +3875,7 @@ public class VillageHostileActionTests : MapEventTestBase
 
         // Deliver the server's changes in wire order, stopping before the join reply.
         var beforeReply = Server.NetworkSentMessages.Messages.TakeWhile(message => message is not NetworkJoinBattleReply).ToArray();
-        Assert.Contains(beforeReply, message => message is NetworkAddBattleParty);
+        Assert.Single(beforeReply.OfType<NetworkAddBattleParty>());
         client.NetworkSentMessages.Clear();
         client.Call(() =>
         {

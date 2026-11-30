@@ -173,8 +173,7 @@ internal class BattleJoinLeaveHandler : IHandler
         var mainParty = campaign?.MainParty;
         if (mainParty == null) return;
 
-        var result = siegeJoinMenuDeferralTracker.Consume(mapEvent, campaign.PlayerEncounter, mainParty.Party);
-        if (result != SiegeJoinMenuDeferralResult.Open)
+        if (!siegeJoinMenuDeferralTracker.TryConsume(mapEvent, campaign.PlayerEncounter, mainParty.Party))
             return;
 
         // A deferred activation never opened join_siege_event, so open it first. A deferral from the Join click is already in that menu.
@@ -218,13 +217,12 @@ internal class BattleJoinLeaveHandler : IHandler
 
             try
             {
-                if (!reply.Accepted)
-                {
-                    Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
-                        reply.PartyId, reply.MapEventId);
-                    siegeJoinMenuDeferralTracker.Clear();
-                    RollbackUnattachedJoin(request);
-                }
+                if (reply.Accepted) return;
+
+                Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
+                    reply.PartyId, reply.MapEventId);
+                siegeJoinMenuDeferralTracker.Clear();
+                RollbackUnattachedJoin(request);
             }
             finally
             {
@@ -300,22 +298,8 @@ internal class BattleJoinLeaveHandler : IHandler
                 committed = TryClaimReply();
                 if (!committed) return;
 
-                if (!TryLeaveBesiegedSettlement(party, side, mapEvent))
-                {
-                    Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
-                        data.PartyId, data.MapEventId);
-                    return;
-                }
-
-                // The native setter publishes the membership through AddIntercept. Run it with patches active.
-                party.MapEventSide = side;
-                joined = mapEvent.FindMapEventParty(party) != null;
-                if (!joined)
-                {
-                    Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
-                        data.PartyId, data.MapEventId);
-                    return;
-                }
+                joined = TryApplyJoin(data, mapEvent, party, side);
+                if (!joined) return;
 
                 CompleteServerJoin(requestingPeer, data, mapEvent, party);
             }
@@ -326,6 +310,27 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (committed) Reply(joined);
             }
         }
+    }
+
+    private static bool TryApplyJoin(NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party, MapEventSide side)
+    {
+        if (!TryLeaveBesiegedSettlement(party, side, mapEvent))
+        {
+            Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
+                data.PartyId, data.MapEventId);
+            return false;
+        }
+
+        // The native setter publishes the membership through AddIntercept. Run it with patches active.
+        party.MapEventSide = side;
+        if (mapEvent.FindMapEventParty(party) == null)
+        {
+            Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
+                data.PartyId, data.MapEventId);
+            return false;
+        }
+
+        return true;
     }
 
     private bool TryResolveJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data,

@@ -50,7 +50,7 @@ public readonly struct PendingBattleJoin
         ReferenceEquals(Party, mainParty) && IsPendingIn(encounter) && encounter.IsJoinedBattle && HasNotAttached;
 
     // Unlike IsPendingIn, any encounter on the battle matches, so a menu rebuilt for the same battle still sees the join.
-    // The recorded battle wins because the encountered party can detach from it.
+    // Prefer encounter._mapEvent because the encountered party can leave the battle while the join is pending.
     internal bool IsForBattleIn(PlayerEncounter encounter) =>
         ReferenceEquals(MapEvent, encounter._mapEvent ?? encounter.GetEncounteredBattleOrNull());
 

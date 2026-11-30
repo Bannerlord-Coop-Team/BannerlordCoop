@@ -221,7 +221,7 @@ internal class MapEventSideDataHandler : IHandler
         var raiderFacesNewDefender = menuId == "raiding_village" && mapEvent.IsRaidHostileAction() && !mapEvent.IsActiveSlowVillageRaid();
         // VillageHostileActionJoinEncounterPatch keeps a village joiner in join_encounter until this add gives it a side.
         // encounter_interrupted runs the same join callbacks, but only StartBattleAction opens it, and StartBattleActionPatches skips that on clients.
-        var villageJoinerHasAttached = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
+        var villageJoinerHasAttached = menuId == "join_encounter";
         return raiderFacesNewDefender || villageJoinerHasAttached;
     }
 }

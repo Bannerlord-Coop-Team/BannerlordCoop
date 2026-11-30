@@ -121,7 +121,7 @@ internal class SiegeEntryFlowPatches
         if (ModInformation.IsServer) return;
 
         if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.IsPendingForBattle(PartyBase.MainParty, PlayerEncounter.Current))
+            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
             JoinEncounterConditionPatch.DisableWhileJoinIsPending(args);
     }
 
@@ -151,7 +151,7 @@ internal class SiegeEntryFlowPatches
 
         // A fresh join completes asynchronously and opens after its involved-party snapshot.
         if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
-            Logger.Debug("No pending siege join for the current encounter");
+            Logger.Warning("No pending siege join for map event {MapEventId} in the current encounter", mapEvent.StringId);
         return false;
     }
 

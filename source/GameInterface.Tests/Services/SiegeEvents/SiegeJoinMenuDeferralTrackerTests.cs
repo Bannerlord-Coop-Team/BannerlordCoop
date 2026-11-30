@@ -62,7 +62,7 @@ public class SiegeJoinMenuDeferralTrackerTests
         AttachToMapEvent(mainParty, siege);
 
         Assert.False(tracker.TryDefer(encounter, mainParty));
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
@@ -74,8 +74,8 @@ public class SiegeJoinMenuDeferralTrackerTests
         Assert.True(joinRequests.TryComplete("req-1", out _));
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
@@ -85,10 +85,10 @@ public class SiegeJoinMenuDeferralTrackerTests
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
 
         AttachToMapEvent(mainParty, siege);
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public class SiegeJoinMenuDeferralTrackerTests
         Assert.False(tracker.TryDefer(changedEncounter, mainParty));
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.DroppedForChangedEncounter, tracker.Consume(siege, changedEncounter, mainParty));
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, changedEncounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, changedEncounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, original, mainParty));
     }
 
     [Fact]
@@ -113,11 +113,10 @@ public class SiegeJoinMenuDeferralTrackerTests
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
         Assert.True(tracker.TryDefer(encounter, mainParty));
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None,
-            tracker.Consume(CreateMapEvent(MapEvent.BattleTypes.Siege), encounter, mainParty));
+        Assert.False(tracker.TryConsume(CreateMapEvent(MapEvent.BattleTypes.Siege), encounter, mainParty));
 
         AttachToMapEvent(mainParty, siege);
-        Assert.Equal(SiegeJoinMenuDeferralResult.Open, tracker.Consume(siege, encounter, mainParty));
+        Assert.True(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     [Fact]
@@ -130,7 +129,7 @@ public class SiegeJoinMenuDeferralTrackerTests
         tracker.Clear();
         AttachToMapEvent(mainParty, siege);
 
-        Assert.Equal(SiegeJoinMenuDeferralResult.None, tracker.Consume(siege, encounter, mainParty));
+        Assert.False(tracker.TryConsume(siege, encounter, mainParty));
     }
 
     /// <summary>Creates a bare map event of the given battle type.</summary>
