@@ -1,13 +1,18 @@
-﻿using HarmonyLib;
+﻿using Common;
+using HarmonyLib;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MobileParties.Patches;
 
-/// <summary>Restores the movement destination for a pursuing party during map updates.</summary>
+/// <summary>Keeps the AI half of the map update on the server, and restores the movement destination for a pursuing party there.</summary>
 [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.CheckAiForMapChangeAndUpdateIfNeeded))]
 internal static class MobilePartyMapUpdatePatch
 {
+    // Clients drive no other party's AI, and while the save loads no player party is registered yet, so they all look like AI parties
+    [HarmonyPrefix]
+    private static bool Prefix() => ModInformation.IsServer;
+
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {

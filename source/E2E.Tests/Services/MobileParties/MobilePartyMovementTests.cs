@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
@@ -258,6 +259,35 @@ public class MobilePartyMovementTests : SyncTestBase
 
             Assert.Equal(loadedTarget.Position, loadedParty.MoveTargetPoint);
             Assert.Equal(loadedTarget.Position, loadedParty.Ai.BehaviorTarget);
+        });
+    }
+
+    [Fact]
+    public void MapUpdate_ClientKeepsOtherPartiesMovingToAPoint()
+    {
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        var client = TestEnvironment.Clients.First();
+
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(MobilePartyId);
+            // A player-led army has no AI objective, so the joining client loads it with a null AiBehaviorObject
+            var armyLeader = client.GetRegisteredObject<Army>(armyId).LeaderParty;
+            var point = new CampaignVec2(new Vec2(4f, 5f), true);
+            using (new AllowedThread())
+            {
+                party.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+                armyLeader.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+            }
+            Assert.Null(armyLeader.Army.AiBehaviorObject);
+
+            party.CheckAiForMapChangeAndUpdateIfNeeded();
+            armyLeader.CheckAiForMapChangeAndUpdateIfNeeded();
+
+            Assert.Equal(AiBehavior.GoToPoint, party.DefaultBehavior);
+            Assert.Equal(point, party.MoveTargetPoint);
+            Assert.Equal(AiBehavior.GoToPoint, armyLeader.DefaultBehavior);
+            Assert.Equal(point, armyLeader.MoveTargetPoint);
         });
     }
 
