@@ -72,14 +72,15 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        // Help must not send a second join while the server is deciding the first, even for another battle.
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
-            DisableWhileJoinIsPending(args);
+        DisableIfMainPartyJoinIsPending(args);
     }
 
-    internal static void DisableWhileJoinIsPending(MenuCallbackArgs args)
+    // A join option must not send a second join while the server is deciding the first, even for another battle.
+    internal static void DisableIfMainPartyJoinIsPending(MenuCallbackArgs args)
     {
+        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests)) return;
+        if (!requests.TryGetPendingJoin(PartyBase.MainParty, out _)) return;
+
         args.IsEnabled = false;
         args.Tooltip = PendingJoinTooltip;
     }

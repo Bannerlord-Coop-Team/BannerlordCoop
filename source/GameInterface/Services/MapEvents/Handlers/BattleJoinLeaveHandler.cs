@@ -283,9 +283,6 @@ internal class BattleJoinLeaveHandler : IHandler
 
         void JoinOnGameThread()
         {
-            // The deadline already sent the rejection, so don't reserve a slot for a join that won't run.
-            if (Volatile.Read(ref replyClaim) != 0) return;
-
             var reservationId = Guid.NewGuid();
             var reservedControllerId = ReserveJoin(requestingPeer, data.MapEventId, reservationId);
             bool committed = false;
@@ -314,7 +311,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
     private static bool TryApplyJoin(NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party, MapEventSide side)
     {
-        if (!TryLeaveBesiegedSettlement(party, side, mapEvent))
+        if (!TryLeaveBesiegedSettlement(party, data.Side, mapEvent))
         {
             Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
                 data.PartyId, data.MapEventId);
@@ -389,10 +386,10 @@ internal class BattleJoinLeaveHandler : IHandler
             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
-    private static bool TryLeaveBesiegedSettlement(PartyBase party, MapEventSide side, MapEvent mapEvent)
+    private static bool TryLeaveBesiegedSettlement(PartyBase party, BattleSideEnum side, MapEvent mapEvent)
     {
         var mobileParty = party.MobileParty;
-        var attackerInsideSettlement = side.MissionSide == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
+        var attackerInsideSettlement = side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
             mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement;
         if (!attackerInsideSettlement) return true;
 

@@ -4,7 +4,6 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Armies;
-using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -120,9 +119,7 @@ internal class SiegeEntryFlowPatches
     {
         if (ModInformation.IsServer) return;
 
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
-            JoinEncounterConditionPatch.DisableWhileJoinIsPending(args);
+        JoinEncounterConditionPatch.DisableIfMainPartyJoinIsPending(args);
     }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]

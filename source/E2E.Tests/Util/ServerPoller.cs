@@ -38,6 +38,7 @@ internal sealed class ServerPoller
         ServerPoller? poller = null;
         var exitedWhileHeld = false;
         ExceptionDispatchInfo? observationFailure = null;
+        // Hold runs inside DrainNext, after Receive has assigned poller.
         void Hold(MessagePayload<THold> _)
         {
             exitedWhileHeld = poller!.TryJoin();

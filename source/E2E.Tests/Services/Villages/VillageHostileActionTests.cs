@@ -3909,16 +3909,22 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
     }
 
+    public enum ArmyRole
+    {
+        None,
+        Member,
+        Leader,
+    }
+
     // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
     // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
     [Theory]
-    [InlineData(VillageHostileAction.ForceSupplies, false, false, "menu_siege_strategies", false)]
-    [InlineData(VillageHostileAction.ForceVolunteers, true, false, "army_wait", true)]
-    [InlineData(VillageHostileAction.ForceSupplies, true, true, "join_encounter", false)]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.None, "menu_siege_strategies", false)]
+    [InlineData(VillageHostileAction.ForceVolunteers, ArmyRole.Member, "army_wait", true)]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.Leader, "join_encounter", false)]
     public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
         VillageHostileAction action,
-        bool inArmy,
-        bool leadsArmy,
+        ArmyRole armyRole,
         string expectedMenu,
         bool attachesToLeader)
     {
@@ -3936,8 +3942,8 @@ public class VillageHostileActionTests : MapEventTestBase
             var army = client.GetRegisteredObject<Army>(armyId);
             using (new AllowedThread())
             {
-                if (inArmy) MobileParty.MainParty.Army = army;
-                if (leadsArmy) army.LeaderParty = MobileParty.MainParty;
+                if (armyRole != ArmyRole.None) MobileParty.MainParty.Army = army;
+                if (armyRole == ArmyRole.Leader) army.LeaderParty = MobileParty.MainParty;
             }
 
             ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
