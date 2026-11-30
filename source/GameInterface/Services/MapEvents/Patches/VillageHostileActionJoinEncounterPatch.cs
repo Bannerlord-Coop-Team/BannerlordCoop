@@ -70,10 +70,9 @@ internal class VillageHostileActionJoinEncounterPatch
                 // Encounter menu init reads the joiner's side, so MapEventSideDataHandler opens it once the server's add lands.
                 PlayerEncounter.JoinBattle(side);
                 return false;
-
-            default:
-                return true;
         }
+
+        return true;
     }
 
     private static JoinEncounterAction ChooseAction(MapEvent mapEvent, BattleSideEnum side, MobileParty mainParty)
