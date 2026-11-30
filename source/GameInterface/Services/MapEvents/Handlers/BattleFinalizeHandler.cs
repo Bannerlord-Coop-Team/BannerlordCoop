@@ -166,9 +166,7 @@ internal class BattleFinalizeHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging(payload.What.MapEventId, out MapEvent mapEvent))
         {
             if (requester != null)
-                network.Send(requester, new NetworkMapEventFinalized());
-            else
-                messageBroker.Publish(this, new NetworkMapEventFinalized());
+                network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
 
             return;
         }
@@ -188,7 +186,7 @@ internal class BattleFinalizeHandler : IHandler
         }
 
         if (requester != null)
-            network.Send(requester, new NetworkMapEventFinalized());
+            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
     }
 
     private bool TryLeaveSharedHideout(NetPeer requester, string mapEventId)
@@ -560,30 +558,30 @@ internal class BattleFinalizeHandler : IHandler
         {
             if (Campaign.Current == null) return;
 
+            // The battle has ended, so clear its recorded mode even when the encounter below is left alone.
+            BattleModeRegistry.End(payload.What.MapEventId);
+
             var mainParty = MobileParty.MainParty;
-            // This reply has no event id; an old reply must not close or move a new active raider.
-            if (ModInformation.IsClient && mainParty?.MapEvent is MapEvent activeRaid &&
-                activeRaid.IsRaidHostileAction() && !activeRaid.IsFinalized)
+            var battle = PlayerEncounter.Battle;
+            // Close only when the encounter is still on the reply's battle. Otherwise MapEventRegistry.OnClientDestroyed
+            // already handled the close, or the reply is for an earlier battle.
+            if (battle == null || !objectManager.TryGetId(battle, out var battleId) ||
+                battleId != payload.What.MapEventId)
+            {
+                Logger.Debug("Ignored finalized reply for {MapEventId}", payload.What.MapEventId);
                 return;
+            }
 
-            // A late reply cannot identify or close the new village encounter opened by a raid continuation.
-            if (ModInformation.IsClient && PlayerEncounter.Battle == null && mainParty?.CurrentSettlement?.IsVillage == true)
+            // The matching reply must still leave the pending capture choice open.
+            if (SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
-
-            // A late finalize reply has no battle id and must leave the pending capture choice open.
-            if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
-                return;
-
-            // The local player's battle has ended — clear the recorded mode so the encounter-menu gate
-            // (BattleModeEncounterOptionsPatch) no longer treats this event as claimed.
-            BattleModeRegistry.End();
 
             // When this battle ended with the local player captured, the captivity flow owns the UI:
             // PlayerCaptivityClientHandler has switched to the prisoner menu and leaves the encounter
             // itself. Exiting menus here would close the capture screen.
             if (PlayerCaptivity.IsCaptive) return;
 
-            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(mainParty));
+            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(battle, mainParty));
 
             if (PlayerEncounter.Current != null)
             {
@@ -658,9 +656,9 @@ internal class BattleFinalizeHandler : IHandler
             .ToArray();
     }
 
-    private static Settlement GetLocalRaidFinalizationSettlement(MobileParty mainParty)
+    private static Settlement GetLocalRaidFinalizationSettlement(MapEvent battle, MobileParty mainParty)
     {
-        var settlement = GetRaidFinalizationSettlement(PlayerEncounter.Battle ?? mainParty?.MapEvent);
+        var settlement = GetRaidFinalizationSettlement(battle);
         if (settlement != null)
             return settlement;
 

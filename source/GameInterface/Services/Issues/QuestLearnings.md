@@ -89,6 +89,9 @@ it once the user agrees:
 - **Per quest handlers apply at once.** `*PartyCreatedHandler`, `*JournalHandler`, `ScoutEnemyGarrisonsTargetsHandler`
   and `MerchantOutlawsProgressHandler` resolve the issue by giver and id without the guard, so behind held work for
   that giver they can miss an issue that hasn't arrived yet. Route a new one through `RunInOrder`. (#4162)
+- **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
+  update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
+  wrap the apply in `QuestJournalReplay` too. (#3953)
 
 ## Review learnings
 
