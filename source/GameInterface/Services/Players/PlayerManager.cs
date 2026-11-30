@@ -193,7 +193,7 @@ public class PlayerManager : IPlayerManager
                 return false;
             }
 
-            if (IsHeroOrPartyHeldByAnotherPlayer(player)) return false;
+            if (RefusesHeroOrPartyHeldByAnotherPlayer(player)) return false;
 
             _players.Add(player.ControllerId, player);
 
@@ -218,7 +218,7 @@ public class PlayerManager : IPlayerManager
         {
             if (!IsCurrentRegistration(registeredPlayer)) return false;
 
-            if (IsHeroOrPartyHeldByAnotherPlayer(replacementPlayer)) return false;
+            if (RefusesHeroOrPartyHeldByAnotherPlayer(replacementPlayer)) return false;
 
             replacementPlayer.CopyMetadataFrom(registeredPlayer);
             if (ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId)
@@ -245,7 +245,7 @@ public class PlayerManager : IPlayerManager
     // Two controllers on one hero or party would both pass every sender check, so the server refuses it; clients mirror
     // the server's registry. The clan is left out because a player can keep another player's clan as its original clan.
     // Call under registrySync, so the hold check and the marker write are one step. Logs the refusal.
-    private bool IsHeroOrPartyHeldByAnotherPlayer(Player player)
+    private bool RefusesHeroOrPartyHeldByAnotherPlayer(Player player)
     {
         if (ModInformation.IsClient) return false;
 

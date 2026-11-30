@@ -95,8 +95,10 @@ public class TransferSaveState : ConnectionStateBase
         {
             JoinSaveSnapshot? snapshot = null;
             // The registration check and the capture run in one game thread step, so nothing can swap the player between them.
-            GameThread.RunSafe(() => snapshot = IsOwedJoinSave(peer) ? CaptureSnapshot(peer) : null,
-                blocking: true, context: "Capture join save snapshot");
+            GameThread.RunSafe(() =>
+            {
+                if (IsOwedJoinSave(peer)) snapshot = CaptureSnapshot(peer);
+            }, blocking: true, context: "Capture join save snapshot");
             if (snapshot == null) return false;
             if (peer.ConnectionState != ConnectionState.Connected)
             {

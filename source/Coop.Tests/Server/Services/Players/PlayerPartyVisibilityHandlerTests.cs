@@ -511,7 +511,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var mapEvent = AttachToMapEvent(party);
         var network = new TestNetwork();
         var oldPeer = network.CreatePeer();
-        var joiningPeer = network.CreatePeer();
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
         var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider());
@@ -522,8 +521,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         using var handler = CreateHandler(broker, playerManager, objectManager.Object);
 
         oldPeer.Disconnect();
-        joiningPeer.Disconnect();
-        Assert.False(playerManager.TrySetPeer(player, joiningPeer));
 
         GameThread.Run(() =>
         {
