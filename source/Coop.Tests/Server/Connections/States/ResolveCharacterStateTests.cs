@@ -420,7 +420,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkClientValidate_RegisteredPlayerWithMissingHero_DropsStaleRegistrationAndAnnouncesIt()
+        public void NetworkClientValidate_RegisteredPlayerWithMissingHero_DropsStaleRegistration()
         {
             // Arrange
             var currentState = connectionLogic.SetState<ResolveCharacterState>();

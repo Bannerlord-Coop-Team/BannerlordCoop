@@ -42,8 +42,14 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
             players.TryGetPeer(controllerId, out var ownerPeer))
         {
             // A superseded peer can still be connected. The journal goes to the current peer only.
-            peer = ownerPeer.ConnectionState == ConnectionState.Connected ? ownerPeer : null;
-            return peer != null;
+            if (ownerPeer.ConnectionState != ConnectionState.Connected)
+            {
+                peer = null;
+                return false;
+            }
+
+            peer = ownerPeer;
+            return true;
         }
 
         return TryGetAcceptingPeer(issue, out peer);

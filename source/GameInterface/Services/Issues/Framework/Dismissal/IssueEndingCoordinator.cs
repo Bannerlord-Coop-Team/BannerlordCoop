@@ -146,7 +146,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
         var isRegisteredTroopEnding = issue.IsSolvingWithAlternative &&
-            AlternativeSolutionJournalHandler.IsTroopEnding(details) && registry.IsRegistered(issue.GetType());
+            AlternativeSolutionEndings.IsTroopEnding(details) && registry.IsRegistered(issue.GetType());
         if (!isRegisteredTroopEnding) return;
 
         claims.NoteSentEnding(issue, details);
@@ -201,17 +201,21 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
 
         // The patches mark the return handled once vanilla's transfer starts. Recover only if it never did.
-        var needsRecovery = claims.GetReturnState(issue) != TroopReturnState.Handled;
-        var recovered = false;
-        if (needsRecovery)
+        if (claims.GetReturnState(issue) == TroopReturnState.Handled)
         {
-            claims.NoteTroopReturnHandled(issue);
-            recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
+            if (returnedByVanilla) AddTroopsReturnedLogUnlessEndingSent(issue);
+            return;
         }
 
-        // An ending the owner was already sent carries vanilla's own report of the troops.
-        var returnedTroops = needsRecovery ? recovered : returnedByVanilla;
-        if (returnedTroops && claims.GetSentEnding(issue) == null) AddTroopsReturnedLog(issue);
+        claims.NoteTroopReturnHandled(issue);
+        var recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
+        if (recovered) AddTroopsReturnedLogUnlessEndingSent(issue);
+    }
+
+    // An ending the owner was already sent carries vanilla's own report of the troops.
+    private void AddTroopsReturnedLogUnlessEndingSent(IssueBase issue)
+    {
+        if (claims.GetSentEnding(issue) == null) AddTroopsReturnedLog(issue);
     }
 
     // A throw before vanilla's ending event left the owner's accepted journal row open, so it is cancelled like vanilla's cancel
