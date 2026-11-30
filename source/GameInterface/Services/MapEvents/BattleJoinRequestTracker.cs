@@ -32,6 +32,9 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Forgets a provisional acceptance after the party has attached to its battle.</summary>
     void ConfirmAttachment(PartyBase party, MapEvent mapEvent);
 
+    /// <summary>Removes the party's pending request for the destroyed battle.</summary>
+    bool TryCancelForBattle(PartyBase party, MapEvent mapEvent);
+
     /// <summary>Drops every request.</summary>
     void Clear();
 }
@@ -132,6 +135,17 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
             if (!requests.TryGetValue(party, out var request) || !request.AwaitingAttachment) return;
             if (ReferenceEquals(request.MapEvent, mapEvent))
                 requests.Remove(party);
+        }
+    }
+
+    public bool TryCancelForBattle(PartyBase party, MapEvent mapEvent)
+    {
+        lock (sync)
+        {
+            if (!requests.TryGetValue(party, out var request) || !ReferenceEquals(request.MapEvent, mapEvent))
+                return false;
+
+            return requests.Remove(party);
         }
     }
 

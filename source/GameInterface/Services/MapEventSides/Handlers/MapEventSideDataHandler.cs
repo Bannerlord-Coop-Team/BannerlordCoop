@@ -211,13 +211,13 @@ internal class MapEventSideDataHandler : IHandler
         if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
             return;
 
-        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu.StringId;
+        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         // A defender's add interrupts the looting, so the raider faces it in the encounter menu.
-        var raiderWaits = menuId == "raiding_village" && mapEvent.IsRaidHostileAction() && !mapEvent.IsActiveSlowVillageRaid();
+        var raiderFacesNewDefender = menuId == "raiding_village" && mapEvent.IsRaidHostileAction() && !mapEvent.IsActiveSlowVillageRaid();
         // VillageHostileActionJoinEncounterPatch keeps a village joiner in join_encounter until this add gives it a side.
         // encounter_interrupted runs the same join callbacks, but only StartBattleAction opens it, and StartBattleActionPatches skips that on clients.
         var joinerWaits = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
-        if (raiderWaits || joinerWaits)
+        if (raiderFacesNewDefender || joinerWaits)
             GameMenu.SwitchToMenu("encounter");
     }
 }

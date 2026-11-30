@@ -6,6 +6,7 @@ using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
@@ -37,9 +38,9 @@ public class BattleJoinRecoveryTests : MapEventTestBase
     // Native default menu callbacks need scene and culture data. The behavior's actual campaign callbacks still run.
     private static readonly MethodBase[] SceneMethods =
     {
-        AccessTools.Method(typeof(DefaultEncounter), "game_menu_join_encounter_on_init"),
-        AccessTools.Method(typeof(DefaultEncounter), "game_menu_encounter_on_init"),
-        AccessTools.Method(typeof(DefaultEncounter), "game_menu_join_siege_event_on_init"),
+        AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_join_encounter_on_init)),
+        AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_encounter_on_init)),
+        AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_join_siege_event_on_init)),
     };
 
     public BattleJoinRecoveryTests(ITestOutputHelper output) : base(output) { }
@@ -175,12 +176,44 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             Assert.Equal(join.Request.PartyId, Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>()).PartyId);
     }
 
+    [Fact]
+    public void ProvisionalJoin_WhenItsBattleEnds_ReleasesTheRequestAsEncounterCloses()
+    {
+        var join = BeginJoin(MapEvent.BattleTypes.FieldBattle, BattleSideEnum.Defender);
+        var other = CreateServerMapEvent();
+        join.Client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(
+            join.Request.RequestId, join.Request.MapEventId, join.Request.PartyId, accepted: true, awaitingAttachment: true));
+        join.Client.PumpGameThread();
+
+        DestroyBattleReplica(other.MapEventId);
+        join.Client.Call(() =>
+            Assert.True(join.Client.Resolve<IBattleJoinRequestTracker>().IsWaiting(PartyBase.MainParty)));
+
+        DestroyBattleReplica(join.Request.MapEventId);
+        join.Client.Call(() =>
+        {
+            Assert.False(join.Client.Resolve<IBattleJoinRequestTracker>().IsWaiting(PartyBase.MainParty));
+            Assert.Null(PlayerEncounter.Current);
+            Assert.Null(Campaign.Current.CurrentMenuContext);
+        }, SceneMethods);
+    }
+
+    private void DestroyBattleReplica(string mapEventId)
+    {
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(mapEventId);
+            Server.Resolve<IMessageBroker>().Publish(this, new InstanceDestroyed<MapEvent>(mapEvent));
+        }, MapEventDisabledMethods);
+    }
+
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
+    [InlineData(false, false, false, false, false, "join_encounter")]
+    [InlineData(true, false, true, false, true, "encounter")]
+    [InlineData(false, true, true, true, false, "join_encounter")]
     public void Join_NativeAttachThrows_AnswersForTheMembershipAndCorrectsAnEarlierAcceptance(
-        bool attachedBeforeThrow, bool deadlineBeforeThrow)
+        bool throwAfterAttachment, bool holdThroughDeadline, bool acceptedReply, bool correctedReply,
+        bool membershipExpected, string expectedMenuId)
     {
         var join = BeginJoin(MapEvent.BattleTypes.FieldBattle, BattleSideEnum.Defender);
         var errors = new List<string>();
@@ -197,9 +230,9 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         {
             RunJoin(join, beforeAttach: waitForDeadline =>
             {
-                if (deadlineBeforeThrow) waitForDeadline();
-                if (!attachedBeforeThrow) ThrowNativeFailure();
-            }, afterAttach: attachedBeforeThrow ? ThrowNativeFailure : null);
+                if (holdThroughDeadline) waitForDeadline();
+                if (!throwAfterAttachment) ThrowNativeFailure();
+            }, afterAttach: throwAfterAttachment ? ThrowNativeFailure : null);
         }
         finally
         {
@@ -208,13 +241,13 @@ public class BattleJoinRecoveryTests : MapEventTestBase
 
         Assert.Single(errors);
         var replies = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().ToArray();
-        if (deadlineBeforeThrow)
+        if (correctedReply)
         {
             Assert.Collection(replies,
                 reply =>
                 {
                     Assert.Equal(join.Request.RequestId, reply.RequestId);
-                    Assert.True(reply.Accepted);
+                    Assert.Equal(acceptedReply, reply.Accepted);
                     Assert.True(reply.AwaitingAttachment);
                 },
                 reply =>
@@ -228,7 +261,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         {
             var reply = Assert.Single(replies);
             Assert.Equal(join.Request.RequestId, reply.RequestId);
-            Assert.Equal(attachedBeforeThrow, reply.Accepted);
+            Assert.Equal(acceptedReply, reply.Accepted);
             Assert.False(reply.AwaitingAttachment);
         }
 
@@ -238,18 +271,18 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             {
                 var party = instance.GetRegisteredObject<MobileParty>(join.MobilePartyId).Party;
                 var battle = instance.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
-                var expectedSide = attachedBeforeThrow ? battle.DefenderSide : null;
+                var expectedSide = membershipExpected ? battle.DefenderSide : null;
                 Assert.Same(expectedSide, party.MapEventSide);
-                Assert.Equal(attachedBeforeThrow, battle.FindMapEventParty(party) != null);
+                Assert.Equal(membershipExpected, battle.FindMapEventParty(party) != null);
             });
         }
 
         join.Client.Call(() =>
         {
-            Assert.Equal(attachedBeforeThrow, PlayerEncounter.Current.IsJoinedBattle);
-            Assert.Equal(attachedBeforeThrow, PlayerEncounter.Battle != null);
+            Assert.Equal(membershipExpected, PlayerEncounter.Current.IsJoinedBattle);
+            Assert.Equal(membershipExpected, PlayerEncounter.Battle != null);
             var menu = Campaign.Current.CurrentMenuContext;
-            Assert.Equal(attachedBeforeThrow ? "encounter" : "join_encounter", menu.GameMenu.StringId);
+            Assert.Equal(expectedMenuId, menu.GameMenu.StringId);
             Assert.NotNull(Campaign.Current.GameMenuManager.GetLeaveMenuOption(menu));
         }, SceneMethods);
     }
@@ -286,7 +319,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             RegisterMenus();
 
             var mapState = Game.Current.GameStateManager.CreateState<MapState>();
-            mapState._menuContext = ObjectHelper.SkipConstructor<MenuContext>();
+            mapState._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
             mapState._menuContext.GameMenu = new GameMenu("battle_join_fixture");
             Game.Current.GameStateManager._gameStates.Add(mapState);
 
@@ -346,33 +379,24 @@ public class BattleJoinRecoveryTests : MapEventTestBase
     private void RunJoin(PendingJoin join, Action<Action> beforeAttach, Action? afterAttach = null)
     {
         Server.NetworkSentMessages.Clear();
-        Thread? poller = null;
-        Exception? failure = null;
+        ServerPoller? poller = null;
         bool deadlineReachedInsideSetter = false;
         Server.Call(() =>
         {
-            using var deadline = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
-            var broker = Server.Resolve<IMessageBroker>();
+            using var deadline = ServerPoller.LimitDeadline();
             var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId).Party;
-            poller = new Thread(() =>
-            {
-                try { broker.Publish(join.Client.NetPeer, join.Request); }
-                catch (Exception exception) { failure = exception; }
-            }) { IsBackground = true };
 
-            void WaitForDeadline() => deadlineReachedInsideSetter = poller.Join(TestTimeout);
+            void WaitForDeadline() => deadlineReachedInsideSetter = poller!.TryJoin(TestTimeout);
             using var scope = new BattlePartyAttachScope(party, () => beforeAttach(WaitForDeadline), afterAttach);
 
-            poller.Start();
-            Assert.True(SpinWait.SpinUntil(() => GameThread.Instance.QueueLength == 1, TestTimeout));
-            GameThread.Instance.Update(TimeSpan.Zero);
+            poller = ServerPoller.Receive(Server, join.Client.NetPeer, join.Request);
+            ServerPoller.DrainNext(Server);
         }, SceneMethods);
 
-        Assert.True(poller!.Join(TestTimeout));
         if (deadlineReachedInsideSetter)
-            Assert.IsType<TimeoutException>(failure?.GetBaseException());
+            poller!.AssertTimedOut();
         else
-            Assert.Null(failure);
+            poller!.AssertReturned();
 
         join.Client.Call(() => join.Client.PumpGameThread(),
             WithoutNetworkDelivery().Concat(SceneMethods).ToArray());

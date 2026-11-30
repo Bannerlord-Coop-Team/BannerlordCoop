@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
@@ -462,6 +463,8 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         states.Remove(mapEvent);
         PublishPendingParties();
         foreach (var instance in state.Owned) objectManager.Remove(instance);
+        if (ModInformation.IsClient)
+            messageBroker.Publish(this, new MapEventReplicaDestroyed(mapEvent));
     }
 
     private void Handle_CampaignTick(MessagePayload<CampaignTick> payload)

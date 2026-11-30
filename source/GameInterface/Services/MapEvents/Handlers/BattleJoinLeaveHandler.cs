@@ -83,6 +83,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Subscribe<PlayerJoinBattleAttempted>(Handle_PlayerJoinBattleAttempted);
         messageBroker.Subscribe<NetworkRequestJoinBattle>(Handle_NetworkRequestJoinBattle);
         messageBroker.Subscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
+        messageBroker.Subscribe<MapEventReplicaDestroyed>(Handle_MapEventReplicaDestroyed);
         messageBroker.Subscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Subscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Subscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
@@ -94,6 +95,7 @@ internal class BattleJoinLeaveHandler : IHandler
         messageBroker.Unsubscribe<PlayerJoinBattleAttempted>(Handle_PlayerJoinBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestJoinBattle>(Handle_NetworkRequestJoinBattle);
         messageBroker.Unsubscribe<NetworkJoinBattleReply>(Handle_NetworkJoinBattleReply);
+        messageBroker.Unsubscribe<MapEventReplicaDestroyed>(Handle_MapEventReplicaDestroyed);
         messageBroker.Unsubscribe<PlayerLeaveBattleAttempted>(Handle_PlayerLeaveBattleAttempted);
         messageBroker.Unsubscribe<NetworkRequestLeaveBattle>(Handle_NetworkRequestLeaveBattle);
         messageBroker.Unsubscribe<NetworkPartyLeftBattle>(Handle_NetworkPartyLeftBattle);
@@ -198,21 +200,8 @@ internal class BattleJoinLeaveHandler : IHandler
 
         mapEventLogger.DebugMapEvent(data.MapEvent, "Requesting server to join battle. PartyId={PartyId}, Side={Side}", partyId, data.Side);
 
-        try
-        {
-            // On a client, SendAll targets the server (its only connected peer).
-            network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to send battle join request for party {PartyId} and map event {MapEventId}", partyId, mapEventId);
-            // Keep the request pending until JoinBattleInternal unwinds. Retrying before rollback can leave
-            // the new join using the encounter that this failure is about to clear.
-            GameThread.EnqueueSafe(() => CompleteJoinRequest(requestId, accepted: false),
-                context: nameof(Handle_PlayerJoinBattleAttempted));
-            return;
-        }
-
+        // On a client, SendAll targets the server.
+        network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
         GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
     }
 
@@ -245,11 +234,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
         try
         {
-            if (!accepted)
-            {
-                siegeJoinMenuDeferralTracker.Clear();
-                RollbackUnattachedJoin(request.Party, request.MapEvent, request.Encounter);
-            }
+            if (!accepted) RollbackUnattachedJoin(request);
         }
         finally
         {
@@ -259,10 +244,28 @@ internal class BattleJoinLeaveHandler : IHandler
         return true;
     }
 
-    private static void RollbackUnattachedJoin(PartyBase party, MapEvent mapEvent, PlayerEncounter encounter)
+    private void Handle_MapEventReplicaDestroyed(MessagePayload<MapEventReplicaDestroyed> payload)
     {
+        GameThread.RunSafe(() =>
+        {
+            var party = Campaign.Current?.MainParty?.Party;
+            var mapEvent = payload.What.MapEvent;
+            if (party == null || !joinRequests.TryCancelForBattle(party, mapEvent)) return;
+
+            Logger.Warning("Released pending battle join for {MapEventId} after its replica was destroyed", mapEvent.StringId);
+            siegeJoinMenuDeferralTracker.Clear();
+            RefreshOpenJoinMenu();
+        }, context: nameof(Handle_MapEventReplicaDestroyed));
+    }
+
+    private void RollbackUnattachedJoin(PendingBattleJoin request)
+    {
+        siegeJoinMenuDeferralTracker.Clear();
         if (Campaign.Current == null) return;
 
+        var party = request.Party;
+        var mapEvent = request.MapEvent;
+        var encounter = request.Encounter;
         if (!ReferenceEquals(party, PartyBase.MainParty) ||
             ReferenceEquals(party.MapEvent, mapEvent) ||
             mapEvent.FindMapEventParty(party) != null ||
@@ -301,7 +304,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
         void SendCorrectionWhenReady()
         {
-            if (claim.CanSendCorrection())
+            if (claim.SignalCorrectionReady())
                 network.Send(requestingPeer, new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, false));
         }
 
@@ -443,6 +446,7 @@ internal class BattleJoinLeaveHandler : IHandler
         party.MapEventSide = side;
     }
 
+    /// <summary>Coordinates the server deadline with native attachment and any follow-up correction.</summary>
     private sealed class JoinClaim
     {
         private int decision = (int)JoinDecision.Waiting;
@@ -466,7 +470,7 @@ internal class BattleJoinLeaveHandler : IHandler
         }
 
         // A correction needs both an attachment failure and a queued provisional acceptance.
-        public bool CanSendCorrection() => Interlocked.Increment(ref correctionSignals) == 2;
+        public bool SignalCorrectionReady() => Interlocked.Increment(ref correctionSignals) == 2;
 
         private JoinDecision Change(JoinDecision expected, JoinDecision next) =>
             (JoinDecision)Interlocked.CompareExchange(ref decision, (int)next, (int)expected);

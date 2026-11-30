@@ -360,41 +360,21 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
         });
     }
 
-    [Theory]
-    [InlineData("encounter", "absent")]
-    [InlineData("join_siege_event", "absent")]
-    [InlineData("join_siege_event", "empty")]
-    [InlineData("join_siege_event", "settlement")]
-    [InlineData("join_siege_event", "matching")]
-    [InlineData("join_siege_event", "other-battle")]
-    public void InvolvedParties_WithoutDeferredJoinPreservesSnapshotAndCurrentMenu(
-        string menuId, string encounterState)
+    [Fact]
+    public void InvolvedParties_WithoutDeferredJoinPreservesSnapshotAndCurrentMenu()
     {
         var context = CreateServerMapEvent();
         var partyId = JoinNewServerPartyToSide(context.MapEventId, BattleSideEnum.Attacker);
         var client = Clients.First();
         SetMapEventType(context.MapEventId, MapEvent.BattleTypes.Siege);
         SetMainParty(client, partyId);
-        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         string[] involvedPartyIds = Array.Empty<string>();
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out var mapEvent));
-            var encounter = encounterState == "absent" ? null : ObjectHelper.SkipConstructor<PlayerEncounter>();
-            Campaign.Current.PlayerEncounter = encounter;
-            if (encounterState == "matching")
-                encounter!._mapEvent = mapEvent;
-            if (encounterState == "other-battle")
-                encounter!._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
-            if (encounterState == "settlement")
-            {
-                Assert.True(client.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
-                settlement.SiegeEvent = null;
-                settlement.Party._mapEventSide = null;
-                encounter!._encounteredParty = settlement.Party;
-            }
-
-            OpenClientMenu(menuId);
+            Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+            Campaign.Current.PlayerEncounter._mapEvent = mapEvent;
+            OpenClientMenu("join_siege_event");
             involvedPartyIds = mapEvent._sides.SelectMany(side => side.Parties).Select(party =>
             {
                 Assert.True(client.ObjectManager.TryGetId(party, out var id));

@@ -30,6 +30,8 @@ public interface ISiegeJoinMenuDeferralTracker : IGameAbstraction
 internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTracker
 {
     private readonly IBattleJoinRequestTracker joinRequests;
+    // Menu callbacks run on the game thread but session disposal can clear the deferral.
+    private readonly object sync = new();
     private PlayerEncounter deferredEncounter;
 
     public SiegeJoinMenuDeferralTracker(IBattleJoinRequestTracker joinRequests)
@@ -40,44 +42,53 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
     /// <summary>Defers the activation when it belongs to the main party's waiting siege join that is not applied yet.</summary>
     public bool TryDefer(PlayerEncounter currentEncounter, PartyBase mainParty)
     {
-        var mapEvent = currentEncounter?._mapEvent;
-        if (mapEvent == null || !mapEvent.IsSiegeStyleJoin())
-            return false;
-
-        if (!joinRequests.IsWaitingForEncounter(mainParty, mapEvent, currentEncounter))
-            return false;
-
-        if (ReferenceEquals(mainParty.MapEvent, mapEvent))
+        lock (sync)
         {
-            Clear();
-            return false;
-        }
+            var mapEvent = currentEncounter?._mapEvent;
+            if (mapEvent == null || !mapEvent.IsSiegeStyleJoin())
+                return false;
 
-        deferredEncounter = currentEncounter;
-        return true;
+            if (!joinRequests.IsWaitingForEncounter(mainParty, mapEvent, currentEncounter))
+                return false;
+
+            if (ReferenceEquals(mainParty.MapEvent, mapEvent))
+            {
+                deferredEncounter = null;
+                return false;
+            }
+
+            deferredEncounter = currentEncounter;
+            return true;
+        }
     }
 
     /// <summary>Consumes the deferral once the main party is in <paramref name="mapEvent"/> under the same encounter.</summary>
     public SiegeJoinMenuDeferralResult Consume(MapEvent mapEvent, PlayerEncounter currentEncounter, PartyBase mainParty)
     {
-        if (deferredEncounter == null || !ReferenceEquals(deferredEncounter._mapEvent, mapEvent))
-            return SiegeJoinMenuDeferralResult.None;
-
-        if (!ReferenceEquals(currentEncounter, deferredEncounter))
+        lock (sync)
         {
-            Clear();
-            return SiegeJoinMenuDeferralResult.DroppedForChangedEncounter;
+            if (deferredEncounter == null || !ReferenceEquals(deferredEncounter._mapEvent, mapEvent))
+                return SiegeJoinMenuDeferralResult.None;
+
+            if (!ReferenceEquals(currentEncounter, deferredEncounter))
+            {
+                deferredEncounter = null;
+                return SiegeJoinMenuDeferralResult.DroppedForChangedEncounter;
+            }
+
+            if (!ReferenceEquals(mainParty?.MapEvent, mapEvent))
+                return SiegeJoinMenuDeferralResult.None;
+
+            deferredEncounter = null;
+            return SiegeJoinMenuDeferralResult.Open;
         }
-
-        if (!ReferenceEquals(mainParty?.MapEvent, mapEvent))
-            return SiegeJoinMenuDeferralResult.None;
-
-        Clear();
-        return SiegeJoinMenuDeferralResult.Open;
     }
 
     /// <summary>Drops any pending deferral.</summary>
-    public void Clear() => deferredEncounter = null;
+    public void Clear()
+    {
+        lock (sync) deferredEncounter = null;
+    }
 }
 
 /// <summary>

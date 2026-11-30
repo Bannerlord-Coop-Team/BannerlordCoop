@@ -37,7 +37,7 @@ public class BattleJoinRequestTrackerTests
     }
 
     [Fact]
-    public void TryComplete_ProvisionalAcceptance_KeepsJoinPendingUntilCorrection()
+    public void TryAcceptProvisionally_KeepsJoinPendingUntilCorrection()
     {
         var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
         Assert.True(tracker.TryStart(party, joinedEvent, "request", encounter));
