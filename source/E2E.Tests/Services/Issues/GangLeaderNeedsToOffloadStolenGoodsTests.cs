@@ -9,7 +9,6 @@ using SandBox.GauntletUI.Map;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -172,39 +171,6 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
 
         Assert.Equal(failures, losses.CountFor(Server));
         Server.Call(() => Assert.False(serverQuest._playerHasTheGoods));
-    }
-
-    [Fact]
-    public void LeavingTheHideoutRunsTheOwnersSettlementLeftListener()
-    {
-        // The listener opens vanilla's merchant meeting, which needs a map screen, so only its call is counted
-        using var listener = new MethodCallRecorder(AccessTools.Method(typeof(Quest), nameof(Quest.OnSettlementLeft)));
-
-        Owner.Call(() =>
-        {
-            Assert.True(Owner.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout));
-            Assert.True(Owner.ObjectManager.TryGetObject<MobileParty>(scenario.OwnerPartyId, out var party));
-            var previousMainParty = Campaign.Current.MainParty;
-
-            using (new AllowedThread())
-            {
-                party.CurrentSettlement = hideout;
-                Campaign.Current.MainParty = party;
-                Campaign.Current.QuestManager._quests.Add(clientQuest);
-            }
-
-            try
-            {
-                // The hideout menu's Leave, which co-op sends to the server instead of leaving here
-                new HideoutCampaignBehavior().game_menu_hideout_leave_on_consequence(null!);
-            }
-            finally
-            {
-                using (new AllowedThread()) Campaign.Current.MainParty = previousMainParty;
-            }
-        });
-
-        Assert.Equal(1, listener.CountFor(Owner));
     }
 
     private void ChooseDealLine(string lineId)

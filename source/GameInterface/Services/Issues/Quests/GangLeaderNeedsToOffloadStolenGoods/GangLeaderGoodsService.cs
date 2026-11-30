@@ -5,19 +5,16 @@ using Common.Network;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents.Messages.Leave;
-using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using LiteNetLib;
 using Serilog;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssueQuest;
 
@@ -76,7 +73,6 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         messageBroker.Subscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
         messageBroker.Subscribe<NetworkGangLeaderGoodsTaken>(Handle_NetworkGangLeaderGoodsTaken);
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
-        messageBroker.Subscribe<EndSettlementEncounterAttempted>(Handle_EndSettlementEncounterAttempted);
     }
 
     public void Dispose()
@@ -85,7 +81,6 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         messageBroker.Unsubscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
         messageBroker.Unsubscribe<NetworkGangLeaderGoodsTaken>(Handle_NetworkGangLeaderGoodsTaken);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
-        messageBroker.Unsubscribe<EndSettlementEncounterAttempted>(Handle_EndSettlementEncounterAttempted);
         fighters.Clear();
     }
 
@@ -95,19 +90,6 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         if (issue == null || !objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
 
         network.SendAll(new RequestGangLeaderDeal(issueOwnerId, issue.StringId, fight));
-    }
-
-    // The client's leave goes to the server and comes back as a synced value, so vanilla's OnSettlementLeft never
-    // reaches the owner's quest. Run it when the player leaves, while the client still counts as inside, as vanilla does.
-    private void Handle_EndSettlementEncounterAttempted(MessagePayload<EndSettlementEncounterAttempted> payload)
-    {
-        var party = payload.What.Party;
-        var settlement = party?.CurrentSettlement ?? Settlement.CurrentSettlement;
-        if (party != MobileParty.MainParty || settlement == null) return;
-
-        // Only the owner's client runs its quest, so these are the local player's
-        foreach (var quest in Campaign.Current.QuestManager.Quests.OfType<Quest>().Where(quest => quest.IsOngoing).ToList())
-            quest.OnSettlementLeft(party, settlement);
     }
 
     private void Handle_RequestGangLeaderDeal(MessagePayload<RequestGangLeaderDeal> payload)
