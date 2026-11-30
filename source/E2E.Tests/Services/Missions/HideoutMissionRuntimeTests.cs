@@ -562,43 +562,26 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     {
         using var fixture = new MissionEngineFixture();
         var harmony = new Harmony($"hideout-signal-fire.{Guid.NewGuid()}");
-        // native StealthAreaMissionLogic.OnObjectUsed refuses the fire while any active agent reads as alarmed
-        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
-            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(AlarmFlags)));
+        PatchAlarmFlags(harmony);
         try
         {
             RunWithSceneShims(() => Clients.First().Call(() =>
             {
-                var mission = fixture.CreateMission(Clients.First());
-                var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateCampHideout(mission, Mock.Of<IMessageBroker>(), direct: false);
-                var native = (CoopHideoutAmbushController)nativeLogic;
-                var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
-                var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI)
-                    .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == 7)));
-                mission.MainAgent = hero;
-                AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(value => value.IsLocalHost));
-                var areaLogic = new CoopHideoutStealthAreaLogic();
-                areaLogic.Mission = mission.Shell;
-                mission.Shell.MissionBehaviors.Add(areaLogic);
+                var (logic, native, hero, sentry) = CreateSignalFireRaid(fixture, Clients.First(), Mock.Of<IMissionContext>(),
+                    isLocalHost: true, sentryGuardsFire: true);
                 // native OnObjectUsed completes the objective and awards the ghost-clear skill, neither of which the harness has
                 native._missionObjectiveLogic = new MissionObjectiveLogic();
                 native._isClearedAsGhost = false;
-                mission.Shell._missionMode = MissionMode.Stealth;
-                native.Apply(HideoutPhase.Stealth, null, 25);
-
-                // Native's ambush controller and area logic each keep their own copy of the area's sentries.
-                var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
-                var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
-                native._stealthAreaData.Add(SignalFireArea(fire, marker, sentry));
-                areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker, sentry));
+                var area = native._stealthAreaData.Single();
+                var marker = area.StealthAreaMarkers.Keys.Single();
                 var reinforcedMarkers = new List<StealthAreaMarker>();
-                areaLogic.SpawnReinforcementAllyTroopsEvent += (_, calledMarker) =>
+                Mission.Current.GetMissionBehavior<CoopHideoutStealthAreaLogic>().SpawnReinforcementAllyTroopsEvent += (_, calledMarker) =>
                 {
                     reinforcedMarkers.Add(calledMarker);
                     return new MBList<Agent>();
                 };
 
-                native.OnObjectUsed(hero, fire);
+                native.OnObjectUsed(hero, area.StealthAreaUsePoint);
 
                 Assert.Equal(new[] { marker }, reinforcedMarkers);
                 Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
@@ -655,9 +638,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             mesh.ConnectToInstance("raid");
         }
         var harmony = new Harmony($"hideout-remote-fire.{Guid.NewGuid()}");
-        // native StealthAreaMissionLogic.OnObjectUsed refuses the fire while any active agent reads as alarmed
-        harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
-            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(AlarmFlags)));
+        PatchAlarmFlags(harmony);
+        // ReopenSignalFire's EnableStealthAreaUsePoint shows the fire's highlight entity, which a skip-constructed fire doesn't have.
         harmony.Patch(AccessTools.Method(typeof(WeakGameEntity), nameof(WeakGameEntity.SetVisibilityExcludeParents)),
             prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(SkipNativeVisibility)));
         alarmedAgents.Clear();
@@ -698,9 +680,9 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         }
     }
 
-    // A stealth raid with one signal fire whose sentries are already down, plus a live sentry elsewhere.
+    // A stealth raid with one signal fire and one live sentry, guarding that fire or standing elsewhere.
     private static (CoopHideoutMissionLogic logic, CoopHideoutAmbushController native, Agent hero, Agent sentry) CreateSignalFireRaid(
-        MissionEngineFixture fixture, EnvironmentInstance client, IMissionContext missionContext, bool isLocalHost)
+        MissionEngineFixture fixture, EnvironmentInstance client, IMissionContext missionContext, bool isLocalHost, bool sentryGuardsFire = false)
     {
         var mission = fixture.CreateMission(client);
         var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateCampHideout(mission, client.Resolve<IMessageBroker>(), direct: false,
@@ -708,7 +690,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         var native = (CoopHideoutAmbushController)nativeLogic;
         var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
         var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam)
-            .Controller(isLocalHost ? AgentControllerType.AI : AgentControllerType.None));
+            .Controller(isLocalHost ? AgentControllerType.AI : AgentControllerType.None)
+            .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == 7)));
         mission.MainAgent = hero;
         AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(session => session.IsLocalHost == isLocalHost &&
             session.InstanceId == "raid" && session.HostControllerId == "host" &&
@@ -719,15 +702,21 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         mission.Shell._missionMode = MissionMode.Stealth;
         native.Apply(HideoutPhase.Stealth, null, 25);
 
-        // Each machine has its own copy of the scene's fire, matched by mission object id.
+        // Each machine has its own copy of the scene's fire, matched by mission object id, and native's ambush
+        // controller and area logic each keep their own copy of the area's sentries.
         var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
         fire.Id = new MissionObjectId(7);
         fire._isEnabled = true;
         var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
-        native._stealthAreaData.Add(SignalFireArea(fire, marker));
-        areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker));
+        var guards = sentryGuardsFire ? new[] { sentry } : Array.Empty<Agent>();
+        native._stealthAreaData.Add(SignalFireArea(fire, marker, guards));
+        areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker, guards));
         return (logic, native, hero, sentry);
     }
+
+    // native StealthAreaMissionLogic.OnObjectUsed refuses the fire while any active agent reads as alarmed
+    private static void PatchAlarmFlags(Harmony harmony) => harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
+        prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(AlarmFlags)));
 
     private static readonly HashSet<Agent> alarmedAgents = new();
     private static bool AlarmFlags(Agent __instance, ref Agent.AIStateFlag __result)

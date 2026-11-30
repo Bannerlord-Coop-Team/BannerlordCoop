@@ -296,9 +296,13 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
             coop.RequestCallTroops(usedObject.Id.Id);
     }
 
+    // Each machine has its own copy of a fire, matched across them by its mission object id.
+    private StealthAreaMissionLogic.StealthAreaData FindStealthArea(int usePointId)
+        => _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
+
     public void CallTroops(int usePointId)
     {
-        var area = _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
+        var area = FindStealthArea(usePointId);
         if (area == null || Phase != HideoutPhase.Stealth) return;
         var areas = Mission.GetMissionBehavior<CoopHideoutStealthAreaLogic>();
         if (areas == null || !areas.CallReinforcements(Mission.MainAgent, area.StealthAreaUsePoint)) return;
@@ -326,11 +330,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     // Undoes what lighting the fire did locally after the host turned the call down, so it can be lit again.
     internal void ReopenSignalFire(int usePointId)
     {
-        var fire = _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId)?.StealthAreaUsePoint;
+        var fire = FindStealthArea(usePointId)?.StealthAreaUsePoint;
         if (fire == null) return;
         fire._isAlreadyUsed = false;
         fire.EnableStealthAreaUsePoint();
-        // The call troops cinematic view suspends the sentries' alarm markers on use, and native never resumes them.
+        // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
         Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
     }
 

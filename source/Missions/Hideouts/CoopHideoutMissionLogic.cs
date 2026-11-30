@@ -345,8 +345,9 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
             if (!IsAuthority || message.InstanceId != battle.Session.InstanceId ||
                 !missionContext.ControllersInMission.Contains(message.ControllerId)) return;
             (Native as CoopHideoutAmbushController)?.CallTroops(message.UsePointId);
-            // The lighter's OnUse already spent its fire, so it has to hear when the call was turned down.
-            if (Native.Phase == HideoutPhase.Stealth)
+            // The lighter's OnUse already spent its fire. A call native accepts leaves Stealth at once, so still being in Stealth means it was turned down.
+            bool turnedDown = Native.Phase == HideoutPhase.Stealth;
+            if (turnedDown)
                 network.Send(message.ControllerId, new NetworkHideoutCallTroopsRejected(message.InstanceId, message.UsePointId));
         });
     }
