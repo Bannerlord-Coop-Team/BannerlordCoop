@@ -148,10 +148,12 @@ public class SiegeAftermathEndRouteTests : IDisposable
     [Fact]
     public void EnteredCaptureSettlement_LateFinalizeReplyWithoutEncounter_KeepsTheChoice()
     {
+        string? siegeId = null;
         AssertPromptedLeaderGetsChoice(
             (client, encounter, prompt) =>
             {
                 var siege = encounter._mapEvent;
+                Assert.True(client.ObjectManager.TryGetId(siege, out siegeId));
                 client.Resolve<ISiegeEventInterface>().SetLocalAftermathNarrationContext(siege.MapEventSettlement, siege);
                 prompt();
                 encounter.EncounterState = PlayerEncounterState.End;
@@ -163,7 +165,7 @@ public class SiegeAftermathEndRouteTests : IDisposable
                 using (new AllowedThread())
                     MobileParty.MainParty.CurrentSettlement = settlement;
 
-                client.SimulateMessage(environment.Server.NetPeer, new NetworkMapEventFinalized());
+                client.SimulateMessage(environment.Server.NetPeer, new NetworkMapEventFinalized(siegeId));
 
                 Assert.Equal("menu_settlement_taken_player_leader", Campaign.Current.CurrentMenuContext?.GameMenu.StringId);
                 Assert.True(SiegeCaptureMenuHoldPatch.IsHeld(settlement));

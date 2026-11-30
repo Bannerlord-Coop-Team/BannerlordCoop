@@ -563,8 +563,8 @@ internal class BattleFinalizeHandler : IHandler
 
             var mainParty = MobileParty.MainParty;
             var battle = PlayerEncounter.Battle;
-            // The battle's destroy arrives first and owns its encounter close, so only an encounter whose battle is
-            // still registered here is closed. That also drops a delayed reply for an earlier battle.
+            // Close only when the encounter is still on the reply's battle. Otherwise MapEventRegistry.OnClientDestroyed
+            // already handled the close, or the reply is for an earlier battle.
             if (battle == null || !objectManager.TryGetId(battle, out var battleId) ||
                 battleId != payload.What.MapEventId)
             {
@@ -581,7 +581,7 @@ internal class BattleFinalizeHandler : IHandler
             // itself. Exiting menus here would close the capture screen.
             if (PlayerCaptivity.IsCaptive) return;
 
-            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(mainParty));
+            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(battle, mainParty));
 
             if (PlayerEncounter.Current != null)
             {
@@ -656,9 +656,9 @@ internal class BattleFinalizeHandler : IHandler
             .ToArray();
     }
 
-    private static Settlement GetLocalRaidFinalizationSettlement(MobileParty mainParty)
+    private static Settlement GetLocalRaidFinalizationSettlement(MapEvent battle, MobileParty mainParty)
     {
-        var settlement = GetRaidFinalizationSettlement(PlayerEncounter.Battle ?? mainParty?.MapEvent);
+        var settlement = GetRaidFinalizationSettlement(battle);
         if (settlement != null)
             return settlement;
 

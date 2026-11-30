@@ -377,17 +377,18 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
-        // Receive callbacks must not finalize a live raid owned by this encounter.
         var mapEvent = PlayerEncounter.Battle;
         if (!mapEvent.IsLiveRaid())
             return true;
 
+        // A local finish asks the server to end the raid instead.
         if (!CallOriginalPolicy.IsOriginalAllowed())
         {
             MessageBroker.Instance.Publish(mapEvent, new MapEventFinalizeAttempted(mapEvent));
             return false;
         }
 
+        // Receive callbacks must not finalize a live raid owned by this encounter.
         if (Logger.IsEnabled(LogEventLevel.Debug))
             Logger.Debug("Ignored received raid encounter finish for {MapEventId}. {StackTrace}",
                 mapEvent.StringId, Environment.StackTrace);

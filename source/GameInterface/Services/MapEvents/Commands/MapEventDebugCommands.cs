@@ -2671,9 +2671,6 @@ public class MapEventDebugCommands
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
         {
-            if (ModInformation.IsServer)
-                return Failed("Run this command on a client.");
-
             network.SendAll(new NetworkMapEventFinalizeAttempted(args[0]));
             return Succeeded($"Requested finalize of {args[0]}.");
         }
