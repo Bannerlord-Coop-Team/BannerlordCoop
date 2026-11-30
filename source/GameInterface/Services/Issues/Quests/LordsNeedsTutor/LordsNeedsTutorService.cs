@@ -17,7 +17,7 @@ internal interface ILordsNeedsTutorService
     // True while the hero is the pupil of an accepted quest
     bool IsTrainingPupil(Hero hero);
 
-    // Runs the server's OnFinalize as the owner, null when no swap is needed
+    // Runs the server's OnFinalize as the owner when the caller hasn't already set the owner context
     IDisposable EnterFinalizeScope(Quest quest);
 
     // Ends a running quest whose issue is dismissed, so the pupil leaves and the focus bonuses go
@@ -45,7 +45,12 @@ internal sealed class LordsNeedsTutorService : ILordsNeedsTutorService
         // Succession finalizes as the outgoing player after their controller has been reassigned
         if (ResolvedMainHeroContext.ResolvedMainHero != null) return null;
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !TryResolveOwner(issue, out var owner, out var party) || owner == Hero.MainHero) return null;
+        if (issue == null || !TryResolveOwner(issue, out var owner, out var party))
+        {
+            Logger.Warning("Tutor quest {QuestId} has no resolved owner at finalization, its pupil may not be released", quest.StringId);
+            return null;
+        }
+        if (owner == Hero.MainHero) return null;
         return new MainHeroSubstitutionScope(owner, party);
     }
 

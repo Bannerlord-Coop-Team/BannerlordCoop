@@ -11,9 +11,6 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 [HarmonyPatch(typeof(Quest))]
 internal class TutorAcceptPatches
 {
-    // Vanilla's training goal, in skill points gained
-    private const int TargetSkillGain = 30;
-
     [HarmonyPatch(nameof(Quest.QuestAcceptedConsequences))]
     [HarmonyPrefix]
     private static bool AcceptPrefix(Quest __instance)
@@ -23,10 +20,10 @@ internal class TutorAcceptPatches
         // The server adds the pupil to the clan and party and grants the focus, so the owner only starts the quest and its log
         __instance.StartQuest();
         __instance._youngHeroBeginningSkillPoints = __instance._youngHero.HeroDeveloper.GetTotalSkillPoints();
-        __instance._targetSkillGain = __instance._youngHeroBeginningSkillPoints + TargetSkillGain;
+        __instance._targetSkillGain = __instance._youngHeroBeginningSkillPoints + Quest.TargetSkillPointDelta;
         var task = new TextObject("{=8GbGTDtL}{YOUNG_HERO.LINK}'s experience progress");
         Helpers.StringHelpers.SetCharacterProperties("YOUNG_HERO", __instance._youngHero.CharacterObject, task);
-        __instance._startQuestLog = __instance.AddDiscreteLog(__instance.PlayerStartsQuestLogText, task, 0, TargetSkillGain);
+        __instance._startQuestLog = __instance.AddDiscreteLog(__instance.PlayerStartsQuestLogText, task, 0, Quest.TargetSkillPointDelta);
         __instance._checkForMissionEnd = true;
         foreach (var skill in Skills.All) __instance._oldSkillValues[skill] = __instance._youngHero.GetSkillValue(skill);
         return false;

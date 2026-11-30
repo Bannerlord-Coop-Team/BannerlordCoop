@@ -300,29 +300,41 @@ public sealed partial class LordsNeedsTutorTests
     public void CaptureEventRequestsEscapeOnlyForThePupilWhoseOwnerWasCaptured(bool ownerCaptured)
     {
         Accept();
-        AcceptObserversQuest();
+        var secondGiverId = AcceptObserversQuest();
         using var escape = new MethodCallRecorder(AccessTools.Method(typeof(EndCaptivityAction), nameof(EndCaptivityAction.ApplyInternal)));
         Server.Call(() =>
         {
-            var party = Get<MobileParty>(Server, partyIds[0]);
+            var ownerQuest = QuestOf(Server);
+            var observerQuest = QuestOf(Server, secondGiverId);
+            var capturedIndex = ownerCaptured ? 0 : 1;
+            var captured = Get<Hero>(Server, heroIds[capturedIndex]);
             using (new AllowedThread())
             {
                 var map = new MapEvent();
-                var side = new MapEventSide(map, BattleSideEnum.Defender, party.Party);
-                side._battleParties.Add(new MapEventParty(party.Party));
-                party.Party._mapEventSide = side;
-                var pupil = Get<Hero>(Server, pupilId);
-                Assert.True(pupil.IsPlayerCompanion);
-                Assert.True(side.Parties.Single().Troops.FindIndexOfCharacter(pupil.CharacterObject).IsValid);
+                var quests = new[] { ownerQuest, observerQuest };
+                for (var i = 0; i < quests.Length; i++)
+                {
+                    var party = Get<MobileParty>(Server, partyIds[i]);
+                    var side = new MapEventSide(map, i == 0 ? BattleSideEnum.Defender : BattleSideEnum.Attacker, party.Party);
+                    side._battleParties.Add(new MapEventParty(party.Party));
+                    party.Party._mapEventSide = side;
+                    var pupil = quests[i]._youngHero;
+                    Assert.True(pupil.IsPlayerCompanion);
+                    Assert.True(side.Parties.Single().Troops.FindIndexOfCharacter(pupil.CharacterObject).IsValid);
+                }
                 // Native capture takes the hero out of their party before it raises the event
-                var captured = Get<Hero>(Server, heroIds[ownerCaptured ? 0 : 1]);
                 captured.PartyBelongedTo.MemberRoster.AddToCounts(captured.CharacterObject, -1);
                 Assert.Null(captured.PartyBelongedTo);
             }
-            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[ownerCaptured ? 1 : 0]).Party,
-                Get<Hero>(Server, heroIds[ownerCaptured ? 0 : 1]));
+            var capturedQuest = ownerCaptured ? ownerQuest : observerQuest;
+            var otherQuest = ownerCaptured ? observerQuest : ownerQuest;
+            var capturedJournalCount = capturedQuest.JournalEntries.Count;
+            var otherJournalCount = otherQuest.JournalEntries.Count;
+            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[1 - capturedIndex]).Party, captured);
+            Assert.Equal(capturedJournalCount + 1, capturedQuest.JournalEntries.Count);
+            Assert.Equal(otherJournalCount, otherQuest.JournalEntries.Count);
         });
-        Assert.Equal(ownerCaptured ? 1 : 0, escape.CountFor(Server));
+        Assert.Equal(1, escape.CountFor(Server));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 }

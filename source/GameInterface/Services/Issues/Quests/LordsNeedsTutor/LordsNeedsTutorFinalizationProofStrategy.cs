@@ -60,8 +60,9 @@ internal sealed class LordsNeedsTutorFinalizationProofStrategy : IFinalizationPr
     {
         if (!CanTalkToPupil(quest, LordsNeedsTutorBranch.Rejoin)) return;
         var pupil = quest._youngHero;
-        if (!quest._firstConversationInitialized || quest._questCompletedStartConversation ||
-            pupil.CompanionOf != Hero.MainHero.Clan || !quest.PupilJoinMeCondition())
+        var canRejoin = quest._firstConversationInitialized && !quest._questCompletedStartConversation &&
+            pupil.CompanionOf == Hero.MainHero.Clan && quest.PupilJoinMeCondition();
+        if (!canRejoin)
         {
             Logger.Warning("The pupil of {quest} cannot rejoin the owner, skipped branch {branch}", quest.StringId, LordsNeedsTutorBranch.Rejoin);
             return;

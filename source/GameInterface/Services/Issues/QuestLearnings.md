@@ -92,8 +92,9 @@ it once the user agrees:
   update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
   wrap the apply in `QuestJournalReplay` too. (#3953)
 - **Reach the owner's peer through the issue.** Use `IIssueOwnerResolver.TryGetOwnerControllerId` and
-  `IPlayerManager.TryGetPeer`, not a hero-to-player lookup or a guess from game state like the pupil's clan. Keep such
-  a fallback to the startup dismissal, the only place the ownership registry is empty. (#3951)
+  `IPlayerManager.TryGetPeer` while the issue is registered. Startup dismissal can recover the owner from saved
+  quest state when the registry is empty. For notices vanilla raises after the issue is finalized, look up the
+  player from the branch's owner scope, as `LordsNeedsTutorProgress.NotifyReward` does. (#3951)
 - **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
   confirms it stays stuck when the server refuses, and the step is never offered again. Send the owner's
   authoritative journal from that branch's server handler, even on refusal, like

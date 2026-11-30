@@ -209,20 +209,32 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("success", IssueOutcome.QuestSuccess)]
-    [InlineData("dismiss", IssueOutcome.QuestFail)]
-    [InlineData("timeout", IssueOutcome.QuestTimeOut)]
-    [InlineData("leader", IssueOutcome.QuestFail)]
-    public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending, IssueOutcome expectedOutcome)
+    [InlineData("success", IssueOutcome.QuestSuccess, 25)]
+    [InlineData("dismiss", IssueOutcome.QuestFail, 0)]
+    [InlineData("timeout", IssueOutcome.QuestTimeOut, -10)]
+    [InlineData("leader", IssueOutcome.QuestFail, 0)]
+    public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending, IssueOutcome expectedOutcome, int giverRelationChange)
     {
         Accept();
         var expectedGift = 0;
         float ownerRenown = 0, observerRenown = 0;
+        int ownerGiverRelation = 0, observerGiverRelation = 0;
+        string? endingLogId = null;
         Server.Call(() =>
         {
-            expectedGift = QuestOf(Server)._randomForQuestReward;
+            var quest = QuestOf(Server);
+            endingLogId = expectedOutcome switch
+            {
+                IssueOutcome.QuestSuccess => quest.SuccessQuestLogText.GetID(),
+                IssueOutcome.QuestTimeOut => quest.FailTimedOutQuestLogText.GetID(),
+                _ => null,
+            };
+            expectedGift = quest._randomForQuestReward;
             ownerRenown = Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown;
             observerRenown = Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown;
+            var giver = Get<Hero>(Server, giverId);
+            ownerGiverRelation = CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), giver);
+            observerGiverRelation = CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), giver);
         });
         switch (ending)
         {
@@ -261,8 +273,14 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 var jewels = JewelryCount(Get<MobileParty>(instance, partyIds[0]));
                 Assert.Equal(success ? expectedGift : 0, jewels);
                 var archive = Campaign.Current.LogEntryHistory.FindLastGameActionLog((JournalLogEntry entry) => entry.RelatedHero == Get<Hero>(instance, giverId));
-                if (instance == Observer) Assert.Null(archive);
-                else Assert.NotNull(archive);
+                if (instance == Observer)
+                {
+                    Assert.Null(archive);
+                    return;
+                }
+                Assert.NotNull(archive);
+                if (endingLogId != null)
+                    Assert.Single(archive.GetEntries(), entry => entry.LogText.GetID() == endingLogId);
             });
         var rewards = Server.NetworkSentMessages.GetMessages<NetworkTutorReward>();
         var ownerRewards = Owner.InternalMessages.GetMessages<NetworkTutorReward>();
@@ -280,8 +298,13 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Server.Call(() =>
         {
             var pupil = Get<Hero>(Server, pupilId);
-            Assert.Equal(success, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), pupil) > 0);
-            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), pupil));
+            var giver = Get<Hero>(Server, giverId);
+            var owner = Get<Hero>(Server, heroIds[0]);
+            var observer = Get<Hero>(Server, heroIds[1]);
+            Assert.Equal(success, CharacterRelationManager.GetHeroRelation(owner, pupil) > 0);
+            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(observer, pupil));
+            Assert.Equal(ownerGiverRelation + giverRelationChange, CharacterRelationManager.GetHeroRelation(owner, giver));
+            Assert.Equal(observerGiverRelation, CharacterRelationManager.GetHeroRelation(observer, giver));
             Assert.Equal(success, Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown > ownerRenown);
             Assert.Equal(observerRenown, Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown);
         });

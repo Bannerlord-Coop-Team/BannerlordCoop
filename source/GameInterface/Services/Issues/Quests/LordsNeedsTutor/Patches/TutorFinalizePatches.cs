@@ -17,6 +17,7 @@ internal class TutorFinalizePatches
         if (ModInformation.IsClient) return false;
         // Nothing was given to the pupil before the quest was accepted
         if (__instance._startQuestLog == null) return false;
+        // Send the final journal and dialog flags while the owner can still apply them to the running quest.
         if (ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.SendJournal(__instance);
         if (ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) __state = tutor.EnterFinalizeScope(__instance);
         return true;

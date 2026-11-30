@@ -16,12 +16,22 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 [HarmonyPatch(typeof(Quest))]
 internal class TutorServerMethodsPatches
 {
-    // The server pays the reward and sends the gift pop-up to the owner.
     [HarmonyPatch(nameof(Quest.QuestCompletedWithSuccessAfterConversation))]
     [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> RewardTranspiler(IEnumerable<CodeInstruction> instructions) => ReplaceSingleCall(instructions,
-        AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)),
-        AccessTools.Method(typeof(TutorServerMethodsPatches), nameof(NotifyReward)));
+    private static IEnumerable<CodeInstruction> SuccessTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        // SuccessLogPrefix writes the line before finalization, so skip vanilla's later copy on the server.
+        var code = ReplaceSingleCall(instructions,
+            AccessTools.Method(typeof(QuestBase), nameof(QuestBase.AddLog)),
+            AccessTools.Method(typeof(TutorServerMethodsPatches), nameof(AddLateSuccessLog)));
+        // The server pays the reward and sends the gift pop-up to the owner.
+        return ReplaceSingleCall(code,
+            AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)),
+            AccessTools.Method(typeof(TutorServerMethodsPatches), nameof(NotifyReward)));
+    }
+
+    private static JournalLog AddLateSuccessLog(QuestBase quest, TextObject text, bool hideInformation) =>
+        ModInformation.IsServer ? null : quest.AddLog(text, hideInformation);
 
     private static void NotifyReward(TextObject message, int priority, BasicCharacterObject character, Equipment equipment, string sound)
     {
