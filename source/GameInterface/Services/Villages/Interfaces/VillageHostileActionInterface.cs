@@ -7,7 +7,6 @@ using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -348,15 +347,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
 
-    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(
-        string mapEventId,
-        PartyBase requesterParty)
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty)
     {
-        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
-        {
-            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId}", mapEventId);
+        if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
             return ForceActionConclusionDecision.Ignore;
-        }
 
         if (!mapEvent.IsOpen())
         {
@@ -369,12 +363,21 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             .Any(party => party.Party == requesterParty);
         if (!requesterIsAttacker)
         {
-            Logger.Debug("Ignoring force-action Continue from {PartyId}, not an attacker in battle {MapEventId}", requesterParty.Id, mapEventId);
+            Logger.Information("Ignoring force-action Continue from {PartyId}: outside attacker side of battle {MapEventId}", requesterParty.Id, mapEventId);
             return ForceActionConclusionDecision.Ignore;
         }
 
-        if (!HasNoHealthyDefenders(mapEvent) || ServerBattleModeArbiter.IsClaimed(mapEventId))
+        if (!HasNoHealthyDefenders(mapEvent))
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId}: healthy defenders remain", mapEventId);
             return ForceActionConclusionDecision.Deny;
+        }
+
+        if (ServerBattleModeArbiter.IsClaimed(mapEventId))
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId}: a battle mode already claimed it", mapEventId);
+            return ForceActionConclusionDecision.Deny;
+        }
 
         return ForceActionConclusionDecision.Conclude;
     }

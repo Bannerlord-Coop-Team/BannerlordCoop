@@ -1,6 +1,5 @@
 ﻿using Common.Messaging;
 using Common.Logging;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Villages.Messages;
@@ -8,8 +7,6 @@ using Serilog;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.MountAndBlade;
@@ -26,27 +23,18 @@ public interface IClientVillageHostileActionTracker
     void CompleteDenied();
     /// <summary>[Client, game thread] Park a raid continuation until the current encounter ends.</summary>
     void ParkRaidContinuation(Settlement settlement);
-    /// <summary>[Client, game thread] Whether encounter init should suppress reopening the force-action menu during a denied Continue return.</summary>
-    bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent);
-    /// <summary>[Client, game thread] Return to the encounter menu if still on a force-action menu for the open denied battle.</summary>
-    void ReturnFromDeniedForceAction(MapEvent deniedMapEvent);
 }
 
-// Tracks client hostile-action requests, raid continuations, and denied force-action menu returns for one lifetime scope.
+/// <summary>Tracks client hostile-action requests and raid continuations for one session.</summary>
 internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileActionTracker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClientVillageHostileActionTracker>();
-
-    private const string ForceSuppliesMenuId = "force_supplies_village";
-    private const string ForceVolunteersMenuId = "force_volunteers_village";
 
     private readonly IMessageBroker messageBroker;
     // A won raid's continuation, waiting for the current encounter to end.
     private ParkedRaidContinuation parkedRaidContinuation;
     // The encounter a continuation request opened, finished if the server denies it.
     private PlayerEncounter continuationEncounter;
-    // Set while switching back to the encounter menu after a denied Continue so vanilla's init does not reopen the force menu.
-    private MapEvent deniedForceActionEncounterReturn;
     private bool pending;
 
     public ClientVillageHostileActionTracker(IMessageBroker messageBroker)
@@ -61,38 +49,6 @@ internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileA
         pending = false;
         parkedRaidContinuation = null;
         continuationEncounter = null;
-    }
-
-    public bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent) =>
-        mapEvent != null && ReferenceEquals(deniedForceActionEncounterReturn, mapEvent);
-
-    public void ReturnFromDeniedForceAction(MapEvent deniedMapEvent)
-    {
-        var activeMapEvent = PlayerEncounter.Battle;
-        if (!activeMapEvent.IsOpen() || !ReferenceEquals(activeMapEvent, deniedMapEvent))
-        {
-            Logger.Debug("Ignoring force-action denial for {MapEventId} after leaving its open encounter",
-                deniedMapEvent.StringId);
-            return;
-        }
-
-        var menuId = Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
-        if (menuId != ForceSuppliesMenuId && menuId != ForceVolunteersMenuId)
-        {
-            Logger.Debug("Ignoring force-action denial for {MapEventId} on menu {MenuId}", deniedMapEvent.StringId, menuId);
-            return;
-        }
-
-        // Scope encounter suppression to this switch; cleared in one place on exit.
-        deniedForceActionEncounterReturn = deniedMapEvent;
-        try
-        {
-            GameMenu.SwitchToMenu("encounter");
-        }
-        finally
-        {
-            deniedForceActionEncounterReturn = null;
-        }
     }
 
     public bool TryBeginRequest()

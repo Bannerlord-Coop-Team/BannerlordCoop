@@ -27,7 +27,7 @@ internal class EncounterGameMenuBehaviorPatches
             return false;
 
         // Suppress reopening the force-action menu while returning from a denied Continue.
-        if (ContainerProvider.TryResolve<IClientVillageHostileActionTracker>(out var tracker) &&
+        if (ContainerProvider.TryResolve<IClientForceActionDenialTracker>(out var tracker) &&
             tracker.ShouldSuppressDeniedForceActionEncounterReturn(battle))
             return false;
 

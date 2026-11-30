@@ -24,6 +24,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly IClientVillageHostileActionTracker clientVillageHostileActionTracker;
+    private readonly IClientForceActionDenialTracker forceActionDenialTracker;
 
     public ClientVillageHostileActionHandler(
         IMessageBroker messageBroker,
@@ -31,7 +32,8 @@ internal class ClientVillageHostileActionHandler : IHandler
         IObjectManager objectManager,
         IControllerIdProvider controllerIdProvider,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IClientVillageHostileActionTracker clientVillageHostileActionTracker)
+        IClientVillageHostileActionTracker clientVillageHostileActionTracker,
+        IClientForceActionDenialTracker forceActionDenialTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -39,6 +41,7 @@ internal class ClientVillageHostileActionHandler : IHandler
         this.controllerIdProvider = controllerIdProvider;
         this.villageHostileActionInterface = villageHostileActionInterface;
         this.clientVillageHostileActionTracker = clientVillageHostileActionTracker;
+        this.forceActionDenialTracker = forceActionDenialTracker;
 
         messageBroker.Subscribe<VillageHostileActionAttempted>(Handle_VillageHostileActionAttempted);
         messageBroker.Subscribe<ForceActionConclusionAttempted>(Handle_ForceActionConclusionAttempted);
@@ -100,7 +103,7 @@ internal class ClientVillageHostileActionHandler : IHandler
                     return;
                 }
 
-                clientVillageHostileActionTracker.ReturnFromDeniedForceAction(deniedMapEvent);
+                forceActionDenialTracker.ReturnFromDeniedForceAction(deniedMapEvent);
             },
             context: nameof(Handle_NetworkConcludeForceActionDenied));
     }

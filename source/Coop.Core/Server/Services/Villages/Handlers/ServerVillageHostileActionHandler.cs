@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Messages;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using Coop.Core.Server.Connections.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
@@ -17,6 +18,7 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -34,6 +36,7 @@ internal class ServerVillageHostileActionHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface;
+    private readonly IBattleHostRegistry battleHostRegistry;
     private readonly ConcurrentDictionary<string, PendingForceTransferRequester> pendingForceRequesters = new ConcurrentDictionary<string, PendingForceTransferRequester>();
     // Covers the approve-to-outcome window, which includes the battle itself.
     private static readonly TimeSpan ForceRequesterTimeout = TimeSpan.FromMinutes(30);
@@ -45,7 +48,8 @@ internal class ServerVillageHostileActionHandler : IHandler
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface)
+        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface,
+        IBattleHostRegistry battleHostRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -54,6 +58,7 @@ internal class ServerVillageHostileActionHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.villageHostileActionInterface = villageHostileActionInterface;
         this.raidAiInterventionConfigInterface = raidAiInterventionConfigInterface;
+        this.battleHostRegistry = battleHostRegistry;
 
         messageBroker.Subscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
         messageBroker.Subscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
@@ -116,22 +121,23 @@ internal class ServerVillageHostileActionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var requesterParty))
             return;
 
-        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEventId, requesterParty.Party);
-        if (decision == ForceActionConclusionDecision.Ignore) return;
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId}", mapEventId);
+            return;
+        }
 
+        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty.Party);
+        if (decision == ForceActionConclusionDecision.Ignore) return;
         if (decision == ForceActionConclusionDecision.Deny)
         {
-            Logger.Information(
-                "Denied undefended force action conclusion for {MapEventId} from {ControllerId}: defenders or active battle present",
-                mapEventId,
-                controllerId);
             network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
             return;
         }
 
+        var epoch = battleHostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
         messageBroker.Publish(
-            this,
-            new AuthoritativeBattleConclusionRequested(mapEventId, BattleState.AttackerVictory, hostEpoch: 0));
+            this, new AuthoritativeBattleConclusionRequested(mapEventId, BattleState.AttackerVictory, epoch));
     }
 
     private bool TryValidateRequester(string controllerId, string mobilePartyId)

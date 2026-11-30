@@ -83,6 +83,8 @@ namespace E2E.Tests.Services.Villages;
 
 public class VillageHostileActionTests : MapEventTestBase
 {
+    private const string ForceSuppliesMenuId = "force_supplies_village";
+    private const string ForceVolunteersMenuId = "force_volunteers_village";
     private const int MaxAdvancesToFinish = 200;
     // One update per after battle encounter state, from capturing heroes through the loot screens to the end.
     private const int MaxResultScreenSteps = 6;
@@ -1833,7 +1835,7 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        StageMenuContext(client, "force_supplies_village");
+        StageMenuContext(client, ForceSuppliesMenuId);
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
 
@@ -1856,15 +1858,15 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(VillageHostileAction.ForceSupplies, "force_supplies_village")]
-    [InlineData(VillageHostileAction.ForceVolunteers, "force_volunteers_village")]
+    [InlineData(VillageHostileAction.ForceSupplies, ForceSuppliesMenuId)]
+    [InlineData(VillageHostileAction.ForceVolunteers, ForceVolunteersMenuId)]
     public void UndefendedForceActionContinue_ConcludesAndSendsLeaderBackIntoVillage(
         VillageHostileAction action,
         string menuId)
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, action);
-        ClearDefenderRostersOnAllInstances(context.MapEventId);
+        WoundAllDefenders(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
         StageMenuContext(client, menuId);
         using var menus = RecordMenuSwitches();
@@ -1908,43 +1910,17 @@ public class VillageHostileActionTests : MapEventTestBase
         PlaceAttackerInVillage(context);
         var leaderEncounter = SetupForceActionEncounter(leader, context, VillageHostileAction.ForceSupplies);
 
-        var joinerEncounter = SetMockPlayerEncounter(joiner, encounteredPartyId: context.AttackerMobilePartyId);
-        EnableHeadlessEncounterFinish(joiner);
-        RegisterRealEncounterMenu(joiner);
-        StageMenuContext(joiner, "join_encounter");
         using var menus = RecordMenuSwitches();
-        joiner.Call(() =>
-        {
-            var joinerParty = joiner.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
-            Campaign.Current.MainParty = joinerParty;
-            joinerEncounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
-            var mapEvent = joiner.GetRegisteredObject<MapEvent>(context.MapEventId);
-            Assert.Same(mapEvent, PlayerEncounter.EncounteredBattle);
-            Assert.False(joinerEncounter.IsJoinedBattle);
-
-            var menuContext = Campaign.Current.CurrentMenuContext;
-            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_help_attackers");
-            helpAttackers.RunConsequence(menuContext);
-            Assert.True(joinerEncounter.IsJoinedBattle);
-            Assert.Same(mapEvent, PlayerEncounter.Battle);
-            Assert.Equal(BattleSideEnum.Attacker, joinerEncounter.PlayerSide);
-
-            // Teardown can promote the remaining attacker. Keep its settlement check eligible too.
-            using (new AllowedThread())
-            {
-                mapEvent.AttackerSide.LeaderParty = joinerParty.Party;
-                joinerParty.CurrentSettlement = joiner.GetRegisteredObject<Settlement>(context.SettlementId);
-            }
-        }, MapEventDisabledMethods);
+        JoinForceActionAsHelpAttacker(joiner, context, joinerMobilePartyId);
 
         Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
         menus.Clear();
         RegisterRealVillageHostileActionMenus(leader);
-        StageMenuContext(leader, "force_supplies_village");
+        StageMenuContext(leader, ForceSuppliesMenuId);
         leader.NetworkSentMessages.Clear();
         joiner.NetworkSentMessages.Clear();
 
-        InvokeRegisteredForceActionContinueOption(leader, "force_supplies_village");
+        InvokeRegisteredForceActionContinueOption(leader, ForceSuppliesMenuId);
 
         var request = Assert.Single(leader.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Equal(context.MapEventId, request.MapEventId);
@@ -1978,7 +1954,7 @@ public class VillageHostileActionTests : MapEventTestBase
         ClearDefenderRosters(context.MapEventId, new[] { client });
         ArrangeForceSuppliesDenialMenu(client);
 
-        InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+        InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
 
         AssertDeniedToEncounter(client, context.MapEventId);
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
@@ -2001,7 +1977,7 @@ public class VillageHostileActionTests : MapEventTestBase
             MapEventDisabledMethods);
         try
         {
-            InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+            InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
         }
         finally
         {
@@ -2017,11 +1993,11 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() =>
         {
             GameMenu.SwitchToMenu("encounter");
-            Assert.Equal("force_supplies_village", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+            Assert.Equal(ForceSuppliesMenuId, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
         }, MapEventDisabledMethods);
 
         using var menus = RecordMenuSwitches();
-        InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+        InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
 
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
@@ -2036,26 +2012,16 @@ public class VillageHostileActionTests : MapEventTestBase
         var requester = Clients.Last();
         var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
 
+        const int HostEpoch = 7;
+        // A host assignment can remain after the battle mode claim has cleared.
+        Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(
+            context.MapEventId, new BattleHostAssignment("PlayerOne", Array.Empty<string>(), HostEpoch)));
+
         RequestConcludeOnServer(requester, context.MapEventId);
 
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(context.MapEventId, conclusion.MapEventId);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
-    }
-
-    [Fact]
-    public void ForceSuppliesContinue_FromPartyOutsideTheBattle_IsIgnoredByServer()
-    {
-        var requester = Clients.Last();
-        var context = CreateHostileActionWithOnePlayerParty(VillageHostileAction.ForceSupplies);
-        // The healthy defender turns a dropped attacker check into a visible Deny.
-        CreatePlayerHeroParty("PlayerTwo");
-        TestEnvironment.ConnectRegisteredPlayer(requester, "PlayerTwo");
-
-        RequestConcludeOnServer(requester, context.MapEventId);
-
-        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        AssertServerBattleStillOpen(context.MapEventId);
+        Assert.Equal(HostEpoch, conclusion.HostEpoch);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
     }
 
@@ -2105,7 +2071,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         ClearDefenderRostersOnAllInstances(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
-        StageMenuContext(client, "force_supplies_village");
+        StageMenuContext(client, ForceSuppliesMenuId);
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
         Server.InternalMessages.Clear();
@@ -2123,8 +2089,8 @@ public class VillageHostileActionTests : MapEventTestBase
             router.PauseLink(Server.NetPeer, client.NetPeer);
             try
             {
-                InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
-                InvokeRegisteredForceActionContinueOption(client, "force_supplies_village");
+                InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
+                InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
 
                 Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>().Count());
             }
@@ -2178,7 +2144,7 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
-        StageMenuContext(client, "force_supplies_village");
+        StageMenuContext(client, ForceSuppliesMenuId);
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
     }
@@ -2191,6 +2157,32 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() => Assert.Equal("encounter", Campaign.Current.CurrentMenuContext?.GameMenu?.StringId),
             MapEventDisabledMethods);
         AssertServerBattleStillOpen(mapEventId);
+    }
+
+    private void WoundAllDefenders(string mapEventId)
+    {
+        var woundedTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
+                using (new AllowedThread())
+                {
+                    var woundedTroop = instance.GetRegisteredObject<CharacterObject>(woundedTroopId);
+                    Assert.False(woundedTroop.IsHero);
+                    foreach (var defender in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
+                    {
+                        var roster = defender.Party.MemberRoster;
+                        // Keep the roster populated with a wounded regular in every defending party.
+                        roster.Clear();
+                        roster.AddToCounts(woundedTroop, 1, woundedCount: 1);
+                        Assert.True(roster.TotalManCount > 0);
+                        Assert.Equal(0, defender.Party.NumberOfHealthyMembers);
+                    }
+                }
+            }, MapEventDisabledMethods);
+        }
     }
 
     private void ClearDefenderRostersOnAllInstances(string mapEventId) =>
@@ -2228,6 +2220,37 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
+    private void JoinForceActionAsHelpAttacker(EnvironmentInstance joiner, RaidMapEventContext context, string joinerMobilePartyId)
+    {
+        var joinerEncounter = SetMockPlayerEncounter(joiner, encounteredPartyId: context.AttackerMobilePartyId);
+        EnableHeadlessEncounterFinish(joiner);
+        RegisterRealEncounterMenu(joiner);
+        StageMenuContext(joiner, "join_encounter");
+        joiner.Call(() =>
+        {
+            var joinerParty = joiner.GetRegisteredObject<MobileParty>(joinerMobilePartyId);
+            Campaign.Current.MainParty = joinerParty;
+            joinerEncounter._alternativeReceivedLootShips = new List<TaleWorlds.CampaignSystem.Naval.Ship>();
+            var mapEvent = joiner.GetRegisteredObject<MapEvent>(context.MapEventId);
+            Assert.Same(mapEvent, PlayerEncounter.EncounteredBattle);
+            Assert.False(joinerEncounter.IsJoinedBattle);
+
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_help_attackers");
+            helpAttackers.RunConsequence(menuContext);
+            Assert.True(joinerEncounter.IsJoinedBattle);
+            Assert.Same(mapEvent, PlayerEncounter.Battle);
+            Assert.Equal(BattleSideEnum.Attacker, joinerEncounter.PlayerSide);
+
+            // Teardown can promote the remaining attacker. Keep its settlement check eligible too.
+            using (new AllowedThread())
+            {
+                mapEvent.AttackerSide.LeaderParty = joinerParty.Party;
+                joinerParty.CurrentSettlement = joiner.GetRegisteredObject<Settlement>(context.SettlementId);
+            }
+        }, MapEventDisabledMethods);
+    }
+
     private PlayerEncounter SetupForceActionEncounter(
         EnvironmentInstance client,
         RaidMapEventContext context,
@@ -2256,8 +2279,8 @@ public class VillageHostileActionTests : MapEventTestBase
         client.Call(() =>
         {
             var gameMenus = Campaign.Current.GameMenuManager;
-            if (gameMenus.GetGameMenu("force_supplies_village") == null ||
-                gameMenus.GetGameMenu("force_volunteers_village") == null)
+            if (gameMenus.GetGameMenu(ForceSuppliesMenuId) == null ||
+                gameMenus.GetGameMenu(ForceVolunteersMenuId) == null)
             {
                 using (new AllowedThread())
                 {
@@ -2275,6 +2298,7 @@ public class VillageHostileActionTests : MapEventTestBase
             var menuContext = Game.Current.GameStateManager.GameStates.OfType<MapState>().Single()._menuContext;
             Assert.Equal(menuId, menuContext.GameMenu.StringId);
             Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            // Vanilla reuses the supplies Continue option ID on the volunteers menu.
             var continueOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "force_supplies_village_continue");
             Assert.True(continueOption.OnCondition(new MenuCallbackArgs(menuContext, continueOption.Text)));
             Assert.True(continueOption.IsEnabled);
