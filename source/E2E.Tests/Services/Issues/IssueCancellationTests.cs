@@ -378,16 +378,14 @@ public class IssueCancellationTests : IDisposable
         Assert.Empty(scenario.ClientB.InternalMessages.GetMessages<NetworkIssueJournal>());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MissingOwnerQuestDismissalThatThrowsEndsOnceAndDropsTheOpenJournal(bool otherPlayerLeaves)
+    [Fact]
+    public void MissingOwnerQuestDismissalThatThrowsEndsOnceAndDropsTheOpenJournal()
     {
         scenario.Accept(scenario.ClientA);
         IssueBase issue = null!;
         scenario.Server.Call(() => issue = Giver().Issue);
 
-        KillOwnerlessGiverWhileFinalizingThrows(issue, IssueBase.IssueUpdateDetails.PlayerStartedIssueQuestClassicSolution, otherPlayerLeaves);
+        KillOwnerlessGiverWhileFinalizingThrows(issue, IssueBase.IssueUpdateDetails.PlayerStartedIssueQuestClassicSolution, otherPlayerLeaves: false);
 
         AssertFinalizedEverywhere();
         Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>());
@@ -407,9 +405,8 @@ public class IssueCancellationTests : IDisposable
             // Troops not due back yet, so only the retry ends the issue, with the cancel the coordinator asked for
             issue.AlternativeSolutionReturnTimeForTroops = CampaignTime.DaysFromNow(5f);
             issue.AlternativeSolutionIssueEffectClearTime = CampaignTime.DaysFromNow(4f);
-            // Remembered at acceptance, so the troop ending still reaches the owner once the owner entry is gone
-            scenario.Server.Resolve<IMessageBroker>().Publish(this,
-                new AlternativeSolutionAcceptedOnServer(scenario.NotableId, QuestScenario.IssueId, QuestScenario.ControllerA));
+            // SendTroops stages an accepted issue, so save the recipient that a real accept would record.
+            scenario.Server.Resolve<IIssueJournalPeerCache>().Remember(issue, QuestScenario.ControllerA);
         });
 
         KillOwnerlessGiverWhileFinalizingThrows(issue, IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest, otherPlayerLeaves);

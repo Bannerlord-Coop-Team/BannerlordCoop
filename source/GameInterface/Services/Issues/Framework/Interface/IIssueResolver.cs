@@ -12,4 +12,7 @@ public interface IIssueResolver
         out Hero issueOwner,
         out IssueBase issue,
         out IQuestTypeDescriptor descriptor);
+
+    // Whether the issue manager still holds this exact issue for its giver.
+    bool IsInManager(IssueBase issue);
 }

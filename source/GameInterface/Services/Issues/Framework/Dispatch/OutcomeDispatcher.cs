@@ -25,7 +25,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IMessageBroker messageBroker;
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
-    private readonly IIssueDismisser issueDismisser;
+    private readonly IIssueResolver issues;
     // Retained for the issue's lifetime so re-entrant endings publish only once.
     private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
@@ -42,12 +42,12 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         IMessageBroker messageBroker,
         IQuestTypeRegistry registry,
         IIssueOwnerResolver ownerResolver,
-        IIssueDismisser issueDismisser)
+        IIssueResolver issues)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
-        this.issueDismisser = issueDismisser;
+        this.issues = issues;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -225,7 +225,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
     public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
     {
-        if (issueDismisser.IsInManager(issue)) return;
+        if (issues.IsInManager(issue)) return;
         if (announcedIssues.TryGetValue(issue, out _)) return;
 
         announcedIssues.Add(issue, new object());

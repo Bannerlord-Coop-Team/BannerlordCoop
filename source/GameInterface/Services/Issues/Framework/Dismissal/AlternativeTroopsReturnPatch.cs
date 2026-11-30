@@ -24,6 +24,7 @@ internal class AlternativeTroopsReturnPatch
         var decision = endings.BeforeTroopReturn(issue);
         if (decision == TroopReturnDecision.NoDestination) return false;
 
+        // Harmony also runs the postfix when the quest returned the troops and vanilla is skipped.
         __state = endings;
         return decision == TroopReturnDecision.RunVanilla;
     }

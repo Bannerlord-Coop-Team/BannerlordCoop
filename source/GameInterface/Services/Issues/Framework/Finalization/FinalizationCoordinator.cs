@@ -352,13 +352,13 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private void RememberOwnerIdentity(MessagePayload<QuestSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void RememberOwnerIdentity(MessagePayload<AlternativeSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void Handle_IssueOwnerChanged(MessagePayload<IssueOwnerChanged> payload)
@@ -373,7 +373,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         }
     }
 
-    private void RememberOwnerIdentity(string issueOwnerId, string issueId, string controllerId)
+    private void RememberOwnerIdentity(string issueOwnerId, string issueId)
     {
         if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _))
         {
@@ -385,7 +385,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             ownerIdentities.Remove(issue);
             ownerIdentities.Add(issue, new OwnerIdentity(issueOwnerId));
         }
-        journalPeers.Remember(issue, controllerId);
     }
 
     private string TryGetRememberedOwnerId(IssueBase issue)

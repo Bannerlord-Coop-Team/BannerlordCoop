@@ -38,15 +38,15 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
 
     public bool TryGetRecipient(IssueBase issue, string giverId, out NetPeer peer)
     {
-        if (!ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) ||
-            !players.TryGetPeer(controllerId, out var ownerPeer))
-            return TryGetAcceptingPeer(issue, out peer);
+        if (ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) &&
+            players.TryGetPeer(controllerId, out var ownerPeer))
+        {
+            // A superseded peer can still be connected. The journal goes to the current peer only.
+            peer = ownerPeer.ConnectionState == ConnectionState.Connected ? ownerPeer : null;
+            return peer != null;
+        }
 
-        peer = null;
-        if (ownerPeer.ConnectionState != ConnectionState.Connected) return false;
-
-        peer = ownerPeer;
-        return true;
+        return TryGetAcceptingPeer(issue, out peer);
     }
 
     private bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer)
@@ -54,7 +54,9 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
         peer = null;
         AcceptedRecipient accepted;
         lock (sync)
+        {
             if (!recipients.TryGetValue(issue, out accepted)) return false;
+        }
         if (accepted.Peer.ConnectionState != ConnectionState.Connected) return false;
 
         // Game over can remove the registration while keeping the connection open for character creation.

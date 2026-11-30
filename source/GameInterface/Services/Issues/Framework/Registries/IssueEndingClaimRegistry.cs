@@ -19,7 +19,9 @@ internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
     public void NoteTroopReturn(IssueBase issue)
     {
         var claim = Get(issue);
-        claim.ReturnStarted = true;
+        if (claim.ReturnState == TroopReturnState.Handled) return;
+
+        claim.ReturnState = TroopReturnState.Activating;
         returningRosters.GetValue(issue.AlternativeSolutionSentTroops, _ => claim);
     }
 
@@ -27,13 +29,13 @@ internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
     {
         if (!returningRosters.TryGetValue(troops, out var claim)) return;
 
-        claim.ReturnHandled = true;
+        claim.ReturnState = TroopReturnState.Handled;
         returningRosters.Remove(troops);
     }
 
     public void NoteTroopReturnHandled(IssueBase issue)
     {
-        Get(issue).ReturnHandled = true;
+        Get(issue).ReturnState = TroopReturnState.Handled;
         returningRosters.Remove(issue.AlternativeSolutionSentTroops);
     }
 

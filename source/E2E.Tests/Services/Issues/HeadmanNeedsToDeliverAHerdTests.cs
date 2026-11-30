@@ -13,6 +13,7 @@ using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.OwnerChange;
+using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -913,7 +914,7 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
                 Campaign.Current.MainParty = previousMainParty;
             }
 
-            Assert.False(Server.Resolve<IIssueEndingClaimRegistry>().Get(issue).ReturnHandled);
+            Assert.Equal(TroopReturnState.Activating, Server.Resolve<IIssueEndingClaimRegistry>().Get(issue).ReturnState);
             Assert.Empty(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
             Assert.Equal(40, issue.AlternativeSolutionSentTroops.GetTroopCount(troop));
             Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);

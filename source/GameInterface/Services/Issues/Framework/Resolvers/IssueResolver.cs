@@ -20,6 +20,11 @@ internal class IssueResolver : IIssueResolver
         this.registry = registry;
     }
 
+    // DeactivateIssue clears the giver's pointer before it removes the issue from the manager.
+    public bool IsInManager(IssueBase issue) =>
+        Campaign.Current.IssueManager.Issues.TryGetValue(issue.IssueOwner, out var registered) &&
+        ReferenceEquals(registered, issue);
+
     public bool TryResolve(
         string issueOwnerId,
         string issueId,

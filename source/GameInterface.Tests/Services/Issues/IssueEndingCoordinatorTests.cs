@@ -23,6 +23,7 @@ public class IssueEndingCoordinatorTests
 
     private readonly List<string> steps = new();
     private readonly Mock<IIssueDismisser> issueDismisser = new();
+    private readonly Mock<IIssueResolver> issues = new();
     private readonly Mock<IIssueJournalCloser> journalCloser = new();
     private readonly Mock<IIssueEndingClaimRegistry> claims = new();
     private readonly Mock<IQuestTypeRegistry> registry = new();
@@ -44,12 +45,11 @@ public class IssueEndingCoordinatorTests
         outcomes.Setup(value => value.AnnounceIfEnded(issue, It.IsAny<IssueOutcome>(), GiverId))
             .Callback(() => steps.Add("announce"));
         claims.Setup(value => value.Get(issue)).Returns(claim);
-        claims.Setup(value => value.NoteTroopReturnHandled(issue)).Callback(() => claim.ReturnHandled = true);
+        claims.Setup(value => value.NoteTroopReturnHandled(issue)).Callback(() => claim.ReturnState = TroopReturnState.Handled);
 
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
         {
-            claim.ReturnStarted = true;
-            claim.ReturnHandled = true;
+            claim.ReturnState = TroopReturnState.Handled;
             steps.Add("return troops");
         });
         issueDismisser.Setup(value => value.Dismiss(issue)).Callback(() => steps.Add("dismiss"));
@@ -60,7 +60,7 @@ public class IssueEndingCoordinatorTests
             .Callback(() => steps.Add("close journal"));
         journalCloser.Setup(value => value.DropUnfinishedJournal(issue)).Callback(() => steps.Add("drop journal"));
 
-        coordinator = new IssueEndingCoordinator(Mock.Of<IMessageBroker>(), ownership.Object, objects.Object, issueDismisser.Object,
+        coordinator = new IssueEndingCoordinator(Mock.Of<IMessageBroker>(), ownership.Object, objects.Object, issueDismisser.Object, issues.Object,
             journalCloser.Object, claims.Object, registry.Object, outcomes.Object);
     }
 
@@ -69,7 +69,7 @@ public class IssueEndingCoordinatorTests
     {
         var owner = new Mock<IDisposable>();
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
-        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+        issues.Setup(value => value.IsInManager(issue)).Returns(false);
 
         coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), owner.Object);
 
@@ -83,13 +83,13 @@ public class IssueEndingCoordinatorTests
     [Fact]
     public void ReenteringEndAsOwnerDuringTroopReturnIsIgnored()
     {
-        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+        issues.Setup(value => value.IsInManager(issue)).Returns(false);
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
         {
-            claim.ReturnStarted = true;
+            claim.ReturnState = TroopReturnState.Activating;
             steps.Add("return troops");
             coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("nested ending"), Mock.Of<IDisposable>());
-            claim.ReturnHandled = true;
+            claim.ReturnState = TroopReturnState.Handled;
         });
 
         coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
@@ -101,18 +101,17 @@ public class IssueEndingCoordinatorTests
     }
 
     [Theory]
-    [InlineData(false, "recover survivors", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce")]
-    [InlineData(true, "send cancel", "ending", "drop owner", "close journal", "announce")]
-    public void TroopReturnThatThrows_RecoversOnlyIfTransferHasNotStarted(bool transferStarted, params string[] expectedSteps)
+    [InlineData(TroopReturnState.Activating, "recover survivors", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce")]
+    [InlineData(TroopReturnState.Handled, "send cancel", "ending", "drop owner", "close journal", "announce")]
+    public void TroopReturnThatThrows_RecoversOnlyIfTransferHasNotStarted(TroopReturnState returnState, params string[] expectedSteps)
     {
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
         {
-            claim.ReturnStarted = true;
-            claim.ReturnHandled = transferStarted;
+            claim.ReturnState = returnState;
             throw new InvalidOperationException("Stubbed failure");
         });
         issueDismisser.Setup(value => value.ReturnSurvivingTroops(issue)).Callback(() => steps.Add("recover survivors"));
-        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+        issues.Setup(value => value.IsInManager(issue)).Returns(false);
 
         coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
 
@@ -122,7 +121,7 @@ public class IssueEndingCoordinatorTests
     [Fact]
     public void EndingThatLeavesTheIssueInTheManagerIsAnnouncedOnlyByTheDailyRetry()
     {
-        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
+        issues.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
 
         coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
         Assert.DoesNotContain("announce", steps);
@@ -140,7 +139,7 @@ public class IssueEndingCoordinatorTests
     {
         var owner = new Mock<IDisposable>();
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
-        issueDismisser.Setup(value => value.IsInManager(issue)).Returns(false);
+        issues.Setup(value => value.IsInManager(issue)).Returns(false);
 
         var result = coordinator.EndAfterThrow(issue, IssueOutcome.AlternativeSolution, owner.Object, new InvalidOperationException("boom"));
 

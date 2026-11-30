@@ -11,9 +11,6 @@ public interface IIssueDismisser
     // Drops sent companions whose death already ran without making them Dead, the way vanilla's return drops dead ones
     void LeaveBehindDeadCompanions(IssueBase issue);
 
-    // Whether the issue still has to be taken out of the manager
-    bool IsInManager(IssueBase issue);
-
     // Dismiss, and when finalizing throws deactivates the issue, which leaves a companion the issue sent disabled
     void ForceRemove(IssueBase issue);
 

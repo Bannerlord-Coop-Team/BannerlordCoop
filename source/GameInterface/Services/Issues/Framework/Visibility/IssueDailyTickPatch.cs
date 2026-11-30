@@ -4,7 +4,6 @@ using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Serilog;
-using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
@@ -38,11 +37,10 @@ internal class IssueDailyTickPatch
         return false;
     }
 
-    // Publish after a successful server tick while preserving any exception from vanilla.
-    [HarmonyFinalizer]
-    private static void Finalizer(IssueManager __instance, Exception __exception)
+    [HarmonyPostfix]
+    private static void Postfix(IssueManager __instance)
     {
-        if (ModInformation.IsServer && __exception == null)
+        if (ModInformation.IsServer)
             MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked(__instance));
     }
 }

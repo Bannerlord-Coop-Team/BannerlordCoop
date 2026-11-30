@@ -17,10 +17,14 @@ internal class IssueDismisser : IIssueDismisser
 {
     private static readonly ILogger Logger = LogManager.GetLogger<IssueDismisser>();
 
+    private readonly IIssueResolver issues;
+
+    public IssueDismisser(IIssueResolver issues) => this.issues = issues;
+
     public void Dismiss(IssueBase issue)
     {
         // Finalizing an issue already out would clear its giver's next issue
-        if (!IsInManager(issue)) return;
+        if (!issues.IsInManager(issue)) return;
 
         if (issue.IsSolvingWithAlternative)
         {
@@ -56,11 +60,6 @@ internal class IssueDismisser : IIssueDismisser
         }
     }
 
-    // DeactivateIssue clears the hero's pointer before it removes the issue, so only the manager says it is out
-    public bool IsInManager(IssueBase issue) =>
-        Campaign.Current.IssueManager.Issues.TryGetValue(issue.IssueOwner, out var registered) &&
-        ReferenceEquals(registered, issue);
-
     public void ForceRemove(IssueBase issue)
     {
         try
@@ -72,7 +71,7 @@ internal class IssueDismisser : IIssueDismisser
             Logger.Error(e, "Finalizing {issue} failed during forced removal", issue.StringId);
         }
 
-        if (IsInManager(issue))
+        if (issues.IsInManager(issue))
         {
             Logger.Warning("Finalizing {issue} failed, it is only deactivated so what its quest spawned can stay on the map", issue.StringId);
             // With its quest still attached, DeactivateIssue would cancel that quest again instead of removing the issue

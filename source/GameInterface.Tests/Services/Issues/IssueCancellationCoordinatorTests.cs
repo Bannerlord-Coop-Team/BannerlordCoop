@@ -56,6 +56,7 @@ public class IssueCancellationCoordinatorTests
                 Mock.Of<IIssueOwnershipRegistry>(),
                 Mock.Of<IObjectManager>(),
                 Mock.Of<IIssueDismisser>(),
+                Mock.Of<IIssueResolver>(),
                 Mock.Of<IIssueJournalCloser>(),
                 Mock.Of<IIssueEndingClaimRegistry>(),
                 registry.Object,

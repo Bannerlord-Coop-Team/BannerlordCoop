@@ -25,6 +25,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private readonly IIssueOwnershipRegistry ownership;
     private readonly IObjectManager objectManager;
     private readonly IIssueDismisser issueDismisser;
+    private readonly IIssueResolver issues;
     private readonly IIssueJournalCloser journalCloser;
     private readonly IIssueEndingClaimRegistry claims;
     private readonly IQuestTypeRegistry registry;
@@ -39,6 +40,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         IIssueOwnershipRegistry ownership,
         IObjectManager objectManager,
         IIssueDismisser issueDismisser,
+        IIssueResolver issues,
         IIssueJournalCloser journalCloser,
         IIssueEndingClaimRegistry claims,
         IQuestTypeRegistry registry,
@@ -48,6 +50,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         this.ownership = ownership;
         this.objectManager = objectManager;
         this.issueDismisser = issueDismisser;
+        this.issues = issues;
         this.journalCloser = journalCloser;
         this.claims = claims;
         this.registry = registry;
@@ -163,7 +166,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
         Step(issue, "Closing the journal of {issue} failed", closeJournal);
 
-        if (issueDismisser.IsInManager(issue))
+        if (issues.IsInManager(issue))
         {
             Logger.Warning("{issue} is still in the manager, removal will be retried before the next daily tick", issue.StringId);
             failedEndings[issue] = outcome;
@@ -178,14 +181,18 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private IssueEndingClaim ReturnTroopsIfStillOut(IssueBase issue)
     {
         var claim = claims.Get(issue);
-        if (claim.ReturnHandled) return claim;
-
         var returnedByVanilla = false;
-        if (!claim.ReturnStarted)
-            returnedByVanilla = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        switch (claim.ReturnState)
+        {
+            case TroopReturnState.Handled:
+                return claim;
+            case TroopReturnState.NotStarted:
+                returnedByVanilla = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+                break;
+        }
 
         // Recheck the claim after the patch can mark it. Recover only if no transfer started.
-        var needsRecovery = !claim.ReturnHandled;
+        var needsRecovery = claim.ReturnState != TroopReturnState.Handled;
         var recovered = false;
         if (needsRecovery)
         {
