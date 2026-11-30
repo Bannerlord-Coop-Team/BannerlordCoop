@@ -24,6 +24,10 @@ public class AiSiegeAssaultReadinessTests : MapEventTestBase
     {
         Server.Call(() =>
         {
+            const float defenderStrength = 10f;
+            // A 200:1 ratio puts the capped assault chance above 1, so every random roll passes.
+            const float attackerStrength = 200f * defenderStrength;
+
             Settlement settlement;
             MobileParty attacker;
             MobileParty defender;
@@ -47,12 +51,11 @@ public class AiSiegeAssaultReadinessTests : MapEventTestBase
             encounter.Setup(model => model.GetDefenderPartiesOfSettlement(settlement, MapEvent.BattleTypes.Siege))
                 .Returns(new[] { defender.Party });
 
-            // The 200:1 strength ratio puts the capped assault chance above 1, so the random roll always passes.
             var power = new Mock<DefaultMilitaryPowerModel>();
             power.Setup(model => model.GetPowerOfParty(attacker.Party, It.IsAny<BattleSideEnum>(), It.IsAny<MapEvent.PowerCalculationContext>()))
-                .Returns(2000f);
+                .Returns(attackerStrength);
             power.Setup(model => model.GetPowerOfParty(defender.Party, It.IsAny<BattleSideEnum>(), It.IsAny<MapEvent.PowerCalculationContext>()))
-                .Returns(10f);
+                .Returns(defenderStrength);
 
             var combat = new Mock<DefaultCombatSimulationModel>();
             combat.Setup(model => model.GetSettlementAdvantage(settlement)).Returns(1f);
@@ -65,7 +68,7 @@ public class AiSiegeAssaultReadinessTests : MapEventTestBase
 
             Assert.True(camp.IsPreparationComplete);
             // an uncounted defender would start the assault without the roll, so the cap would go untested
-            Assert.Equal(10f, Server.Resolve<IAiSiegeAssaultReadiness>().Evaluate(camp).DefenderStrength);
+            Assert.Equal(defenderStrength, Server.Resolve<IAiSiegeAssaultReadiness>().Evaluate(camp).DefenderStrength);
             Assert.True(camp.IsReadyToBesiege);
         }, SiegeCreationDisabledMethods);
     }

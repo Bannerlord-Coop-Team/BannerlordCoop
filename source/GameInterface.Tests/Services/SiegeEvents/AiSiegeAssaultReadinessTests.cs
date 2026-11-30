@@ -25,8 +25,10 @@ public class AiSiegeAssaultReadinessTests
         Assert.True(result.AssaultChance > 0f);
     }
 
-    [Fact]
-    public void UnfinishedEngine_WithMissingSlots_KeepsAssaultChancePositive()
+    [Theory]
+    [InlineData(0.5f, 0.02f)] // Penalty 1.25 caps at 1; uncapped, the chance is negative.
+    [InlineData(0.125f, 0.0465625f)] // Penalty 0.875 stays below the cap.
+    public void UnfinishedEngine_WithMissingSlots_CapsOnlyPenaltiesAboveOne(float equipmentProgress, float expectedAssaultChance)
     {
         var result = readiness.Evaluate(new AiSiegeAssaultReadinessInput(
             attackerStrength: 200f,
@@ -36,10 +38,10 @@ public class AiSiegeAssaultReadinessTests
             hasRam: true,
             hasSiegeTower: false,
             equipmentBuilt: 2,
-            maximumEquipmentProgress: 0.5f));
+            maximumEquipmentProgress: equipmentProgress));
 
-        // 2 * 2/3 * (1 - 0.85) * 0.1 with the cap; uncapped, the 1.25 penalty makes it negative
-        Assert.Equal(0.02f, result.AssaultChance, precision: 4);
+        // The 2:1 power ratio is scaled by 2/3 for the built engines, then by 1 - 0.85 * penalty² and 0.1.
+        Assert.Equal(expectedAssaultChance, result.AssaultChance, precision: 5);
     }
 
     [Fact]

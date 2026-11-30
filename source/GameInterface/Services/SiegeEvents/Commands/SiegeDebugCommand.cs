@@ -1899,7 +1899,9 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            if (!ClearSiegeEngines(attackerEngines) || !ClearSiegeEngines(defenderEngines))
+            bool attackerCleared = ClearSiegeEngines(attackerEngines);
+            bool defenderCleared = ClearSiegeEngines(defenderEngines);
+            if (!attackerCleared || !defenderCleared)
             {
                 return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
             }
@@ -1912,7 +1914,6 @@ public class SiegeDebugCommand
         }
     }
 
-    // Removes every deployed and reserved engine and reports whether the container ended up empty.
     private static bool ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
     {
         for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
@@ -1943,7 +1944,6 @@ public class SiegeDebugCommand
         return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
     }
 
-    // Deploys a fixture engine and returns its slot, or null when the slot is missing or holds another type.
     private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
         BattleSideEnum side, SiegeEngineType type, int index)
     {
@@ -1954,7 +1954,6 @@ public class SiegeDebugCommand
         return engine?.SiegeEngine == type ? engine : null;
     }
 
-    // Builds the attacker's siege preparations when a fixture needs them finished.
     private static void CompleteSiegePreparations(SiegeEvent siegeEvent)
     {
         var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
@@ -1972,7 +1971,6 @@ public class SiegeDebugCommand
         private readonly ICommandObjectResolver resolver;
         private readonly ISiegeEventInterface siegeEventInterface;
 
-        // Takes the resolver for the settlement argument and the siege interface that deploys the fixture engines.
         public StageAiReadinessCoopCommand(ICommandObjectResolver resolver, ISiegeEventInterface siegeEventInterface)
         {
             this.resolver = resolver;
@@ -2009,8 +2007,8 @@ public class SiegeDebugCommand
             if (leader.MapEvent != null || settlement.Party.MapEvent != null)
                 return Failed($"{settlement.Name} already has an active map event.");
 
-            var engines = camp.SiegeEngines;
-            if (!ClearSiegeEngines(engines))
+            bool attackerCleared = ClearSiegeEngines(camp.SiegeEngines);
+            if (!attackerCleared)
                 return Failed($"Failed to clear the attacker siege engines at {settlement.Name}.");
 
             CompleteSiegePreparations(siegeEvent);
@@ -2037,7 +2035,7 @@ public class SiegeDebugCommand
                 staged.Add($"{engine.SiegeEngine.StringId}={engine.Progress:P0}");
             }
 
-            // well past the 4-day grace, so the settlement advantage can't keep the strength ratio under 1
+            // Age the siege past the 4-day grace so settlement advantage does not mask the equipment penalty.
             const int siegeAgeDays = 21;
             siegeEvent.SiegeStartTime = CampaignTime.DaysFromNow(-siegeAgeDays);
             return Succeeded($"Staged a {siegeAgeDays}-day AI siege at {settlement.Name}: {string.Join(", ", staged)}");

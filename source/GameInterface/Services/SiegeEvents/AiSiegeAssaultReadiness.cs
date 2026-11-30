@@ -146,9 +146,10 @@ internal class AiSiegeAssaultReadiness : IAiSiegeAssaultReadiness
         if (powerRatioBeforeEquipment > 1f)
         {
             powerRatioAfterEquipment *= (float)MathF.Min(3, input.EquipmentBuilt) / 3f;
-            // Cap vanilla's uncapped penalty so missing slots and unfinished engines cannot make the assault chance negative (#3738).
-            float equipmentProgress = MathF.Min(1f, input.MaximumEquipmentProgress + (0.25f * (5 - input.EquipmentBuilt)));
-            powerRatioAfterEquipment *= 1f - (0.85f * (equipmentProgress * equipmentProgress));
+            float equipmentPenalty = input.MaximumEquipmentProgress + (0.25f * (5 - input.EquipmentBuilt));
+            // Co-op caps vanilla's penalty so missing slots and unfinished engines cannot make the assault chance negative (#3738).
+            float cappedEquipmentPenalty = MathF.Min(1f, equipmentPenalty);
+            powerRatioAfterEquipment *= 1f - (0.85f * (cappedEquipmentPenalty * cappedEquipmentPenalty));
         }
 
         return new AiSiegeAssaultReadinessResult(
