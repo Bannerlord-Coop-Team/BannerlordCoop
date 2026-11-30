@@ -52,17 +52,7 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
         if (settlement.MapFaction is not Kingdom kingdom)
             return Failed("The settlement must resolve to a kingdom.");
 
-        var candidates = MobileParty.AllLordParties
-            .Where(party => !party.IsPlayerParty() && IsIdleAlliedLord(party, kingdom))
-            .OrderBy(party => party.StringId, StringComparer.Ordinal);
-        var lords = new List<(MobileParty Party, string Id)>();
-        foreach (var party in candidates)
-        {
-            if (objectManager.TryGetId(party, out var id))
-                lords.Add((party, id));
-            if (lords.Count == 2)
-                break;
-        }
+        var lords = FindIdleLords(kingdom);
         if (lords.Count != 2)
             return Failed("Need two clean registered allied lord parties. No state was changed.");
 
@@ -106,6 +96,23 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
             leaderName = leader.Party.Name.ToString(), memberName = firstMember.Party.Name.ToString(),
             leaderHeroName = leader.Party.LeaderHero.Name.ToString(), memberHeroName = firstMember.Party.LeaderHero.Name.ToString(),
         }));
+    }
+
+    // The first two registered AI lords of the kingdom, in StringId order, that are free to join a fixture army.
+    private List<(MobileParty Party, string Id)> FindIdleLords(Kingdom kingdom)
+    {
+        var candidates = MobileParty.AllLordParties
+            .Where(party => !party.IsPlayerParty() && IsIdleAlliedLord(party, kingdom))
+            .OrderBy(party => party.StringId, StringComparer.Ordinal);
+        var lords = new List<(MobileParty Party, string Id)>();
+        foreach (var party in candidates)
+        {
+            if (objectManager.TryGetId(party, out var id))
+                lords.Add((party, id));
+            if (lords.Count == 2)
+                break;
+        }
+        return lords;
     }
 
     // A party of the kingdom that is free to lead or join a fixture army.

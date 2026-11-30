@@ -99,6 +99,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 
         TryStage(mapEvent, "party release", () =>
         {
+            // Player-led armies stay together, PlayerPartyVisibilityHandler parks the offline leader on MapEventFinalized
             foreach (var mobileParty in parties)
             {
                 if (mobileParty.IsActive && !mobileParty.IsPlayerParty())
