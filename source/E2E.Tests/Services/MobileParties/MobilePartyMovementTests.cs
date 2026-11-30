@@ -291,6 +291,26 @@ public class MobilePartyMovementTests : SyncTestBase
         });
     }
 
+    [Fact]
+    public void MapUpdate_ServerKeepsArmyWithoutObjectiveMovingToAPoint()
+    {
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+
+        Server.Call(() =>
+        {
+            // An in-game host repairs its own save, where a player's army can be moving to a point
+            var armyLeader = Server.GetRegisteredObject<Army>(armyId).LeaderParty;
+            var point = new CampaignVec2(new Vec2(4f, 5f), true);
+            armyLeader.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+            Assert.Null(armyLeader.Army.AiBehaviorObject);
+
+            armyLeader.CheckAiForMapChangeAndUpdateIfNeeded();
+
+            Assert.Equal(AiBehavior.GoToPoint, armyLeader.DefaultBehavior);
+            Assert.Equal(point, armyLeader.MoveTargetPoint);
+        });
+    }
+
     private void AssertPartyMovementValues(
         EnvironmentInstance client,
         MobileParty clientParty)

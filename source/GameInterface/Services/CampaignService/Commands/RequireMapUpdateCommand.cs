@@ -12,7 +12,7 @@ public sealed class RequireMapUpdateCommand : ICoopCommand
 {
     public string Prefix => "coop.debug.campaign";
     public string Name => "require_map_update";
-    public string Description => "Makes clients that join from now on run the map update while they load.";
+    public string Description => "Makes clients that join from now on run the map update while they load. Saves keep the cleared checksums.";
     public CoopCommandSide Side => CoopCommandSide.Server;
     public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
 
