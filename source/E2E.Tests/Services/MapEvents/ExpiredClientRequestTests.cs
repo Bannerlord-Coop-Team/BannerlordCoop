@@ -109,7 +109,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
     }
 
     [Fact]
-    public void ClientJoin_DeadlineWinsDuringValidation_DoesNotEnterNativeSetter()
+    public void ClientJoin_AttachClaimsReplyBeforeDeadline_SendsOneAcceptanceAfterAttachment()
     {
         var mapEventCtx = CreateServerMapEvent();
         var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
@@ -118,21 +118,35 @@ public class ExpiredClientRequestTests : MapEventTestBase
         var request = RequestJoin(client, mapEventCtx.MapEventId, partyId);
 
         Server.NetworkSentMessages.Clear();
-        bool setterRan = false;
         Server.Call(() =>
         {
             using var shortTimeout = ServerPoller.LimitDeadline();
             var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
-            using var attach = new BattlePartyAttachScope(party, beforeAttach: () => setterRan = true);
-            RunHeldUntilThePollerGivesUp<NetworkRequestJoinBattle, BattleJoinAccepted>(client, request).AssertTimedOut();
-            Assert.Null(party.MapEventSide);
+            ServerPoller? poller = null;
+            var gaveUpDuringAttach = false;
+            (int Replies, int Adds) sentWhileHeld = (-1, -1);
+
+            // A native setter callback can outlast the poller's remaining blocking wait.
+            using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
+            {
+                gaveUpDuringAttach = poller!.TryJoin(LongTimeout);
+                sentWhileHeld = (
+                    Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count(),
+                    Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count());
+            });
+            poller = ServerPoller.Receive(Server, client.NetPeer, request);
+            ServerPoller.DrainNext(Server);
+
+            poller.AssertTimedOut();
+            Assert.True(gaveUpDuringAttach);
+            Assert.Equal((0, 0), sentWhileHeld);
+            Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
 
-        Assert.False(setterRan);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
+        Assert.Equal(request.PartyId, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>()).PartyId);
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
-        Assert.False(reply.Accepted);
+        Assert.True(reply.Accepted);
     }
 
     [Fact]

@@ -56,12 +56,12 @@ internal class VillageHostileActionJoinEncounterPatch
                 return false;
 
             case JoinEncounterAction.JoinAndSwitchToEncounter:
-                PlayerEncounter.JoinBattle(BattleSideEnum.Attacker);
+                PlayerEncounter.JoinBattle(side);
                 GameMenu.SwitchToMenu("encounter");
                 return false;
 
             case JoinEncounterAction.JoinAndSwitchToRaidingVillage:
-                PlayerEncounter.JoinBattle(BattleSideEnum.Attacker);
+                PlayerEncounter.JoinBattle(side);
                 GameMenu.SwitchToMenu("raiding_village");
                 MobileParty.MainParty.SetMoveModeHold();
                 return false;

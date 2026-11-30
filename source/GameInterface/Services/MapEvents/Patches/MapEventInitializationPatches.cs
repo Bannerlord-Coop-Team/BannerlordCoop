@@ -76,7 +76,7 @@ internal static class MapEventInitializationPatches
         if (TryResolve(out var barrier)) barrier.CommitServer(mapEvent);
     }
 
-    private static bool TryResolve(out IMapEventInitializationBarrier barrier)
+    internal static bool TryResolve(out IMapEventInitializationBarrier barrier)
     {
         barrier = null;
         return ModInformation.IsServer &&

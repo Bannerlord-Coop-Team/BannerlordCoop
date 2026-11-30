@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Messaging;
+using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
@@ -7,6 +8,7 @@ using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -82,6 +84,52 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         }, WithoutNetworkDelivery());
 
         Assert.Equal(join.MobilePartyId, Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>()).PartyId);
+    }
+
+    [Fact]
+    public void SiegeJoin_DeadlineBeforeAttach_LeavesTheAttackerInsideTheSettlement()
+    {
+        var join = BeginJoin();
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
+            var party = Server.GetRegisteredObject<MobileParty>(join.MobilePartyId);
+            var settlement = Assert.IsType<Settlement>(mapEvent.MapEventSettlement);
+            using (new AllowedThread()) party.CurrentSettlement = settlement;
+            Assert.Same(settlement, party.CurrentSettlement);
+
+            using var deadline = ServerPoller.LimitDeadline();
+            var setterRan = false;
+            using var attach = new BattlePartyAttachScope(party.Party, beforeAttach: () => setterRan = true);
+            var broker = Server.Resolve<IMessageBroker>();
+            ServerPoller? poller = null;
+
+            // A subscriber that stalls validation lets the poller reject before the siege exit and attach.
+            void HoldReservation(MessagePayload<BattleJoinAccepted> _) => poller!.AssertTimedOut();
+
+            broker.Subscribe<BattleJoinAccepted>(HoldReservation);
+            try
+            {
+                poller = ServerPoller.Receive(Server, join.Client.NetPeer, join.Request);
+                ServerPoller.DrainNext(Server);
+                poller.AssertTimedOut();
+            }
+            finally
+            {
+                broker.Unsubscribe<BattleJoinAccepted>(HoldReservation);
+            }
+
+            Assert.Same(settlement, party.CurrentSettlement);
+            Assert.False(setterRan);
+            Assert.Null(party.MapEvent);
+        }, SceneMethods);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(join.Request.RequestId, reply.RequestId);
+        Assert.False(reply.Accepted);
     }
 
     private PendingJoin BeginJoin()

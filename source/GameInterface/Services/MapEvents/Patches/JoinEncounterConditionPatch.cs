@@ -7,7 +7,6 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -69,8 +68,8 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
+        // Help must not send a second join while the server is deciding the first, even for another battle.
+        if (EncounterMenuConditionRefresher.IsWaitingForAnyJoin())
             EncounterMenuConditionRefresher.DisableWhileJoinIsPending(args);
     }
 }

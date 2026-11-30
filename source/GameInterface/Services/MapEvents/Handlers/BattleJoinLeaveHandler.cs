@@ -170,7 +170,10 @@ internal class BattleJoinLeaveHandler : IHandler
     private void OpenSiegeJoinMenuIfNeeded(MapEvent mapEvent)
     {
         var campaign = Campaign.Current;
-        var result = siegeJoinMenuDeferralTracker.Consume(mapEvent, campaign?.PlayerEncounter, campaign?.MainParty?.Party);
+        var mainParty = campaign?.MainParty;
+        if (mainParty == null) return;
+
+        var result = siegeJoinMenuDeferralTracker.Consume(mapEvent, campaign.PlayerEncounter, mainParty.Party);
         if (result != SiegeJoinMenuDeferralResult.Open)
             return;
 

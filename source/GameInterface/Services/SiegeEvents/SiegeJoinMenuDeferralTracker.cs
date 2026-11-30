@@ -1,7 +1,6 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
-using System;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -69,7 +68,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
             return SiegeJoinMenuDeferralResult.DroppedForChangedEncounter;
         }
 
-        if (!ReferenceEquals(mainParty?.MapEvent, mapEvent))
+        if (!ReferenceEquals(mainParty.MapEvent, mapEvent))
             return SiegeJoinMenuDeferralResult.None;
 
         deferredEncounter = null;

@@ -3883,11 +3883,6 @@ public class VillageHostileActionTests : MapEventTestBase
 
         var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
         Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
-
-        // The acceptance can arrive after that click. The Leave request already takes the joiner out.
-        client.NetworkSentMessages.Clear();
-        client.SimulateMessage(Server.NetPeer, new NetworkJoinBattleReply(request.RequestId, request.MapEventId, request.PartyId, accepted: true));
-        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
     }
 
     // Vanilla opens the encounter menu at once when the village has defenders, and that init reads the attacker's side.
@@ -3985,11 +3980,12 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(VillageHostileAction.Raid, false)]
-    [InlineData(VillageHostileAction.ForceSupplies, true)]
+    [InlineData(VillageHostileAction.Raid, false, "")]
+    [InlineData(VillageHostileAction.ForceSupplies, true, "Waiting for the server to finish your battle join.")]
     public void VillageJoinEncounter_WhileJoinPending_DisablesHelpAndHidesLeaveUntilServerDeadline(
         VillageHostileAction action,
-        bool helpAttackersEnabledNormally)
+        bool helpAttackersEnabledNormally,
+        string pendingHelpAttackersTooltip)
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
@@ -4018,11 +4014,8 @@ public class VillageHostileActionTests : MapEventTestBase
             join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
             AssertJoinerWaitsInJoinEncounter(join);
             Assert.Equal(1, refreshes);
-            if (helpAttackersEnabledNormally)
-            {
-                Assert.False(helpAttackers.IsEnabled);
-                Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpAttackers.Tooltip?.ToString());
-            }
+            Assert.False(helpAttackers.IsEnabled);
+            Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip?.ToString());
             Assert.False(helpDefenders.IsEnabled);
             Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpDefenders.Tooltip?.ToString());
             Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));

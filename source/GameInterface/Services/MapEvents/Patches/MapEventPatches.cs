@@ -7,7 +7,6 @@ using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventParties.Messages;
-using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -77,8 +76,7 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        if (ModInformation.IsServer && !CallOriginalPolicy.IsOriginalAllowed() &&
-            ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier))
+        if (MapEventInitializationPatches.TryResolve(out var barrier))
             barrier.TrackParty(__instance, mapEventParty);
 
         // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
