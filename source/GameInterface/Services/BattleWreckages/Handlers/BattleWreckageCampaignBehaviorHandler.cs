@@ -122,7 +122,8 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         var data = obj.What;
 
-        if (!playerManager.TryGetPeer(data.MainHero, out var peer)) return;
+        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
         if (!objectManager.TryGetIdWithLogging(data.BattleWreckage, out var battleWreckageId)) return;
 
         network.Send(peer, new NetworkOpenWreckageEncounter(battleWreckageId, data.IsInterrupted, data.RequiredInvestigationDuration));
@@ -142,7 +143,8 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
     private void Handle_WreckageEncounterDenied(MessagePayload<WreckageEncounterDenied> obj)
     {
-        if (!playerManager.TryGetPeer(obj.What.MainHero, out var peer)) return;
+        if (!playerManager.TryGetPlayer(obj.What.MainHero, out var player)) return;
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
         network.Send(peer, new NetworkDenyWreckageEncounter());
     }
@@ -182,7 +184,8 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         var data = obj.What;
 
-        if (!playerManager.TryGetPeer(data.MainHero, out var peer)) return;
+        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
         network.Send(peer, new NetworkCloseWreckageEncounter(data.Reason, data.RequiredInvestigationDuration));
     }
@@ -201,7 +204,8 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         var data = obj.What;
 
-        if (!playerManager.TryGetPeer(data.MainHero, out var peer)) return;
+        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
         // The gold is already paid, so a missed lookup only loses the hideout pin
         string foundHideoutId = null;
@@ -258,7 +262,8 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         var data = obj.What;
 
-        if (!playerManager.TryGetPeer(data.MainHero, out var peer)) return;
+        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
         network.Send(peer, new NetworkShowRecoverTroopsDecision(data.RecoverTroopCount, data.RequiredInvestigationDuration));
     }
