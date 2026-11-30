@@ -177,7 +177,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (result != SiegeJoinMenuDeferralResult.Open)
             return;
 
-        // A held-back activation never opened join_siege_event, while a deferral from its Join click is already in it.
+        // The activation prefix kept join_siege_event closed, while a deferral from its Join click is already in it.
         if (campaign.CurrentMenuContext?.GameMenu?.StringId != "join_siege_event")
             GameMenu.ActivateGameMenu("join_siege_event");
         GameMenu.SwitchToMenu("encounter");
@@ -266,8 +266,17 @@ internal class BattleJoinLeaveHandler : IHandler
         if (payload.Who is not NetPeer requestingPeer) return;
 
         var data = payload.What;
-        // Whoever claims this sends the one reply the client waits for.
+        // Whoever claims this sends the one reply the client waits for: the game-thread join below, or the finally when the join never claimed it.
         int replyClaim = 0;
+        try
+        {
+            GameThread.RunSafe(JoinOnGameThread, blocking: true, context: nameof(Handle_NetworkRequestJoinBattle));
+        }
+        finally
+        {
+            // An unclaimed request expired or failed validation before the join could start.
+            if (Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0) Reply(false);
+        }
 
         void Reply(bool accepted) => network.Send(requestingPeer,
             new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
@@ -314,16 +323,6 @@ internal class BattleJoinLeaveHandler : IHandler
                     PublishJoinCancelled(requestingPeer, data.MapEventId, reservedControllerId, reservationId);
                 if (committed) Reply(joined);
             }
-        }
-
-        try
-        {
-            GameThread.RunSafe(JoinOnGameThread, blocking: true, context: nameof(Handle_NetworkRequestJoinBattle));
-        }
-        finally
-        {
-            // An unclaimed request expired or failed validation before the join could start.
-            if (Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0) Reply(false);
         }
     }
 

@@ -712,23 +712,6 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
     /// <summary>Stages a client siege join whose menu is deferred, and returns the server's undelivered snapshot and reply.</summary>
     private (string mapEventId, NetworkAddInvolvedParties involvedParties, NetworkJoinBattleReply joinReply) StageDeferredSiegeJoin(EnvironmentInstance client)
     {
-        var (mapEventId, request) = RequestDeferredSiegeJoin(client);
-
-        Server.NetworkSentMessages.Clear();
-        using (var networkDeliveryBlocker = new NetworkDeliveryBlocker())
-        {
-            Server.SimulateMessage(client.NetPeer, request);
-        }
-
-        var joinReply = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single();
-        Assert.True(joinReply.Accepted);
-        var involvedParties = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
-        return (mapEventId, involvedParties, joinReply);
-    }
-
-    private (string mapEventId, NetworkRequestJoinBattle request) RequestDeferredSiegeJoin(
-        EnvironmentInstance client)
-    {
         var mapEventContext = CreateServerMapEvent();
         var (heroId, partyId) = CreatePlayerHeroParty("PlayerOne");
         RegisterAsPlayerParty("PlayerOne", heroId, partyId);
@@ -765,7 +748,16 @@ public class SiegeAssaultLeaveTests : MapEventTestBase
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
 
-        return (mapEventContext.MapEventId, request);
+        Server.NetworkSentMessages.Clear();
+        using (var networkDeliveryBlocker = new NetworkDeliveryBlocker())
+        {
+            Server.SimulateMessage(client.NetPeer, request);
+        }
+
+        var joinReply = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Single();
+        Assert.True(joinReply.Accepted);
+        var involvedParties = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddInvolvedParties>());
+        return (mapEventContext.MapEventId, involvedParties, joinReply);
     }
 
     [Fact]

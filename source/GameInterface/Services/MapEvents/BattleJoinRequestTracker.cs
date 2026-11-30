@@ -37,9 +37,9 @@ public readonly struct PendingBattleJoin
         Encounter = encounter;
     }
 
-    public PartyBase Party { get; }
-    public MapEvent MapEvent { get; }
-    public PlayerEncounter Encounter { get; }
+    internal PartyBase Party { get; }
+    internal MapEvent MapEvent { get; }
+    internal PlayerEncounter Encounter { get; }
     internal string RequestId { get; }
 
     internal bool IsPendingIn(PlayerEncounter encounter) =>
@@ -49,10 +49,6 @@ public readonly struct PendingBattleJoin
     internal bool IsUnattachedIn(PlayerEncounter encounter, PartyBase mainParty) =>
         ReferenceEquals(Party, mainParty) && IsPendingIn(encounter) && encounter.IsJoinedBattle &&
         !ReferenceEquals(Party.MapEvent, MapEvent) && MapEvent.FindMapEventParty(Party) == null;
-
-    // The encountered party can detach after vanilla records the battle on the encounter.
-    internal bool IsForBattle(PlayerEncounter encounter) =>
-        ReferenceEquals(MapEvent, encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull());
 }
 
 /// <summary>Holds pending joins by party. All changes except session clear run on the game thread.</summary>
@@ -71,8 +67,13 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         return party != null && requests.TryGetValue(party, out request);
     }
 
-    public bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter) =>
-        TryGetPendingJoin(party, out var request) && request.IsForBattle(encounter);
+    public bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter)
+    {
+        if (encounter == null || !TryGetPendingJoin(party, out var request)) return false;
+
+        // The encountered party can detach after vanilla records the battle on the encounter.
+        return ReferenceEquals(request.MapEvent, encounter._mapEvent ?? encounter.GetEncounteredBattleOrNull());
+    }
 
     public bool TryComplete(string requestId, out PendingBattleJoin request)
     {

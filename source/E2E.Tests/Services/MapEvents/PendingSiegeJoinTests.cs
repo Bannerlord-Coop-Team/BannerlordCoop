@@ -25,7 +25,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.MapEvents;
 
 /// <summary>Exercises the native siege Join and Leave conditions while the server join is pending.</summary>
-public class BattleJoinRecoveryTests : MapEventTestBase
+public class PendingSiegeJoinTests : MapEventTestBase
 {
     // Native default menu callbacks need scene and culture data. The behavior's actual campaign callbacks still run.
     private static readonly MethodBase[] SceneMethods =
@@ -34,7 +34,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         AccessTools.Method(typeof(DefaultEncounter), nameof(DefaultEncounter.game_menu_join_siege_event_on_init)),
     };
 
-    public BattleJoinRecoveryTests(ITestOutputHelper output) : base(output) { }
+    public PendingSiegeJoinTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
     public void SiegeJoin_WhileAttachmentIsPending_BlocksJoinAndLeaveUntilTheServerAddsTheParty()
@@ -91,6 +91,7 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         var join = BeginJoin();
 
         Server.NetworkSentMessages.Clear();
+        Server.InternalMessages.Clear();
         Server.Call(() =>
         {
             var mapEvent = Server.GetRegisteredObject<MapEvent>(join.Request.MapEventId);
@@ -112,6 +113,10 @@ public class BattleJoinRecoveryTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(join.Request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
+        // The reservation taken before the deadline won must be released.
+        var reserved = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
+        var released = Assert.Single(Server.InternalMessages.GetMessages<BattleJoinCancelled>());
+        Assert.Equal(reserved.ReservationId, released.ReservationId);
     }
 
     private PendingJoin BeginJoin()
