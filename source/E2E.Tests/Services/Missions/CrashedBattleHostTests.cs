@@ -103,8 +103,8 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         {
             var records = new[]
             {
-                Record(client, ownTroopId, characterId, BattleSideEnum.Attacker, hostPartyId, FormationClass.Ranged, 1),
-                Record(client, npcTroopId, characterId, BattleSideEnum.Defender, npcPartyId, FormationClass.Cavalry, 2),
+                Record(client, ownTroopId, characterId, BattleSideEnum.Attacker, hostPartyId, FormationClass.Ranged, movementId: 1),
+                Record(client, npcTroopId, characterId, BattleSideEnum.Defender, npcPartyId, FormationClass.Cavalry, movementId: 2),
             };
             client.Resolve<IMessageBroker>().Publish(this, new NetworkSpawnBattleAgents(records));
         });
