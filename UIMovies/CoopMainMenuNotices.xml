@@ -15,10 +15,6 @@
             <!-- Card: the selected notice's image, click opens its link. -->
             <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Card.Height">
               <Children>
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
-                        MarginLeft="-10" MarginRight="-10" MarginTop="-6" MarginBottom="-14"
-                        Sprite="rounded_frame_shadow_9" Color="#000000FF" AlphaFactor="0.7" DoNotAcceptEvents="true"/>
-
                 <ButtonWidget Id="NoticeCard" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
                               DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenLink">
                   <Children>
