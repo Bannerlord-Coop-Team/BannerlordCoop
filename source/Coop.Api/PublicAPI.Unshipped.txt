@@ -113,3 +113,5 @@ Coop.Api.PlayerLeft.PlayerLeft(string heroId) -> void
 Coop.Api.ClientJoined
 Coop.Api.ICoopChat
 Coop.Api.ICoopChat.IsTyping.get -> bool
+static Coop.Api.CoopServices.ApiVersion.get -> int
+static Coop.Api.CoopServices.CoopVersion.get -> string

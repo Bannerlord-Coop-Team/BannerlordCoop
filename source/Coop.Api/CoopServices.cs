@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Reflection;
 
 namespace Coop.Api;
 
@@ -9,6 +10,16 @@ namespace Coop.Api;
 public static class CoopServices
 {
     private static Func<Type, object> resolver;
+
+    /// <summary>
+    /// The <c>Coop.Api</c> version of the co-op that's running. It can be newer than the
+    /// <see cref="CoopAddon.CurrentApiVersion"/> an addon was built against, which is fixed when the addon compiles.
+    /// </summary>
+    public static int ApiVersion => CoopAddon.CurrentApiVersion;
+
+    /// <summary>The running co-op's build version. Co-op stamps the same version on Coop.Api as on itself.</summary>
+    public static string CoopVersion { get; } = typeof(CoopServices).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
     /// <summary>Resolves <typeparamref name="T"/> from the running session; false when no session runs.</summary>
     public static bool TryResolve<T>(out T service) where T : class
