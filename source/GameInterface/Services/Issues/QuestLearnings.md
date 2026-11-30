@@ -36,6 +36,12 @@ it once the user agrees:
 
 ### Server authority
 
+- **Guard repeated behavior orders.** Before an hourly tick issues a party order, compare the party's current
+  behavior to the intended behavior. Reissuing the same order can reset progress and resend state. See
+  `SetRaidBehaviorIfNeeded`. (#3797)
+- **Keep one writer for troop journals.** When a quest sends troop mission progress and return entries from the
+  server, implement `IServerTroopJournalDescriptor`. The shared client tick then clears local effects when due
+  and leaves the journal to the server snapshot. (#3797)
 - **Cancellation must keep the troop owner's context.** `IssueCancellationCoordinator` holds a blocked
   cancellation until that owner has a party and the troops can return, then retries hourly. Do not let vanilla
   queue those troops globally or persist the session's pending set. The generic cancel dispatch leaves an
@@ -75,6 +81,9 @@ it once the user agrees:
 - **Per quest handlers apply at once.** `*PartyCreatedHandler`, `*JournalHandler`, `ScoutEnemyGarrisonsTargetsHandler`
   and `MerchantOutlawsProgressHandler` resolve the issue by giver and id without the guard, so behind held work for
   that giver they can miss an issue that hasn't arrived yet. Route a new one through `RunInOrder`. (#4162)
+- **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
+  update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
+  wrap the apply in `QuestJournalReplay` too. (#3953)
 
 ## Review learnings
 

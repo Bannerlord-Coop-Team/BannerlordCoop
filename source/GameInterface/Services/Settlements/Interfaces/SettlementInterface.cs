@@ -166,7 +166,7 @@ internal class SettlementInterface : ISettlementInterface
         var mainParty = MobileParty.MainParty;
         var mapEvent = PlayerEncounter.Battle;
         // Only an encounter that owns the raid must wait for server battle teardown.
-        if (ModInformation.IsClient && mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized)
+        if (ModInformation.IsClient && mapEvent.IsLiveRaid())
             return;
 
         // Mirror the native leave consequence (game_menu_settlement_leave_on_consequence). The party must
@@ -183,6 +183,12 @@ internal class SettlementInterface : ISettlementInterface
             // Setting sail mirrors NavalTransitionCampaignBehavior.SetSail, which leaves from the port instead
             if (leaveType == SettlementLeaveType.SetSail)
                 mainParty.SetSailAtPosition(leftSettlement.PortPosition);
+            // The ferry leaves from the port at sea, which the server also moves the party to
+            else if (leaveType == SettlementLeaveType.Ferry)
+            {
+                mainParty.Position = leftSettlement.PortPosition;
+                mainParty.IsCurrentlyAtSea = true;
+            }
             else if (leaveType == SettlementLeaveType.Disembark)
                 mainParty.DisembarkToPosition(leftSettlement.GatePosition);
             else
