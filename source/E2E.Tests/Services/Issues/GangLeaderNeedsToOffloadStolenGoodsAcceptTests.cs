@@ -37,7 +37,7 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
         ClientA.Call(() => ClientA.GetRegisteredObject<Settlement>(hideoutId)._isVisible = false);
     }
 
-    // Repatching the accept after AutoSync patched the setter rebuilds it, so a bare setter call reaches the managed setter
+    // The accept was built before AutoSync patched the setter and skips it, so a throwaway patch rebuilds it to call the managed setter
     private static void RecompileAccept()
     {
         var accept = AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences));
