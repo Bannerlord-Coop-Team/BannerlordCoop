@@ -500,13 +500,13 @@ public class NavalScenarioStager : INavalScenarioStager
         var player = players[0];
         var position = player.Position.ToVec2();
         var towns = Settlement.All
-            .Where(settlement => settlement.IsTown && settlement.HasPort)
+            .Where(settlement => settlement.IsFortification && settlement.HasPort)
             .Where(settlement => string.IsNullOrEmpty(config.BlockadeTownId) || settlement.StringId == config.BlockadeTownId)
             .OrderBy(settlement => settlement.Position.ToVec2().DistanceSquared(position))
             .ToList();
         if (towns.Count == 0)
         {
-            error = string.IsNullOrEmpty(config.BlockadeTownId) ? "No town has a port." : $"{config.BlockadeTownId} is not a town with a port.";
+            error = string.IsNullOrEmpty(config.BlockadeTownId) ? "No town or castle has a port." : $"{config.BlockadeTownId} is not a town or castle with a port.";
             return false;
         }
 
@@ -527,7 +527,7 @@ public class NavalScenarioStager : INavalScenarioStager
         if (!TryPickBlockadeSiege(freeTowns.ToList(), MobileParty.AllLordParties.Where(IsFreeLord).ToList(), playerFactions,
                 out var siegeTown, out var lord))
         {
-            error = "No free AI lord party is at war with both a coastal town's faction and the players' faction " +
+            error = "No free AI lord party is at war with both a coastal town or castle's faction and the players' faction " +
                 $"{player.MapFaction?.Name} or belongs to a third faction, and no AI siege already blockades a port the players can attack.";
             return false;
         }

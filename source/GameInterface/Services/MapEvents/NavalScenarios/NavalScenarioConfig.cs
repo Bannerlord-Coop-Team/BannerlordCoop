@@ -70,7 +70,7 @@ public sealed class NavalScenarioConfig
     [ProtoMember(19)]
     public bool DisconnectNonHost { get; set; }
 
-    /// <summary>The coastal town the blockade preset uses; empty to let the server pick one.</summary>
+    /// <summary>The coastal town or castle the blockade preset uses; empty to let the server pick one.</summary>
     [ProtoMember(22)]
     public string BlockadeTownId { get; set; }
 

@@ -120,7 +120,7 @@ public class NavalScenarioResolver : INavalScenarioResolver
                 return null;
             case "town":
                 if (config.Entry != NavalScenarioEntry.Blockade) return $"{config.Preset} stages no blockade, so it takes no town knob.";
-                if (string.IsNullOrWhiteSpace(value)) return "town must name a coastal town's settlement id.";
+                if (string.IsNullOrWhiteSpace(value)) return "town must name a coastal town or castle's settlement id.";
                 config.BlockadeTownId = value.Trim();
                 return null;
             case "weapons":
