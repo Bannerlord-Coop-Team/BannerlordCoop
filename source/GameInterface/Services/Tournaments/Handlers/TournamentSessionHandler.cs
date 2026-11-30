@@ -746,9 +746,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         string controllerId,
         TournamentSessionSnapshot snapshot)
     {
-        bool involved = snapshot.Contestants.Any(contestant => contestant.ControllerId == controllerId) ||
-            snapshot.SpectatorControllerIds.Contains(controllerId);
-        if (!involved)
+        if (!IsActiveMember(snapshot, controllerId))
             return;
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
@@ -975,23 +973,32 @@ internal sealed partial class TournamentSessionHandler : IHandler
         if (!snapshot.IsCompleted)
             SimulateRemainingTournament(snapshot);
 
-        if (sessionRegistry.TryGet(snapshot.SessionId, out var completed) && completed.IsCompleted)
+        if (sessionRegistry.TryGet(snapshot.SessionId, out var canonical) && canonical.IsCompleted)
         {
             Logger.Information(
                 "[Tournament] Last-human leave completed simulation session={SessionId}, winner={WinnerSlotId}; finalizing immediately",
-                completed.SessionId,
-                completed.WinnerSlotId);
-            FinalizeCompletedTournament(completed);
+                canonical.SessionId,
+                canonical.WinnerSlotId);
+            FinalizeCompletedTournament(canonical);
+            return;
+        }
+
+        if (canonical?.Phase == TournamentSessionPhase.AwaitingChoices)
+        {
+            Logger.Information(
+                "[Tournament] Last human left session={SessionId}; bracket parked, phase={Phase}",
+                canonical.SessionId,
+                canonical.Phase);
             return;
         }
 
         Logger.Error(
             "[Tournament] Last-human leave failed to complete tournament session={SessionId}; canonicalPresent={CanonicalPresent}, phase={Phase}, match={MatchId}, revision={Revision}",
             snapshot.SessionId,
-            completed != null,
-            completed?.Phase,
-            completed?.CurrentMatchId,
-            completed?.Revision);
+            canonical != null,
+            canonical?.Phase,
+            canonical?.CurrentMatchId,
+            canonical?.Revision);
     }
     private bool TryAuthenticate(object source, out NetPeer peer, out Player player)
     {

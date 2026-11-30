@@ -123,6 +123,7 @@ public interface ITournamentSessionRegistry : IGameAbstraction
         string sessionId,
         long expectedRevision,
         out TournamentSessionSnapshot snapshot);
+    // A well-formed match still fills input if forfeits leave too few eligible teams, so callers can log the counts.
     bool TryGetSimulationInput(
         string sessionId,
         long expectedRevision,
@@ -1008,6 +1009,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             return forfeitLeavesEnoughTeams;
         }
 
+        // A well-formed match still fills input if forfeits leave too few eligible teams, so callers can log the counts.
         public bool TryGetSimulationInput(
             TournamentMatchData match,
             out TournamentSimulationInput input)
@@ -1100,7 +1102,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             .Select(contestant => contestant.SlotId));
 
         private bool MatchHasDisconnectedSlot(HashSet<string> matchSlots) =>
-            Contestants.Any(contestant => contestant.IsDisconnected && matchSlots.Contains(contestant.SlotId));
+            GetDisconnectedSlots().Overlaps(matchSlots);
 
         public TournamentMatchData GetCurrentMatch() => Rounds
             .SelectMany(round => round.Matches ?? Array.Empty<TournamentMatchData>())

@@ -50,6 +50,7 @@ public sealed partial class TournamentSessionRegistry
         }
     }
 
+    // A well-formed match still fills input if forfeits leave too few eligible teams, so callers can log the counts.
     public bool TryGetSimulationInput(
         string sessionId,
         long expectedRevision,

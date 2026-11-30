@@ -805,6 +805,30 @@ public class TournamentSessionRegistryTests
     }
 
     [Fact]
+    public void Disconnect_OnlyMissionHostWatchingNpcMatch_SimulatesMatch()
+    {
+        var registry = new TournamentSessionRegistry();
+        var snapshot = CreateStartedSession(registry, humanInMatch: false);
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryEnterMission(
+            snapshot.SessionId, snapshot.Revision, "player-1", out snapshot));
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryChoose(
+            snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "player-1",
+            TournamentPlayerChoice.Watch, out snapshot, out _));
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryChoose(
+            snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "player-2",
+            TournamentPlayerChoice.Watch, out snapshot, out _));
+        Assert.Equal(TournamentSessionPhase.LiveMatch, snapshot.Phase);
+        Assert.Equal("player-1", snapshot.HostControllerId);
+        Assert.Empty(snapshot.SuccessorControllerIds);
+
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
+            snapshot.SessionId, snapshot.Revision, "player-1", out snapshot, out var outcome));
+
+        Assert.Equal(TournamentBallotOutcome.SimulateMatch, outcome);
+        Assert.Equal(TournamentSessionPhase.SimulatingMatch, snapshot.Phase);
+    }
+
+    [Fact]
     public void MatchResult_RejectsAuthenticatedNonHost()
     {
         var registry = new TournamentSessionRegistry();
