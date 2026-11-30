@@ -121,20 +121,7 @@ public class CreateCharacterState : ConnectionStateBase
                 "Failed to set up hero for {ControllerId}; disconnecting the joining peer",
                 controllerId);
 
-            var registrationIds = System.Array.Empty<string>();
-            GameThread.RunCleanupSafe(() =>
-            {
-                if (!playerManager.RemovePlayer(player))
-                    Logger.Error("Failed to roll back player registration for {ControllerId}", controllerId);
-
-                registrationIds = playerCreationRollback.RollbackAnnounced(player);
-            }, then: () =>
-            {
-                // Existing clients created this graph before setup ran. This final ordered message removes their
-                // player registration and every imported graph object after any setup-side cleanup broadcasts.
-                network.SendAllBut(netPeer, new NetworkPlayerCreationRolledBack(player, registrationIds));
-                ConnectionLogic.Peer.Disconnect();
-            }, context: "CreateCharacterState.RollbackAnnounced");
+            RollbackAnnouncedCreation(player, netPeer);
             return;
         }
 
@@ -146,6 +133,24 @@ public class CreateCharacterState : ConnectionStateBase
         // TransferSave has taken the save snapshot and begun queueing this peer's broadcasts, so tell the
         // joiner about every other existing player. These queue and replay once it enters its campaign.
         existingPlayerSender.SendExistingPlayers(netPeer, controllerId);
+    }
+
+    private void RollbackAnnouncedCreation(Player player, NetPeer netPeer)
+    {
+        var registrationIds = System.Array.Empty<string>();
+        GameThread.RunCleanupSafe(() =>
+        {
+            if (!playerManager.RemovePlayer(player))
+                Logger.Error("Failed to roll back player registration for {ControllerId}", player.ControllerId);
+
+            registrationIds = playerCreationRollback.RollbackAnnounced(player);
+        }, then: () =>
+        {
+            // Existing clients created this graph before setup ran. This final ordered message removes their
+            // player registration and every imported graph object after any setup-side cleanup broadcasts.
+            network.SendAllBut(netPeer, new NetworkPlayerCreationRolledBack(player, registrationIds));
+            ConnectionLogic.Peer.Disconnect();
+        }, context: "CreateCharacterState.RollbackAnnounced");
     }
 
     private void RollbackUnregisteredCreation(Player player)

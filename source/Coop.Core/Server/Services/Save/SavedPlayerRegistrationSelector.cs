@@ -40,7 +40,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
-        var validRows = new List<Player>();
+        var rowsWithController = new List<Player>();
         foreach (var player in savedPlayers)
         {
             if (player == null) continue;
@@ -53,14 +53,14 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
                 continue;
             }
 
-            validRows.Add(player);
+            rowsWithController.Add(player);
         }
 
         // Full and short ids can name the same hero or party, so compare the resolved objects.
-        return SelectValidRows(ResolveClaims(validRows));
+        return SelectRestorableRows(ResolveClaims(rowsWithController));
     }
 
-    private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
+    private static IReadOnlyList<Player> SelectRestorableRows(SavedRowClaim[] claims)
     {
         var heroClaims = claims.Where(claim => claim.Hero != null).Select(claim => (claim.Player, Claimed: claim.Hero));
         var partyClaims = claims.Where(claim => claim.KeepsParty).Select(claim => (claim.Player, Claimed: claim.Party));

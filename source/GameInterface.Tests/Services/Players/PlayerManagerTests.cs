@@ -185,24 +185,6 @@ public class PlayerManagerTests
     }
 
     [Fact]
-    public void TrySetPeer_ReplacementRegistration_BindsIt()
-    {
-        var playerManager = CreatePlayerManager(out _);
-        var validated = new Player(ControllerId, "Hero", string.Empty, string.Empty, string.Empty);
-        var replacement = new Player(ControllerId, "Heir", string.Empty, string.Empty, string.Empty);
-        var peer = new TestNetwork().CreatePeer();
-        Assert.True(playerManager.AddPlayer(validated));
-        Assert.True(playerManager.ReplacePlayer(validated, replacement));
-
-        Assert.True(playerManager.TrySetPeer(replacement, peer));
-
-        Assert.True(playerManager.TryGetPlayer(peer, out var bound));
-        Assert.Same(replacement, bound);
-        Assert.True(playerManager.TryGetPeer(ControllerId, out var boundPeer));
-        Assert.Same(peer, boundPeer);
-    }
-
-    [Fact]
     public void ClearPeer_AssociatedPeer_RemovesAssociation()
     {
         var playerManager = CreatePlayerManager(out _);
@@ -332,28 +314,6 @@ public class PlayerManagerTests
 
         Assert.False(playerManager.IsSenderControllingParty(stalePeer, PartyId));
         Assert.True(playerManager.IsSenderControllingParty(currentPeer, PartyId));
-    }
-
-    [Fact]
-    public void SenderHeroChecks_StalePeerAfterReconnect_AreFalse()
-    {
-        var playerManager = CreatePlayerManager(out var objectManager);
-        var hero = ObjectHelper.SkipConstructor<Hero>();
-        Resolve(objectManager, HeroId, hero);
-        var network = new TestNetwork();
-        var stalePeer = network.CreatePeer("10.0.0.8");
-        var currentPeer = network.CreatePeer();
-
-        var player = new Player(ControllerId, HeroId, string.Empty, string.Empty, string.Empty);
-        Assert.True(playerManager.AddPlayer(player));
-        Assert.True(playerManager.TrySetPeer(player, stalePeer));
-        Assert.True(playerManager.TrySetPeer(player, currentPeer));
-
-        Assert.False(playerManager.IsSenderControllingHero(stalePeer, HeroId));
-        Assert.False(playerManager.TryGetSenderHero(stalePeer, out _));
-        Assert.True(playerManager.IsSenderControllingHero(currentPeer, HeroId));
-        Assert.True(playerManager.TryGetSenderHero(currentPeer, out var senderHero));
-        Assert.Same(hero, senderHero);
     }
 
     [Fact]

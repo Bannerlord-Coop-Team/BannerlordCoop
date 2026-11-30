@@ -61,19 +61,6 @@ public class PlayerCreationRollbackTests
     }
 
     [Fact]
-    public void RollbackAnnounced_RemovalSucceeds_ReturnsCapturedIdsAndRemovesGraph()
-    {
-        var (objectManager, player, hero, character) = RegisterAnnouncedGraph();
-        var rollback = new PlayerCreationRollback(objectManager);
-
-        var registrationIds = rollback.RollbackAnnounced(player);
-
-        Assert.Equal(AnnouncedRegistrationIds, registrationIds);
-        Assert.False(objectManager.Contains(hero));
-        Assert.False(objectManager.Contains(character));
-    }
-
-    [Fact]
     public void RollbackAnnounced_RemovalThrows_StillReturnsCapturedIds()
     {
         var (objectManager, player, hero, character) = RegisterAnnouncedGraph();

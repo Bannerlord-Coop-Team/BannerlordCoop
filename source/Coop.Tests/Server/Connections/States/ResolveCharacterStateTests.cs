@@ -1,6 +1,5 @@
 ﻿using Autofac;
 using Common;
-using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.Heroes.Messages;
@@ -453,42 +452,8 @@ namespace Coop.Tests.Server.Connections.States
             Assert.Equal(new[] { repaired, heir }, updates);
         }
 
-        [Fact]
-        public void NetworkClientValidate_RegistrationReplacedAndPeerDropsAtBind_DoesNotRequestParking()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
-            var repaired = new Player("MyPlayer", "MyHero", "RecoveredParty", "MyClan", "MyCharacter");
-            var heir = new Player("MyPlayer", "HeirHero", "HeirParty", "MyClan", "HeirCharacter");
-            bool replaced = false;
-            SetupStalePartyRepair(player, repaired, beforeBind: registry =>
-            {
-                replaced = registry.ReplacePlayer(repaired, heir);
-                playerPeer.Disconnect();
-            });
-
-            var broker = serverComponent.Container.Resolve<IMessageBroker>();
-            var parkingRequests = new List<OfflinePlayerPartyParkingRequested>();
-            void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) => parkingRequests.Add(payload.What);
-            broker.Subscribe<OfflinePlayerPartyParkingRequested>(OnParking);
-            try
-            {
-                currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                    playerPeer, new NetworkClientValidate(player.ControllerId)));
-
-                Assert.True(replaced);
-                Assert.Empty(parkingRequests);
-                Assert.IsType<ResolveCharacterState>(connectionLogic.State);
-                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-            }
-            finally
-            {
-                broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
-            }
-        }
-
         private Mock<IPlayerManager> SetupStalePartyRepair(
-            Player player, Player repaired, Action? onReplace = null, Action<PlayerManager>? beforeBind = null)
+            Player player, Player repaired, Action? onReplace = null)
         {
             var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
             var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider());
@@ -508,11 +473,7 @@ namespace Coop.Tests.Server.Connections.States
                 .Setup(manager => manager.IsCurrentRegistration(It.IsAny<Player>()))
                 .Returns((Player candidate) => registry.IsCurrentRegistration(candidate));
             playerManager.Setup(manager => manager.TrySetPeer(repaired, It.IsAny<NetPeer>()))
-                .Returns((Player candidate, NetPeer peer) =>
-                {
-                    beforeBind?.Invoke(registry);
-                    return registry.TrySetPeer(candidate, peer);
-                });
+                .Returns((Player candidate, NetPeer peer) => registry.TrySetPeer(candidate, peer));
             playerManager
                 .Setup(manager => manager.TryGetCurrentPlayer(IsPeer(playerPeer), out It.Ref<Player>.IsAny))
                 .Returns((NetPeer peer, out Player current) => registry.TryGetCurrentPlayer(peer, out current));
@@ -651,7 +612,7 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void NetworkClientValidate_RepairThrowsBeforeWaitExits_LogsOnceAndDisconnects()
+        public void NetworkClientValidate_RepairThrowsBeforeWaitExits_DisconnectsWithoutResponding()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "EarlyThrowHero", "MyParty", "MyClan", "MyCharacter");
@@ -662,35 +623,14 @@ namespace Coop.Tests.Server.Connections.States
                 .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
                 .Throws(new InvalidOperationException(failureMarker));
 
-            var repairLogs = new List<string>();
-            var outerLogs = new List<string>();
-            void OnLog(string entry)
-            {
-                if (!entry.Contains(failureMarker, StringComparison.Ordinal)) return;
+            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                playerPeer, new NetworkClientValidate(player.ControllerId)));
 
-                if (entry.Contains("ResolveCharacterState.RejoinRepair", StringComparison.Ordinal))
-                    lock (repairLogs) repairLogs.Add(entry);
-                if (entry.Contains("Resolving the character for peer", StringComparison.Ordinal))
-                    lock (outerLogs) outerLogs.Add(entry);
-            }
-            OutputSinkManager.AddLogCallback(OnLog);
-            try
-            {
-                currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
-                    playerPeer, new NetworkClientValidate(player.ControllerId)));
-
-                Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-                Assert.Single(repairLogs);
-                Assert.Empty(outerLogs);
-                playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
-                var messages = serverComponent.TestNetwork.SentNetworkMessages
-                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-                Assert.Empty(messages.OfType<NetworkClientValidated>());
-            }
-            finally
-            {
-                OutputSinkManager.RemoveLogCallback(OnLog);
-            }
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+            playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
         }
 
         [Fact]

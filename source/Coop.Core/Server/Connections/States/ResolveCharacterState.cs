@@ -240,35 +240,6 @@ public class ResolveCharacterState : ConnectionStateBase
             var (repair, registration) = outcome;
             switch (repair)
             {
-                case RejoinRepair.RegistrationChanged:
-                    Logger.Warning(
-                        "The registration for hero {HeroId} changed before peer {Peer} rejoined it; disconnecting the joiner",
-                        registration.HeroId, peer.Id);
-                    peer.Disconnect();
-                    return;
-
-                case RejoinRepair.PeerDisconnected:
-                    Logger.Warning(
-                        "Peer {Peer} disconnected during rejoin repair for hero {HeroId}; disconnecting the joiner",
-                        peer.Id, registration.HeroId);
-                    peer.Disconnect();
-                    return;
-
-                case RejoinRepair.NotRecoverable:
-                    Logger.Error(
-                        "Controller {ControllerId} hero {HeroId} has no recoverable player party; disconnecting the joiner",
-                        controllerId,
-                        registration.HeroId);
-                    peer.Disconnect();
-                    return;
-
-                case RejoinRepair.RepairFailed:
-                    Logger.Warning(
-                        "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner",
-                        registration.HeroId, peer.Id);
-                    peer.Disconnect();
-                    return;
-
                 case RejoinRepair.HeroMissing:
                     // Registered, but the hero it names is not in the campaign. RepairAndBindPeer already removed
                     // the stale registration atomically before returning here, so character creation can register cleanly.
@@ -284,6 +255,12 @@ public class ResolveCharacterState : ConnectionStateBase
                     ConnectionLogic.TransferSave(registration);
 
                     existingPlayerSender.SendExistingPlayers(peer, controllerId);
+                    return;
+
+                default:
+                    Logger.Warning("Rejoin for hero {HeroId} ended with {Outcome} for peer {Peer}; disconnecting the joiner",
+                        registration.HeroId, repair, peer.Id);
+                    peer.Disconnect();
                     return;
             }
         }
