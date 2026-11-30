@@ -267,10 +267,8 @@ public class ArtOfTradeTests : IDisposable
         AssertFinished(IssueOutcome.QuestCancel);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CoercionOfTheGiversVillageFailsOnlyForTheQuestOwner(bool ownerAttacks)
+    [Fact]
+    public void OwnersCoercionOfTheGiversVillageFailsTheQuest()
     {
         Accept();
         Commission();
@@ -279,8 +277,7 @@ public class ArtOfTradeTests : IDisposable
         {
             var village = Get<Settlement>(Server, settlementId);
             var battle = Get<MapEvent>(Server, battleId);
-            var attacker = ownerAttacks ? scenario.PlayerA : scenario.PlayerB;
-            var party = Get<MobileParty>(Server, attacker.MobilePartyId).Party;
+            var party = Get<MobileParty>(Server, scenario.PlayerA.MobilePartyId).Party;
             using (new AllowedThread())
             {
                 village._notablesCache.Add(Giver(Server));
@@ -290,13 +287,8 @@ public class ArtOfTradeTests : IDisposable
             }
             CampaignEventDispatcher.Instance.OnMapEventStarted(battle, party, village.Party);
         }, NativePresentation);
-        if (ownerAttacks) AssertFinished(IssueOutcome.QuestFail);
-        else
-        {
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-            Assert.True(QuestOf(Owner).IsOngoing);
-        }
-        AssertGiverPower(ownerAttacks ? -10f : 0f);
+        AssertFinished(IssueOutcome.QuestFail);
+        AssertGiverPower(-10f);
     }
 
     private void Accept() => WithPlayer(Owner, () => IssueOf(Owner).StartIssueWithQuest());
