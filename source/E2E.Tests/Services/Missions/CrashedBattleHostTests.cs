@@ -36,6 +36,7 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         using var engine = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("A", "npc", "B");
         var clients = Clients.ToArray();
+        // Party 1 is the enemy no client plays, so the second client takes the third id, an ally of A.
         SetControllerId(clients[1], "B");
         var (a, b) = (clients[0], clients[1]);
         string characterId = CreateRegisteredObject<CharacterObject>();
@@ -103,8 +104,8 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         {
             var records = new[]
             {
-                Record(client, ownTroopId, characterId, BattleSideEnum.Attacker, hostPartyId, FormationClass.Ranged, 1),
-                Record(client, npcTroopId, characterId, BattleSideEnum.Defender, npcPartyId, FormationClass.Cavalry, 2),
+                Record(client, ownTroopId, characterId, BattleSideEnum.Attacker, hostPartyId, FormationClass.Ranged, movementId: 1),
+                Record(client, npcTroopId, characterId, BattleSideEnum.Defender, npcPartyId, FormationClass.Cavalry, movementId: 2),
             };
             client.Resolve<IMessageBroker>().Publish(this, new NetworkSpawnBattleAgents(records));
         });

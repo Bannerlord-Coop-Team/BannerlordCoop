@@ -243,8 +243,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (session.IsOwn(handoff.ReturningControllerId))
         {
             PromoteReturnedPlayer(info.Agent);
-            if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount)
-                && mount.Agent != null && mount.Agent.IsActive())
+            if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount))
                 coopMissionComponent.AgentMovementHandler.Interpolator.Release(mount.Agent);
         }
         else if (wasLocal)

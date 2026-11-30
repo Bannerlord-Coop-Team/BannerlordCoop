@@ -30,7 +30,8 @@ public interface IAgentPositionInterpolator
 
     /// <summary>
     /// [Game thread] Stop following a puppet this client now drives, and clear the native target frame the follow left on
-    /// it, which would otherwise hold it on its last reported pose. A frame a used game object holds stays.
+    /// it, which would otherwise hold it on its last reported pose. Leaves the frame in place while a used game object
+    /// locks the agent's position or frame.
     /// </summary>
     void Release(Agent agent);
 
