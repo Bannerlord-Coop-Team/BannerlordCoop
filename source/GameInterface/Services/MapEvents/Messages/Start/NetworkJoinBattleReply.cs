@@ -16,16 +16,11 @@ internal readonly struct NetworkJoinBattleReply : ICommand
     [ProtoMember(4)]
     public readonly bool Accepted;
 
-    // A deadline can acknowledge a committed join before the native attachment finishes.
-    [ProtoMember(5)]
-    public readonly bool AwaitingAttachment;
-
-    public NetworkJoinBattleReply(string requestId, string mapEventId, string partyId, bool accepted, bool awaitingAttachment = false)
+    public NetworkJoinBattleReply(string requestId, string mapEventId, string partyId, bool accepted)
     {
         RequestId = requestId;
         MapEventId = mapEventId;
         PartyId = partyId;
         Accepted = accepted;
-        AwaitingAttachment = awaitingAttachment;
     }
 }

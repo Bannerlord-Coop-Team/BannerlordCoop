@@ -3,7 +3,6 @@ using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.GameMenus;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -21,13 +20,12 @@ internal class JoinEncounterLeaveConditionPatch
     }
 
     [HarmonyPostfix]
-    private static void Postfix(MenuCallbackArgs args, ref bool __result)
+    private static void Postfix(ref bool __result)
     {
         if (ModInformation.IsServer || !__result) return;
 
         // Vanilla Leave would finish an encounter whose battle the party has not joined yet.
-        if (!JoinEncounterConditionPatch.IsJoinPendingForEncounter()) return;
-        JoinEncounterConditionPatch.DisableWhileWaiting(args);
-        __result = false;
+        if (EncounterMenuConditionRefresher.IsWaitingForCurrentBattle())
+            __result = false;
     }
 }

@@ -18,8 +18,6 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
-    internal static readonly TextObject PendingTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
-
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
 
@@ -37,6 +35,13 @@ internal class JoinEncounterConditionPatch
         if (ModInformation.IsServer) return true;
 
         var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
+        // Hideouts join through the shared troop selection.
+        if (battle?.IsHideoutBattle == true)
+        {
+            __result = false;
+            return false;
+        }
+
         if (HasLeaderParties(battle)) return true;
 
         __result = false;
@@ -64,22 +69,8 @@ internal class JoinEncounterConditionPatch
 
         if (ModInformation.IsServer || !__result) return;
 
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) && requests.IsWaiting(PartyBase.MainParty))
-            DisableWhileWaiting(args);
-    }
-
-    internal static bool IsJoinPendingForEncounter()
-    {
-        var encounter = PlayerEncounter.Current;
-        // Use the stored battle even if the encountered party has since detached from it.
-        var battle = encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull();
-        return battle != null && ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.IsWaitingFor(PartyBase.MainParty, battle);
-    }
-
-    internal static void DisableWhileWaiting(MenuCallbackArgs args)
-    {
-        args.IsEnabled = false;
-        args.Tooltip = PendingTooltip;
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
+            EncounterMenuConditionRefresher.DisableWhileJoinIsPending(args);
     }
 }

@@ -68,11 +68,6 @@ internal static class MapEventInitializationPatches
         return __exception;
     }
 
-    internal static void TrackInvolvedParty(MapEvent mapEvent, MapEventParty mapEventParty)
-    {
-        if (TryResolve(out var barrier)) barrier.TrackParty(mapEvent, mapEventParty);
-    }
-
     [HarmonyPatch(typeof(MapEventManager), nameof(MapEventManager.OnMapEventCreated))]
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]

@@ -252,26 +252,3 @@ internal static class HideoutStartOptionsPatch
 
     private static bool Prefix(ref bool __result) => HideoutCampaignBehaviorPatch.HideStartOptionsWhileWaiting(ref __result);
 }
-
-[HarmonyPatch]
-internal class HideoutJoinEncounterOptionsPatch
-{
-    private static IEnumerable<MethodBase> TargetMethods()
-    {
-        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_join_encounter_help_attackers_on_condition");
-        yield return AccessTools.Method(typeof(EncounterGameMenuBehavior), "game_menu_join_encounter_help_defenders_on_condition");
-    }
-
-    [HarmonyPrefix]
-    private static bool Prefix(ref bool __result)
-    {
-        if (ModInformation.IsServer) return true;
-
-        var battle = PlayerEncounter.Current.GetEncounteredBattleOrNull();
-        if (battle == null || !battle.IsHideoutBattle) return true;
-
-        // Hideouts join through the shared troop selection.
-        __result = false;
-        return false;
-    }
-}

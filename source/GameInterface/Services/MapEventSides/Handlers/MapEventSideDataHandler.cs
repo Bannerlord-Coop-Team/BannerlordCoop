@@ -24,7 +24,6 @@ internal class MapEventSideDataHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMapEventInitializationBarrier initializationBarrier;
     private readonly IEncounterMenuConditionRefresher encounterMenuConditionRefresher;
-    private readonly IBattleJoinRequestTracker joinRequests;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MapEventSideDataHandler>();
 
@@ -33,15 +32,13 @@ internal class MapEventSideDataHandler : IHandler
         INetwork network,
         IObjectManager objectManager,
         IMapEventInitializationBarrier initializationBarrier,
-        IEncounterMenuConditionRefresher encounterMenuConditionRefresher,
-        IBattleJoinRequestTracker joinRequests)
+        IEncounterMenuConditionRefresher encounterMenuConditionRefresher)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.initializationBarrier = initializationBarrier;
         this.encounterMenuConditionRefresher = encounterMenuConditionRefresher;
-        this.joinRequests = joinRequests;
 
         messageBroker.Subscribe<MapEventPartyRemoved>(Handle);
         messageBroker.Subscribe<NetworkRemoveMapEventParty>(Handle);
@@ -180,7 +177,7 @@ internal class MapEventSideDataHandler : IHandler
                 initializationBarrier.AttachClient(
                     mapEventSide,
                     mapEventParty,
-                    () => AfterClientPartyAttached(mapEventSide.MapEvent, party));
+                    () => AfterClientPartyAttached(mapEventSide.MapEvent));
             }
             catch (Exception e)
             {
@@ -189,12 +186,11 @@ internal class MapEventSideDataHandler : IHandler
         });
     }
 
-    private void AfterClientPartyAttached(MapEvent mapEvent, PartyBase party)
+    private void AfterClientPartyAttached(MapEvent mapEvent)
     {
         if (ModInformation.IsServer)
             return;
 
-        joinRequests.ConfirmAttachment(party, mapEvent);
         SwitchVillageMenuToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
@@ -216,8 +212,8 @@ internal class MapEventSideDataHandler : IHandler
         var raiderFacesNewDefender = menuId == "raiding_village" && mapEvent.IsRaidHostileAction() && !mapEvent.IsActiveSlowVillageRaid();
         // VillageHostileActionJoinEncounterPatch keeps a village joiner in join_encounter until this add gives it a side.
         // encounter_interrupted runs the same join callbacks, but only StartBattleAction opens it, and StartBattleActionPatches skips that on clients.
-        var joinerWaits = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
-        if (raiderFacesNewDefender || joinerWaits)
+        var villageJoinerHasAttached = menuId == "join_encounter" && mapEvent.IsVillageHostileAction();
+        if (raiderFacesNewDefender || villageJoinerHasAttached)
             GameMenu.SwitchToMenu("encounter");
     }
 }

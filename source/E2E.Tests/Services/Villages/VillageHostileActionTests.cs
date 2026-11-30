@@ -3751,10 +3751,10 @@ public class VillageHostileActionTests : MapEventTestBase
             if (helpAttackersEnabledNormally)
             {
                 Assert.False(helpAttackers.IsEnabled);
-                Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), helpAttackers.Tooltip?.ToString());
+                Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpAttackers.Tooltip?.ToString());
             }
             Assert.False(helpDefenders.IsEnabled);
-            Assert.Equal(JoinEncounterConditionPatch.PendingTooltip.ToString(), helpDefenders.Tooltip?.ToString());
+            Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpDefenders.Tooltip?.ToString());
             Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
 
             // Detaching the opposing party while the battle continues must not re-enable Leave through a fallback lookup.
@@ -3845,7 +3845,7 @@ public class VillageHostileActionTests : MapEventTestBase
             ServerPoller? poller = null;
             bool rollbackObservedAtDeadline = false;
 
-            void HoldUntilDeadline(MessagePayload<BattleJoinAccepted> _)
+            void HoldUntilDeadline(MessagePayload<BattleJoinAccepted> reservation)
             {
                 poller!.AssertTimedOut();
 
@@ -3853,7 +3853,7 @@ public class VillageHostileActionTests : MapEventTestBase
                 join.Client.PumpGameThread();
                 join.Client.Call(() =>
                 {
-                    var pending = join.Client.Resolve<IBattleJoinRequestTracker>().IsWaiting(PartyBase.MainParty);
+                    var pending = join.Client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _);
                     rollbackObservedAtDeadline = PlayerEncounter.Battle == null &&
                         !PlayerEncounter.Current.IsJoinedBattle && !pending;
                 });
@@ -3875,7 +3875,6 @@ public class VillageHostileActionTests : MapEventTestBase
             var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
             Assert.Equal(request.RequestId, reply.RequestId);
             Assert.False(reply.Accepted);
-            Assert.False(reply.AwaitingAttachment);
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>());
         }, MapEventDisabledMethods);
 

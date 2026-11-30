@@ -97,7 +97,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
-        Assert.False(reply.AwaitingAttachment);
         Assert.Empty(Server.InternalMessages.GetMessages<BattleJoinAccepted>());
 
         // The rejection reached the client and cleared its pending join, so the next attempt reaches the server.
@@ -134,33 +133,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
         Assert.Equal(request.RequestId, reply.RequestId);
         Assert.False(reply.Accepted);
-        Assert.False(reply.AwaitingAttachment);
-    }
-
-    [Fact]
-    public void ClientJoin_GameThreadReplyWouldStall_PollerSendsOneJoinResult()
-    {
-        var mapEventCtx = CreateServerMapEvent();
-        var (_, partyId) = CreatePlayerHeroParty("PlayerOne");
-        var client = Clients.First();
-        TestEnvironment.ConnectRegisteredPlayer(client, "PlayerOne");
-        var request = RequestJoin(client, mapEventCtx.MapEventId, partyId);
-
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            using var shortTimeout = ServerPoller.LimitDeadline();
-            ServerPoller? receive = null;
-            using var delay = new GameThreadBattleJoinReplyDelayScope(() =>
-                Assert.True(receive!.TryJoin(LongTimeout), "The poller did not reply while the game thread was stalled."));
-            receive = ServerPoller.Receive(Server, client.NetPeer, request);
-            ServerPoller.DrainNext(Server);
-            receive.AssertReturned();
-        }, MapEventDisabledMethods);
-
-        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
-        Assert.Equal(request.RequestId, reply.RequestId);
-        Assert.True(reply.Accepted);
     }
 
     [Fact]

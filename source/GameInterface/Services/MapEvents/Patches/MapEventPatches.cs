@@ -7,7 +7,7 @@ using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEventParties.Messages;
-using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
@@ -23,7 +23,6 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -74,61 +73,31 @@ internal class MapEventPatches
         leaderHero == null || leaderHero.Clan != null;
 
     [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
-    [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> Transpile_PartyAddedNotification(IEnumerable<CodeInstruction> instructions)
-    {
-        var code = instructions.ToList();
-        var notify = AccessTools.Method(typeof(CampaignEventReceiver), nameof(CampaignEventReceiver.OnPartyAddedToMapEvent));
-        var calls = code.Where(instruction => instruction.Calls(notify)).ToArray();
-        if (calls.Length != 1)
-            throw new InvalidOperationException("Expected one OnPartyAddedToMapEvent call in AddInvolvedPartyInternal");
-
-        calls[0].opcode = OpCodes.Call;
-        calls[0].operand = AccessTools.Method(typeof(MapEventPatches), nameof(NotifyPartyAdded));
-        return code;
-    }
-
-    private static void NotifyPartyAdded(CampaignEventReceiver receiver, PartyBase party)
-    {
-        try
-        {
-            receiver.OnPartyAddedToMapEvent(party);
-        }
-        catch (Exception exception) when (ModInformation.IsServer)
-        {
-            // Membership was already inserted. Let native code invalidate simulation and attach the followers.
-            Logger.Error(exception, "A party-added listener failed for {PartyId} during battle attachment", party.Id);
-        }
-    }
-
-    [HarmonyPatch(nameof(MapEvent.AddInvolvedPartyInternal))]
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        MapEventInitializationPatches.TrackInvolvedParty(__instance, mapEventParty);
-        PublishInvolvedParties(__instance, mapEventParty);
-    }
+        if (ModInformation.IsServer && !CallOriginalPolicy.IsOriginalAllowed() &&
+            ContainerProvider.TryResolve<IMapEventInitializationBarrier>(out var barrier))
+            barrier.TrackParty(__instance, mapEventParty);
 
-    private static void PublishInvolvedParties(MapEvent mapEvent, MapEventParty mapEventParty)
-    {
         // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
         // reinforcement while the join window is still open (InteractionPatches.IsWithinAiJoinWindow). Parties
         // not controlled by the server are player parties. The window is only ever populated on the server, so
         // an AI join broadcast stays server-driven; AI joins after the window simply aren't propagated.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(mapEvent))
+        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(__instance))
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
-            mapEvent,
-            mapEvent._sides.SelectMany(side => side.Parties).ToList());
-        MessageBroker.Instance.Publish(mapEvent, message);
+            __instance,
+            __instance._sides.SelectMany(side => side.Parties).ToList());
+        MessageBroker.Instance.Publish(__instance, message);
 
-        if (isPlayerJoin && !InteractionPatches.IsInitializingBattle(mapEvent))
+        if (isPlayerJoin && !InteractionPatches.IsInitializingBattle(__instance))
         {
             InteractionPatches.OpenAiJoinWindowAndPublish(
-                mapEvent,
-                () => MessageBroker.Instance.Publish(mapEvent, new PlayerJoinedBattle()));
+                __instance,
+                () => MessageBroker.Instance.Publish(__instance, new PlayerJoinedBattle()));
         }
     }
 

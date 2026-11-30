@@ -8,6 +8,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -19,6 +20,19 @@ public interface IEncounterMenuConditionRefresher
 
 internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefresher
 {
+    internal static readonly TextObject PendingJoinTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
+    internal static bool IsWaitingForCurrentBattle() =>
+        ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+        requests.TryGetPendingJoin(PartyBase.MainParty, out var pending) &&
+        pending.IsForBattle(PlayerEncounter.Current);
+
+    internal static void DisableWhileJoinIsPending(MenuCallbackArgs args)
+    {
+        args.IsEnabled = false;
+        args.Tooltip = PendingJoinTooltip;
+    }
+
     public void RefreshForMapEvent(MapEvent mapEvent)
     {
         if (ModInformation.IsServer || mapEvent == null)

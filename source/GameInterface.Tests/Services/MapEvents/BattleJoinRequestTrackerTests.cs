@@ -7,62 +7,29 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
-/// <summary>Covers tracking, scoping, and completing pending client battle join requests.</summary>
+/// <summary>Covers the pending join identity and how a reply releases a party's request.</summary>
 public class BattleJoinRequestTrackerTests
 {
-    private readonly BattleJoinRequestTracker tracker = new BattleJoinRequestTracker();
-    private readonly PartyBase party = ObjectHelper.SkipConstructor<PartyBase>();
-    private readonly MapEvent joinedEvent = ObjectHelper.SkipConstructor<MapEvent>();
-
-    // A waiting join blocks duplicate starts, scopes waiting checks to its map event, and completes by request id without needing a party lookup.
     [Fact]
-    public void TryStart_WhileWaiting_ScopesToMapEventAndCompletesByRequestId()
+    public void TryStart_WhileWaiting_KeepsTheOriginalJoinUntilItsReply()
     {
-        var otherEvent = ObjectHelper.SkipConstructor<MapEvent>();
-        Assert.True(tracker.TryStart(party, joinedEvent, "request", encounter: null));
-        Assert.False(tracker.TryStart(party, joinedEvent, "second-request", encounter: null));
-        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
-        Assert.False(tracker.IsWaitingFor(party, otherEvent));
-        Assert.True(tracker.IsWaiting(party));
+        var tracker = new BattleJoinRequestTracker();
+        var party = ObjectHelper.SkipConstructor<PartyBase>();
+        var battle = ObjectHelper.SkipConstructor<MapEvent>();
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        Assert.True(tracker.TryStart(party, battle, "request", encounter));
 
+        Assert.False(tracker.TryStart(party, battle, "second-request", encounter));
         Assert.False(tracker.TryComplete("other-request", out _));
-        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
+        Assert.True(tracker.TryGetPendingJoin(party, out var pending));
+        Assert.Same(battle, pending.MapEvent);
+        Assert.Same(encounter, pending.Encounter);
 
         Assert.True(tracker.TryComplete("request", out var completed));
         Assert.Same(party, completed.Party);
-        Assert.Same(joinedEvent, completed.MapEvent);
-        Assert.False(tracker.IsWaitingFor(party, joinedEvent));
-        Assert.False(tracker.IsWaiting(party));
-        Assert.True(tracker.TryStart(party, joinedEvent, "next-request", encounter: null));
-    }
-
-    [Fact]
-    public void TryAcceptProvisionally_KeepsJoinPendingUntilCorrection()
-    {
-        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        Assert.True(tracker.TryStart(party, joinedEvent, "request", encounter));
-
-        Assert.True(tracker.TryAcceptProvisionally("request"));
-
-        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
-        Assert.False(tracker.TryStart(party, joinedEvent, "new-request", encounter: null));
-        Assert.False(tracker.TryComplete("different-request", out _));
-        Assert.True(tracker.TryComplete("request", out var corrected));
-        Assert.Same(encounter, corrected.Encounter);
-        Assert.False(tracker.TryComplete("request", out _));
-    }
-
-    [Fact]
-    public void ConfirmAttachment_EndsProvisionalJoinOnlyForItsBattle()
-    {
-        Assert.True(tracker.TryStart(party, joinedEvent, "request", encounter: null));
-        Assert.True(tracker.TryAcceptProvisionally("request"));
-
-        tracker.ConfirmAttachment(party, ObjectHelper.SkipConstructor<MapEvent>());
-        Assert.True(tracker.IsWaitingFor(party, joinedEvent));
-
-        tracker.ConfirmAttachment(party, joinedEvent);
-        Assert.False(tracker.IsWaiting(party));
-        Assert.False(tracker.TryComplete("request", out _));
+        Assert.Same(battle, completed.MapEvent);
+        Assert.Same(encounter, completed.Encounter);
+        Assert.False(tracker.TryGetPendingJoin(party, out _));
+        Assert.True(tracker.TryStart(party, battle, "next-request", encounter));
     }
 }

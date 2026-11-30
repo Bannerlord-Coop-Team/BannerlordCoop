@@ -120,8 +120,10 @@ internal class SiegeEntryFlowPatches
     [HarmonyPostfix]
     private static void JoinSiegeConditionPostfix(MenuCallbackArgs args)
     {
-        if (ModInformation.IsClient && JoinEncounterConditionPatch.IsJoinPendingForEncounter())
-            JoinEncounterConditionPatch.DisableWhileWaiting(args);
+        if (ModInformation.IsServer) return;
+
+        if (EncounterMenuConditionRefresher.IsWaitingForCurrentBattle())
+            EncounterMenuConditionRefresher.DisableWhileJoinIsPending(args);
     }
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_join_siege_event_on_consequence))]
