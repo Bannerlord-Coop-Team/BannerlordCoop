@@ -1,5 +1,7 @@
 ﻿using Common;
 using Common.Util;
+using GameInterface.AutoSync;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -9,13 +11,19 @@ using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoo
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods.Patches;
 
-// The hideout's spotted state is server managed, the owner's client reveals its quest hideout for itself.
-// Only the setter runs under AllowedThread so StartQuest in the same accept still publishes QuestAcceptanceStarted.
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
-internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
+/// <summary>Lets the owning client reveal its quest hideout without suppressing the StartQuest notification.</summary>
+internal sealed class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch : IAutoSync
 {
-    [HarmonyTranspiler]
+    public GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch(IAutoSyncPatchCollector collector, IQuestFeatureFlag questFeatureFlag)
+    {
+        if (!questFeatureFlag.IsEnabled) return;
+
+        // Compile the accept after AutoSync patches the visibility setter.
+        collector.AddTranspiler(
+            AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences)),
+            AccessTools.Method(typeof(GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch), nameof(Transpiler)));
+    }
+
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var setter = AccessTools.PropertySetter(typeof(Settlement), nameof(Settlement.IsVisible));

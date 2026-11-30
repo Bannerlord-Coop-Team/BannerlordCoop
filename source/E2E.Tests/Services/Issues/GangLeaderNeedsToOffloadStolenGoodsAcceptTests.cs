@@ -31,23 +31,10 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
     public GangLeaderNeedsToOffloadStolenGoodsAcceptTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
-        RecompileAccept();
 
         hideoutId = TestEnvironment.CreateRegisteredObject<Settlement>();
         ClientA.Call(() => ClientA.GetRegisteredObject<Settlement>(hideoutId)._isVisible = false);
     }
-
-    // The accept was built before AutoSync patched the setter and skips it, so a throwaway patch rebuilds it to call the managed setter
-    private static void RecompileAccept()
-    {
-        var accept = AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences));
-        var harmony = new Harmony($"e2e.stolen-goods-accept.{Guid.NewGuid():N}");
-        harmony.Patch(accept,
-            prefix: new HarmonyMethod(typeof(GangLeaderNeedsToOffloadStolenGoodsAcceptTests), nameof(NoOp)));
-        harmony.UnpatchAll(harmony.Id);
-    }
-
-    private static void NoOp() { }
 
     public void Dispose()
     {
