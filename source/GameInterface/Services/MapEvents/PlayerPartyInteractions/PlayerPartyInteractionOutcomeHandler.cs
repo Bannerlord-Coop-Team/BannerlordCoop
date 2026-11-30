@@ -97,7 +97,6 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IPlayerMapTracking mapTracking;
     private readonly IKingdomClanLimit kingdomClanLimit;
     private readonly IExecutionCampaignBehaviorInterface executionInterface;
-    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
 
     public PlayerPartyInteractionOutcomeHandler(
         IObjectManager objectManager,
@@ -108,8 +107,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         IPlayerDivorceRules playerDivorceRules,
         IPlayerMapTracking mapTracking,
         IKingdomClanLimit kingdomClanLimit,
-        IExecutionCampaignBehaviorInterface executionInterface,
-        ISessionBloodFeudPlayerDataInterface bloodFeuds)
+        IExecutionCampaignBehaviorInterface executionInterface)
     {
         this.objectManager = objectManager;
         this.kingdomMembershipState = kingdomMembershipState;
@@ -120,7 +118,6 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.mapTracking = mapTracking;
         this.kingdomClanLimit = kingdomClanLimit;
         this.executionInterface = executionInterface;
-        this.bloodFeuds = bloodFeuds;
     }
 
     public bool Handle(PlayerPartyInteractionOutcome outcome)
@@ -553,20 +550,14 @@ internal class PlayerPartyInteractionOutcomeHandler
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
 
-        // The feud can end while the trade is open, so the trade is refused instead of going through without its settlement
         bool settlesBloodFeud = outcome.InitiatorOfferedBloodFeudSettlement && outcome.ResponderOfferedBloodFeudSettlement;
-        Clan initiatorClan = null;
-        Clan responderClan = null;
-        if (settlesBloodFeud)
+        bool leadersTrade = PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan);
+        // The feud can end while the trade is open, so the trade is refused instead of going through without its settlement
+        if (settlesBloodFeud && (!leadersTrade || !executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan)))
         {
-            bool feudStillOn = PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out initiatorClan, out responderClan) &&
-                bloodFeuds.HasBloodFeud(initiatorClan, responderClan);
-            if (!feudStillOn)
-            {
-                Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
-                    outcome.InitiatorPartyId, outcome.ResponderPartyId);
-                return false;
-            }
+            Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return false;
         }
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);

@@ -40,6 +40,7 @@ public interface IExecutionCampaignBehaviorInterface : IGameAbstraction
     void QuarterHourlyTick();
     void CanHeroBeReleased(Hero hero, ref bool result);
     void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney);
+    bool CanSettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan);
     void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan);
 }
 
@@ -310,10 +311,14 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         ChangeRelationAction.SetRelationBetweenHeroes(playerClan.Clan.Leader, clan.Leader, RelationAfterRansom);
     }
 
+    public bool CanSettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan)
+    {
+        return store.TryGetPlayerClan(playerClan, out var feudingPlayerClan) && store.HasBloodFeud(feudingPlayerClan.ClanId, otherPlayerClan);
+    }
+
     public void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan)
     {
-        if (!store.TryGetPlayerClan(playerClan, out var feudingPlayerClan)) return;
-        if (!store.HasBloodFeud(feudingPlayerClan.ClanId, otherPlayerClan)) return;
+        if (!CanSettleBloodFeudByAgreement(playerClan, otherPlayerClan) || !store.TryGetPlayerClan(playerClan, out var feudingPlayerClan)) return;
 
         // Vanilla has no agreement detail, and the ransom one also clears the execution counts
         ChangeBloodFeudState(feudingPlayerClan, otherPlayerClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRansomPayment, settledByAgreement: true);

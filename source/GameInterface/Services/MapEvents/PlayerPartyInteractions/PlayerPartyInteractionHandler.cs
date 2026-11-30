@@ -107,7 +107,6 @@ internal class PlayerPartyInteractionHandler : IHandler
         IPlayerPartyPvpRules pvpRules,
         IKingdomClanLimit kingdomClanLimit,
         IExecutionCampaignBehaviorInterface executionInterface,
-        ISessionBloodFeudPlayerDataInterface bloodFeuds,
         // Only the server container registers a send coalescer.
         ISendCoalescer sendCoalescer = null)
     {
@@ -135,8 +134,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             playerDivorceRules,
             mapTracking,
             kingdomClanLimit,
-            executionInterface,
-            bloodFeuds);
+            executionInterface);
 
         messageBroker.Subscribe<NetworkPlayerPartyInteractionStarted>(Handle_NetworkPlayerPartyInteractionStarted);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionState>(Handle_NetworkPlayerPartyInteractionState);
