@@ -39,6 +39,7 @@ public class ArtOfTradeTests : IDisposable
     };
 
     // The setup's goods are 5 loads worth 100, so the giver asks 275 for them
+    private const int GoodsCount = 5;
     private const int GoodsPrice = 275;
 
     private readonly E2ETestEnvironment environment;
@@ -59,7 +60,6 @@ public class ArtOfTradeTests : IDisposable
     public ArtOfTradeTests(ITestOutputHelper output)
     {
         environment = new E2ETestEnvironment(output);
-        scenario = new QuestScenario(environment);
         settlementId = environment.CreateRegisteredObject<Settlement>();
         villageId = environment.CreateRegisteredObject<Village>();
         boundSettlementId = environment.CreateRegisteredObject<Settlement>();
@@ -68,8 +68,13 @@ public class ArtOfTradeTests : IDisposable
         giverClanId = environment.CreateRegisteredObject<Clan>();
         kingdomId = environment.CreateRegisteredObject<Kingdom>();
         playerClanId = environment.CreateRegisteredObject<Clan>();
+        scenario = new QuestScenario(environment, (instance, giver) =>
+        {
+            ConfigureGiver(instance, giver);
+            return new Issue(giver, Item(instance));
+        });
 
-        foreach (var instance in Instances) Configure(instance);
+        foreach (var instance in Instances) ConfigureOwner(instance);
     }
 
     public void Dispose() => environment.Dispose();
@@ -148,10 +153,7 @@ public class ArtOfTradeTests : IDisposable
         Accept();
         Commission();
         var quest = QuestOf(Owner);
-        WithPlayer(Owner, () => quest.OnPlayerInventoryExchange(new(), new()
-        {
-            (new ItemRosterElement(Item(Owner), 1), quest._targetDenarsToAchieve),
-        }, true));
+        Sell(1, GoodsPrice);
         Assert.True(quest.ItemCountLeftToSell > 0);
         SetGold(10);
         WithPlayer(Owner, () => quest.QuestSuccessPlayerSoldTheProducts());
@@ -164,7 +166,7 @@ public class ArtOfTradeTests : IDisposable
     {
         Accept();
         Commission();
-        Sell(10);
+        Sell(GoodsCount, 10);
         SetGold(0);
         WithPlayer(Owner, () => QuestOf(Owner).PlayerPaidAgreedDenarsQuestSuccess());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
@@ -174,9 +176,9 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, 300, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=EsNDadiR}")]
-    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, 137, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=4bDHBIr1}")]
-    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, 137, IssueOutcome.QuestFail, 137, -23, "{=1q2dxlol}")]
+    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=EsNDadiR}")]
+    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, GoodsPrice / 2, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=4bDHBIr1}")]
+    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, GoodsPrice / 2, IssueOutcome.QuestFail, GoodsPrice / 2, -23, "{=1q2dxlol}")]
     public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, int proceeds, IssueOutcome expected,
         int payment, int relation, string endingLog)
     {
@@ -184,7 +186,7 @@ public class ArtOfTradeTests : IDisposable
         Commission();
         Assert.Equal(GoodsPrice, QuestOf(Owner)._targetDenarsToAchieve);
         SetGold(1000);
-        Sell(proceeds);
+        Sell(GoodsCount, proceeds);
         var ownerQuest = QuestOf(Owner);
         var serverQuest = QuestOf(Server);
         WithPlayer(Owner, () => RunChoice(ownerQuest, (ArtOfTradeBranch)branch));
@@ -206,10 +208,7 @@ public class ArtOfTradeTests : IDisposable
         Commission();
         var quest = QuestOf(Owner);
         var serverQuest = QuestOf(Server);
-        WithPlayer(Owner, () => quest.OnPlayerInventoryExchange(new(), new()
-        {
-            (new ItemRosterElement(Item(Owner), 1), 10),
-        }, true));
+        Sell(1, 10);
         Assert.Equal(1, quest._soldItemAmountLog.CurrentProgress);
         Assert.Equal(10, quest._gatheredDenarsLog.CurrentProgress);
         environment.FlushCoalescer();
@@ -324,16 +323,12 @@ public class ArtOfTradeTests : IDisposable
         quest.QuestFinishedPlayerBoughtTheGoods();
     });
 
-    private void Sell(int proceeds)
+    private void Sell(int count, int proceeds)
     {
-        WithPlayer(Owner, () =>
+        WithPlayer(Owner, () => QuestOf(Owner).OnPlayerInventoryExchange(new(), new()
         {
-            var quest = QuestOf(Owner);
-            quest.OnPlayerInventoryExchange(new(), new()
-            {
-                (new ItemRosterElement(Item(Owner), quest._selectedItemObjectCount), proceeds),
-            }, true);
-        });
+            (new ItemRosterElement(Item(Owner), count), proceeds),
+        }, isTrading: true));
     }
 
     private void SetGold(int gold)
@@ -369,39 +364,39 @@ public class ArtOfTradeTests : IDisposable
         }, NativePresentation);
     }
 
-    private void Configure(EnvironmentInstance instance)
+    // Runs inside the scenario's issue setup, before the giver's issue is built
+    private void ConfigureGiver(EnvironmentInstance instance, Hero giver)
+    {
+        var settlement = Get<Settlement>(instance, settlementId);
+        var village = Get<Village>(instance, villageId);
+        settlement.SetSettlementComponent(village);
+        var bound = Get<Settlement>(instance, boundSettlementId);
+        var town = Get<Town>(instance, boundTownId);
+        bound.SetSettlementComponent(town);
+        village.Bound = bound;
+        var production = (VillageType)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VillageType));
+        production._productions = new() { (Item(instance), 1f) };
+        village.VillageType = production;
+        Item(instance).Value = 100;
+        giver.StayingInSettlement = settlement;
+        giver.Occupation = Occupation.RuralNotable;
+        var clan = Get<Clan>(instance, giverClanId);
+        town._ownerClan = clan;
+        town.IsOwnerUnassigned = false;
+        clan._kingdom = Get<Kingdom>(instance, kingdomId);
+        giver.Clan = clan;
+    }
+
+    private void ConfigureOwner(EnvironmentInstance instance)
     {
         instance.Call(() =>
         {
             using var allowed = new AllowedThread();
-            var giver = Giver(instance);
-            var settlement = Get<Settlement>(instance, settlementId);
-            var village = Get<Village>(instance, villageId);
-            settlement.SetSettlementComponent(village);
-            var bound = Get<Settlement>(instance, boundSettlementId);
-            var town = Get<Town>(instance, boundTownId);
-            bound.SetSettlementComponent(town);
-            village.Bound = bound;
-            var production = (VillageType)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VillageType));
-            production._productions = new() { (Item(instance), 1f) };
-            village.VillageType = production;
-            Item(instance).Value = 100;
-            giver.StayingInSettlement = settlement;
-            giver.Occupation = Occupation.RuralNotable;
-            var clan = Get<Clan>(instance, giverClanId);
-            town._ownerClan = clan;
-            town.IsOwnerUnassigned = false;
-            clan._kingdom = Get<Kingdom>(instance, kingdomId);
-            giver.Clan = clan;
             var owner = scenario.PlayerA;
             Get<Hero>(instance, owner.HeroId).Clan = Get<Clan>(instance, playerClanId);
             Get<Hero>(instance, owner.HeroId).PartyBelongedTo = Get<MobileParty>(instance, owner.MobilePartyId);
             // The owner's own party is its main party, received roster updates for it arrive outside any substitution
             if (instance == Owner) Campaign.Current.MainParty = Get<MobileParty>(instance, owner.MobilePartyId);
-            var issue = new Issue(giver, Item(instance)) { StringId = QuestScenario.IssueId };
-            issue._issueState = IssueBase.IssueState.Ongoing;
-            Campaign.Current.IssueManager._issues[giver] = issue;
-            giver.OnIssueCreatedForHero(issue);
         });
     }
 

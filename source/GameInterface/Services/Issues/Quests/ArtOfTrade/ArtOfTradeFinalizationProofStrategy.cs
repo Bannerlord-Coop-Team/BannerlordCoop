@@ -32,7 +32,7 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         if (!(quest is Quest trade)) return false;
 
         var branch = (ArtOfTradeBranch)proof;
-        if (branch < ArtOfTradeBranch.SellOnCommission || branch > ArtOfTradeBranch.BreakAgreement) return false;
+        if (!Enum.IsDefined(typeof(ArtOfTradeBranch), branch)) return false;
 
         // Buying and the commission answer the open offer, the other choices settle a commission
         var expectsCommission = branch != ArtOfTradeBranch.SellOnCommission && branch != ArtOfTradeBranch.BuyGoods;

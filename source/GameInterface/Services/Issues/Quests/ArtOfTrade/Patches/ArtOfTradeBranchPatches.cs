@@ -23,6 +23,7 @@ internal class ArtOfTradeBranchPatches
     private static void Commission(Quest __instance)
     {
         if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return;
+        // False means the commission request went to the server, so the loan is still on its way to the owner
         if (dispatcher.BeforeQuestBranch(__instance, (byte)ArtOfTradeBranch.SellOnCommission)) return;
 
         if (ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) loans.Await(__instance);
