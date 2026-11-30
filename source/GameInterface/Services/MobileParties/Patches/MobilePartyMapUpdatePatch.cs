@@ -10,12 +10,18 @@ namespace GameInterface.Services.MobileParties.Patches;
 [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.CheckAiForMapChangeAndUpdateIfNeeded))]
 internal static class MobilePartyMapUpdatePatch
 {
-    // Clients drive no other party's AI, and while the save loads no player party is registered yet, so they all look like AI parties.
-    // A player-led army never gets an objective, which vanilla reads for an army party moving to a point, so that party keeps its own target.
     [HarmonyPrefix]
-    private static bool Prefix(MobileParty __instance) =>
-        ModInformation.IsServer &&
-        !(__instance.DefaultBehavior == AiBehavior.GoToPoint && __instance.Army != null && __instance.Army.AiBehaviorObject == null);
+    private static bool Prefix(MobileParty __instance)
+    {
+        // Clients drive no other party's AI, and while the save loads no player party is registered yet
+        if (ModInformation.IsClient) return false;
+
+        // A player-led army never gets an objective, and vanilla reads Army.AiBehaviorObject.Position for an army party moving to a point
+        var armyHasNoObjective = __instance.Army != null && __instance.Army.AiBehaviorObject == null;
+        if (__instance.DefaultBehavior == AiBehavior.GoToPoint && armyHasNoObjective) return false;
+
+        return true;
+    }
 
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
