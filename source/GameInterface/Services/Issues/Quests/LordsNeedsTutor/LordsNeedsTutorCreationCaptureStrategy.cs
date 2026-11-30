@@ -18,7 +18,7 @@ internal sealed class LordsNeedsTutorCreationCaptureStrategy : ICreationCaptureS
         return CapturePupil(((Issue)issue)._youngHero);
     }
 
-    private byte[] CapturePupil(Hero pupil)
+    internal byte[] CapturePupil(Hero pupil)
     {
         objectManager.TryGetIdWithLogging(pupil, out var pupilId);
         using var stream = new MemoryStream();

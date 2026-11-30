@@ -64,19 +64,37 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
         // Vanilla gives a lord one issue at a time, so an untaken Tutor offer already in the save is the usual giver
         var giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue is Issue offered && offered.IsOngoingWithoutQuest &&
             offered.IssueStayAliveConditions() && CanOffer(hero));
-        giver ??= Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue == null && CanOffer(hero) && behavior.ConditionsHold(hero, out _));
-
+        Hero pupil = null;
+        var how = "offer";
+        int? loweredFrom = null;
         if (giver == null)
         {
-            var withPupil = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsPlayerHero() && behavior.ConditionsHold(hero, out _)).ToList();
-            var youngMen = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsFemale && hero.Age >= 18f && hero.Age < 23f).ToList();
-            return Failed($"No lord at peace with {playerHero.Name} can offer {nameof(Issue)}. {withPupil.Count} lords have a pupil, " +
-                $"{withPupil.Count(hero => hero.Issue != null)} of them already offer another issue, " +
-                $"{withPupil.Count(hero => hero.MapFaction.IsAtWarWith(playerHero.MapFaction))} are at war with the player. " +
-                $"{youngMen.Count} male lords are 18 to 22: {youngMen.Count(hero => hero.PartyBelongedTo != null)} in a party, " +
-                $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => hero.Level > 15)} above level 15, " +
-                $"{youngMen.Count(hero => !hero.IsActive)} inactive. Tutor offers in the save: " +
-                $"{Hero.AllAliveHeroes.Count(hero => hero.Issue is Issue)}");
+            giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue == null && CanOffer(hero) && behavior.ConditionsHold(hero, out _));
+            how = "vanilla";
+        }
+        if (giver == null)
+        {
+            // Older saves have no pupil at vanilla's level 15 limit, so take one the issue still keeps alive (level 20)
+            var pairs = Hero.AllAliveHeroes
+                .Where(hero => hero.Issue == null && CanOffer(hero) && hero.Age > 30f && !hero.IsMinorFactionHero && hero.Clan != null)
+                .SelectMany(hero => hero.Clan.AliveLords.Where(young => young != hero && IsPupilCandidate(young, playerClan))
+                    .Select(young => (giver: hero, pupil: young)))
+                .OrderBy(pair => pair.pupil.Level)
+                .ToList();
+            if (pairs.Count == 0)
+            {
+                var youngMen = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsFemale && hero.Age >= 18f && hero.Age < 23f).ToList();
+                return Failed($"No lord at peace with {playerHero.Name} can offer {nameof(Issue)}. " +
+                    $"{youngMen.Count} male lords are 18 to 22: {youngMen.Count(hero => hero.PartyBelongedTo != null)} in a party, " +
+                    $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => !hero.IsActive)} inactive");
+            }
+            (giver, pupil) = pairs[0];
+            how = "debug";
+            if (pupil.Level > 20)
+            {
+                loweredFrom = pupil.Level;
+                pupil.Level = 20;
+            }
         }
 
         if (playerClan.Tier < 2)
@@ -86,7 +104,9 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
 
         if (giver.Issue == null)
         {
-            if (!creationStrategy.TryBuildDebugCapture(giver, out var captured))
+            byte[] captured;
+            if (pupil != null) captured = creationStrategy.CapturePupil(pupil);
+            else if (!creationStrategy.TryBuildDebugCapture(giver, out captured))
             {
                 return Failed($"No default values could be found for {nameof(Issue)}");
             }
@@ -122,8 +142,17 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             pupil = issue._youngHero.Name.ToString(),
             issueId = issue.StringId,
             clanTier = playerClan.Tier,
+            how,
+            pupilLevel = issue._youngHero.Level,
+            loweredFrom,
+            stayAlive = issue.IssueStayAliveConditions(),
         }));
     }
+
+    // The issue's own stay-alive rules without vanilla's level 15 generation limit
+    private static bool IsPupilCandidate(Hero hero, Clan playerClan) =>
+        !hero.IsFemale && hero.Age >= 18f && hero.Age < (float)(23 - 200 / CampaignTime.DaysInYear) && hero.PartyBelongedTo == null && hero.PartyBelongedToAsPrisoner == null &&
+        hero.IsActive && hero.CurrentSettlement != null && hero.Clan != playerClan && (hero.Spouse == null || hero.Children.Count == 0);
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");
