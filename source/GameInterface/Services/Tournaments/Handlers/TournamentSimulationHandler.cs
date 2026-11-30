@@ -144,11 +144,7 @@ internal sealed partial class TournamentSessionHandler
             changed.CurrentMatchId,
             changed.Revision,
             changed.BracketRevision);
-        ResolveBets(snapshot, bracket.MatchWinnerSlotIds);
-        BroadcastSnapshot(changed);
-        NotifyConnectedDisconnectLosers(disconnectedLosers);
-        if (bracket.IsCompleted)
-            CompleteTournament(changed);
+        PublishAppliedMatchResult(snapshot, changed, bracket.MatchWinnerSlotIds, disconnectedLosers);
         return status;
     }
 

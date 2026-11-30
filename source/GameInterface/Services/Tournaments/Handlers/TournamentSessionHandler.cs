@@ -627,11 +627,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             }
 
             liveCombatSessions.Add(result.SessionId);
-            ResolveBets(current, bracket.MatchWinnerSlotIds);
-            BroadcastSnapshot(snapshot);
-            NotifyConnectedDisconnectLosers(disconnectedLosers);
-            if (bracket.IsCompleted)
-                CompleteTournament(snapshot);
+            PublishAppliedMatchResult(current, snapshot, bracket.MatchWinnerSlotIds, disconnectedLosers);
         }, context: nameof(Handle_MatchResult));
     }
 
@@ -827,8 +823,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         TournamentSessionSnapshot snapshot,
         string controllerId)
     {
-        return snapshot.Contestants.Any(contestant =>
-                contestant.IsHuman && contestant.ControllerId == controllerId) ||
+        return TryGetPlayerSlot(snapshot, controllerId, out _) ||
             snapshot.SpectatorControllerIds.Contains(controllerId);
     }
 
@@ -919,6 +914,19 @@ internal sealed partial class TournamentSessionHandler : IHandler
             ResolveAfterLastHumanLeaves(snapshot);
     }
 
+    private void PublishAppliedMatchResult(
+        TournamentSessionSnapshot previous,
+        TournamentSessionSnapshot snapshot,
+        string[] winnerSlotIds,
+        string[] disconnectedLosers)
+    {
+        ResolveBets(previous, winnerSlotIds);
+        BroadcastSnapshot(snapshot);
+        NotifyConnectedDisconnectLosers(disconnectedLosers);
+        if (snapshot.IsCompleted)
+            CompleteTournament(snapshot);
+    }
+
     private void NotifyConnectedDisconnectLosers(string[] controllerIds)
     {
         foreach (string controllerId in controllerIds)
@@ -948,25 +956,8 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
     private void ResolveAfterLastHumanLeaves(TournamentSessionSnapshot snapshot)
     {
-        if (snapshot.Phase == TournamentSessionPhase.AwaitingChoices)
-        {
-            var status = sessionRegistry.TryBeginEmptySimulation(
-                snapshot.SessionId, snapshot.Revision, out var simulating);
-            if (status != TournamentMutationStatus.Applied)
-            {
-                Logger.Information(
-                    "[Tournament] Last human left session={SessionId}; bracket parked, status={Status}",
-                    snapshot.SessionId,
-                    status);
-                return;
-            }
-
-            snapshot = simulating;
-            BroadcastSnapshot(snapshot);
-        }
-
         Logger.Information(
-            "[Tournament] Last human left active tournament session={SessionId}, phase={Phase}, revision={Revision}; resolving remaining bracket immediately",
+            "[Tournament] Last human left active tournament session={SessionId}, phase={Phase}, revision={Revision}; attempting to simulate the remaining bracket",
             snapshot.SessionId,
             snapshot.Phase,
             snapshot.Revision);

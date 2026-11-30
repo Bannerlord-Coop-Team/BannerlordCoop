@@ -265,12 +265,28 @@ public class TournamentSessionRegistryTests
         Assert.Equal(expectedOutcome, outcome);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DisconnectLoss_CanBeTakenOnceAndSurvivesFinalRetirement(bool retire)
+    [Fact]
+    public void DisconnectLoss_CanBeTakenOnceBeforeTheBracketCompletes()
     {
         var registry = new TournamentSessionRegistry();
+        var snapshot = ResolveMatchWithAbsentEntrant(registry, complete: false);
+
+        AssertDisconnectLossCanBeTakenOnce(registry, snapshot);
+    }
+
+    [Fact]
+    public void DisconnectLoss_SurvivesFinalRetirement()
+    {
+        var registry = new TournamentSessionRegistry();
+        var snapshot = ResolveMatchWithAbsentEntrant(registry, complete: true);
+        Assert.True(registry.Remove(snapshot.SessionId));
+
+        AssertDisconnectLossCanBeTakenOnce(registry, snapshot);
+    }
+
+    private static TournamentSessionSnapshot ResolveMatchWithAbsentEntrant(
+        TournamentSessionRegistry registry, bool complete)
+    {
         var snapshot = CreateStartedSession(registry, humanInMatch: true);
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
             snapshot.SessionId, snapshot.Revision, "player-1", out snapshot, out _));
@@ -280,10 +296,12 @@ public class TournamentSessionRegistryTests
             TournamentPlayerChoice.Skip, out snapshot, out var outcome));
         Assert.Equal(TournamentBallotOutcome.SimulateMatch, outcome);
 
-        snapshot = ApplyFinishedMatch(registry, snapshot, complete: retire);
-        if (retire)
-            Assert.True(registry.Remove(snapshot.SessionId));
+        return ApplyFinishedMatch(registry, snapshot, complete);
+    }
 
+    private static void AssertDisconnectLossCanBeTakenOnce(
+        TournamentSessionRegistry registry, TournamentSessionSnapshot snapshot)
+    {
         Assert.False(registry.TryTakeDisconnectLoss("player-2", out _));
         Assert.True(registry.TryTakeDisconnectLoss("player-1", out var townId));
         Assert.Equal(snapshot.TownId, townId);
@@ -309,7 +327,9 @@ public class TournamentSessionRegistryTests
         snapshot = ApplyFinishedMatch(registry, snapshot, complete: false);
 
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryBeginEmptySimulation(
-            snapshot.SessionId, snapshot.Revision, out _));
+            snapshot.SessionId, snapshot.Revision, out snapshot));
+        Assert.True(registry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input));
+        Assert.Equal("next-match", input.Match.MatchId);
     }
 
     private static TournamentSessionSnapshot ApplyFinishedMatch(
@@ -319,12 +339,28 @@ public class TournamentSessionRegistryTests
         var winners = match.Teams[1].ParticipantSlotIds;
         var finished = new TournamentMatchData(match.MatchId, match.RoundId, (int)TournamentMatch.MatchState.Finished,
             match.TeamSize, match.NumberOfWinnerParticipants, match.Teams, winners, match.QualificationMode);
-        var rounds = new[] { new TournamentRoundData(match.RoundId, 0, 0, new[] { finished }) };
+        var rounds = new List<TournamentRoundData>
+        {
+            new(match.RoundId, 0, 0, new[] { finished })
+        };
+        string nextMatchId = null;
+        if (!complete)
+        {
+            nextMatchId = "next-match";
+            var nextTeams = new[]
+            {
+                match.Teams[1],
+                new TournamentTeamData("next-opponent", new[] { "session-1:slot:2" }, 0, false, 3, null)
+            };
+            var nextMatch = new TournamentMatchData(nextMatchId, "round-2", (int)TournamentMatch.MatchState.Ready,
+                match.TeamSize, match.NumberOfWinnerParticipants, nextTeams, Array.Empty<string>(), match.QualificationMode);
+            rounds.Add(new TournamentRoundData(nextMatch.RoundId, 1, 0, new[] { nextMatch }));
+        }
         var scores = snapshot.Contestants.ToDictionary(contestant => contestant.SlotId, contestant => contestant.Score);
         var result = new TournamentMatchResultData(snapshot.SessionId, match.MatchId, snapshot.Revision,
             snapshot.BracketRevision, 1, new[] { match.Teams[1].TeamId }, winners, Array.Empty<TournamentTeamScoreData>());
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryApplyMatchResult(result, snapshot.HostControllerId,
-            rounds, scores, complete ? null : "next-match", complete ? winners[0] : null, complete,
+            rounds.ToArray(), scores, nextMatchId, complete ? winners[0] : null, complete,
             out snapshot, out var disconnectedLosers));
         Assert.Equal(new[] { "player-1" }, disconnectedLosers);
         return snapshot;

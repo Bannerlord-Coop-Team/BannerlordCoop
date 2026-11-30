@@ -155,6 +155,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
     private readonly object gate = new();
     private readonly Dictionary<string, TournamentSessionState> sessionsById = new();
     private readonly Dictionary<string, string> sessionIdsByTown = new();
+    // Keep undelivered notices after bracket retirement so the entrant can receive them on reconnect.
     private readonly Dictionary<string, string> pendingDisconnectLosses = new();
 
     public TournamentSessionSnapshot[] GetAll()

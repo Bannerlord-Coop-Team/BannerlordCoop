@@ -45,27 +45,31 @@ public class TournamentUIControllerTests
         Assert.Equal(canResume, controller.CanResume("town-a"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ReleaseReservedSlot_OnlySendsLeaveWhileTheLocalContestantIsAway(bool isDisconnected)
+    [Fact]
+    public void ReleaseReservedSlot_SendsLeaveWhileLocalContestantIsAway()
     {
         using var controller = CreateController("player-a", out var sent);
         controller.CacheSnapshot(CreateSnapshot(
             "session-a", "town-a", 17, TournamentSessionPhase.AwaitingChoices,
-            includeLocalContestant: true, localContestantIsDisconnected: isDisconnected));
+            includeLocalContestant: true, localContestantIsDisconnected: true));
 
         controller.ReleaseReservedSlot("town-a");
-
-        if (!isDisconnected)
-        {
-            Assert.Empty(sent);
-            return;
-        }
 
         var request = Assert.IsType<NetworkRequestLeaveActiveTournament>(Assert.Single(sent));
         Assert.Equal("session-a", request.SessionId);
         Assert.Equal(17, request.ExpectedRevision);
+    }
+
+    [Fact]
+    public void ReleaseReservedSlot_SendsNothingWhileLocalContestantIsConnected()
+    {
+        using var controller = CreateController("player-a", out var sent);
+        controller.CacheSnapshot(CreateSnapshot(
+            "session-a", "town-a", 17, TournamentSessionPhase.AwaitingChoices, includeLocalContestant: true));
+
+        controller.ReleaseReservedSlot("town-a");
+
+        Assert.Empty(sent);
     }
 
     [Fact]
