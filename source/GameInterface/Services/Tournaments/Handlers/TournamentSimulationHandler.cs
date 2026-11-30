@@ -61,12 +61,22 @@ internal sealed partial class TournamentSessionHandler
         if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
         {
             Logger.Warning(
-                "[Tournament] Could not get simulation input session={SessionId}, match={MatchId}, revision={Revision}, eligibleTeams={EligibleTeams}, winnerTeamsNeeded={WinnerTeamCount}",
+                "[Tournament] Could not get simulation input session={SessionId}, match={MatchId}, revision={Revision}",
+                snapshot.SessionId,
+                snapshot.CurrentMatchId,
+                snapshot.Revision);
+            return TournamentMutationStatus.Rejected;
+        }
+
+        if (!input.HasEnoughEligibleTeams)
+        {
+            Logger.Warning(
+                "[Tournament] Too few teams after forfeits session={SessionId}, match={MatchId}, revision={Revision}, eligibleTeams={EligibleTeams}, winnerTeamsNeeded={WinnerTeamCount}",
                 snapshot.SessionId,
                 snapshot.CurrentMatchId,
                 snapshot.Revision,
-                input?.EligibleTeams.Length,
-                input?.WinnerTeamCount);
+                input.EligibleTeams.Length,
+                input.WinnerTeamCount);
             return TournamentMutationStatus.Rejected;
         }
 

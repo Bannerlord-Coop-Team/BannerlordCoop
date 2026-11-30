@@ -66,11 +66,17 @@ public class TournamentDebugCommand
             if (!objectManager.TryGetId(town, out var townId))
                 return Failed($"Town {town.StringId} is not registered.");
 
-            if (!sessionRegistry.TryGetByTown(townId, out var snapshot) ||
-                (snapshot.Phase != TournamentSessionPhase.AwaitingChoices &&
-                 snapshot.Phase != TournamentSessionPhase.SimulatingMatch) ||
-                !sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
-                return Failed("The tournament has no pending match that can be resolved.");
+            if (!sessionRegistry.TryGetByTown(townId, out var snapshot))
+                return Failed($"Town {town.StringId} has no tournament session.");
+
+            bool hasPendingMatch = snapshot.Phase is TournamentSessionPhase.AwaitingChoices
+                or TournamentSessionPhase.SimulatingMatch;
+            if (!hasPendingMatch)
+                return Failed("The tournament has no pending match.");
+            if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
+                return Failed("Could not get simulation input for the pending match.");
+            if (!input.HasEnoughEligibleTeams)
+                return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
             string preferredSlotId = null;
             if (args.Count > 1)
@@ -84,6 +90,7 @@ public class TournamentDebugCommand
                 preferredSlotId = contestant.SlotId;
             }
 
+            // Put the preferred entrant's eligible team first, then fill the remaining winner slots in bracket order.
             var winnerTeamIds = input.EligibleTeams
                 .OrderByDescending(team => team.ParticipantSlotIds.Contains(preferredSlotId))
                 .Take(input.WinnerTeamCount)
@@ -582,14 +589,13 @@ public class TournamentDebugCommand
                 localChoice = TournamentPlayerChoice.Watch.ToString();
         }
 
-        int humans = snapshot.Contestants.Count(contestant =>
-            contestant.IsHuman && !contestant.IsReplaced);
         var currentRound = snapshot.Rounds.FirstOrDefault(round =>
             round.Matches.Any(match => match.MatchId == snapshot.CurrentMatchId));
-        string competitors = string.Join(",", snapshot.Contestants
+        var competitors = snapshot.Contestants
             .Where(contestant => contestant.IsHuman && !contestant.IsReplaced)
             .Select(contestant =>
-                $"{contestant.ControllerId}/{contestant.SlotId}/{contestant.CharacterId}/{contestant.IsDisconnected}"));
+                $"{contestant.ControllerId}/{contestant.SlotId}/{contestant.CharacterId}/{contestant.IsDisconnected}")
+            .ToArray();
         string choices = string.Join(
             ",",
             snapshot.Choices
@@ -598,10 +604,10 @@ public class TournamentDebugCommand
         output.AppendLine(
             $"session={snapshot.SessionId}|phase={snapshot.Phase}|revision={snapshot.Revision}|" +
             $"bracketRevision={snapshot.BracketRevision}|matchId={snapshot.CurrentMatchId ?? "none"}|" +
-            $"host={snapshot.HostControllerId ?? "none"}|localChoice={localChoice}|humans={humans}|" +
+            $"host={snapshot.HostControllerId ?? "none"}|localChoice={localChoice}|humans={competitors.Length}|" +
             $"spectators={snapshot.SpectatorControllerIds.Length}|ready={snapshot.ReadyCount}|" +
             $"skip={snapshot.SkipCount}|voters={snapshot.VoterCount}|choices={choices}|" +
-            $"roundIndex={currentRound?.RoundIndex ?? -1}|competitors={competitors}");
+            $"roundIndex={currentRound?.RoundIndex ?? -1}|competitors={string.Join(",", competitors)}");
     }
 
     private static void AppendMissionState(StringBuilder output)

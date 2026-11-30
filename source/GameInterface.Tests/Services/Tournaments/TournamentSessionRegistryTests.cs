@@ -256,7 +256,8 @@ public class TournamentSessionRegistryTests
             snapshot.SessionId, snapshot.Revision, "player-2", out snapshot, out _));
 
         Assert.Equal(skipAllowed, snapshot.SkipAllowed);
-        Assert.Equal(skipAllowed, registry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input));
+        Assert.True(registry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input));
+        Assert.Equal(skipAllowed, input.HasEnoughEligibleTeams);
         Assert.Equal(1, input.WinnerTeamCount);
         Assert.Equal(eligibleTeamCount, input.EligibleTeams.Length);
         var status = registry.TryChoose(snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "spectator",

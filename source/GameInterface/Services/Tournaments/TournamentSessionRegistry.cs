@@ -123,7 +123,6 @@ public interface ITournamentSessionRegistry : IGameAbstraction
         string sessionId,
         long expectedRevision,
         out TournamentSessionSnapshot snapshot);
-    // A well-formed match still fills input if forfeits leave too few eligible teams, so callers can log the counts.
     bool TryGetSimulationInput(
         string sessionId,
         long expectedRevision,
@@ -1006,17 +1005,16 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             if (!MatchHasDisconnectedSlot(currentSlots))
                 return true;
 
-            bool forfeitLeavesEnoughTeams = TryGetSimulationInput(match, out _);
-            return forfeitLeavesEnoughTeams;
+            return TryGetSimulationInput(match, out var input) && input.HasEnoughEligibleTeams;
         }
 
-        // A well-formed match still fills input if forfeits leave too few eligible teams, so callers can log the counts.
         public bool TryGetSimulationInput(
             TournamentMatchData match,
             out TournamentSimulationInput input)
         {
             input = null;
-            if (match.Teams.Length < 2 || match.Teams.Any(team => team?.ParticipantSlotIds?.Length is null or 0))
+            if (match?.Teams == null || match.Teams.Length < 2 ||
+                match.Teams.Any(team => team?.ParticipantSlotIds?.Length is null or 0))
                 return false;
 
             var disconnectedSlots = GetDisconnectedSlots();
@@ -1028,7 +1026,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             int winnerTeamsNeeded = 1 + ((winnerParticipants - 1) / teamSize);
             int winnerTeamCount = Math.Min(match.Teams.Length, winnerTeamsNeeded);
             input = new TournamentSimulationInput(match, eligibleTeams, winnerTeamCount, winnerParticipants);
-            return eligibleTeams.Length >= winnerTeamCount;
+            return true;
         }
 
         public TournamentBallotOutcome GetBallotOutcome()
@@ -1133,7 +1131,6 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
         public string DisplayName;
         public bool IsHuman;
         public bool IsReplaced;
-        // Set when the player disconnects from an active tournament and cleared when they re-enter its mission.
         public bool IsDisconnected;
         public bool IsLord;
         public string DisplacedCharacterId;

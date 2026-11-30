@@ -4,4 +4,7 @@ public sealed record TournamentSimulationInput(
     TournamentMatchData Match,
     TournamentTeamData[] EligibleTeams,
     int WinnerTeamCount,
-    int WinnerParticipantCount);
+    int WinnerParticipantCount)
+{
+    public bool HasEnoughEligibleTeams => EligibleTeams.Length >= WinnerTeamCount;
+}
