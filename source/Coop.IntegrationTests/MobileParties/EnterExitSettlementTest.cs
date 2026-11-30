@@ -397,7 +397,9 @@ namespace Coop.IntegrationTests.MobileParties
             var firstClient = clients[0];
             var secondClient = clients[1];
             var firstParty = ObjectHelper.SkipConstructor<MobileParty>();
+            firstParty.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var secondParty = ObjectHelper.SkipConstructor<MobileParty>();
+            secondParty.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var hideout = ObjectHelper.SkipConstructor<Settlement>();
             hideout.Hideout = ObjectHelper.SkipConstructor<Hideout>();
             RegisterPartyForClient(firstClient, firstParty, "party1", "player1");
@@ -480,6 +482,7 @@ namespace Coop.IntegrationTests.MobileParties
             var client1 = TestEnvironment.Clients.First();
 
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             RegisterPartyForClient(client1, party, "party1");
 
             // Act
@@ -499,6 +502,7 @@ namespace Coop.IntegrationTests.MobileParties
         {
             var client1 = TestEnvironment.Clients.First();
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var settlement = ObjectHelper.SkipConstructor<Settlement>();
             RegisterPartyForClient(client1, party, "party1");
             TestEnvironment.RegisterObjectInNetwork(settlement, "settlement1");
@@ -521,6 +525,7 @@ namespace Coop.IntegrationTests.MobileParties
         {
             var client1 = TestEnvironment.Clients.First();
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var settlement = ObjectHelper.SkipConstructor<Settlement>();
             RegisterPartyForClient(client1, party, "party1");
             TestEnvironment.RegisterObjectInNetwork(settlement, "settlement1");
