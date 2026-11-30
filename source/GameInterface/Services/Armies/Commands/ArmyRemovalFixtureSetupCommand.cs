@@ -52,27 +52,40 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
         if (settlement.MapFaction is not Kingdom kingdom)
             return Failed("The settlement must resolve to a kingdom.");
 
+        var candidates = MobileParty.AllLordParties
+            .Where(party => !party.IsPlayerParty() && IsIdleAlliedLord(party, kingdom))
+            .OrderBy(party => party.StringId, StringComparer.Ordinal);
         var lords = new List<(MobileParty Party, string Id)>();
-        foreach (var party in MobileParty.AllLordParties.Where(party => IsIdleAlliedLord(party, kingdom)).OrderBy(party => party.StringId, StringComparer.Ordinal))
+        foreach (var party in candidates)
         {
-            if (objectManager.TryGetId(party, out var id)) lords.Add((party, id));
-            if (lords.Count == 2) break;
+            if (objectManager.TryGetId(party, out var id))
+                lords.Add((party, id));
+            if (lords.Count == 2)
+                break;
         }
         if (lords.Count != 2)
             return Failed("Need two clean registered allied lord parties. No state was changed.");
 
-        var playerLed = args.Count == 2;
-        var leader = lords[0];
-        if (playerLed)
+        (MobileParty Party, string Id) leader;
+        List<(MobileParty Party, string Id)> members;
+        if (args.Count == 2)
         {
             if (!playerManager.TryGetPlayer(args[1], out var player) ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty))
                 return Failed($"No registered party for controller {args[1]}.");
-            if (playerParty.LeaderHero == null || playerParty.Army != null || playerParty.MapEvent != null || playerParty.CurrentSettlement != null)
-                return Failed("The player must lead their own party outside an army, battle and settlement.");
+            if (!IsIdleAlliedLord(playerParty, kingdom))
+                return Failed("The player must lead an idle party of the settlement's kingdom, outside an army, battle, siege and settlement.");
             leader = (playerParty, player.MobilePartyId);
+            members = lords;
+            // The lords join a player leader where it stands
+            foreach (var lord in lords)
+                lord.Party.Position = playerParty.Position;
         }
-        var members = playerLed ? lords : lords.Skip(1).ToList();
+        else
+        {
+            leader = lords[0];
+            members = lords.Skip(1).ToList();
+        }
 
         // Setup uses vanilla with patches live so the fixture objects retain network identities.
         kingdom.CreateArmy(leader.Party.LeaderHero, settlement, Army.ArmyTypes.Defender);
@@ -81,25 +94,23 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
             return Failed("Fixture army was not registered; discard this test campaign.");
         foreach (var member in members)
         {
-            // The lords join a player leader where it stands
-            if (playerLed) member.Party.Position = leader.Party.Position;
             member.Party.Army = army;
             army.AddPartyToMergedParties(member.Party);
         }
 
-        var first = members[0].Party;
+        var firstMember = members[0];
         return new CoopCommandResult(true, "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
         {
-            armyId, armyName = army.Name.ToString(), leaderId = leader.Id, memberId = members[0].Id,
+            armyId, armyName = army.Name.ToString(), leaderId = leader.Id, memberId = firstMember.Id,
             memberIds = members.Select(member => member.Id).ToArray(),
-            leaderName = leader.Party.Name.ToString(), memberName = first.Name.ToString(),
-            leaderHeroName = leader.Party.LeaderHero.Name.ToString(), memberHeroName = first.LeaderHero.Name.ToString(),
+            leaderName = leader.Party.Name.ToString(), memberName = firstMember.Party.Name.ToString(),
+            leaderHeroName = leader.Party.LeaderHero.Name.ToString(), memberHeroName = firstMember.Party.LeaderHero.Name.ToString(),
         }));
     }
 
-    // A lord of the kingdom that is free to join a fixture army.
+    // A party of the kingdom that is free to lead or join a fixture army.
     private static bool IsIdleAlliedLord(MobileParty party, Kingdom kingdom) =>
-        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null && !party.IsPlayerParty() &&
+        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null &&
         party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
         party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
 
