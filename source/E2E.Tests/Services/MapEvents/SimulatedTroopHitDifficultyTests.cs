@@ -18,6 +18,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 {
     private const int UnscaledHitDamage = 10;
     private const int ScaledHitDamage = 5;
+    private const float ReceivedDamageMultiplier = (float)ScaledHitDamage / UnscaledHitDamage;
 
     public SimulatedTroopHitDifficultyTests(ITestOutputHelper output) : base(output) { }
 
@@ -38,6 +39,8 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
             RunWithSimulatedHitModels(hitDamage =>
             {
+                // Outside a player simulation vanilla never scales, so only the co-op rule can.
+                mapEvent.IsPlayerSimulation = false;
                 // The defender strikes the player-party attacker.
                 Strike(mapEvent, BattleSideEnum.Defender);
                 // The player-party attacker strikes the AI defender.
@@ -147,7 +150,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
         {
             models.CombatSimulationModel = combatModel.Object;
             models.CombatXpModel = xpModel.Object;
-            models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == (float)ScaledHitDamage / UnscaledHitDamage);
+            models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == ReceivedDamageMultiplier);
             exercise(hitDamage);
         }
         finally

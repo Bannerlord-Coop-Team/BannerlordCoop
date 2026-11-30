@@ -37,38 +37,42 @@ internal class SimulatedTroopHitDifficultyPatch
         return codes;
     }
 
-    private static (
+    private readonly record struct DifficultyCheck(
         CodeInstruction SimulationCall,
         CodeInstruction SimulationSkipBranch,
         CodeInstruction MainPartyCall,
-        CodeInstruction MainPartySkipBranch) FindDifficultyCheck(List<CodeInstruction> codes)
+        CodeInstruction MainPartySkipBranch);
+
+    private static DifficultyCheck FindDifficultyCheck(List<CodeInstruction> codes)
     {
         var isPlayerSimulation = AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
         var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
 
         int struckPartyLocal = FindStruckPartyLocal(codes);
-        var matches = Enumerable.Range(0, Math.Max(0, codes.Count - DifficultyCheckLength + 1))
-            .Where(start => MatchesDifficultyCheck(codes, start, struckPartyLocal, isPlayerSimulation, mainParty))
-            .ToArray();
-        if (matches.Length != 1)
-            throw new InvalidOperationException($"Expected one player damage difficulty check in {Target}, found {matches.Length}.");
+        var matches = new List<DifficultyCheck>();
+        for (int start = 0; start + DifficultyCheckLength <= codes.Count; start++)
+        {
+            if (TryMatchDifficultyCheck(codes, start, struckPartyLocal, isPlayerSimulation, mainParty, out var check))
+                matches.Add(check);
+        }
+        if (matches.Count != 1)
+            throw new InvalidOperationException($"Expected one player damage difficulty check in {Target}, found {matches.Count}.");
 
-        int match = matches[0];
-        var simulationCall = codes[match + 1];
-        var simulationSkipBranch = codes[match + 2];
-        var mainPartyCall = codes[match + 4];
-        var mainPartySkipBranch = codes[match + 5];
-        if (simulationCall.labels.Count != 0 || simulationSkipBranch.labels.Count != 0)
+        var match = matches[0];
+        if (match.SimulationCall.labels.Count != 0 || match.SimulationSkipBranch.labels.Count != 0)
             throw new InvalidOperationException($"Removed difficulty-check instructions carry branch labels in {Target}.");
 
-        return (simulationCall, simulationSkipBranch, mainPartyCall, mainPartySkipBranch);
+        return match;
     }
 
-    private static bool MatchesDifficultyCheck(List<CodeInstruction> codes, int start, int struckPartyLocal,
-        MethodInfo isPlayerSimulation, MethodInfo mainParty)
+    private static bool TryMatchDifficultyCheck(List<CodeInstruction> codes, int start, int struckPartyLocal,
+        MethodInfo isPlayerSimulation, MethodInfo mainParty, out DifficultyCheck check)
     {
+        check = default;
         if (!codes[start].IsLdarg(0)) return false;
-        if (!codes[start + 1].Calls(isPlayerSimulation)) return false;
+
+        var simulationCall = codes[start + 1];
+        if (!simulationCall.Calls(isPlayerSimulation)) return false;
 
         var simulationSkip = codes[start + 2];
         if (simulationSkip.opcode != OpCodes.Brfalse && simulationSkip.opcode != OpCodes.Brfalse_S)
@@ -78,7 +82,8 @@ internal class SimulatedTroopHitDifficultyPatch
         if (!struckPartyLoad.IsLdloc() || struckPartyLoad.LocalIndex() != struckPartyLocal)
             return false;
 
-        if (!codes[start + 4].Calls(mainParty)) return false;
+        var mainPartyCall = codes[start + 4];
+        if (!mainPartyCall.Calls(mainParty)) return false;
 
         var mainPartySkip = codes[start + 5];
         if (mainPartySkip.opcode != OpCodes.Bne_Un && mainPartySkip.opcode != OpCodes.Bne_Un_S)
@@ -88,7 +93,11 @@ internal class SimulatedTroopHitDifficultyPatch
         if (simulationSkip.operand is not Label simulationSkipLabel || mainPartySkip.operand is not Label mainPartySkipLabel)
             return false;
 
-        return codes.Any(code => code.labels.Contains(simulationSkipLabel) && code.labels.Contains(mainPartySkipLabel));
+        if (!codes.Any(code => code.labels.Contains(simulationSkipLabel) && code.labels.Contains(mainPartySkipLabel)))
+            return false;
+
+        check = new DifficultyCheck(simulationCall, simulationSkip, mainPartyCall, mainPartySkip);
+        return true;
     }
 
     // Vanilla resolves striker party then struck party via MapEventSide.GetAllocatedTroopParty.
