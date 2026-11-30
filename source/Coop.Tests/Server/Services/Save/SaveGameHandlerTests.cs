@@ -185,9 +185,6 @@ public class SaveGameHandlerTests
 
         var registrationSelector = new Mock<ISavedPlayerRegistrationSelector>();
         registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>())).Returns(rows);
-        registrationSelector
-            .Setup(selector => selector.KeepOwnedParties(It.IsAny<IEnumerable<Player>>(), It.IsAny<IReadOnlyList<Player>>()))
-            .Returns((IEnumerable<Player> _, IReadOnlyList<Player> restored) => restored);
 
         var handler = new SaveGameHandler(
             messageBroker,

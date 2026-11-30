@@ -17,9 +17,6 @@ public interface ISavedPlayerRegistrationSelector
 {
     /// <summary>Selects one valid row per controller, dropping rows with blank controller ids or hero/party claims shared across controllers.</summary>
     IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers);
-
-    /// <summary>Keeps only restored registrations whose party still belongs to their hero instead of another saved player's hero.</summary>
-    IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored);
 }
 
 /// <inheritdoc cref="ISavedPlayerRegistrationSelector"/>
@@ -56,40 +53,6 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return SelectValidRows(ResolveClaims(resolved));
     }
 
-    public IReadOnlyList<Player> KeepOwnedParties(IEnumerable<Player> savedPlayers, IReadOnlyList<Player> restored)
-    {
-        var savedHeroes = ExistingHeroes(ResolveSavedHeroes(ValidRows(savedPlayers)));
-        var kept = new List<Player>(restored.Count);
-
-        foreach (var registration in restored)
-        {
-            if (!objectManager.TryGetObject(registration.HeroId, out Hero hero) ||
-                !objectManager.TryGetObject(registration.MobilePartyId, out MobileParty party))
-            {
-                Logger.Error(
-                    "Skipped saved registration for hero {HeroId}: could not resolve its hero or party {PartyId}. " +
-                    CopySessionFileHint,
-                    registration.HeroId,
-                    registration.MobilePartyId);
-                continue;
-            }
-
-            if (!playerPartyRestorer.KeepsParty(hero, party, savedHeroes))
-            {
-                Logger.Error(
-                    "Skipped saved registration for hero {HeroId}: its saved party {PartyId} belongs to another hero. " +
-                    CopySessionFileHint,
-                    registration.HeroId,
-                    registration.MobilePartyId);
-                continue;
-            }
-
-            kept.Add(registration);
-        }
-
-        return kept;
-    }
-
     private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
         rows.Where(player => player != null && HasControllerId(player));
 
@@ -112,7 +75,20 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
                     player.HeroId);
         }
 
-        return SelectOneRowPerController(claims.Where(claim => !shared.Contains(claim.Player))).ToArray();
+        var valid = claims.Where(claim => !shared.Contains(claim.Player)).Where(CanRestoreClaim);
+        return SelectOneRowPerController(valid).ToArray();
+    }
+
+    private static bool CanRestoreClaim(SavedRowClaim claim)
+    {
+        if (claim.Hero?.IsDead != true || claim.KeepsParty) return true;
+
+        Logger.Error(
+            "Skipped saved registration for dead hero {HeroId}: it cannot keep its saved party {PartyId}. " +
+            CopySessionFileHint,
+            claim.Player.HeroId,
+            claim.Player.MobilePartyId);
+        return false;
     }
 
     private IEnumerable<(Player Player, Hero Hero)> ResolveSavedHeroes(IEnumerable<Player> validRows)

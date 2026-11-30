@@ -37,6 +37,7 @@ internal class PlayerCreationRollback : IPlayerCreationRollback
 
     public void RollbackUnannounced(Player player)
     {
+        // Clients never received this graph, so keep cleanup local without broadcasting destroy messages.
         using (new AllowedThread())
         {
             RollbackGraph(player);

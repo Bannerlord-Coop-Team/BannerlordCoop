@@ -142,25 +142,22 @@ public class SavedPlayerRegistrationSelectorTests
     }
 
     [Fact]
-    public void KeepOwnedParties_OwnerRowNotRestored_DeadHeroStillDoesNotGetTheParty()
+    public void Select_DeadHeroCannotKeepParty_PicksControllersOtherSavedRow()
     {
-        var owner = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var deadClaim = new Player("PlayerTwo", DeadHeroId, LivePartyId, "Clan_Two", "Character_Dead");
-        var unrelated = new Player("PlayerThree", StaleHeroId, StalePartyId, "Clan_Three", "Character_Stale");
-        // Dead hero keeps the party only when the saved owner hero isn't in the saved player-heroes list
+        var owner = new Player("PlayerTwo", LiveHeroId, LivePartyId, "Clan_Two", "Character_Live");
+        var deadClaim = new Player(ControllerId, DeadHeroId, LivePartyId, "Clan_One", "Character_Dead");
+        var recoverable = new Player(ControllerId, StaleHeroId, StalePartyId, "Clan_One", "Character_Stale");
+        deadHero._heroState = Hero.CharacterStates.Dead;
+        // The owner's saved row protects its party even if the owner never reaches restoration.
         playerPartyRestorer
             .Setup(restorer => restorer.KeepsParty(
-                It.Is<Hero>(value => ReferenceEquals(value, deadHero)),
-                It.Is<MobileParty>(value => ReferenceEquals(value, liveParty)),
-                It.Is<IReadOnlyCollection<Hero>>(heroes => !heroes.Contains(liveHero))))
+                deadHero, liveParty, It.Is<IReadOnlyCollection<Hero>>(heroes => !heroes.Contains(liveHero))))
             .Returns(true);
-        Keeps(staleHero, staleParty);
+        Keeps(liveHero, liveParty);
 
-        var kept = CreateSelector().KeepOwnedParties(
-            new[] { deadClaim, owner, unrelated },
-            new[] { deadClaim, unrelated });
+        var rows = Select(deadClaim, recoverable, owner);
 
-        Assert.Equal(new[] { unrelated }, kept);
+        Assert.Equal(new[] { recoverable, owner }, rows);
     }
 
     [Theory]

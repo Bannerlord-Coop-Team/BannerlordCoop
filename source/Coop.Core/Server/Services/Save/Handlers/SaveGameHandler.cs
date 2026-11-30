@@ -167,9 +167,8 @@ internal class SaveGameHandler : IHandler
 
         var selected = registrationSelector.Select(savedSession.Players);
         var restored = RestoreSelected(selected);
-        var kept = registrationSelector.KeepOwnedParties(savedSession.Players, restored);
 
-        foreach (var registration in kept)
+        foreach (var registration in restored)
         {
             if (!playerRegistry.AddPlayer(registration))
                 Logger.Warning(
