@@ -18,7 +18,7 @@ public class NavalMissionModule : Module
     {
         base.Load(builder);
 
-        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(NavalMissionModule).Assembly, PatchCategory)).As<IHarmonyPatchRegistration>().AsSelf();
+        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(NavalMissionModule).Assembly, PatchCategory));
 
         // The per-client naval mission state the patches read (the battle flag, copy set, rope records, ship snapshots, damage gate and deployment plans). One per client container rather than per lifetime scope, so a
         // mission child scope resolves the same instance the patches get from ContainerProvider; the behaviour resets it per battle.

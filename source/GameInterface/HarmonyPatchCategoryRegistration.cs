@@ -6,16 +6,10 @@ using System.Reflection;
 
 namespace GameInterface;
 
-/// <summary>Patches applied when co-op patches the game, contributed through dependency injection.</summary>
-public interface IHarmonyPatchRegistration
-{
-    void Apply(Harmony harmony);
-}
-
 /// <summary>
 /// Describes an assembly-scoped Harmony patch category contributed through dependency injection.
 /// </summary>
-public sealed class HarmonyPatchCategoryRegistration : IHarmonyPatchRegistration
+public sealed class HarmonyPatchCategoryRegistration
 {
     private static readonly ILogger Logger = LogManager.GetLogger<HarmonyPatchCategoryRegistration>();
 

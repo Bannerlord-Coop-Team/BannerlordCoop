@@ -76,7 +76,7 @@ public class MissionModule : Module
         builder.RegisterType<MissionLifetimeFactory>().As<IMissionLifetimeFactory>().SingleInstance();
 
         foreach (HarmonyPatchCategoryRegistration registration in CreatePatchCategoryRegistrations())
-            builder.RegisterInstance(registration).As<IHarmonyPatchRegistration>().AsSelf();
+            builder.RegisterInstance(registration);
 
         builder.RegisterAssemblyTypes(typeof(MissionModule).Assembly)
             .Where(type => type.IsClass &&

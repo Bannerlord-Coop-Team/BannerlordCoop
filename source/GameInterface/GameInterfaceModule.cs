@@ -233,7 +233,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<BattleHostRetentionPolicy>().As<IBattleHostRetentionPolicy>().InstancePerDependency();
         if (ModInformation.IsNavalEnabled)
         {
-            builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(GameInterface).Assembly, GameInterface.HARMONY_NAVAL_CATEGORY)).As<IHarmonyPatchRegistration>().AsSelf();
+            builder.RegisterInstance(new HarmonyPatchCategoryRegistration(typeof(GameInterface).Assembly, GameInterface.HARMONY_NAVAL_CATEGORY));
             foreach (var registry in NavalOnlyTypes.Where(RegistryModule.IsAutoRegistry))
                 builder.RegisterType(registry).AsSelf().SingleInstance().AutoActivate();
             builder.RegisterType<BattleShipFateLedger>().As<IBattleShipFateLedger>().SingleInstance();
