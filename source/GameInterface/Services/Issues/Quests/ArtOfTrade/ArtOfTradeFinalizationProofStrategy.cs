@@ -16,6 +16,10 @@ namespace GameInterface.Services.Issues.Quests.ArtOfTrade;
 /// </summary>
 internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy, IOwnerPartyRequiredFinalizationProofStrategy
 {
+    private const string SoldAmountTaskKey = "{=GaXEmoFy}";
+    private const string GatheredDenarsTaskKey = "{=pwnqk0Nj}";
+    private const int LostGoodsDaysRequired = 1;
+
     private static readonly ILogger Logger = LogManager.GetLogger<ArtOfTradeFinalizationProofStrategy>();
 
     private readonly IArtOfTradeLoanTracker loans;
@@ -52,14 +56,14 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
                 Buy(trade);
                 break;
             case ArtOfTradeBranch.PaySaleProceeds:
-                TryRun(trade, branch, () => !trade._productsUndersold, trade.QuestSuccessPlayerSoldTheProducts);
+                TrySettleCommission(trade, branch, () => !trade._productsUndersold, trade.QuestSuccessPlayerSoldTheProducts);
                 break;
             case ArtOfTradeBranch.PayAgreedSum:
-                TryRun(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerPayAgreedDenarsClickableCondition(out _),
+                TrySettleCommission(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerPayAgreedDenarsClickableCondition(out _),
                     trade.PlayerPaidAgreedDenarsQuestSuccess);
                 break;
             case ArtOfTradeBranch.BreakAgreement:
-                TryRun(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerFailWithGoldClickableCondition(out _),
+                TrySettleCommission(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerFailWithGoldClickableCondition(out _),
                     trade.QuestFailedPlayerBrokeTheAgreement);
                 break;
         }
@@ -92,7 +96,7 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
             "{=str_coop_art_of_trade_purchase_refused}You no longer had the gold to buy the goods, so the deal was called off."));
     }
 
-    private void TryRun(Quest trade, ArtOfTradeBranch branch, Func<bool> canSettle, Action settle)
+    private void TrySettleCommission(Quest trade, ArtOfTradeBranch branch, Func<bool> canSettle, Action settle)
     {
         if (!TryBindMirroredJournal(trade))
         {
@@ -111,12 +115,11 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         settle();
     }
 
-    // Binds the progress rows the owner wrote and the framework mirrored here, and reads the sale totals from them
     private bool TryBindMirroredJournal(Quest trade)
     {
-        // QuestAcceptedConsequences adds the sold log before the gathered log, so First and Last tell them apart when both ranges match
-        var sold = trade.JournalEntries.FirstOrDefault(log => log.Range == trade._selectedItemObjectCount);
-        var gathered = trade.JournalEntries.LastOrDefault(log => log.Range == trade._targetDenarsToAchieve);
+        // The task keys distinguish the progress rows even when their ranges match or the journal order changes.
+        var sold = trade.JournalEntries.FirstOrDefault(log => log.TaskName?.Value?.StartsWith(SoldAmountTaskKey, StringComparison.Ordinal) == true);
+        var gathered = trade.JournalEntries.FirstOrDefault(log => log.TaskName?.Value?.StartsWith(GatheredDenarsTaskKey, StringComparison.Ordinal) == true);
         if (sold == null || gathered == null) return false;
 
         trade._soldItemAmountLog = sold;
@@ -128,12 +131,12 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         // Vanilla's HourlyTick adds the under-sold log in the same step that counts the one day it checks
         var underSold = trade.QuestReadyToBeFinishedUnderSoldLogText;
         trade._underSoldLogAdded = trade.JournalEntries.Any(log => texts.SameKey(log.LogText, underSold));
-        trade._daysPassed = trade._underSoldLogAdded ? 1 : 0;
+        trade._daysPassed = trade._underSoldLogAdded ? LostGoodsDaysRequired : 0;
         return true;
     }
 
     // Vanilla's under-sold option condition, QuestCanBeFinalized && _productsUndersold, minus the conversation check
     private static bool CanSettleUndersold(Quest trade) =>
         trade._productsUndersold &&
-        (trade.ItemCountLeftToSell <= 0 || (trade._daysPassed >= 1 && trade.CheckIfPlayerLostItem()));
+        (trade.ItemCountLeftToSell <= 0 || (trade._daysPassed >= LostGoodsDaysRequired && trade.CheckIfPlayerLostItem()));
 }

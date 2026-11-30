@@ -2,7 +2,6 @@
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Utils;
 using HarmonyLib;
-using Helpers;
 using System.Collections.Generic;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBehavior.LandLordTheArtOfTheTradeIssueQuest;
 
@@ -35,25 +34,20 @@ internal class ArtOfTradeBranchPatches
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestSuccessPlayerSoldTheProducts))]
     [HarmonyPrefix]
-    private static bool Proceeds(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.PaySaleProceeds);
+    private static bool PaySaleProceeds(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.PaySaleProceeds);
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.PlayerPaidAgreedDenarsQuestSuccess))]
     [HarmonyPrefix]
-    private static bool Pay(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.PayAgreedSum);
+    private static bool PayAgreedSum(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.PayAgreedSum);
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestFailedPlayerBrokeTheAgreement))]
     [HarmonyPrefix]
-    private static bool Break(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.BreakAgreement);
+    private static bool BreakAgreement(Quest __instance) => BeforeBranch(__instance, ArtOfTradeBranch.BreakAgreement);
 
-    private static bool BeforeBranch(Quest quest, ArtOfTradeBranch branch)
-    {
-        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
-        if (dispatcher.BeforeQuestBranch(quest, (byte)branch)) return true;
+    private static bool BeforeBranch(Quest quest, ArtOfTradeBranch branch) =>
+        !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) || dispatcher.BeforeQuestBranch(quest, (byte)branch);
 
-        MapEventHelper.OnConversationEnd();
-        return false;
-    }
-
+    // The timeout changes crime rating on the server, so client replay must not request it again.
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnTimedOut))]
     [HarmonyPrefix]
     private static bool Timeout() => ModInformation.IsServer;

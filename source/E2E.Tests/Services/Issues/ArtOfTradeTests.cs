@@ -41,6 +41,8 @@ public class ArtOfTradeTests : IDisposable
     // The setup's goods are 5 loads worth 100, so the giver asks 275 for them
     private const int GoodsCount = 5;
     private const int GoodsPrice = 275;
+    private const string UnderSoldLog = "{=IfPnl0B6}";
+    private const string SoldAmountTask = "{=GaXEmoFy}";
 
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
@@ -124,10 +126,13 @@ public class ArtOfTradeTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
+        var initialGiverGold = 0;
+        Server.Call(() => initialGiverGold = Giver(Server).Gold);
         SetGold(GoodsPrice + 10);
         Buy(quest);
         AssertFinished(IssueOutcome.QuestSuccess);
         WithPlayer(Server, () => Assert.Equal(10, Hero.MainHero.Gold));
+        Server.Call(() => Assert.Equal(initialGiverGold + GoodsPrice, Giver(Server).Gold));
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 1f);
         WithPlayer(Owner, () => Assert.Equal(GoodsCount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=rYt43AWk}"));
@@ -215,8 +220,8 @@ public class ArtOfTradeTests : IDisposable
         WithPlayer(Owner, () => quest.PlayerPaidAgreedDenarsQuestSuccess());
         AssertFinished(IssueOutcome.QuestSuccess);
         Assert.Equal((1, 10, 1), (serverQuest._soldCount, serverQuest._gatheredDenars, serverQuest._daysPassed));
-        Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=IfPnl0B6}") == true);
-        Assert.Equal(1, Assert.Single(quest.JournalEntries, log => log.TaskName?.Value?.StartsWith("{=GaXEmoFy}") == true).CurrentProgress);
+        Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith(UnderSoldLog, StringComparison.Ordinal) == true);
+        Assert.Equal(1, Assert.Single(quest.JournalEntries, log => log.TaskName?.Value?.StartsWith(SoldAmountTask, StringComparison.Ordinal) == true).CurrentProgress);
     }
 
     [Fact]
