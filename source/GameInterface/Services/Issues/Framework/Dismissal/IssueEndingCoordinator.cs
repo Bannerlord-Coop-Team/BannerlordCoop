@@ -195,21 +195,22 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var state = claims.GetReturnState(issue);
         if (state == TroopReturnState.Handled) return;
 
-        if (state == TroopReturnState.NotStarted)
-        {
-            var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
-            // The patches mark the return handled once vanilla's transfer starts
-            if (claims.GetReturnState(issue) == TroopReturnState.Handled)
-            {
-                if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);
-                return;
-            }
-        }
+        if (state == TroopReturnState.NotStarted && TryVanillaReturn(issue)) return;
 
         // Companion activation or the return threw before the transfer started, so the survivors are recovered
         claims.NoteTroopReturnHandled(issue);
         var recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
         if (recovered) AddTroopsReturnedLogUnlessEndingSent(issue);
+    }
+
+    private bool TryVanillaReturn(IssueBase issue)
+    {
+        var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        // The native transfer marks the return handled once it starts.
+        if (claims.GetReturnState(issue) != TroopReturnState.Handled) return false;
+
+        if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);
+        return true;
     }
 
     // An ending the owner was already sent carries vanilla's own report of the troops.

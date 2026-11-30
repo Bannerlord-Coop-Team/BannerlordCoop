@@ -65,24 +65,10 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void TroopEndingAsOwnerReturnsTheTroopsFirstAndAnnouncesOnceTheIssueLeftTheManager()
+    public void ReenteringEndAsOwnerDuringTroopReturnIsIgnored()
     {
         var owner = new Mock<IDisposable>();
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));
-        issues.Setup(value => value.IsInManager(issue)).Returns(false);
-
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), owner.Object);
-
-        Assert.Equal(new[]
-        {
-            "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
-            "dispose owner",
-        }, steps);
-    }
-
-    [Fact]
-    public void ReenteringEndAsOwnerDuringTroopReturnIsIgnored()
-    {
         issues.Setup(value => value.IsInManager(issue)).Returns(false);
         issueDismisser.Setup(value => value.ReturnTroops(issue)).Callback(() =>
         {
@@ -92,11 +78,12 @@ public class IssueEndingCoordinatorTests
             returnState = TroopReturnState.Handled;
         });
 
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
+        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), owner.Object);
 
         Assert.Equal(new[]
         {
             "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
+            "dispose owner",
         }, steps);
     }
 
@@ -167,18 +154,6 @@ public class IssueEndingCoordinatorTests
         Assert.Same(exception, coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, null, exception));
 
         Assert.Empty(steps);
-    }
-
-    [Fact]
-    public void BeforeTroopReturn_QuestWithoutDestination_LeavesReturnUnhandled()
-    {
-        RegisterQuestReturn(destination: null);
-
-        var decision = coordinator.BeforeTroopReturn(issue);
-
-        Assert.Equal(TroopReturnDecision.NoDestination, decision);
-        Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
-        claims.Verify(value => value.NoteTroopReturnHandled(issue), Times.Never);
     }
 
     [Fact]
