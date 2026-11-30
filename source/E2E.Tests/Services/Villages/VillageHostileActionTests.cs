@@ -3909,6 +3909,41 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
     }
 
+    // Another player's add reaches every client, so a player still deciding in join_encounter must stay there.
+    [Fact]
+    public void VillageJoinEncounter_AnotherPartyJoins_KeepsTheUndecidedPlayerInJoinEncounter()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var (_, otherMobilePartyId) = CreatePlayerHeroParty("PlayerThree");
+        var disabledMethods = WithoutNetworkDelivery();
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = Server.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            otherParty.Party.MapEventSide = mapEvent.DefenderSide;
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+        }, disabledMethods);
+
+        var serverChanges = Server.NetworkSentMessages.Messages.ToArray();
+        Assert.Single(serverChanges.OfType<NetworkAddBattleParty>());
+        client.Call(() =>
+        {
+            foreach (var message in serverChanges)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
+            client.PumpGameThread();
+
+            var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
+            var otherParty = client.GetRegisteredObject<MobileParty>(otherMobilePartyId);
+            Assert.Same(mapEvent.DefenderSide, otherParty.Party.MapEventSide);
+            Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(0, join.EncounterInits);
+            Assert.Null(MobileParty.MainParty.Party.MapEventSide);
+        }, disabledMethods);
+    }
+
     public enum ArmyRole
     {
         None,

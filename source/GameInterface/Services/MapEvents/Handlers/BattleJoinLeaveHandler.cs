@@ -309,27 +309,6 @@ internal class BattleJoinLeaveHandler : IHandler
         }
     }
 
-    private static bool TryApplyJoin(NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party, MapEventSide side)
-    {
-        if (!TryLeaveBesiegedSettlement(party, data.Side, mapEvent))
-        {
-            Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
-                data.PartyId, data.MapEventId);
-            return false;
-        }
-
-        // The native setter publishes the membership through AddIntercept. Run it with patches active.
-        party.MapEventSide = side;
-        if (mapEvent.FindMapEventParty(party) == null)
-        {
-            Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
-                data.PartyId, data.MapEventId);
-            return false;
-        }
-
-        return true;
-    }
-
     private bool TryResolveJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data,
         out MapEvent mapEvent, out PartyBase party, out MapEventSide side)
     {
@@ -364,6 +343,39 @@ internal class BattleJoinLeaveHandler : IHandler
         return true;
     }
 
+    private static bool TryApplyJoin(NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party, MapEventSide side)
+    {
+        if (!TryLeaveBesiegedSettlement(party, data.Side, mapEvent))
+        {
+            Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
+                data.PartyId, data.MapEventId);
+            return false;
+        }
+
+        // The native setter publishes the membership through AddIntercept. Run it with patches active.
+        party.MapEventSide = side;
+        if (mapEvent.FindMapEventParty(party) == null)
+        {
+            Logger.Error("Battle join did not create a MapEventParty for party {PartyId} in map event {MapEventId}",
+                data.PartyId, data.MapEventId);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryLeaveBesiegedSettlement(PartyBase party, BattleSideEnum side, MapEvent mapEvent)
+    {
+        var mobileParty = party.MobileParty;
+        var attackerInsideSettlement = side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
+            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement;
+        if (!attackerInsideSettlement) return true;
+
+        // The client's vanilla join consequence cannot apply this authoritative exit itself.
+        LeaveSettlementAction.ApplyForParty(mobileParty);
+        return mobileParty.CurrentSettlement == null;
+    }
+
     private void CompleteServerJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party)
     {
         // Vanilla JoinBattleInternal assigns this locally; accepted joins must replicate it instead.
@@ -384,18 +396,6 @@ internal class BattleJoinLeaveHandler : IHandler
         // Send the simulation after the membership so the joiner's party is in the scoreboard.
         if (mapEvent.BattleObserver is ForwardingBattleObserver && !mapEvent.IsUnsupportedMultiPlayerHostileAction())
             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
-    }
-
-    private static bool TryLeaveBesiegedSettlement(PartyBase party, BattleSideEnum side, MapEvent mapEvent)
-    {
-        var mobileParty = party.MobileParty;
-        var attackerInsideSettlement = side == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
-            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement;
-        if (!attackerInsideSettlement) return true;
-
-        // The client's vanilla join consequence cannot apply this authoritative exit itself.
-        LeaveSettlementAction.ApplyForParty(mobileParty);
-        return mobileParty.CurrentSettlement == null;
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
