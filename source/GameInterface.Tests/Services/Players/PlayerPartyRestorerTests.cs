@@ -395,7 +395,7 @@ public class PlayerPartyRestorerTests
             _ => null,
             removed.Add);
 
-        Assert.ThrowsAny<Exception>(() => restorer.TryRestore(player, out _));
+        Assert.Throws<NullReferenceException>(() => restorer.TryRestore(player, out _));
 
         Assert.Empty(removed);
     }
