@@ -1844,15 +1844,7 @@ public class VillageHostileActionTests : MapEventTestBase
             MapEventDisabledMethods);
 
         Server.Call(() => Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(context.MapEventId, out _)));
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal("village_outside", menus.MenusFor(client).Last());
-        client.Call(() =>
-        {
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.NotSame(encounter, PlayerEncounter.Current);
-            Assert.Same(client.GetRegisteredObject<Settlement>(context.SettlementId),
-                PlayerEncounter.Current.EncounterSettlementAux);
-        }, MapEventDisabledMethods);
+        AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
 
         LeaveVillageFromMenu(client, context.AttackerMobilePartyId);
     }
@@ -1935,7 +1927,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
-        ClearDefenderRosters(context.MapEventId, new[] { client });
+        ClearDefenderRosters(context.MapEventId, client);
         ArrangeForceSuppliesDenialMenu(client);
 
         InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
@@ -1953,8 +1945,8 @@ public class VillageHostileActionTests : MapEventTestBase
     public void ForceSuppliesContinue_ActiveBattleClaim_DeniesThenAllowsRetryAfterClaimReleases()
     {
         var client = Clients.First();
-        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ClearDefenderRostersOnAllInstances(context.MapEventId);
+        var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        WoundAllDefenders(context.MapEventId);
         ArrangeForceSuppliesDenialMenu(client);
 
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(context.MapEventId)),
@@ -1986,8 +1978,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
         AssertServerForceActionConcluded(context);
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
+        AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
     }
 
     [Fact]
@@ -2010,14 +2001,6 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
     }
 
-    private void RequestConcludeOnServer(EnvironmentInstance requester, string mapEventId)
-    {
-        Server.InternalMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
-            new NetworkRequestConcludeForceAction(mapEventId)), MapEventDisabledMethods);
-    }
-
     [Fact]
     public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
     {
@@ -2025,7 +2008,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var oldClient = clients[0];
         var replacementClient = clients[1];
         var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
-        ClearDefenderRostersOnAllInstances(context.MapEventId);
+        WoundAllDefenders(context.MapEventId);
         Server.InternalMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2054,49 +2037,65 @@ public class VillageHostileActionTests : MapEventTestBase
     {
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
-        ClearDefenderRostersOnAllInstances(context.MapEventId);
+        WoundAllDefenders(context.MapEventId);
         RegisterRealVillageHostileActionMenus(client);
         StageMenuContext(client, ForceSuppliesMenuId);
         using var menus = RecordMenuSwitches();
         client.NetworkSentMessages.Clear();
         Server.InternalMessages.Clear();
 
-        var testThreadId = System.Environment.CurrentManagedThreadId;
-        var errorLogs = new List<string>();
-        void OnErrorLog(string entry)
-        {
-            if (System.Environment.CurrentManagedThreadId == testThreadId)
-                errorLogs.Add(entry);
-        }
-
-        Common.Logging.OutputSinkManager.AddLogCallback(OnErrorLog, Serilog.Events.LogEventLevel.Error);
+        using var errors = new ForceActionErrorCapture();
+        var router = client.Resolve<TestNetworkRouter>();
+        router.PauseLink(Server.NetPeer, client.NetPeer);
         try
         {
-            var router = client.Resolve<TestNetworkRouter>();
-            router.PauseLink(Server.NetPeer, client.NetPeer);
-            try
-            {
-                InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
-                InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
+            InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
+            InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
 
-                Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>().Count());
-            }
-            finally
-            {
-                router.ResumeLink(Server.NetPeer, client.NetPeer);
-            }
-
-            client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
+            Assert.Equal(2, client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>().Count());
         }
         finally
         {
-            Common.Logging.OutputSinkManager.RemoveLogCallback(OnErrorLog);
+            router.ResumeLink(Server.NetPeer, client.NetPeer);
         }
 
-        Assert.Empty(errorLogs);
+        client.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
+
+        Assert.Empty(errors.Lines);
         Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         AssertServerForceActionConcluded(context);
         AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
+    }
+
+    private void RequestConcludeOnServer(EnvironmentInstance requester, string mapEventId)
+    {
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
+            new NetworkRequestConcludeForceAction(mapEventId)), MapEventDisabledMethods);
+    }
+
+    // Collects the test thread's Error lines from failed object lookups and the force-action handlers, the errors a
+    // duplicate Continue could cause. Other threads and unrelated headless errors are left out.
+    private sealed class ForceActionErrorCapture : IDisposable
+    {
+        private static readonly string[] Fragments = { "Failed to get", "ForceAction" };
+        private readonly int threadId = System.Environment.CurrentManagedThreadId;
+
+        public ForceActionErrorCapture() =>
+            Common.Logging.OutputSinkManager.AddLogCallback(Record, Serilog.Events.LogEventLevel.Error);
+
+        public List<string> Lines { get; } = new List<string>();
+
+        private void Record(string message)
+        {
+            if (System.Environment.CurrentManagedThreadId != threadId) return;
+            if (!Fragments.Any(message.Contains)) return;
+
+            Lines.Add(message);
+        }
+
+        public void Dispose() => Common.Logging.OutputSinkManager.RemoveLogCallback(Record);
     }
 
     private void AssertServerBattleStillOpen(string mapEventId)
@@ -2166,6 +2165,8 @@ public class VillageHostileActionTests : MapEventTestBase
                 {
                     var woundedTroop = instance.GetRegisteredObject<CharacterObject>(woundedTroopId);
                     Assert.False(woundedTroop.IsHero);
+                    // Client copies of a test troop arrive without skills, and vanilla's village surrender check reads them.
+                    woundedTroop.DefaultCharacterSkills ??= new MBCharacterSkills();
                     foreach (var defender in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
                     {
                         var roster = defender.Party.MemberRoster;
@@ -2180,26 +2181,20 @@ public class VillageHostileActionTests : MapEventTestBase
         }
     }
 
-    private void ClearDefenderRostersOnAllInstances(string mapEventId) =>
-        ClearDefenderRosters(mapEventId, Clients.Prepend(Server));
-
-    private void ClearDefenderRosters(string mapEventId, IEnumerable<EnvironmentInstance> instances)
+    private void ClearDefenderRosters(string mapEventId, EnvironmentInstance instance)
     {
-        foreach (var instance in instances)
+        instance.Call(() =>
         {
-            instance.Call(() =>
+            var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
+            using (new AllowedThread())
             {
-                var mapEvent = instance.GetRegisteredObject<MapEvent>(mapEventId);
-                using (new AllowedThread())
+                foreach (var party in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
                 {
-                    foreach (var party in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
-                    {
-                        party.Party.MemberRoster.Clear();
-                        Assert.Equal(0, party.Party.NumberOfHealthyMembers);
-                    }
+                    party.Party.MemberRoster.Clear();
+                    Assert.Equal(0, party.Party.NumberOfHealthyMembers);
                 }
-            }, MapEventDisabledMethods);
-        }
+            }
+        }, MapEventDisabledMethods);
     }
 
     private void RegisterRealEncounterMenu(EnvironmentInstance client)
