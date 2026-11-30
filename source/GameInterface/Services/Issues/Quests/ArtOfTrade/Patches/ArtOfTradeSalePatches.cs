@@ -47,6 +47,7 @@ internal class ArtOfTradeSalePatches
         return !loans.IsAwaiting(__instance);
     }
 
+    // The server's loan reaches the owner's party through this overload, so an arrived loan stops holding back LostGoods
     [HarmonyPatch(typeof(ItemRoster), nameof(ItemRoster.AddToCounts), new[] { typeof(EquipmentElement), typeof(int) })]
     [HarmonyPostfix]
     private static void LoanArrived(ItemRoster __instance, int number)

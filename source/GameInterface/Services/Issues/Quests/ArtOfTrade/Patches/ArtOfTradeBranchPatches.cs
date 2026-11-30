@@ -15,7 +15,7 @@ internal class ArtOfTradeBranchPatches
     // The owner starts its quest and journal like vanilla, the server loans the goods through the commission branch
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]
     [HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> CommissionGoods(IEnumerable<CodeInstruction> instructions) =>
+    private static IEnumerable<CodeInstruction> SkipCommissionGrant(IEnumerable<CodeInstruction> instructions) =>
         ItemGrantSkipTranspiler.SkipSingleItemGrant(instructions, "The Art of the Trade commission");
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))]

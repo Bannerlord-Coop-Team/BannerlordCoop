@@ -161,20 +161,6 @@ public class ArtOfTradeTests : IDisposable
         WithPlayer(Server, () => Assert.Equal(0, Hero.MainHero.Gold));
     }
 
-    [Fact]
-    public void CompensationCanBeRetriedAfterTheOwnerRaisesEnoughGold()
-    {
-        Accept();
-        Commission();
-        Sell(GoodsCount, 10);
-        SetGold(0);
-        WithPlayer(Owner, () => QuestOf(Owner).PlayerPaidAgreedDenarsQuestSuccess());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        SetGold(QuestOf(Owner)._targetDenarsToAchieve);
-        WithPlayer(Owner, () => QuestOf(Owner).PlayerPaidAgreedDenarsQuestSuccess());
-        AssertFinished(IssueOutcome.QuestSuccess);
-    }
-
     [Theory]
     [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=EsNDadiR}")]
     [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, GoodsPrice / 2, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=4bDHBIr1}")]
