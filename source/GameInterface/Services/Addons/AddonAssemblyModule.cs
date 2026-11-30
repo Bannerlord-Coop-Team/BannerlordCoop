@@ -35,6 +35,7 @@ public class AddonAssemblyModule : Module
         builder.RegisterType<CoopRole>().As<ICoopRole>().InstancePerDependency();
         builder.RegisterType<CoopPatchPolicy>().As<ICoopPatchPolicy>().InstancePerDependency();
         builder.RegisterType<CoopPlayers>().As<ICoopPlayers>().InstancePerDependency();
+        builder.RegisterType<CoopChat>().As<ICoopChat>().InstancePerDependency();
 
         // Addon patches are static, so they resolve these through CoopServices from whichever session is active.
         CoopServices.SetResolver(type =>
