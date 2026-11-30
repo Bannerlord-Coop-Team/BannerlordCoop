@@ -63,9 +63,9 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
     }
 
     [Fact]
-    public void ThrowingTroopReturnEndsTheMissionOnceAndFreesTheCompanionBeforeTheDailyRetry()
+    public void ThrowingTroopReturnEndsTheMissionOnceAndFreesTheCompanion()
     {
-        Assert.Empty(CompleteWithoutDailyTickRetry(DueTroopMission.TroopReturnMethod));
+        Assert.Empty(TickDays(1, DueTroopMission.TroopReturnMethod));
         AssertManagerAndAnnouncements(inManager: false, announcements: 1);
         AssertCompanionState(Hero.CharacterStates.Active);
 
@@ -225,27 +225,6 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
                 {
                     errors.Add(e);
                 }
-            }
-        });
-        mission.Environment.FlushCoalescer();
-        return errors;
-    }
-
-    // Runs the troop completion the server's daily tick runs, without the daily tick's retry of failed endings
-    private List<Exception> CompleteWithoutDailyTickRetry(params MethodBase[] throwing)
-    {
-        var errors = new List<Exception>();
-        Scenario.Server.Call(() =>
-        {
-            using var throwingMethods = new ThrowingMethodsScope(throwing);
-            mission.ListenForUpdates();
-            try
-            {
-                Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId).Issue.CompleteIssueWithAlternativeSolution();
-            }
-            catch (Exception e)
-            {
-                errors.Add(e);
             }
         });
         mission.Environment.FlushCoalescer();

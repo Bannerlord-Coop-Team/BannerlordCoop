@@ -215,7 +215,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
     public void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner)
     {
-        if (owner == null || ModInformation.IsClient)
+        if (owner == null)
         {
             return;
         }

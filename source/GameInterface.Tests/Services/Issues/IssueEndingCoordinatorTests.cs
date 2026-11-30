@@ -65,7 +65,7 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void ReenteringEndAsOwnerDuringTroopReturnIsIgnored()
+    public void EndAsOwnerRunsTheTroopEndingOnceAndDisposesTheOwnerLastWhenReentered()
     {
         var owner = new Mock<IDisposable>();
         owner.Setup(value => value.Dispose()).Callback(() => steps.Add("dispose owner"));

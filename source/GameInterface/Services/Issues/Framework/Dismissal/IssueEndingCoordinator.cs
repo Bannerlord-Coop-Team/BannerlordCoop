@@ -189,7 +189,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         outcomes.AnnounceIfEnded(issue, outcome, issueOwnerId);
     }
 
-    // An outcome can throw before return starts, or companion activation can throw before the roster is transferred.
+    // Returns the sent troops once, unless vanilla's transfer already started or a quest returned them.
     private void ReturnTroopsIfStillOut(IssueBase issue)
     {
         var state = claims.GetReturnState(issue);
@@ -206,7 +206,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private bool TryVanillaReturn(IssueBase issue)
     {
         var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
-        // The native transfer marks the return handled once it starts.
+        // AlternativeTroopTransferPatch and the return postfix mark the claim handled while ReturnTroops runs, so it is read again here
         if (claims.GetReturnState(issue) != TroopReturnState.Handled) return false;
 
         if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);
