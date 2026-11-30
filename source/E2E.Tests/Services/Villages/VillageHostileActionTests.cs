@@ -2049,8 +2049,9 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
     }
 
-    // Captures errors a second Continue could cause, including failure to apply the battle result.
-    // Only this test's thread is observed.
+    /// <summary>
+    /// Captures errors from a second Continue, including failures to apply the battle result, on this test's thread.
+    /// </summary>
     private sealed class ForceActionErrorCapture : IDisposable
     {
         private static readonly string[] Fragments =
