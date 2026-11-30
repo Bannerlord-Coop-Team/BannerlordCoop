@@ -1,7 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
@@ -30,6 +29,12 @@ namespace E2E.Tests.Services.Missions;
 
 public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
 {
+    private const string RaidInstanceId = "raid";
+    private const string HostControllerId = "host";
+    private const string LighterControllerId = "lighter";
+    private const int SentrySeed = 7;
+    private const int SignalFireUsePointId = 7;
+
     public HideoutMissionRuntimeTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -587,7 +592,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
                 Assert.False(sentry.IsActive());
                 // Other players fade the sentry through this seed in the next HiddenSeeds snapshot.
-                Assert.Contains(7, (HashSet<int>)AccessTools.Field(typeof(CoopHideoutMissionLogic), "hidden").GetValue(logic));
+                Assert.Contains(SentrySeed, (HashSet<int>)AccessTools.Field(typeof(CoopHideoutMissionLogic), "hidden").GetValue(logic));
                 logic.OnRemoveBehavior();
             }));
         }
@@ -629,14 +634,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         var host = Clients.First();
         var lighter = Clients.Skip(1).First();
-        SetControllerId(host, "host");
-        SetControllerId(lighter, "lighter");
-        foreach (var client in new[] { host, lighter })
-        {
-            var mesh = Assert.IsType<MockBattleNetwork>(client.Resolve<IBattleNetwork>());
-            mesh.Start();
-            mesh.ConnectToInstance("raid");
-        }
+        SetControllerId(host, HostControllerId);
+        SetControllerId(lighter, LighterControllerId);
         var harmony = new Harmony($"hideout-remote-fire.{Guid.NewGuid()}");
         PatchAlarmFlags(harmony);
         // ReopenSignalFire's EnableStealthAreaUsePoint shows the fire's highlight entity, which a skip-constructed fire doesn't have.
@@ -654,13 +653,14 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 host.Call(() =>
                 {
                     (hostLogic, hostNative, _, var sentry) = CreateSignalFireRaid(fixture, host, Mock.Of<IMissionContext>(
-                        context => context.ControllersInMission == new[] { "lighter" }), isLocalHost: true);
+                        context => context.ControllersInMission == new[] { LighterControllerId }), isLocalHost: true, connectToMesh: true);
                     // A sentry away from the fire has spotted someone, which native counts as combat.
                     alarmedAgents.Add(sentry);
                 });
                 lighter.Call(() =>
                 {
-                    (lighterLogic, lighterNative, lighterHero, _) = CreateSignalFireRaid(fixture, lighter, Mock.Of<IMissionContext>(), isLocalHost: false);
+                    (lighterLogic, lighterNative, lighterHero, _) = CreateSignalFireRaid(fixture, lighter,
+                        Mock.Of<IMissionContext>(), isLocalHost: false, connectToMesh: true);
                     lighterFire = lighterNative._stealthAreaData.Single().StealthAreaUsePoint;
                     // What the fire's own OnUse does before native passes the use on to the mission behaviors.
                     lighterFire._isAlreadyUsed = true;
@@ -682,20 +682,22 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
 
     // A stealth raid with one signal fire and one live sentry, guarding that fire or standing elsewhere.
     private static (CoopHideoutMissionLogic logic, CoopHideoutAmbushController native, Agent hero, Agent sentry) CreateSignalFireRaid(
-        MissionEngineFixture fixture, EnvironmentInstance client, IMissionContext missionContext, bool isLocalHost, bool sentryGuardsFire = false)
+        MissionEngineFixture fixture, EnvironmentInstance client, IMissionContext missionContext, bool isLocalHost,
+        bool sentryGuardsFire = false, bool connectToMesh = false)
     {
-        var mission = fixture.CreateMission(client);
+        var mission = connectToMesh ? CreateConnectedMission(fixture, client, RaidInstanceId) : fixture.CreateMission(client);
         var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateCampHideout(mission, client.Resolve<IMessageBroker>(), direct: false,
             client.Resolve<IBattleNetwork>(), missionContext);
         var native = (CoopHideoutAmbushController)nativeLogic;
         var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+        // Only the battle host drives sentry AI. Peers see a puppet with no AI controller.
         var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam)
             .Controller(isLocalHost ? AgentControllerType.AI : AgentControllerType.None)
-            .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == 7)));
+            .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == SentrySeed)));
         mission.MainAgent = hero;
         AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(session => session.IsLocalHost == isLocalHost &&
-            session.InstanceId == "raid" && session.HostControllerId == "host" &&
-            session.OwnControllerId == (isLocalHost ? "host" : "lighter")));
+            session.InstanceId == RaidInstanceId && session.HostControllerId == HostControllerId &&
+            session.OwnControllerId == (isLocalHost ? HostControllerId : LighterControllerId)));
         var areaLogic = new CoopHideoutStealthAreaLogic();
         areaLogic.Mission = mission.Shell;
         mission.Shell.MissionBehaviors.Add(areaLogic);
@@ -705,7 +707,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         // Each machine has its own copy of the scene's fire, matched by mission object id, and native's ambush
         // controller and area logic each keep their own copy of the area's sentries.
         var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
-        fire.Id = new MissionObjectId(7);
+        fire.Id = new MissionObjectId(SignalFireUsePointId);
         fire._isEnabled = true;
         var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
         var guards = sentryGuardsFire ? new[] { sentry } : Array.Empty<Agent>();

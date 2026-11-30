@@ -327,7 +327,8 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         }
     }
 
-    // Undoes what lighting the fire did locally after the host turned the call down, so it can be lit again.
+    // Restores the lighter's fire and alarm markers after the host turns down the call.
+    // Escorts only spawn after stealth ends, and sentries are puppets on the lighter, so StealthAreaUsePoint.OnUse pauses no local AI.
     internal void ReopenSignalFire(int usePointId)
     {
         var fire = FindStealthArea(usePointId)?.StealthAreaUsePoint;

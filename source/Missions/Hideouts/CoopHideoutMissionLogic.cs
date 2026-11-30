@@ -357,6 +357,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         var message = payload.What;
         GameThread.RunSafe(() =>
         {
+            // Another player may already have called the troops, so leave the fire spent once stealth ends.
             if (battle == null || message.InstanceId != battle.Session.InstanceId || Native.Phase != HideoutPhase.Stealth) return;
             (Native as CoopHideoutAmbushController)?.ReopenSignalFire(message.UsePointId);
         });
