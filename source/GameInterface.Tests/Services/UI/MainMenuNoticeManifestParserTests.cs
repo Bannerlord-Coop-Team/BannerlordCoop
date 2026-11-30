@@ -47,6 +47,11 @@ public class MainMenuNoticeManifestParserTests
     [InlineData("https://www.bannerlordcoop.com/", true)]
     [InlineData("https://www.moddb.com/mods/bannerlord-coop", true)]
     [InlineData("https://moddb.com/mods/bannerlord-coop/news", true)]
+    [InlineData("https://competition.taleworlds.com/vote#community-vote", true)]
+    [InlineData("https://competition.taleworlds.com/vote", true)]
+    [InlineData("https://competition.taleworlds.com/vote?vote=28", false)]
+    [InlineData("https://competition.taleworlds.com/", false)]
+    [InlineData("https://taleworlds.com/vote", false)]
     [InlineData("http://bannerlordcoop.com/hosting", false)]
     [InlineData("https://bannerlordcoop.com:8443/hosting", false)]
     [InlineData("https://user@bannerlordcoop.com/hosting", false)]
@@ -56,7 +61,7 @@ public class MainMenuNoticeManifestParserTests
     [InlineData("https://www.moddb.com/mods/bannerlord-coop/../other-mod", false)]
     [InlineData("file:///C:/Windows/System32/calc.exe", false)]
     [InlineData("/hosting", false)]
-    public void TryParse_OnlyKeepsLinksToOurSiteAndTheModDbPage(string link, bool kept)
+    public void TryParse_OnlyKeepsLinksToOurSiteTheModDbPageAndTheCompetitionVotePage(string link, bool kept)
     {
         var json = Manifest(
             Notice("notice", 1, "/notices/notice.png", "Caption", link),

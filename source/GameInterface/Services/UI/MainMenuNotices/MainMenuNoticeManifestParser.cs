@@ -27,6 +27,8 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
     public const int MaxCaptionLength = 80;
 
     private const string ModDbModPath = "/mods/bannerlord-coop";
+    private const string CompetitionHost = "competition.taleworlds.com";
+    private const string CompetitionVotePath = "/vote";
 
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeManifestParser>();
     private static readonly Regex IdPattern = new Regex("^[a-z0-9-]{1,64}$");
@@ -143,7 +145,8 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
                url.Port == manifestUrl.Port;
     }
 
-    // Only our own site and the ModDB mod page (where Mod of the Year voting happens) are opened in the browser.
+    // Only our own site, the ModDB mod page and TaleWorlds' War Sails Modding Competition vote page are opened in the
+    // browser. The vote page refuses a query, because its ?vote=<id> casts a vote right after the Steam login.
     private static bool IsAllowedLink(Uri link)
     {
         if (link.Scheme != Uri.UriSchemeHttps || !link.IsDefaultPort || link.UserInfo.Length != 0) return false;
@@ -153,6 +156,12 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
             string.Equals(host, "www.bannerlordcoop.com", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        if (string.Equals(host, CompetitionHost, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(link.AbsolutePath, CompetitionVotePath, StringComparison.OrdinalIgnoreCase) &&
+                   link.Query.Length == 0;
         }
 
         if (!string.Equals(host, "moddb.com", StringComparison.OrdinalIgnoreCase) &&
