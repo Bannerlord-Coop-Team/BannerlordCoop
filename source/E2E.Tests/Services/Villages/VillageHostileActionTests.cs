@@ -2145,17 +2145,19 @@ public class VillageHostileActionTests : MapEventTestBase
                     // Client copies of a test troop arrive without skills, and vanilla's village surrender check reads them.
                     woundedTroop.DefaultCharacterSkills ??= new MBCharacterSkills();
                     foreach (var defender in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
-                    {
-                        var roster = defender.Party.MemberRoster;
-                        // Replace each roster with one wounded regular.
-                        roster.Clear();
-                        roster.AddToCounts(woundedTroop, 1, woundedCount: 1);
-                        Assert.True(roster.TotalManCount > 0);
-                        Assert.Equal(0, defender.Party.NumberOfHealthyMembers);
-                    }
+                        ReplaceWithOneWoundedRegular(defender.Party, woundedTroop);
                 }
             }, MapEventDisabledMethods);
         }
+    }
+
+    private static void ReplaceWithOneWoundedRegular(PartyBase party, CharacterObject woundedTroop)
+    {
+        var roster = party.MemberRoster;
+        roster.Clear();
+        roster.AddToCounts(woundedTroop, 1, woundedCount: 1);
+        Assert.True(roster.TotalManCount > 0);
+        Assert.Equal(0, party.NumberOfHealthyMembers);
     }
 
     private void ClearDefenderRosters(string mapEventId, EnvironmentInstance instance)
@@ -2286,8 +2288,10 @@ public class VillageHostileActionTests : MapEventTestBase
             }
             var gameMenus = Campaign.Current.GameMenuManager;
             if (gameMenus.GetGameMenu(menuId) == null)
+            {
                 new CampaignGameStarter(gameMenus, Campaign.Current.ConversationManager)
                     .AddGameMenu(menuId, "", _ => { });
+            }
             mapState._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
             mapState._menuContext.GameMenu = gameMenus.GetGameMenu(menuId);
         }, MapEventDisabledMethods);
