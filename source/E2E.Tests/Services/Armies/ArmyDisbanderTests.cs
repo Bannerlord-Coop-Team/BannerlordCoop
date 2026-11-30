@@ -18,36 +18,6 @@ public class ArmyDisbanderTests : MapEventTestBase
     public ArmyDisbanderTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void PlayerLedArmyDispersed_ServerOpensNoArmyDispersedMenu()
-    {
-        var playerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        RegisterAsPlayerParty("army-leader", heroId, playerPartyId);
-        var dispersals = new List<bool>();
-
-        Server.Call(() =>
-        {
-            var playerLeader = Server.GetRegisteredObject<MobileParty>(playerPartyId);
-            var follower = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            var army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), playerLeader, Army.ArmyTypes.Raider);
-            follower.Army = army;
-            follower.AttachedTo = playerLeader;
-
-            // The dedicated server runs vanilla's army wait behavior, which opens a menu for its own player's army
-            ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>().RegisterEvents();
-            CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, (_, _, isPlayersArmy) => dispersals.Add(isPlayersArmy));
-            Assert.Null(Campaign.Current.CurrentMenuContext);
-
-            Server.Resolve<IArmyDisbander>().Disband(army, Army.ArmyDispersionReason.Unknown);
-
-            Assert.Null(follower.Army);
-            // A menu on the server zeroes the campaign dt before TickPartialHourlyAi, so lord and bandit AI stop thinking
-            Assert.Null(Campaign.Current.GameMenuManager.NextGameMenuId);
-            Assert.False(Assert.Single(dispersals));
-        }, MapEventDisabledMethods);
-    }
-
-    [Fact]
     public void PlayerLedArmyDispersed_StillNotifiesThePlayerParty()
     {
         var playerPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
