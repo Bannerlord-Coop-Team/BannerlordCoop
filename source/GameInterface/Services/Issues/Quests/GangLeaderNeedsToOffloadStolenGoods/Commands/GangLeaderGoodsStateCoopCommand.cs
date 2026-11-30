@@ -18,7 +18,7 @@ internal sealed class GangLeaderGoodsStateCoopCommand : ICoopCommand
 
     public string Name => "state";
 
-    public string Description => "Reports this machine's copy of a gang leader's stolen goods quest: hideout, price, payment, fight and goods.";
+    public string Description => "Reports this machine's copy of a gang leader's stolen goods quest: hideout, price, payment, fight, goods and whether it runs here.";
 
     public CoopCommandSide Side => CoopCommandSide.Both;
 
@@ -41,6 +41,6 @@ internal sealed class GangLeaderGoodsStateCoopCommand : ICoopCommand
         return new CoopCommandResult(true,
             $"GANG_LEADER_GOODS ongoing={quest.IsOngoing} hideout={quest._questHideout?.StringId} price={quest._stolenTradeGoodPrice} " +
             $"paying={quest._isPayingForGoods} fighting={quest._isFightingForGoods} hasGoods={quest._playerHasTheGoods} " +
-            $"merchant={quest._counterOfferHero?.StringId}");
+            $"merchant={quest._counterOfferHero?.StringId} running={Campaign.Current.QuestManager.Quests.Contains(quest)}");
     }
 }
