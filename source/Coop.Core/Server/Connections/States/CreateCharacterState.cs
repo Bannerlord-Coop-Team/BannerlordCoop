@@ -87,8 +87,7 @@ public class CreateCharacterState : ConnectionStateBase
             // Two joins for this controller raced into character creation, or the created hero or party is already
             // another player's. Roll back this attempt's unpacked graph and drop the connection without announcing it.
             Logger.Error(
-                "The player registry refused controller {ControllerId} (duplicate controller, or its hero or party " +
-                "is already controlled); rolling back and disconnecting the joining peer",
+                "The player registry refused controller {ControllerId}; rolling back and disconnecting the joining peer",
                 controllerId);
             RollbackUnregisteredCreation(player);
             return;
@@ -143,6 +142,7 @@ public class CreateCharacterState : ConnectionStateBase
             if (!playerManager.RemovePlayer(player))
                 Logger.Error("Failed to roll back player registration for {ControllerId}", player.ControllerId);
 
+            // Clients already hold this graph, so it is rolled back even when the registration was already gone.
             registrationIds = playerCreationRollback.RollbackAnnounced(player);
         }, then: () =>
         {

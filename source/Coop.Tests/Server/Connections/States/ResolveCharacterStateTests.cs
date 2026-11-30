@@ -616,12 +616,16 @@ namespace Coop.Tests.Server.Connections.States
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "EarlyThrowHero", "MyParty", "MyClan", "MyCharacter");
-            var playerManager = SetupRegisteredPlayer(player);
-            const string failureMarker = "early-repair-failure-marker";
+            var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            var registeredPlayer = player;
+            playerManager.Setup(manager => manager.TryGetPlayer(player.ControllerId, out registeredPlayer)).Returns(true);
+            playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
+            var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
+            Assert.True(serverComponent.Container.Resolve<IObjectManager>().AddExisting(player.HeroId, hero));
             serverComponent.Container
                 .Resolve<Mock<IPlayerPartyRestorer>>()
                 .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
-                .Throws(new InvalidOperationException(failureMarker));
+                .Throws(new InvalidOperationException());
 
             currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
                 playerPeer, new NetworkClientValidate(player.ControllerId)));
@@ -984,27 +988,6 @@ namespace Coop.Tests.Server.Connections.States
 
         // NetPeer compares by endpoint, and both test peers share one.
         private static NetPeer IsPeer(NetPeer peer) => It.Is<NetPeer>(candidate => ReferenceEquals(candidate, peer));
-
-        // A registered player whose hero exists and whose party needs no repair. Its peer stays bound once it joins.
-        private Mock<IPlayerManager> SetupRegisteredPlayer(Player player)
-        {
-            var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            var registeredPlayer = player;
-            playerManager.Setup(manager => manager.TryGetPlayer(player.ControllerId, out registeredPlayer)).Returns(true);
-            playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
-            playerManager.Setup(manager => manager.TrySetPeer(player, It.IsAny<NetPeer>())).Returns(true);
-            playerManager.Setup(manager => manager.TryGetCurrentPlayer(It.IsAny<NetPeer>(), out registeredPlayer)).Returns(true);
-
-            var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
-            Assert.True(serverComponent.Container.Resolve<IObjectManager>().AddExisting(player.HeroId, hero));
-            var restoredPlayer = player;
-            serverComponent.Container
-                .Resolve<Mock<IPlayerPartyRestorer>>()
-                .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
-                .Returns(true);
-
-            return playerManager;
-        }
 
         private void SetServerModules(List<ModuleInfo> modules)
         {

@@ -189,7 +189,8 @@ internal class SaveGameHandler : IHandler
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Skipped saved registration for hero {HeroId}: restoring its party threw", player.HeroId);
+            Logger.Error(ex, "Skipped saved registration for controller {ControllerId} (hero {HeroId}): restoring its party threw",
+                player.ControllerId, player.HeroId);
             registration = null;
             return false;
         }

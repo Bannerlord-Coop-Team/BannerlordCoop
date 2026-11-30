@@ -297,6 +297,7 @@ public class ResolveCharacterState : ConnectionStateBase
         if (!playerManager.IsCurrentRegistration(restoredPlayer))
             return (RejoinRepair.RegistrationChanged, restoredPlayer);
 
+        // The peer dropped before it was bound, so the disconnect handler found no binding and parked nothing.
         messageBroker.Publish(this, new OfflinePlayerPartyParkingRequested(restoredPlayer, $"peer {peer.Id} disconnected during rejoin repair"));
         return (RejoinRepair.PeerDisconnected, restoredPlayer);
     }

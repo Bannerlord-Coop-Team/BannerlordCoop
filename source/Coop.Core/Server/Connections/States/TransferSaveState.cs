@@ -94,7 +94,9 @@ public class TransferSaveState : ConnectionStateBase
         try
         {
             JoinSaveSnapshot? snapshot = null;
-            GameThread.RunSafe(() => snapshot = CaptureSnapshot(), blocking: true, context: "Capture join save snapshot");
+            // The registration check and the capture run in one game thread step, so nothing can swap the player between them.
+            GameThread.RunSafe(() => snapshot = IsOwedJoinSave(peer) ? CaptureSnapshot(peer) : null,
+                blocking: true, context: "Capture join save snapshot");
             if (snapshot == null) return false;
             if (peer.ConnectionState != ConnectionState.Connected)
             {
@@ -125,11 +127,8 @@ public class TransferSaveState : ConnectionStateBase
         }
     }
 
-    private JoinSaveSnapshot? CaptureSnapshot()
+    private bool IsOwedJoinSave(NetPeer peer)
     {
-        var peer = ConnectionLogic.Peer;
-        string[] heldLootShipIds = Array.Empty<string>();
-
         // A game over, deletion or heir swap can remove or replace the registration this peer was told it plays,
         // and a replacement keeps the peer bound, so check the exact registration here on the game thread
         var stillPlaysIt = playerManager.TryGetCurrentPlayer(peer, out var current) &&
@@ -137,14 +136,21 @@ public class TransferSaveState : ConnectionStateBase
         if (!stillPlaysIt)
         {
             Logger.Warning("Peer {PeerId} no longer plays the player it was told; disconnecting it instead of sending the join save", peer.Id);
-            return null;
+            return false;
         }
 
         if (peer.ConnectionState != ConnectionState.Connected)
         {
             Logger.Warning("Join save transfer to peer {PeerId} skipped before snapshot because the peer is no longer connected", peer.Id);
-            return null;
+            return false;
         }
+
+        return true;
+    }
+
+    private JoinSaveSnapshot? CaptureSnapshot(NetPeer peer)
+    {
+        string[] heldLootShipIds = Array.Empty<string>();
 
         try
         {
