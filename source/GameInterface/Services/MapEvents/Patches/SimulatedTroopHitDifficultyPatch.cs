@@ -56,8 +56,6 @@ internal class SimulatedTroopHitDifficultyPatch
         var simulationSkipBranch = codes[match + 2];
         if (simulationCall.labels.Count != 0 || simulationSkipBranch.labels.Count != 0)
             throw new InvalidOperationException("Removed difficulty-check instructions carry branch labels in MapEvent.SimulateSingleTroopHit.");
-        if (simulationCall.blocks.Count != 0 || simulationSkipBranch.blocks.Count != 0)
-            throw new InvalidOperationException("Removed difficulty-check instructions carry exception block boundaries in MapEvent.SimulateSingleTroopHit.");
 
         return (simulationCall, simulationSkipBranch, codes[match + 4], codes[match + 5]);
     }
@@ -65,18 +63,24 @@ internal class SimulatedTroopHitDifficultyPatch
     private static bool MatchesDifficultyCheck(List<CodeInstruction> codes, int start, int struckPartyLocal,
         MethodInfo isPlayerSimulation, MethodInfo mainParty)
     {
-        if (!codes[start].IsLdarg(0) || !codes[start + 1].Calls(isPlayerSimulation))
-            return false;
+        if (!codes[start].IsLdarg(0)) return false;
+        if (!codes[start + 1].Calls(isPlayerSimulation)) return false;
 
         var simulationSkip = codes[start + 2];
-        var struckPartyLoad = codes[start + 3];
-        var mainPartySkip = codes[start + 5];
-        bool skipsWhenNotSimulating = simulationSkip.opcode == OpCodes.Brfalse || simulationSkip.opcode == OpCodes.Brfalse_S;
-        bool skipsWhenNotMainParty = mainPartySkip.opcode == OpCodes.Bne_Un || mainPartySkip.opcode == OpCodes.Bne_Un_S;
-        if (!skipsWhenNotSimulating || !skipsWhenNotMainParty || !codes[start + 4].Calls(mainParty))
+        if (simulationSkip.opcode != OpCodes.Brfalse && simulationSkip.opcode != OpCodes.Brfalse_S)
             return false;
+
+        var struckPartyLoad = codes[start + 3];
         if (!struckPartyLoad.IsLdloc() || struckPartyLoad.LocalIndex() != struckPartyLocal)
             return false;
+
+        if (!codes[start + 4].Calls(mainParty)) return false;
+
+        var mainPartySkip = codes[start + 5];
+        if (mainPartySkip.opcode != OpCodes.Bne_Un && mainPartySkip.opcode != OpCodes.Bne_Un_S)
+            return false;
+
+        // Both branches must skip the same block before we replace them with one brfalse.
         if (simulationSkip.operand is not Label simulationSkipLabel || mainPartySkip.operand is not Label mainPartySkipLabel)
             return false;
 
