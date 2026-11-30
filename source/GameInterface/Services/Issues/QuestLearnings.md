@@ -36,7 +36,7 @@ it once the user agrees:
 - **A patched listener can skip the journal mirror.** Patching a quest listener that updates a progress log can
   inline the `JournalLog` progress setter, so `QuestJournalProgressPatch` never sees the change and the server's
   mirror and the ending journal keep the old progress. Publish `QuestJournalChanged` from a postfix on that
-  listener, like `ArtOfTradeBranchPatches.SaleJournal`. (#3948)
+  listener, like `ArtOfTradeSalePatches.SaleJournal`. (#3948)
 
 ### Server authority
 
