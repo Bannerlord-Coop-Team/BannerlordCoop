@@ -171,7 +171,7 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void BeforeTroopReturnNotesClaimLeavesDeadCompanionsAndSkipsVanillaForQuestReturn()
+    public void BeforeTroopReturn_QuestWithoutDestination_LeavesReturnUnhandled()
     {
         claims.Setup(value => value.NoteTroopReturn(issue)).Callback(() => steps.Add("note return"));
         issueDismisser.Setup(value => value.LeaveBehindDeadCompanions(issue)).Callback(() => steps.Add("leave dead companions"));
@@ -181,9 +181,9 @@ public class IssueEndingCoordinatorTests
         IQuestTypeDescriptor descriptor = customReturn.Object;
         registry.Setup(value => value.TryGet(typeof(Issue), out descriptor)).Returns(true);
 
-        var runVanilla = coordinator.BeforeTroopReturn(issue);
+        var decision = coordinator.BeforeTroopReturn(issue);
 
-        Assert.False(runVanilla);
+        Assert.Equal(TroopReturnDecision.NoDestination, decision);
         Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
         claims.Verify(value => value.NoteTroopReturnHandled(issue), Times.Never);
     }

@@ -5,6 +5,14 @@ using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
 
+/// <summary>Whether vanilla should run, a quest returned the troops, or there was no destination.</summary>
+public enum TroopReturnDecision
+{
+    RunVanilla,
+    ReturnedByQuest,
+    NoDestination,
+}
+
 /// <summary>Server: ends an issue and releases sent troops when its normal outcome cannot finish.</summary>
 public interface IIssueEndingCoordinator
 {
@@ -24,7 +32,7 @@ public interface IIssueEndingCoordinator
     void RetryFailedEndings();
 
     // Tracks the return, drops companions whose death already ran and lets a quest replace the native return.
-    bool BeforeTroopReturn(IssueBase issue);
+    TroopReturnDecision BeforeTroopReturn(IssueBase issue);
 
     // Marks the native roster transfer before any troop can move.
     void BeforeTroopTransfer(TroopRoster troops);

@@ -16,20 +16,21 @@ namespace GameInterface.Services.Issues.Framework.Dismissal;
 internal class AlternativeTroopsReturnPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(IssueBase issue)
+    private static bool Prefix(IssueBase issue, out IIssueEndingCoordinator __state)
     {
-        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) return true;
+        __state = null;
+        if (!ModInformation.IsServer || !ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) return true;
 
-        return endings.BeforeTroopReturn(issue);
+        var decision = endings.BeforeTroopReturn(issue);
+        if (decision == TroopReturnDecision.NoDestination) return false;
+
+        __state = endings;
+        return decision == TroopReturnDecision.RunVanilla;
     }
 
     [HarmonyPostfix]
-    private static void Postfix(IssueBase issue)
-    {
-        if (!ModInformation.IsServer) return;
-        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
-            endings.AfterTroopReturn(issue);
-    }
+    private static void Postfix(IssueBase issue, IIssueEndingCoordinator __state) =>
+        __state?.AfterTroopReturn(issue);
 }
 
 /// <summary>Marks the transfer after vanilla activates the companions and before it can add any troops.</summary>

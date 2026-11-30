@@ -9,6 +9,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.OwnerChange;
@@ -885,8 +886,37 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
             Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
             Assert.Empty(issue.AlternativeSolutionSentTroops.GetTroopRoster());
             Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
+            Assert.Same(issue, Assert.Single(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>()).Issue);
             Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
             Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
+        });
+    }
+
+    [Fact]
+    public void ReturningAlternativeTroopsWithoutADestination_LeavesTheReturnUnhandledAndUnannounced()
+    {
+        var (companionId, troopId) = StartCompanions();
+        Server.Call(() =>
+        {
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            var troop = Object<CharacterObject>(Server, troopId);
+            var companion = Object<Hero>(Server, companionId);
+
+            var previousMainParty = Campaign.Current.MainParty;
+            Campaign.Current.MainParty = null;
+            try
+            {
+                Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
+            }
+            finally
+            {
+                Campaign.Current.MainParty = previousMainParty;
+            }
+
+            Assert.False(Server.Resolve<IIssueEndingClaimRegistry>().Get(issue).ReturnHandled);
+            Assert.Empty(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
+            Assert.Equal(40, issue.AlternativeSolutionSentTroops.GetTroopCount(troop));
+            Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
         });
     }
 

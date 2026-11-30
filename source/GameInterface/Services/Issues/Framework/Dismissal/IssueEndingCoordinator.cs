@@ -113,23 +113,24 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
     }
 
-    public bool BeforeTroopReturn(IssueBase issue)
+    public TroopReturnDecision BeforeTroopReturn(IssueBase issue)
     {
         claims.NoteTroopReturn(issue);
         issueDismisser.LeaveBehindDeadCompanions(issue);
-        if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest) return true;
+        if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest)
+            return TroopReturnDecision.RunVanilla;
 
         var party = quest.PrepareTroopReturn(issue);
         if (party == null)
         {
-            Logger.Warning("Skipping troop return for {IssueId}: the quest provided no destination party", issue.StringId);
-            return false;
+            Logger.Warning("Skipping troop return for {issue}: the quest provided no destination party", issue.StringId);
+            return TroopReturnDecision.NoDestination;
         }
 
         claims.NoteTroopReturnHandled(issue);
         party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
         issue.AlternativeSolutionSentTroops.Clear();
-        return false;
+        return TroopReturnDecision.ReturnedByQuest;
     }
 
     public void BeforeTroopTransfer(TroopRoster troops) => claims.NoteTroopTransferStarted(troops);
