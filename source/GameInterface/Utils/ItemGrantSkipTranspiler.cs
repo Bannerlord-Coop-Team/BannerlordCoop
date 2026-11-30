@@ -18,7 +18,9 @@ public static class ItemGrantSkipTranspiler
         AccessTools.Method(typeof(ItemRoster), nameof(ItemRoster.AddToCounts), new[] { typeof(ItemObject), typeof(int) });
     private static readonly MethodInfo Skip = AccessTools.Method(typeof(ItemGrantSkipTranspiler), nameof(SkipItemGrant));
 
-    /// <summary>Replaces the method's single <c>AddToCounts(ItemObject, int)</c> call, and throws if vanilla no longer has exactly one.</summary>
+    /// <summary>
+    /// Replaces the method's single <c>AddToCounts(ItemObject, int)</c> call, and throws if vanilla no longer has exactly one.
+    /// </summary>
     public static IEnumerable<CodeInstruction> SkipSingleItemGrant(IEnumerable<CodeInstruction> instructions, string method)
     {
         var replaced = 0;

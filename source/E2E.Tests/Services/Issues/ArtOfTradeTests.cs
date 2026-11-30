@@ -284,9 +284,9 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(MapEvent.BattleTypes.IsForcingSupplies, true)]
-    [InlineData(MapEvent.BattleTypes.IsForcingSupplies, false)]
-    public void CoercionOfTheGiversVillageFailsOnlyForTheQuestOwner(MapEvent.BattleTypes kind, bool ownerAttacks)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CoercionOfTheGiversVillageFailsOnlyForTheQuestOwner(bool ownerAttacks)
     {
         Accept();
         Commission();
@@ -301,7 +301,7 @@ public class ArtOfTradeTests : IDisposable
             {
                 village._notablesCache.Add(Giver(Server));
                 village.Village.Bound.Town._ownerClan = Get<Clan>(Server, giverClanId);
-                battle.SetBattleType(kind);
+                battle.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
                 battle.SetMapEventSettlement(village);
             }
             CampaignEventDispatcher.Instance.OnMapEventStarted(battle, party, village.Party);

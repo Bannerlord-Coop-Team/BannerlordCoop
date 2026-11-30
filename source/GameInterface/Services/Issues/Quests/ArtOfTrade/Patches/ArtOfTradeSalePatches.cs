@@ -17,19 +17,20 @@ internal class ArtOfTradeSalePatches
     // Bought goods start the quest before the server ends it, sales count only after a commission
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
     [HarmonyPrefix]
-    private static bool Sale(Quest __instance)
+    private static bool Sale(Quest __instance, out int __state)
     {
+        __state = __instance._soldCount;
         if (!ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) return true;
         return loans.IsCommissioned(__instance);
     }
 
-    // This patched listener can inline the progress setter QuestJournalProgressPatch watches, so the sale mirrors its journal itself
+    // This patched listener can inline the progress setter QuestJournalProgressPatch watches, so a sale mirrors its journal itself
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
     [HarmonyPostfix]
-    private static void SaleJournal(Quest __instance)
+    private static void SaleJournal(Quest __instance, int __state)
     {
         if (ModInformation.IsServer || QuestJournalReplay.IsActive) return;
-        if (!ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans) || !loans.IsCommissioned(__instance)) return;
+        if (__instance._soldCount == __state) return;
 
         MessageBroker.Instance.Publish(__instance, new QuestJournalChanged(__instance));
     }
