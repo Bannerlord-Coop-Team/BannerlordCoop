@@ -955,11 +955,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             return contestant != null;
         }
 
-        public bool IsVoter(string controllerId)
-        {
-            return (TryGetActiveContestant(controllerId, out var contestant) && contestant.IsConnectedHuman) ||
-                Spectators.Contains(controllerId);
-        }
+        public bool IsVoter(string controllerId) => GetVoters().Contains(controllerId);
 
         public bool RemoveViewer(string controllerId)
         {

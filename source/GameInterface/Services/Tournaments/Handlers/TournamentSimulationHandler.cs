@@ -58,8 +58,19 @@ internal sealed partial class TournamentSessionHandler
             snapshot.Revision,
             snapshot.BracketRevision,
             DescribeBracket(snapshot.Rounds));
-        if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input) ||
-            !tournamentGameInterface.TrySimulateCurrentMatchUnbiased(
+        if (!sessionRegistry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input))
+        {
+            Logger.Warning(
+                "[Tournament] Could not get simulation input session={SessionId}, match={MatchId}, revision={Revision}, eligibleTeams={EligibleTeams}, winnerTeamsNeeded={WinnerTeamCount}",
+                snapshot.SessionId,
+                snapshot.CurrentMatchId,
+                snapshot.Revision,
+                input?.EligibleTeams.Length,
+                input?.WinnerTeamCount);
+            return TournamentMutationStatus.Rejected;
+        }
+
+        if (!tournamentGameInterface.TrySimulateCurrentMatchUnbiased(
                 snapshot, input, ++simulationSequence, out var result))
         {
             Logger.Warning(
@@ -70,10 +81,7 @@ internal sealed partial class TournamentSessionHandler
             return TournamentMutationStatus.Rejected;
         }
 
-        var status = TryAdvanceSimulatedMatch(snapshot, submittingControllerId, result, out var changed);
-        if (status == TournamentMutationStatus.Applied)
-            advanced = changed;
-        return status;
+        return TryAdvanceSimulatedMatch(snapshot, submittingControllerId, result, out advanced);
     }
 
     private TournamentMutationStatus TryAdvanceSimulatedMatch(
@@ -117,7 +125,7 @@ internal sealed partial class TournamentSessionHandler
             bracket.CurrentMatchId,
             bracket.WinnerSlotId,
             bracket.IsCompleted,
-            out changed,
+            out var applied,
             out var disconnectedLosers);
         if (status != TournamentMutationStatus.Applied)
         {
@@ -129,6 +137,7 @@ internal sealed partial class TournamentSessionHandler
             return status;
         }
 
+        changed = applied;
         Logger.Information(
             "[Tournament] Applied simulated bracket update session={SessionId}, nextMatch={NextMatchId}, revision={Revision}, bracketRevision={BracketRevision}",
             changed.SessionId,

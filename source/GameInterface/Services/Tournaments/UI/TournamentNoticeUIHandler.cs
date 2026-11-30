@@ -1,11 +1,12 @@
 using Common;
 using Common.Messaging;
-using GameInterface.Services.Tournaments.Messages;
 using Common.Network;
-using TaleWorlds.Library;
+using GameInterface.Services.Tournaments.Messages;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Tournaments.UI;
 
@@ -33,20 +34,23 @@ internal sealed class TournamentNoticeUIHandler : IHandler
     }
 
     private void Handle_Rejected(MessagePayload<NetworkTournamentRequestRejected> payload)
-        => ShowNotice(payload.Who, payload.What.Reason);
+        => ShowNotice(payload.Who, () => payload.What.Reason);
 
     private void Handle_DisconnectLoss(MessagePayload<NetworkTournamentDisconnectLoss> payload)
-        => ShowNotice(payload.Who, "You lost your tournament match while you were away.");
+        => ShowNotice(payload.Who, () => new TextObject(
+            "{=coop_tournament_disconnect_loss}You lost your tournament match while you were away.").ToString());
 
-    private void ShowNotice(object sender, string message)
+    private void ShowNotice(object sender, Func<string> getMessage)
     {
         if (ModInformation.IsServer ||
-            !TournamentServerMessageGuard.IsTrusted(sender, relayNetworks) ||
-            string.IsNullOrEmpty(message))
+            !TournamentServerMessageGuard.IsTrusted(sender, relayNetworks))
             return;
 
-        GameThread.RunSafe(() => InformationManager.DisplayMessage(
-            new InformationMessage(message)),
-            context: nameof(TournamentNoticeUIHandler));
+        GameThread.RunSafe(() =>
+        {
+            string message = getMessage();
+            if (!string.IsNullOrEmpty(message))
+                InformationManager.DisplayMessage(new InformationMessage(message));
+        }, context: nameof(TournamentNoticeUIHandler));
     }
 }
