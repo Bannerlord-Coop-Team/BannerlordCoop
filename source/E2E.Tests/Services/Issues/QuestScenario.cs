@@ -168,7 +168,8 @@ internal sealed class QuestScenario
             // Vanilla calls teleport listeners like PlayerTrackCompanionBehavior's before it activates the companion
             CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(listenerOwner, (_, _, _, _) =>
             {
-                if (teleports++ < throwingTeleports) ThrowingMethodsScope.Throw();
+                teleports++;
+                if (teleports <= throwingTeleports) ThrowingMethodsScope.Throw();
             });
         });
         return () => teleports;

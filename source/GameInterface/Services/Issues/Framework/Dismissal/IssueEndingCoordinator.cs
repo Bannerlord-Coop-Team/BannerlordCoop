@@ -175,7 +175,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         return issueOwnerId;
     }
 
-    // Clients still holding the issue would ignore the giver's next issue, so they hear once it is out of the manager
+    // The outcome is announced once the manager no longer holds the issue, because a client still holding it would ignore the giver's next issue
     private void AnnounceOrRetry(IssueBase issue, IssueOutcome outcome, string issueOwnerId)
     {
         if (issues.IsInManager(issue))
@@ -272,7 +272,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         Logger.Information("Dismissing the troops sent for {issue} offered by {owner}, their player is gone", issue.StringId, issue.IssueOwner.StringId);
 
-        // The observed ending also sends the cancel journal.
+        // NoteSentEnding publishes AlternativeSolutionEndingObserved, whose handler sends the owner the cancel journal
         NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel);
         issueDismisser.Dismiss(issue);
     }

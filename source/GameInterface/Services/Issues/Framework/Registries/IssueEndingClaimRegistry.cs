@@ -26,7 +26,9 @@ internal class IssueEndingClaimRegistry : IIssueEndingClaimRegistry
         if (claim.ReturnState == TroopReturnState.Handled) return;
 
         claim.ReturnState = TroopReturnState.Activating;
-        returningRosters.GetValue(issue.AlternativeSolutionSentTroops, _ => claim);
+        var roster = issue.AlternativeSolutionSentTroops;
+        returningRosters.Remove(roster);
+        returningRosters.Add(roster, claim);
     }
 
     public void NoteTroopTransferStarted(TroopRoster troops)
