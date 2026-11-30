@@ -1972,6 +1972,7 @@ public class SiegeDebugCommand
         private readonly ICommandObjectResolver resolver;
         private readonly ISiegeEventInterface siegeEventInterface;
 
+        // Takes the resolver for the settlement argument and the siege interface that deploys the fixture engines.
         public StageAiReadinessCoopCommand(ICommandObjectResolver resolver, ISiegeEventInterface siegeEventInterface)
         {
             this.resolver = resolver;
