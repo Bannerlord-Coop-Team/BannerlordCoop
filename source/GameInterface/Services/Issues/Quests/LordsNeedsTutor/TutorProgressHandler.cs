@@ -10,13 +10,13 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 
-internal sealed class TutorJournalHandler : IHandler
+internal sealed class TutorProgressHandler : IHandler
 {
     private readonly IMessageBroker broker;
     private readonly IIssueResolver issueResolver;
     private readonly IIssueConversationGuard conversationGuard;
 
-    public TutorJournalHandler(IMessageBroker broker, IIssueResolver issueResolver, IIssueConversationGuard conversationGuard)
+    public TutorProgressHandler(IMessageBroker broker, IIssueResolver issueResolver, IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
         this.issueResolver = issueResolver;
@@ -34,7 +34,7 @@ internal sealed class TutorJournalHandler : IHandler
     private void HandleReward(MessagePayload<NetworkTutorReward> payload)
     {
         if (ModInformation.IsClient)
-            GameThread.RunSafe(() => TaleWorlds.Core.MBInformationManager.AddQuickInformation(payload.What.Message), context: nameof(TutorJournalHandler));
+            GameThread.RunSafe(() => TaleWorlds.Core.MBInformationManager.AddQuickInformation(payload.What.Message), context: nameof(TutorProgressHandler));
     }
 
     private void Handle(MessagePayload<NetworkTutorJournal> payload)
@@ -56,6 +56,6 @@ internal sealed class TutorJournalHandler : IHandler
                 quest._journalEntries.Add(entry.ToJournalLog());
             quest._startQuestLog = quest._journalEntries.FirstOrDefault();
             CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-        }, data.GiverId), context: nameof(TutorJournalHandler));
+        }, data.GiverId), context: nameof(TutorProgressHandler));
     }
 }

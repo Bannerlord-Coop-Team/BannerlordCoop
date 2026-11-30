@@ -209,11 +209,11 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("success")]
-    [InlineData("dismiss")]
-    [InlineData("timeout")]
-    [InlineData("leader")]
-    public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending)
+    [InlineData("success", IssueOutcome.QuestSuccess)]
+    [InlineData("dismiss", IssueOutcome.QuestFail)]
+    [InlineData("timeout", IssueOutcome.QuestTimeOut)]
+    [InlineData("leader", IssueOutcome.QuestFail)]
+    public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending, IssueOutcome expectedOutcome)
     {
         Accept();
         var expectedGift = 0;
@@ -247,7 +247,8 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 break;
         }
         environment.FlushCoalescer();
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.Equal(expectedOutcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        var success = expectedOutcome == IssueOutcome.QuestSuccess;
         foreach (var instance in Instances)
             instance.Call(() =>
             {
@@ -258,13 +259,24 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[1])));
                 var jewels = JewelryCount(Get<MobileParty>(instance, partyIds[0]));
-                Assert.Equal(ending == "success" ? expectedGift : 0, jewels);
+                Assert.Equal(success ? expectedGift : 0, jewels);
                 var archive = Campaign.Current.LogEntryHistory.FindLastGameActionLog((JournalLogEntry entry) => entry.RelatedHero == Get<Hero>(instance, giverId));
                 if (instance == Observer) Assert.Null(archive);
                 else Assert.NotNull(archive);
             });
-        var success = ending == "success";
-        Assert.Equal(success ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkTutorReward>().Count());
+        var rewards = Server.NetworkSentMessages.GetMessages<NetworkTutorReward>();
+        var ownerRewards = Owner.InternalMessages.GetMessages<NetworkTutorReward>();
+        if (success)
+        {
+            Assert.Single(rewards);
+            Assert.Single(ownerRewards);
+        }
+        else
+        {
+            Assert.Empty(rewards);
+            Assert.Empty(ownerRewards);
+        }
+        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorReward>());
         Server.Call(() =>
         {
             var pupil = Get<Hero>(Server, pupilId);
@@ -310,12 +322,17 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
                 Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default));
             }
-            var pupil = Get<Hero>(Server, pupilId);
-            Assert.Null(Get<Hero>(Server, giverId).Issue);
-            Assert.Null(pupil.CompanionOf);
-            foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-            Assert.Equal(0, Get<MobileParty>(Server, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
         });
+        environment.FlushCoalescer();
+        foreach (var instance in Instances.Where(instance => serverRestart || instance != Owner))
+            instance.Call(() =>
+            {
+                var pupil = Get<Hero>(instance, pupilId);
+                if (instance == Server) Assert.Null(Get<Hero>(instance, giverId).Issue);
+                Assert.Null(pupil.CompanionOf);
+                foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
+                Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+            });
     }
 
     [Fact]

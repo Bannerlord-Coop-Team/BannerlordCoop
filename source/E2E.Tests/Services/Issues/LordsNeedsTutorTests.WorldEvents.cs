@@ -203,16 +203,15 @@ public sealed partial class LordsNeedsTutorTests
     }
 
     [Theory]
-    [InlineData(MapEvent.BattleTypes.IsForcingSupplies, true)]
-    [InlineData(MapEvent.BattleTypes.IsForcingSupplies, false)]
-    public void CoercionOfTheGiversVillageFailsOnlyTheActingOwnersQuest(MapEvent.BattleTypes type, bool related)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CoercionOfTheGiversVillageFailsOnlyTheActingOwnersQuest(bool ownerActs)
     {
         Accept();
         var secondGiverId = AcceptObserversQuest();
         var villageId = environment.CreateRegisteredObject<Village>();
         var boundId = environment.CreateRegisteredObject<Settlement>();
         var townId = environment.CreateRegisteredObject<Town>();
-        var unrelatedClanId = environment.CreateRegisteredObject<Clan>();
         var power = 0f;
         var relation = 0f;
         var otherRelation = 0f;
@@ -228,7 +227,7 @@ public sealed partial class LordsNeedsTutorTests
                 var bound = Get<Settlement>(Server, boundId);
                 var town = Get<Town>(Server, townId);
                 bound.SetSettlementComponent(town);
-                town.OwnerClan = related ? giver.Clan : Get<Clan>(Server, unrelatedClanId);
+                town.OwnerClan = giver.Clan;
                 villageSettlement.SetSettlementComponent(village);
                 villageSettlement.Village = village;
                 village.Bound = bound;
@@ -242,25 +241,26 @@ public sealed partial class LordsNeedsTutorTests
             using (new AllowedThread())
             {
                 map = new MapEvent();
-                map.SetBattleType(type);
+                map.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
                 map.SetMapEventSettlement(villageSettlement);
             }
-            CampaignEventDispatcher.Instance.OnMapEventStarted(map, Get<MobileParty>(Server, partyIds[0]).Party, villageSettlement.Party);
-            Assert.Equal(related ? power - 10 : power, giver.Power);
-            Assert.Equal(related ? relation - 5 : relation, owner.GetRelation(giver));
+            var attacker = Get<MobileParty>(Server, partyIds[ownerActs ? 0 : 1]);
+            CampaignEventDispatcher.Instance.OnMapEventStarted(map, attacker.Party, villageSettlement.Party);
+            Assert.Equal(ownerActs ? power - 10 : power, giver.Power);
+            Assert.Equal(ownerActs ? relation - 5 : relation, owner.GetRelation(giver));
             Assert.Equal(otherRelation, observer.GetRelation(giver));
         });
         environment.FlushCoalescer();
-        if (related) Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        if (ownerActs) Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         else Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         foreach (var instance in Instances)
             instance.Call(() =>
             {
                 var pupil = Get<Hero>(instance, pupilId);
-                Assert.Equal(!related, Get<Hero>(instance, giverId).Issue != null);
-                Assert.Equal(related ? 0 : 1, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+                Assert.Equal(!ownerActs, Get<Hero>(instance, giverId).Issue != null);
+                Assert.Equal(ownerActs ? 0 : 1, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0])));
-                if (related) Assert.Null(pupil.CompanionOf);
+                if (ownerActs) Assert.Null(pupil.CompanionOf);
                 if (instance != Owner) Assert.True(Get<Hero>(instance, secondGiverId).Issue.IssueQuest.IsOngoing);
             });
     }

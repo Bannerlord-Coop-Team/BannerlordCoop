@@ -46,6 +46,7 @@ internal class TutorWorldEventPatches
     [HarmonyPostfix]
     private static void OnNewCompanionAddedPostfix(Hero newCompanion) => Run(quest => quest.OnNewCompanionAdded(newCompanion));
 
+    // The server's mirror is absent from QuestManager.Quests, so vanilla's hourly timeout never reaches it.
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.HourlyTick))]
     [HarmonyPostfix]
     private static void HourlyTickPostfix() => Run(quest =>
@@ -56,8 +57,8 @@ internal class TutorWorldEventPatches
     private static void Run(Action<Quest> listener)
     {
         if (ModInformation.IsClient || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) ||
-            !ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) return;
-        dispatcher.RunAsOwners<Quest>(quest => tutor.RunListener(quest, listener));
+            !ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) return;
+        dispatcher.RunAsOwners<Quest>(quest => progress.RunAndSendJournalIfChanged(quest, listener));
     }
 }
 

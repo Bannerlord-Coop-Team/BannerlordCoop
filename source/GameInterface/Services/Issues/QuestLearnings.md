@@ -29,6 +29,9 @@ it once the user agrees:
   before adding a framework relay. Hero death and coercion map events are shared relays; only forcing supplies
   or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as `OnPrisonerTaken`,
   still needs a per-quest dispatch. (#3810)
+- **Check timeouts for a mirror quest.** `QuestManager.HourlyTick` only checks `QuestManager.Quests`. If the
+  server keeps a mirror outside that list, check its deadline on the server and leave any farewell dialog to
+  the owner's client. See `TutorWorldEventPatches` and `TutorJournalPatches`. (#3951)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
@@ -92,8 +95,9 @@ it once the user agrees:
   `IPlayerManager.TryGetPeer`, not a hero-to-player lookup or a guess from game state like the pupil's clan. Keep such
   a fallback to the startup dismissal, the only place the ownership registry is empty. (#3951)
 - **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
-  confirms it stays stuck when the server refuses, and the step is never offered again. Log the skip and send the
-  owner the server's journal, like `LordsNeedsTutorFinalizationProofStrategy`. (#3951)
+  confirms it stays stuck when the server refuses, and the step is never offered again. Send the owner's
+  authoritative journal from that branch's server handler, even on refusal, like
+  `LordsNeedsTutorFinalizationProofStrategy.RunIntroduction`. (#3951)
 
 ## Review learnings
 
@@ -102,5 +106,6 @@ it once the user agrees:
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
 - **Check a branch's rule once.** The finalization proof strategy is the only server caller of a branch method, so
-  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. (#3951)
+  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
+  server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)

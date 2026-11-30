@@ -14,9 +14,6 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 
 internal interface ILordsNeedsTutorService
 {
-    // Runs a quest listener that IOutcomeDispatcher.RunAsOwners hands over and sends the journal if the listener changed it
-    void RunListener(Quest quest, Action<Quest> listener);
-
     // True while the hero is the pupil of an accepted quest
     bool IsTrainingPupil(Hero hero);
 
@@ -33,25 +30,11 @@ internal sealed class LordsNeedsTutorService : ILordsNeedsTutorService
 
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueCancellationCoordinator cancellation;
-    private readonly ILordsNeedsTutorProgress progress;
 
-    public LordsNeedsTutorService(IIssueOwnerResolver ownerResolver, IIssueCancellationCoordinator cancellation, ILordsNeedsTutorProgress progress)
+    public LordsNeedsTutorService(IIssueOwnerResolver ownerResolver, IIssueCancellationCoordinator cancellation)
     {
         this.ownerResolver = ownerResolver;
         this.cancellation = cancellation;
-        this.progress = progress;
-    }
-
-    public void RunListener(Quest quest, Action<Quest> listener)
-    {
-        if (quest._startQuestLog == null) return;
-        var count = quest.JournalEntries.Count;
-        var progressBefore = quest._startQuestLog.CurrentProgress;
-        var ready = quest._questCompletedStartConversation;
-        listener(quest);
-        var journalChanged = count != quest.JournalEntries.Count || progressBefore != quest._startQuestLog.CurrentProgress ||
-            ready != quest._questCompletedStartConversation;
-        if (journalChanged) progress.SendJournal(quest);
     }
 
     public bool IsTrainingPupil(Hero hero) => Campaign.Current.IssueManager.Issues.Values.OfType<Issue>()

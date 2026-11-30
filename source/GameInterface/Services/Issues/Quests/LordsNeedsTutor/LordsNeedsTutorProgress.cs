@@ -4,6 +4,7 @@ using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -16,6 +17,8 @@ internal interface ILordsNeedsTutorProgress
 {
     // Sends the owner's client the server's journal and dialogue flags
     void SendJournal(Quest quest);
+
+    void RunAndSendJournalIfChanged(Quest quest, Action<Quest> listener);
 
     // Shows the gift message to the player the server is paying
     void NotifyReward(TextObject message);
@@ -36,11 +39,23 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
         this.network = network;
     }
 
+    public void RunAndSendJournalIfChanged(Quest quest, Action<Quest> listener)
+    {
+        if (quest._startQuestLog == null) return;
+        var count = quest.JournalEntries.Count;
+        var progressBefore = quest._startQuestLog.CurrentProgress;
+        var ready = quest._questCompletedStartConversation;
+        listener(quest);
+        var journalChanged = count != quest.JournalEntries.Count || progressBefore != quest._startQuestLog.CurrentProgress ||
+            ready != quest._questCompletedStartConversation;
+        if (journalChanged) SendJournal(quest);
+    }
+
     public void SendJournal(Quest quest)
     {
         if (ModInformation.IsClient || quest._startQuestLog == null) return;
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !objects.TryGetId(quest.QuestGiver, out var giverId) ||
+        if (issue == null || !objects.TryGetIdWithLogging(quest.QuestGiver, out var giverId) ||
             !owners.TryGetOwnerControllerId(issue, out var controllerId) || !players.TryGetPeer(controllerId, out var peer)) return;
         network.Send(peer, new NetworkTutorJournal(giverId, issue.StringId,
             firstConversation: quest._firstConversationInitialized,
