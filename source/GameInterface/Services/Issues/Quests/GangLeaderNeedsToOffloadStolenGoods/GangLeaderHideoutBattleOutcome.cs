@@ -1,6 +1,6 @@
 ﻿namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 
-internal enum GangLeaderHideoutBattleOutcome
+public enum GangLeaderHideoutBattleOutcome
 {
     None,
     Lost,
