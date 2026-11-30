@@ -58,13 +58,25 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             return Failed($"{nameof(LordsNeedsTutorIssueBehavior)} is not running");
         }
 
-        var giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue == null && hero.IsLord && !hero.IsPlayerHero() &&
-            behavior.ConditionsHold(hero, out _) && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
-            hero.GetRelation(playerHero) >= -10);
+        bool CanOffer(Hero hero) => hero.IsLord && !hero.IsPlayerHero() && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
+            hero.GetRelation(playerHero) >= -10;
+
+        // Vanilla gives a lord one issue at a time, so an untaken Tutor offer already in the save is the usual giver
+        var giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue is Issue offered && offered.IsOngoingWithoutQuest &&
+            offered.IssueStayAliveConditions() && CanOffer(hero));
+        giver ??= Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue == null && CanOffer(hero) && behavior.ConditionsHold(hero, out _));
 
         if (giver == null)
         {
-            return Failed($"No lord at peace with {playerHero.Name} has a pupil for {nameof(Issue)}");
+            var withPupil = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsPlayerHero() && behavior.ConditionsHold(hero, out _)).ToList();
+            var youngMen = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsFemale && hero.Age >= 18f && hero.Age < 23f).ToList();
+            return Failed($"No lord at peace with {playerHero.Name} can offer {nameof(Issue)}. {withPupil.Count} lords have a pupil, " +
+                $"{withPupil.Count(hero => hero.Issue != null)} of them already offer another issue, " +
+                $"{withPupil.Count(hero => hero.MapFaction.IsAtWarWith(playerHero.MapFaction))} are at war with the player. " +
+                $"{youngMen.Count} male lords are 18 to 22: {youngMen.Count(hero => hero.PartyBelongedTo != null)} in a party, " +
+                $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => hero.Level > 15)} above level 15, " +
+                $"{youngMen.Count(hero => !hero.IsActive)} inactive. Tutor offers in the save: " +
+                $"{Hero.AllAliveHeroes.Count(hero => hero.Issue is Issue)}");
         }
 
         if (playerClan.Tier < 2)
@@ -72,24 +84,27 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             playerClan.AddRenown(Campaign.Current.Models.ClanTierModel.GetRequiredRenownForTier(2) - playerClan.Renown);
         }
 
-        if (!creationStrategy.TryBuildDebugCapture(giver, out var captured))
+        if (giver.Issue == null)
         {
-            return Failed($"No default values could be found for {nameof(Issue)}");
-        }
+            if (!creationStrategy.TryBuildDebugCapture(giver, out var captured))
+            {
+                return Failed($"No default values could be found for {nameof(Issue)}");
+            }
 
-        var potentialIssue = new PotentialIssueData(
-            (in PotentialIssueData _, Hero owner) => creationStrategy.CreateIssue(owner, captured),
-            typeof(Issue),
-            IssueBase.IssueFrequency.Common);
+            var potentialIssue = new PotentialIssueData(
+                (in PotentialIssueData _, Hero owner) => creationStrategy.CreateIssue(owner, captured),
+                typeof(Issue),
+                IssueBase.IssueFrequency.Common);
 
-        try
-        {
-            Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver);
-        }
-        catch (Exception e)
-        {
-            giver.Issue?.IssueFinalized();
-            return Failed($"Creating {nameof(Issue)} failed: {e.Message}");
+            try
+            {
+                Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver);
+            }
+            catch (Exception e)
+            {
+                giver.Issue?.IssueFinalized();
+                return Failed($"Creating {nameof(Issue)} failed: {e.Message}");
+            }
         }
 
         if (!(giver.Issue is Issue issue) ||
