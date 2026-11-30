@@ -55,8 +55,8 @@ internal sealed class ServerPoller
             }
             catch (Exception exception)
             {
-                // The broker swallows subscriber exceptions, so report them after draining.
-                observationFailure = ExceptionDispatchInfo.Capture(exception);
+                // GameThread.RunSafe catches callback failures, so report the first after draining.
+                observationFailure ??= ExceptionDispatchInfo.Capture(exception);
             }
         }
 
@@ -66,6 +66,10 @@ internal sealed class ServerPoller
         {
             poller = Receive(server, peer, request);
             DrainNext(server);
+        }
+        catch (Exception drainFailure) when (observationFailure != null)
+        {
+            throw new AggregateException(observationFailure.SourceException, drainFailure);
         }
         finally
         {
