@@ -30,27 +30,21 @@ public class CoopAddonLoader : ICoopAddonLoader
 
     private static readonly ILogger Logger = LogManager.GetLogger<CoopAddonLoader>();
 
-    private static readonly string CoopBinFolder = Path.GetDirectoryName(typeof(CoopAddonLoader).Assembly.Location);
-
     private readonly Func<IEnumerable<(string Id, string Folder)>> getActiveModules;
     private readonly string platformFolder;
-    private readonly string coopModuleFolder;
 
-    // Win64_Shipping_Client on the game and the dedicated server's own folder on the server, taken from where co-op itself
-    // loaded, and the co-op module's folder two levels above it.
+    // Win64_Shipping_Client on the game and the dedicated server's own folder on the server, taken from where co-op itself loaded.
     public CoopAddonLoader()
         : this(
             () => ModuleHelper.GetActiveModules().Select(module => (module.Id, module.FolderPath)),
-            Path.GetFileName(CoopBinFolder),
-            Path.GetDirectoryName(Path.GetDirectoryName(CoopBinFolder)))
+            Path.GetFileName(Path.GetDirectoryName(typeof(CoopAddonLoader).Assembly.Location)))
     {
     }
 
-    internal CoopAddonLoader(Func<IEnumerable<(string Id, string Folder)>> getActiveModules, string platformFolder, string coopModuleFolder)
+    internal CoopAddonLoader(Func<IEnumerable<(string Id, string Folder)>> getActiveModules, string platformFolder)
     {
         this.getActiveModules = getActiveModules;
         this.platformFolder = platformFolder;
-        this.coopModuleFolder = FullFolderPath(coopModuleFolder);
     }
 
     /// <inheritdoc/>
@@ -78,13 +72,12 @@ public class CoopAddonLoader : ICoopAddonLoader
         return loaded.OrderBy(entry => entry.LoadOrder).Select(entry => entry.Addon).ToList();
     }
 
-    // Tries the modules shipping addons for one module in turn: that module itself, then co-op, then load order. The first
-    // whose addons load wins, so a mod's outdated or broken addon falls back to another one for it.
+    // Tries the modules shipping addons for one module in turn: that module itself, then load order. The first whose addons
+    // load wins, so a mod's outdated or broken addon falls back to another one for it.
     private static List<(int LoadOrder, CoopAddon Addon)> LoadAddonsFor(IGrouping<string, AddonFile> forModule, HashSet<Assembly> loadedAssemblies)
     {
         var candidateModules = forModule
             .OrderBy(addonFile => addonFile.ModuleId != forModule.Key)
-            .ThenBy(addonFile => !addonFile.IsCoopModule)
             .ThenBy(addonFile => addonFile.LoadOrder)
             .GroupBy(addonFile => addonFile.ModuleId);
 
@@ -125,7 +118,6 @@ public class CoopAddonLoader : ICoopAddonLoader
             string binFolder = Path.Combine(moduleFolder, "bin", platformFolder);
             if (!Directory.Exists(binFolder)) continue;
 
-            bool isCoopModule = string.Equals(FullFolderPath(moduleFolder), coopModuleFolder, StringComparison.OrdinalIgnoreCase);
             var assemblyLoader = new OptionalAssemblyLoader(binFolder);
             foreach (string file in Directory.GetFiles(binFolder, AddonFilePattern))
             {
@@ -136,16 +128,12 @@ public class CoopAddonLoader : ICoopAddonLoader
                 if (!string.Equals(Path.GetFullPath(assembly.Location), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
                     Logger.Information("{File} has the same assembly name as {LoadedFile}, so it runs as that build", file, assembly.Location);
 
-                addonFiles.Add(new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, isCoopModule, loadOrder));
+                addonFiles.Add(new AddonFile(file, assembly, moduleId, addonFor?.ModuleId ?? moduleId, loadOrder));
             }
         }
 
         return addonFiles;
     }
-
-    // Module folders are relative to the game's bin folder, so both sides are compared as full paths.
-    private static string FullFolderPath(string folder) =>
-        Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     private static IEnumerable<CoopAddon> CreateAddons(Assembly assembly, string file)
     {
@@ -181,13 +169,12 @@ public class CoopAddonLoader : ICoopAddonLoader
 
     private sealed class AddonFile
     {
-        public AddonFile(string file, Assembly assembly, string moduleId, string forModuleId, bool isCoopModule, int loadOrder)
+        public AddonFile(string file, Assembly assembly, string moduleId, string forModuleId, int loadOrder)
         {
             File = file;
             Assembly = assembly;
             ModuleId = moduleId;
             ForModuleId = forModuleId;
-            IsCoopModule = isCoopModule;
             LoadOrder = loadOrder;
         }
 
@@ -196,7 +183,6 @@ public class CoopAddonLoader : ICoopAddonLoader
         public string ModuleId { get; }
         // The module whose mod the addon gives co-op support, from CoopAddonForAttribute or else its own module.
         public string ForModuleId { get; }
-        public bool IsCoopModule { get; }
         public int LoadOrder { get; }
     }
 }

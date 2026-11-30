@@ -100,18 +100,16 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Empty(CreateLoader(community).LoadAddons());
     }
 
-    // The community and co-op addons come first in load order, so only priority can pick the mod's own.
+    // The other addon comes first in load order, so only priority can pick the mod's own.
     [Fact]
     public void LoadAddons_ModShipsItsOwnAddon_SkipsOtherAddonsForIt()
     {
         string community = CreateModule("DiplomacyCoop");
-        string coop = CreateModule("Coop");
         string mod = CreateModule("Diplomacy");
         WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
-        WriteAddon(coop, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
         string ownTypeName = WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion);
 
-        var addon = Assert.Single(CreateLoader(community, coop, mod).LoadAddons());
+        var addon = Assert.Single(CreateLoader(community, mod).LoadAddons());
 
         Assert.Equal(ownTypeName, addon.GetType().FullName);
     }
@@ -131,22 +129,6 @@ public class CoopAddonLoaderTests : IDisposable
     }
 
     [Fact]
-    public void LoadAddons_CoopModuleAndCommunityAddonForOneMod_LoadsTheCoopModules()
-    {
-        string community = CreateModule("DiplomacyCoop");
-        string coop = CreateModule("Coop");
-        string mod = CreateModule("Diplomacy");
-        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
-        string coopTypeName = WriteAddon(coop, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
-        // The game lists module folders relative to its bin folder, while the co-op module's comes from its own location.
-        string relativeCoop = Path.GetRelativePath(Environment.CurrentDirectory, coop);
-
-        var addon = Assert.Single(CreateLoader(community, relativeCoop, mod).LoadAddons());
-
-        Assert.Equal(coopTypeName, addon.GetType().FullName);
-    }
-
-    [Fact]
     public void LoadAddons_TwoCommunityAddonsForOneMod_LoadsTheFirstInLoadOrder()
     {
         string first = CreateModule("DiplomacyCoop");
@@ -160,12 +142,9 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(firstTypeName, addon.GetType().FullName);
     }
 
-    // Each module's id is its folder name, and the module named Coop is the co-op module.
-    private CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
-        new CoopAddonLoader(
-            () => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)),
-            PlatformFolder,
-            Path.Combine(modulesDirectory, "Coop"));
+    // Each module's id is its folder name.
+    private static CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
+        new CoopAddonLoader(() => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)), PlatformFolder);
 
     private string CreateModule(string name)
     {
