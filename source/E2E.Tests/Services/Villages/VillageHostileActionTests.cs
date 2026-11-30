@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Commands;
 using Common.Messaging;
+using Common.Logging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using System.Collections.Generic;
@@ -55,6 +56,7 @@ using Moq;
 using SandBox.CampaignBehaviors;
 using System.Net;
 using System.Runtime.CompilerServices;
+using Serilog.Events;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
@@ -1929,6 +1931,8 @@ public class VillageHostileActionTests : MapEventTestBase
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
         ClearDefenderRosters(context.MapEventId, client);
         ArrangeForceSuppliesDenialMenu(client);
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
 
         InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
 
@@ -1948,6 +1952,8 @@ public class VillageHostileActionTests : MapEventTestBase
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         WoundAllDefenders(context.MapEventId);
         ArrangeForceSuppliesDenialMenu(client);
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
 
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(context.MapEventId)),
             MapEventDisabledMethods);
@@ -1992,7 +1998,10 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(
             context.MapEventId, new BattleHostAssignment("PlayerOne", Array.Empty<string>(), HostEpoch)));
 
-        RequestConcludeOnServer(requester, context.MapEventId);
+        Server.InternalMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
+            new NetworkRequestConcludeForceAction(context.MapEventId)), MapEventDisabledMethods);
 
         AssertServerForceActionConcluded(context);
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
@@ -2067,14 +2076,6 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
     }
 
-    private void RequestConcludeOnServer(EnvironmentInstance requester, string mapEventId)
-    {
-        Server.InternalMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(requester.NetPeer,
-            new NetworkRequestConcludeForceAction(mapEventId)), MapEventDisabledMethods);
-    }
-
     // Collects the test thread's Error lines from failed object lookups and the force-action handlers, the errors a
     // duplicate Continue could cause. Other threads and unrelated headless errors are left out.
     private sealed class ForceActionErrorCapture : IDisposable
@@ -2083,7 +2084,7 @@ public class VillageHostileActionTests : MapEventTestBase
         private readonly int threadId = System.Environment.CurrentManagedThreadId;
 
         public ForceActionErrorCapture() =>
-            Common.Logging.OutputSinkManager.AddLogCallback(Record, Serilog.Events.LogEventLevel.Error);
+            OutputSinkManager.AddLogCallback(Record, LogEventLevel.Error);
 
         public List<string> Lines { get; } = new List<string>();
 
@@ -2095,7 +2096,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Lines.Add(message);
         }
 
-        public void Dispose() => Common.Logging.OutputSinkManager.RemoveLogCallback(Record);
+        public void Dispose() => OutputSinkManager.RemoveLogCallback(Record);
     }
 
     private void AssertServerBattleStillOpen(string mapEventId)
@@ -2139,8 +2140,6 @@ public class VillageHostileActionTests : MapEventTestBase
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
         StageMenuContext(client, ForceSuppliesMenuId);
-        client.NetworkSentMessages.Clear();
-        Server.NetworkSentMessages.Clear();
     }
 
     private void AssertDeniedToEncounter(EnvironmentInstance client, string mapEventId)
