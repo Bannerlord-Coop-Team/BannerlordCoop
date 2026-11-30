@@ -5,6 +5,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
+using GameInterface.Services.Players;
 using GameInterface.Utils.Commands;
 using Newtonsoft.Json;
 using System;
@@ -21,54 +22,88 @@ public sealed class ArmyRemovalFixtureSetupCommand : ICoopCommand
     private readonly IObjectManager objectManager;
     private readonly ITimeControlInterface timeControl;
     private readonly ICommandObjectResolver resolver;
+    private readonly IPlayerManager playerManager;
 
-    public ArmyRemovalFixtureSetupCommand(IObjectManager objectManager, ITimeControlInterface timeControl, ICommandObjectResolver resolver)
+    public ArmyRemovalFixtureSetupCommand(IObjectManager objectManager, ITimeControlInterface timeControl, ICommandObjectResolver resolver,
+        IPlayerManager playerManager)
     {
         this.objectManager = objectManager;
         this.timeControl = timeControl;
         this.resolver = resolver;
+        this.playerManager = playerManager;
     }
 
     public string Prefix => "coop.debug.army";
     public string Name => "removal_fixture_setup";
-    public string Description => "Stages two clean allied lord parties for army removal in a disposable paused campaign.";
+    public string Description => "Stages an army with two clean allied lord parties in a disposable paused campaign, led by one of them or by a player.";
     public CoopCommandSide Side => CoopCommandSide.Server;
     public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
     {
         new ExpectedArgs("settlementId", "Settlement name or id, such as town_ES1 or Danustica; quote names with spaces."),
+        new ExpectedArgs("controllerId", "Controller id, such as testclient, whose party leads the army with both lords attached.", isRequired: false),
     };
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (ModInformation.IsClient || args.Count != 1 || timeControl.GetTimeControl() != TimeControlEnum.Pause)
-            return new CoopCommandResult(false, "Run on the paused server with one settlement name or id.", "command_failed");
+        if (timeControl.GetTimeControl() != TimeControlEnum.Pause)
+            return Failed("Pause the server first.");
         if (!resolver.TryResolveSettlement(args[0], out var settlement, out var error))
-            return new CoopCommandResult(false, error, "command_failed");
+            return Failed(error);
         if (settlement.MapFaction is not Kingdom kingdom)
-            return new CoopCommandResult(false, "The settlement must resolve to a kingdom.", "command_failed");
-        var parties = MobileParty.AllLordParties.Where(p => p.IsActive && p.MapFaction == kingdom
-            && p.LeaderHero != null && !p.IsPlayerParty() && p.Army == null && p.AttachedTo == null
-            && p.AttachedParties.Count == 0 && p.MapEvent == null && p.CurrentSettlement == null
-            && p.BesiegerCamp == null && objectManager.TryGetId(p, out _))
-            .OrderBy(p => p.StringId, StringComparer.Ordinal).Take(2).ToArray();
-        if (parties.Length != 2)
-            return new CoopCommandResult(false, "Need two clean registered allied lord parties. No state was changed.", "command_failed");
+            return Failed("The settlement must resolve to a kingdom.");
+
+        var lords = new List<(MobileParty Party, string Id)>();
+        foreach (var party in MobileParty.AllLordParties.Where(party => IsIdleAlliedLord(party, kingdom)).OrderBy(party => party.StringId, StringComparer.Ordinal))
+        {
+            if (objectManager.TryGetId(party, out var id)) lords.Add((party, id));
+            if (lords.Count == 2) break;
+        }
+        if (lords.Count != 2)
+            return Failed("Need two clean registered allied lord parties. No state was changed.");
+
+        var playerLed = args.Count == 2;
+        var leader = lords[0];
+        if (playerLed)
+        {
+            if (!playerManager.TryGetPlayer(args[1], out var player) ||
+                !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty))
+                return Failed($"No registered party for controller {args[1]}.");
+            if (playerParty.LeaderHero == null || playerParty.Army != null || playerParty.MapEvent != null || playerParty.CurrentSettlement != null)
+                return Failed("The player must lead their own party outside an army, battle and settlement.");
+            leader = (playerParty, player.MobilePartyId);
+        }
+        var members = playerLed ? lords : lords.Skip(1).ToList();
 
         // Setup uses vanilla with patches live so the fixture objects retain network identities.
-        kingdom.CreateArmy(parties[0].LeaderHero, settlement, Army.ArmyTypes.Defender);
-        var army = parties[0].Army;
+        kingdom.CreateArmy(leader.Party.LeaderHero, settlement, Army.ArmyTypes.Defender);
+        var army = leader.Party.Army;
         if (army == null || !objectManager.TryGetId(army, out var armyId))
-            return new CoopCommandResult(false, "Fixture army was not registered; discard this test campaign.", "command_failed");
-        parties[1].Army = army;
-        army.AddPartyToMergedParties(parties[1]);
-        objectManager.TryGetId(parties[0], out var leaderId);
-        objectManager.TryGetId(parties[1], out var memberId);
+            return Failed("Fixture army was not registered; discard this test campaign.");
+        foreach (var member in members)
+        {
+            // The lords join a player leader where it stands
+            if (playerLed) member.Party.Position = leader.Party.Position;
+            member.Party.Army = army;
+            army.AddPartyToMergedParties(member.Party);
+        }
+
+        var first = members[0].Party;
         return new CoopCommandResult(true, "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
         {
-            armyId, armyName = army.Name.ToString(), leaderId, memberId, leaderName = parties[0].Name.ToString(), memberName = parties[1].Name.ToString(),
-            leaderHeroName = parties[0].LeaderHero.Name.ToString(), memberHeroName = parties[1].LeaderHero.Name.ToString(),
+            armyId, armyName = army.Name.ToString(), leaderId = leader.Id, memberId = members[0].Id,
+            memberIds = members.Select(member => member.Id).ToArray(),
+            leaderName = leader.Party.Name.ToString(), memberName = first.Name.ToString(),
+            leaderHeroName = leader.Party.LeaderHero.Name.ToString(), memberHeroName = first.LeaderHero.Name.ToString(),
         }));
     }
+
+    // A lord of the kingdom that is free to join a fixture army.
+    private static bool IsIdleAlliedLord(MobileParty party, Kingdom kingdom) =>
+        party.IsActive && party.MapFaction == kingdom && party.LeaderHero != null && !party.IsPlayerParty() &&
+        party.Army == null && party.AttachedTo == null && party.AttachedParties.Count == 0 &&
+        party.MapEvent == null && party.CurrentSettlement == null && party.BesiegerCamp == null;
+
+    private static CoopCommandResult Failed(string output) => new CoopCommandResult(false, output, "command_failed");
 }
 
 public sealed class ArmyRemovalFixtureStateCommand : ICoopCommand
