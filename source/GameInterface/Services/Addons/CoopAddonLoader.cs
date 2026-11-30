@@ -12,10 +12,10 @@ using TaleWorlds.ModuleManager;
 namespace GameInterface.Services.Addons;
 
 /// <summary>
-/// Finds the <c>*.CoopAddon.dll</c> assemblies that active modules ship in their bin folder and creates their
-/// <see cref="CoopAddon"/>s. Nothing loads these assemblies without co-op, so a mod runs the same without it. An addon
-/// for a module that isn't active is skipped, and so is one for a module another addon has priority for, as
-/// <see cref="CoopAddonForAttribute"/> describes.
+/// Finds the <c>*.CoopAddon.dll</c> assemblies that active modules ship in their bin folder or its subfolders and
+/// creates their <see cref="CoopAddon"/>s. Nothing loads these assemblies without co-op, so a mod runs the same without
+/// it. An addon for a module that isn't active is skipped, and so is one for a module another addon has priority for,
+/// as <see cref="CoopAddonForAttribute"/> describes.
 /// </summary>
 public interface ICoopAddonLoader
 {
@@ -119,9 +119,21 @@ public class CoopAddonLoader : ICoopAddonLoader
             string binFolder = Path.Combine(moduleFolder, "bin", platformFolder);
             if (!Directory.Exists(binFolder)) continue;
 
-            var assemblyLoader = new OptionalAssemblyLoader(binFolder);
-            foreach (string file in Directory.GetFiles(binFolder, AddonFilePattern))
+            string[] files;
+            try
             {
+                // Subfolders let a module group its addons.
+                files = Directory.GetFiles(binFolder, AddonFilePattern, SearchOption.AllDirectories);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Logger.Warning("Could not search {Folder} for coop addons: {Reason}", binFolder, e.Message);
+                continue;
+            }
+
+            foreach (string file in files)
+            {
+                var assemblyLoader = new OptionalAssemblyLoader(Path.GetDirectoryName(file));
                 if (!assemblyLoader.TryOpen(Path.GetFileName(file), out var assembly)) continue;
                 if (!OptionalAssemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor)) continue;
 

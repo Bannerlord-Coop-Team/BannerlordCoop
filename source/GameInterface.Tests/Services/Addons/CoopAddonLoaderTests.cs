@@ -46,6 +46,19 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(typeName, addon.GetType().FullName);
     }
 
+    [Fact]
+    public void LoadAddons_AddonInSubfolderOfModuleBin_CreatesItsModule()
+    {
+        string module = CreateModule("SomeMod");
+        string subfolder = Path.Combine("Addons", "Nested");
+        Directory.CreateDirectory(Path.Combine(BinFolder(module), subfolder));
+        string typeName = WriteAddon(module, Path.Combine(subfolder, "SomeMod.CoopAddon.dll"), CoopAddon.CurrentApiVersion);
+
+        var addon = Assert.Single(CreateLoader(module).LoadAddons());
+
+        Assert.Equal(typeName, addon.GetType().FullName);
+    }
+
     // Built against a newer co-op, it may use API this co-op doesn't have.
     [Fact]
     public void LoadAddons_NewerApiVersion_IsSkipped()
@@ -128,15 +141,15 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(communityTypeName, addon.GetType().FullName);
     }
 
-    // A later module overrides an earlier one's addon, such as one shipped in the co-op module.
+    // A later module overrides an earlier one's addon, as later modules override earlier ones elsewhere in the game.
     [Fact]
     public void LoadAddons_TwoOtherAddonsForOneMod_LoadsTheLastInLoadOrder()
     {
         string mod = CreateModule("Diplomacy");
-        string first = CreateModule("Coop");
-        string last = CreateModule("DiplomacyCoop");
-        WriteAddon(first, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
-        string lastTypeName = WriteAddon(last, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string first = CreateModule("DiplomacyCoop");
+        string last = CreateModule("DiplomacyCoopFork");
+        WriteAddon(first, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string lastTypeName = WriteAddon(last, "DiplomacyCoopFork.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
         var addon = Assert.Single(CreateLoader(mod, first, last).LoadAddons());
 
