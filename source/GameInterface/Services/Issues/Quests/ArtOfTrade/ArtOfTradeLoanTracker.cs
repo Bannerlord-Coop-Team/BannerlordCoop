@@ -19,7 +19,7 @@ internal class ArtOfTradeLoanTracker : IArtOfTradeLoanTracker
 {
     private readonly List<Quest> awaiting = new List<Quest>();
 
-    // Vanilla sets the sold log when it loans the goods, so it tells a commission from an open offer
+    // The sold log tells a commission from an open offer: vanilla sets it on the owner, the commission branch binds it on the server
     public bool IsCommissioned(Quest quest) => quest._soldItemAmountLog != null;
 
     public void Await(Quest quest)

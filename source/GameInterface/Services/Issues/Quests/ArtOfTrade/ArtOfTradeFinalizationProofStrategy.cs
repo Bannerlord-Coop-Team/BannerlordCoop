@@ -69,7 +69,8 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
 
     private void Commission(Quest trade)
     {
-        if (!TryApplyMirroredSales(trade))
+        // The server never runs QuestAcceptedConsequences, binding the owner's sold log is what marks its quest commissioned
+        if (!TryBindMirroredJournal(trade))
         {
             Logger.Warning("Skipping the commission of {quest}: the owner's commission journal was not mirrored", trade.StringId);
             return;
@@ -93,7 +94,7 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
 
     private void TryRun(Quest trade, ArtOfTradeBranch branch, Func<bool> canSettle, Action settle)
     {
-        if (!TryApplyMirroredSales(trade))
+        if (!TryBindMirroredJournal(trade))
         {
             Logger.Warning("Skipping {branch} for {quest}: the owner's sale journal was not mirrored", branch, trade.StringId);
             return;
@@ -110,8 +111,8 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         settle();
     }
 
-    // The owner's client writes the commission journal and its sales, and the framework mirrors them into this quest
-    private bool TryApplyMirroredSales(Quest trade)
+    // Binds the progress rows the owner wrote and the framework mirrored here, and reads the sale totals from them
+    private bool TryBindMirroredJournal(Quest trade)
     {
         // QuestAcceptedConsequences adds the sold log before the gathered log, so First and Last tell them apart when both ranges match
         var sold = trade.JournalEntries.FirstOrDefault(log => log.Range == trade._selectedItemObjectCount);

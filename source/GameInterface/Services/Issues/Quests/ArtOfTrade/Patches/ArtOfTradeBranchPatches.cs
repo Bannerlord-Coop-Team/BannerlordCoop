@@ -1,5 +1,4 @@
 ﻿using Common;
-using GameInterface.Policies;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Utils;
 using HarmonyLib;
@@ -23,11 +22,10 @@ internal class ArtOfTradeBranchPatches
     [HarmonyPostfix]
     private static void Commission(Quest __instance)
     {
-        if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed()) return;
         if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return;
+        if (dispatcher.BeforeQuestBranch(__instance, (byte)ArtOfTradeBranch.SellOnCommission)) return;
 
         if (ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) loans.Await(__instance);
-        dispatcher.BeforeQuestBranch(__instance, (byte)ArtOfTradeBranch.SellOnCommission);
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.QuestFinishedPlayerBoughtTheGoods))]

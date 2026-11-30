@@ -21,7 +21,7 @@ public static class ItemGrantSkipTranspiler
     /// <summary>
     /// Replaces the method's single <c>AddToCounts(ItemObject, int)</c> call, and throws if vanilla no longer has exactly one.
     /// </summary>
-    public static IEnumerable<CodeInstruction> SkipSingleItemGrant(IEnumerable<CodeInstruction> instructions, string method)
+    public static IEnumerable<CodeInstruction> SkipSingleItemGrant(IEnumerable<CodeInstruction> instructions, string grantDescription)
     {
         var replaced = 0;
         foreach (var instruction in instructions)
@@ -34,7 +34,7 @@ public static class ItemGrantSkipTranspiler
             }
             yield return instruction;
         }
-        if (replaced != 1) throw new InvalidOperationException($"{method} no longer grants its goods with one AddToCounts call");
+        if (replaced != 1) throw new InvalidOperationException($"{grantDescription} no longer grants its goods with one AddToCounts call");
     }
 
     // Takes the roster and AddToCounts' arguments off the stack, -1 stands in for the discarded AddToCounts result

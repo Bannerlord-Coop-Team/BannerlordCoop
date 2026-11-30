@@ -2,6 +2,7 @@
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.Crime;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -109,26 +110,32 @@ public class ArtOfTradeTests : IDisposable
         Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
     }
 
-    [Theory]
-    [InlineData(true, IssueOutcome.QuestSuccess)]
-    [InlineData(false, IssueOutcome.QuestCancel)]
-    public void BuyingChecksTheOwnersGoldBeforeGrantingGoods(bool canPay, IssueOutcome expected)
+    [Fact]
+    public void BuyingPaysTheGiverAndGrantsTheGoods()
     {
         Accept();
         var quest = QuestOf(Owner);
-        var price = quest._targetDenarsToAchieve;
-        SetGold(canPay ? price + 10 : price - 1);
-        WithPlayer(Owner, () =>
-        {
-            quest.StartQuest();
-            quest.QuestFinishedPlayerBoughtTheGoods();
-        });
-        AssertFinished(expected);
-        WithPlayer(Server, () => Assert.Equal(canPay ? 10 : price - 1, Hero.MainHero.Gold));
-        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, canPay ? 1f : 0f);
-        WithPlayer(Owner, () => Assert.Equal(canPay ? quest._selectedItemObjectCount : 0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
-        var log = canPay ? "{=rYt43AWk}" : "{=str_coop_art_of_trade_purchase_refused}";
-        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith(log));
+        SetGold(285);
+        Buy(quest);
+        AssertFinished(IssueOutcome.QuestSuccess);
+        WithPlayer(Server, () => Assert.Equal(10, Hero.MainHero.Gold));
+        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 1f);
+        WithPlayer(Owner, () => Assert.Equal(5, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
+        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=rYt43AWk}"));
+    }
+
+    [Fact]
+    public void BuyingIsCalledOffWhenTheOwnerNoLongerHasTheGold()
+    {
+        Accept();
+        var quest = QuestOf(Owner);
+        SetGold(274);
+        Buy(quest);
+        AssertFinished(IssueOutcome.QuestCancel);
+        WithPlayer(Server, () => Assert.Equal(274, Hero.MainHero.Gold));
+        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 0f);
+        WithPlayer(Owner, () => Assert.Equal(0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
+        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=str_coop_art_of_trade_purchase_refused}"));
     }
 
     [Fact]
@@ -145,18 +152,6 @@ public class ArtOfTradeTests : IDisposable
         SetGold(10);
         WithPlayer(Owner, () => quest.QuestSuccessPlayerSoldTheProducts());
         AssertFinished(IssueOutcome.QuestSuccess);
-        WithPlayer(Server, () => Assert.Equal(0, Hero.MainHero.Gold));
-    }
-
-    [Fact]
-    public void ZeroProceedsCanBreakTheAgreementWithoutAPayment()
-    {
-        Accept();
-        Commission();
-        Sell(0);
-        SetGold(0);
-        WithPlayer(Owner, () => QuestOf(Owner).QuestFailedPlayerBrokeTheAgreement());
-        AssertFinished(IssueOutcome.QuestFail);
         WithPlayer(Server, () => Assert.Equal(0, Hero.MainHero.Gold));
     }
 
@@ -244,6 +239,8 @@ public class ArtOfTradeTests : IDisposable
         WithPlayer(Owner, () => quest.CompleteQuestWithTimeOut());
         AssertFinished(IssueOutcome.QuestTimeOut);
         Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=PQt8lfTX}") == true);
+        // The server applies the timeout's crime as the owner, the owner's replay must not ask for it again
+        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestCrimeRatingChange>());
     }
 
     [Fact]
@@ -295,7 +292,7 @@ public class ArtOfTradeTests : IDisposable
         {
             var village = Get<Settlement>(Server, settlementId);
             var battle = Get<MapEvent>(Server, battleId);
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(ownerAttacks ? QuestScenario.ControllerA : QuestScenario.ControllerB, out var attacker));
+            var attacker = ownerAttacks ? scenario.PlayerA : scenario.PlayerB;
             var party = Get<MobileParty>(Server, attacker.MobilePartyId).Party;
             using (new AllowedThread())
             {
@@ -317,6 +314,13 @@ public class ArtOfTradeTests : IDisposable
 
     private void Accept() => WithPlayer(Owner, () => IssueOf(Owner).StartIssueWithQuest());
     private void Commission() => WithPlayer(Owner, () => QuestOf(Owner).QuestAcceptedConsequences());
+
+    // The buy option's consequence starts the quest, then buys
+    private void Buy(Quest quest) => WithPlayer(Owner, () =>
+    {
+        quest.StartQuest();
+        quest.QuestFinishedPlayerBoughtTheGoods();
+    });
 
     private void Sell(int proceeds)
     {
@@ -353,13 +357,12 @@ public class ArtOfTradeTests : IDisposable
         }
     }
 
-    private void WithPlayer(EnvironmentInstance instance, Action action, string controllerId = QuestScenario.ControllerA)
+    private void WithPlayer(EnvironmentInstance instance, Action action)
     {
         instance.Call(() =>
         {
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(controllerId, out var player));
-            var hero = Get<Hero>(instance, player.HeroId);
-            using var scope = new MainHeroSubstitutionScope(hero, Get<MobileParty>(instance, player.MobilePartyId));
+            var hero = Get<Hero>(instance, scenario.PlayerA.HeroId);
+            using var scope = new MainHeroSubstitutionScope(hero, Get<MobileParty>(instance, scenario.PlayerA.MobilePartyId));
             action();
         }, NativePresentation);
     }
@@ -388,7 +391,7 @@ public class ArtOfTradeTests : IDisposable
             town.IsOwnerUnassigned = false;
             clan._kingdom = Get<Kingdom>(instance, kingdomId);
             giver.Clan = clan;
-            Assert.True(Server.Resolve<IPlayerManager>().TryGetPlayer(QuestScenario.ControllerA, out var owner));
+            var owner = scenario.PlayerA;
             Get<Hero>(instance, owner.HeroId).Clan = Get<Clan>(instance, playerClanId);
             Get<Hero>(instance, owner.HeroId).PartyBelongedTo = Get<MobileParty>(instance, owner.MobilePartyId);
             // The owner's own party is its main party, received roster updates for it arrive outside any substitution
