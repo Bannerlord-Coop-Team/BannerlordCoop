@@ -129,7 +129,7 @@ public class ArtOfTradeTests : IDisposable
         AssertFinished(IssueOutcome.QuestSuccess);
         WithPlayer(Server, () => Assert.Equal(10, Hero.MainHero.Gold));
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 1f);
-        WithPlayer(Owner, () => Assert.Equal(5, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
+        WithPlayer(Owner, () => Assert.Equal(GoodsCount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=rYt43AWk}"));
     }
 
@@ -333,11 +333,8 @@ public class ArtOfTradeTests : IDisposable
     private void AssertEverywhere(string what, Func<EnvironmentInstance, float> read, float expected)
     {
         environment.FlushCoalescer();
-        foreach (var instance in Instances)
-        {
-            var name = instance == Server ? "server" : instance == Owner ? "owner" : "other";
+        foreach (var (instance, name) in new[] { (Server, "server"), (Owner, "owner"), (Other, "other") })
             instance.Call(() => Assert.True(read(instance) == expected, $"{name} {what} was {read(instance)}"));
-        }
     }
 
     private void WithPlayer(EnvironmentInstance instance, Action action)
