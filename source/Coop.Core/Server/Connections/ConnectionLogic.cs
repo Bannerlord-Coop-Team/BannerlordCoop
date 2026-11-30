@@ -31,6 +31,7 @@ public class ConnectionLogic : IConnectionLogic
 
     private readonly ConnectionContext context;
     private readonly IReadOnlyDictionary<Type, Func<IConnectionState>> stateFactories;
+    private readonly Func<Player, TransferSaveState> transferSaveFactory;
     private readonly object stateGate = new object();
     private bool disposed;
 
@@ -51,20 +52,22 @@ public class ConnectionLogic : IConnectionLogic
     {
         Peer = peer;
         this.context = context;
-        stateFactories = CreateStateFactories();
+        stateFactories = CreateStateFactories(out transferSaveFactory);
         SetState<ResolveCharacterState>();
     }
 
     public bool IsLoading => State?.IsLoading ?? false;
 
-    public TState SetState<TState>() where TState : IConnectionState =>
-        ChangeState((TState)stateFactories[typeof(TState)]());
+    public TState SetState<TState>() where TState : IConnectionState
+    {
+        if (typeof(TState) == typeof(TransferSaveState))
+            throw new InvalidOperationException($"Use {nameof(SetTransferSaveState)} to pass the acknowledged player.");
+
+        return ChangeState((TState)stateFactories[typeof(TState)]());
+    }
 
     public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
-        ChangeState(new TransferSaveState(
-            this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-            context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
-            context.LootShipHold, context.PlayerManager, acknowledgedPlayer));
+        ChangeState(transferSaveFactory(acknowledgedPlayer));
 
     private TState ChangeState<TState>(TState newState) where TState : IConnectionState
     {
@@ -89,8 +92,15 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     // Explicit, container-free construction of each connection state from the shared context.
-    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories() =>
-        new Dictionary<Type, Func<IConnectionState>>
+    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories(
+        out Func<Player, TransferSaveState> createTransferSave)
+    {
+        createTransferSave = player => new TransferSaveState(
+            this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
+            context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
+            context.LootShipHold, context.PlayerManager, player);
+
+        return new Dictionary<Type, Func<IConnectionState>>
         {
             [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog),
             [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender),
@@ -98,6 +108,7 @@ public class ConnectionLogic : IConnectionLogic
             [typeof(CampaignState)] = () => new CampaignState(this, context.MessageBroker),
             [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
         };
+    }
 
     public void Dispose()
     {

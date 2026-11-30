@@ -99,7 +99,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
     {
         if (ModInformation.IsClient) return;
 
-        ParkIfOffline(payload.What.Player, payload.What.Reason);
+        GameThread.RunSafe(() => ParkIfOffline(payload.What.Player, payload.What.Reason));
     }
 
     private void Handle_SavedPlayerRegistrationsRestored(

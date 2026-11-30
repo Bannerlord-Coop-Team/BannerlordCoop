@@ -40,24 +40,25 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
     public IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers)
     {
-        var rows = savedPlayers.ToArray();
-        foreach (var player in rows.Where(row => row != null && !HasControllerId(row)))
+        var validRows = new List<Player>();
+        foreach (var player in savedPlayers)
         {
-            Logger.Error(
-                "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
-                CopySessionFileHint,
-                player.HeroId);
+            if (player == null) continue;
+            if (string.IsNullOrWhiteSpace(player.ControllerId))
+            {
+                Logger.Error(
+                    "Skipped saved registration for hero {HeroId}: its controller id is blank. " +
+                    CopySessionFileHint,
+                    player.HeroId);
+                continue;
+            }
+
+            validRows.Add(player);
         }
 
-        // A row can name a hero or party by its full or its short id, so claims compare the objects they resolve to.
-        var resolved = ResolveSavedHeroes(ValidRows(rows)).ToArray();
-        return SelectValidRows(ResolveClaims(resolved));
+        // Full and short ids can name the same hero or party, so compare the resolved objects.
+        return SelectValidRows(ResolveClaims(validRows));
     }
-
-    private static IEnumerable<Player> ValidRows(IEnumerable<Player> rows) =>
-        rows.Where(player => player != null && HasControllerId(player));
-
-    private static bool HasControllerId(Player player) => !string.IsNullOrWhiteSpace(player.ControllerId);
 
     private static IReadOnlyList<Player> SelectValidRows(SavedRowClaim[] claims)
     {
@@ -92,35 +93,32 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     private static bool IsDeadWithoutItsParty(SavedRowClaim claim) =>
         claim.Hero is { IsDead: true } && !claim.KeepsParty;
 
-    private IEnumerable<(Player Player, Hero Hero)> ResolveSavedHeroes(IEnumerable<Player> validRows)
+    private SavedRowClaim[] ResolveClaims(IReadOnlyList<Player> rows)
     {
-        foreach (var player in validRows)
+        var heroes = new Hero[rows.Count];
+        var savedHeroes = new List<Hero>(rows.Count);
+        for (var index = 0; index < rows.Count; index++)
         {
-            var found = objectManager.TryGetObject(player.HeroId, out Hero hero);
-            yield return (player, found ? hero : null);
+            if (objectManager.TryGetObject(rows[index].HeroId, out Hero hero) && hero != null)
+            {
+                heroes[index] = hero;
+                savedHeroes.Add(hero);
+            }
         }
-    }
 
-    private static Hero[] ExistingHeroes(IEnumerable<(Player Player, Hero Hero)> rows) =>
-        rows.Where(row => row.Hero != null).Select(row => row.Hero).ToArray();
-
-    private SavedRowClaim[] ResolveClaims((Player Player, Hero Hero)[] resolved)
-    {
-        var savedHeroes = ExistingHeroes(resolved);
-        var claims = new List<SavedRowClaim>(resolved.Length);
-        foreach (var (player, hero) in resolved)
+        var claims = new SavedRowClaim[rows.Count];
+        for (var index = 0; index < rows.Count; index++)
         {
+            var player = rows[index];
+            var hero = heroes[index];
             if (!objectManager.TryGetObject(player.MobilePartyId, out MobileParty party))
                 party = null;
 
-            claims.Add(new SavedRowClaim(
-                player,
-                hero,
-                party,
-                hero != null && party != null && playerPartyRestorer.KeepsParty(hero, party, savedHeroes)));
+            bool keepsParty = hero != null && party != null && playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
+            claims[index] = new SavedRowClaim(player, hero, party, keepsParty);
         }
 
-        return claims.ToArray();
+        return claims;
     }
 
     private static IEnumerable<Player> SharedClaims<T>(IEnumerable<(Player Player, T Claimed)> claims) =>

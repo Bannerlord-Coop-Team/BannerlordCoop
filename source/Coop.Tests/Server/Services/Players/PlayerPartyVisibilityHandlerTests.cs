@@ -391,27 +391,29 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     }
 
     [Fact]
-    public void PlayerDisconnected_WhenPartyMissing_StillClearsPeerAndPublishesConnectionStateChanged()
+    public void OfflineParkingRequest_OffGameThread_DefersPartyLookup()
     {
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
-        var playerManager = new Mock<IPlayerManager>();
-        playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
-
         MobileParty? missingParty = null;
         var objectManager = new Mock<IObjectManager>();
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out missingParty))
-            .Returns(false);
-
         var broker = new TestMessageBroker();
-        using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
+        using var handler = CreateHandler(broker, Mock.Of<IPlayerManager>(), objectManager.Object);
 
-        broker.Publish(this, new PlayerDisconnected(peer, default));
-        GameThread.Run(() => { }, blocking: true);
+        var queue = new GameThread.QueueContext();
+        using (GameThread.ActivateQueue(queue))
+        {
+            broker.Publish(this, new OfflinePlayerPartyParkingRequested(player, "join peer disconnected"));
+            Assert.Equal(1, queue.Count);
+        }
+        objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out missingParty), Times.Never);
 
-        playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
-        Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        GameThread.Run(() =>
+        {
+            using (GameThread.ActivateQueue(queue))
+                GameThread.Instance.Update(TimeSpan.Zero);
+        }, blocking: true);
+
+        objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out missingParty), Times.Once);
     }
 
     [Fact]

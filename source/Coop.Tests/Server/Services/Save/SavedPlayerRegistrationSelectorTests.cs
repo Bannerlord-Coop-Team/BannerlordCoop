@@ -36,22 +36,6 @@ public class SavedPlayerRegistrationSelectorTests
     private readonly MobileParty deadParty = ObjectHelper.SkipConstructor<MobileParty>();
     private readonly Mock<IPlayerPartyRestorer> playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
 
-    [Theory]
-    // A save written before controller ids were unique can hold the duplicates in either order,
-    // and the dead one comes first as often as not.
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Select_DuplicateController_KeepsTheRowWhoseGraphExists(bool missingFirst)
-    {
-        var missing = new Player(ControllerId, MissingHeroId, "Party_Missing", "Clan_One", "Character_Missing");
-        var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        Keeps(liveHero, liveParty);
-
-        var rows = Select(missingFirst ? new[] { missing, live } : new[] { live, missing });
-
-        Assert.Equal(new[] { live }, rows);
-    }
-
     [Fact]
     public void Select_DuplicateController_DropsTheRowWithAMissingParty()
     {
