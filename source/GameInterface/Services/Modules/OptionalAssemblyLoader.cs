@@ -14,6 +14,9 @@ public interface IOptionalAssemblyLoader
 {
     /// <summary>Loads <paramref name="file"/> and resolves all of its types; false when the file is missing or fails to load.</summary>
     bool TryLoad(string file, out Assembly assembly);
+
+    /// <summary>Loads <paramref name="file"/> without resolving its types; false when the file is missing or isn't a loadable assembly.</summary>
+    bool TryOpen(string file, out Assembly assembly);
 }
 
 /// <inheritdoc cref="IOptionalAssemblyLoader"/>
@@ -32,21 +35,62 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
     /// <inheritdoc/>
     public bool TryLoad(string file, out Assembly assembly)
     {
+        if (TryOpen(file, out assembly) && TryResolveTypes(assembly)) return true;
+
+        assembly = null;
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public bool TryOpen(string file, out Assembly assembly)
+    {
         assembly = null;
         string path = Path.Combine(assemblyDirectory, file);
         if (!File.Exists(path)) return false;
 
         try
         {
-            var loaded = Assembly.LoadFrom(path);
-            // Resolving every type surfaces a missing or mismatched dependency here instead of during module registration.
-            loaded.GetTypes();
-            assembly = loaded;
+            assembly = Assembly.LoadFrom(path);
             return true;
         }
         catch (Exception e) when (IsLoadFailure(e))
         {
             Logger.Warning("Could not load {File}: {Reason}", file, Describe(e));
+            return false;
+        }
+    }
+
+    /// <summary>Resolves all of <paramref name="assembly"/>'s types; false when a dependency is missing or mismatched.</summary>
+    public static bool TryResolveTypes(Assembly assembly)
+    {
+        try
+        {
+            // Resolving every type surfaces a missing or mismatched dependency here instead of during module registration.
+            assembly.GetTypes();
+            return true;
+        }
+        catch (Exception e) when (IsLoadFailure(e))
+        {
+            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(assembly.Location), Describe(e));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads <paramref name="assembly"/>'s <typeparamref name="T"/>, null when it has none; false when another of its
+    /// assembly attributes comes from a missing assembly, which fails the read.
+    /// </summary>
+    public static bool TryGetAttribute<T>(Assembly assembly, out T attribute) where T : Attribute
+    {
+        try
+        {
+            attribute = assembly.GetCustomAttribute<T>();
+            return true;
+        }
+        catch (Exception e) when (IsLoadFailure(e))
+        {
+            Logger.Warning("Could not load {File}: {Reason}", Path.GetFileName(assembly.Location), Describe(e));
+            attribute = null;
             return false;
         }
     }

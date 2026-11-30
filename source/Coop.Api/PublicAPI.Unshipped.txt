@@ -40,6 +40,9 @@ Common.Messaging.MessagePayload<T>.Who.get -> object
 Common.Messaging.MessagePayload<T>.Who.set -> void
 Coop.Api.CoopAddon
 Coop.Api.CoopAddon.CoopAddon() -> void
+Coop.Api.CoopAddonForAttribute
+Coop.Api.CoopAddonForAttribute.CoopAddonForAttribute(string moduleId) -> void
+Coop.Api.CoopAddonForAttribute.ModuleId.get -> string
 Coop.Api.CoopServices
 Coop.Api.ICoopAddonRegistrar
 Coop.Api.ICoopAddonRegistrar.RegisterSingleton<TService, TImplementation>() -> void

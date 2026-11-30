@@ -4,6 +4,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 using CecilMethodAttributes = Mono.Cecil.MethodAttributes;
@@ -90,8 +91,81 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(typeName, addon.GetType().FullName);
     }
 
-    private static CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
-        new CoopAddonLoader(() => moduleFolders, PlatformFolder);
+    [Fact]
+    public void LoadAddons_AddonForModuleThatIsNotActive_IsSkipped()
+    {
+        string community = CreateModule("DiplomacyCoop");
+        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+
+        Assert.Empty(CreateLoader(community).LoadAddons());
+    }
+
+    // The community and co-op addons come first in load order, so only priority can pick the mod's own.
+    [Fact]
+    public void LoadAddons_ModShipsItsOwnAddon_SkipsOtherAddonsForIt()
+    {
+        string community = CreateModule("DiplomacyCoop");
+        string coop = CreateModule("Coop");
+        string mod = CreateModule("Diplomacy");
+        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        WriteAddon(coop, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string ownTypeName = WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion);
+
+        var addon = Assert.Single(CreateLoader(community, coop, mod).LoadAddons());
+
+        Assert.Equal(ownTypeName, addon.GetType().FullName);
+    }
+
+    // An outdated or broken addon of the mod's own must not leave the mod without co-op support.
+    [Fact]
+    public void LoadAddons_ModsOwnAddonDoesNotLoad_LoadsTheNextAddonForIt()
+    {
+        string community = CreateModule("DiplomacyCoop");
+        string mod = CreateModule("Diplomacy");
+        string communityTypeName = WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion + 1);
+
+        var addon = Assert.Single(CreateLoader(community, mod).LoadAddons());
+
+        Assert.Equal(communityTypeName, addon.GetType().FullName);
+    }
+
+    [Fact]
+    public void LoadAddons_CoopModuleAndCommunityAddonForOneMod_LoadsTheCoopModules()
+    {
+        string community = CreateModule("DiplomacyCoop");
+        string coop = CreateModule("Coop");
+        string mod = CreateModule("Diplomacy");
+        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string coopTypeName = WriteAddon(coop, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        // The game lists module folders relative to its bin folder, while the co-op module's comes from its own location.
+        string relativeCoop = Path.GetRelativePath(Environment.CurrentDirectory, coop);
+
+        var addon = Assert.Single(CreateLoader(community, relativeCoop, mod).LoadAddons());
+
+        Assert.Equal(coopTypeName, addon.GetType().FullName);
+    }
+
+    [Fact]
+    public void LoadAddons_TwoCommunityAddonsForOneMod_LoadsTheFirstInLoadOrder()
+    {
+        string first = CreateModule("DiplomacyCoop");
+        string second = CreateModule("DiplomacyCoopFork");
+        string mod = CreateModule("Diplomacy");
+        string firstTypeName = WriteAddon(first, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        WriteAddon(second, "DiplomacyCoopFork.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+
+        var addon = Assert.Single(CreateLoader(first, second, mod).LoadAddons());
+
+        Assert.Equal(firstTypeName, addon.GetType().FullName);
+    }
+
+    // Each module's id is its folder name, and the module named Coop is the co-op module.
+    private CoopAddonLoader CreateLoader(params string[] moduleFolders) =>
+        new CoopAddonLoader(
+            () => moduleFolders.Select(folder => (Path.GetFileName(folder), folder)),
+            PlatformFolder,
+            Path.Combine(modulesDirectory, "Coop"));
 
     private string CreateModule(string name)
     {
@@ -103,11 +177,18 @@ public class CoopAddonLoaderTests : IDisposable
     private static string BinFolder(string module) => Path.Combine(module, "bin", PlatformFolder);
 
     // Writes a uniquely named assembly holding one CoopAddon whose ApiVersion returns apiVersion, and returns its type name.
-    private static string WriteAddon(string module, string file, int apiVersion, bool throwInConstructor = false)
+    private static string WriteAddon(string module, string file, int apiVersion, bool throwInConstructor = false, string addonFor = null)
     {
         string name = $"AddonProbe{Guid.NewGuid():N}";
         var definition = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, new Version(1, 0, 0, 0)), name, ModuleKind.Dll);
         var mainModule = definition.MainModule;
+
+        if (addonFor != null)
+        {
+            var forAttribute = new CustomAttribute(mainModule.ImportReference(typeof(CoopAddonForAttribute).GetConstructor(new[] { typeof(string) })));
+            forAttribute.ConstructorArguments.Add(new CustomAttributeArgument(mainModule.TypeSystem.String, addonFor));
+            definition.CustomAttributes.Add(forAttribute);
+        }
 
         var addonType = new TypeDefinition(name, "Addon", CecilTypeAttributes.Public | CecilTypeAttributes.Class,
             mainModule.ImportReference(typeof(CoopAddon)));
