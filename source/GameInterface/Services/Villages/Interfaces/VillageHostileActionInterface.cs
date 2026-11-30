@@ -369,13 +369,15 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
         if (!HasNoHealthyDefenders(mapEvent))
         {
-            Logger.Information("Denied force-action Continue for {MapEventId}: healthy defenders remain", mapEventId);
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: healthy defenders remain",
+                mapEventId, requesterParty.Id);
             return ForceActionConclusionDecision.Deny;
         }
 
         if (ServerBattleModeArbiter.IsClaimed(mapEventId))
         {
-            Logger.Information("Denied force-action Continue for {MapEventId}: a battle mode already claimed it", mapEventId);
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: a battle mode already claimed it",
+                mapEventId, requesterParty.Id);
             return ForceActionConclusionDecision.Deny;
         }
 

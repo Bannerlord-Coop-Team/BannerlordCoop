@@ -2007,7 +2007,7 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void ForceSuppliesContinue_FromJoinedNonLeaderAttacker_ServerConcludes()
+    public void ForceSuppliesContinue_FromJoinedNonLeaderAttacker_ServerConcludesAtCurrentHostEpoch()
     {
         var requester = Clients.Last();
         var context = CreateHostileActionWithTwoPlayerParties(VillageHostileAction.ForceSupplies);
@@ -2019,6 +2019,7 @@ public class VillageHostileActionTests : MapEventTestBase
 
         RequestConcludeOnServer(requester, context.MapEventId);
 
+        AssertServerForceActionConcluded(context);
         var conclusion = Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         Assert.Equal(context.MapEventId, conclusion.MapEventId);
         Assert.Equal(HostEpoch, conclusion.HostEpoch);
@@ -2174,7 +2175,7 @@ public class VillageHostileActionTests : MapEventTestBase
                     foreach (var defender in mapEvent.PartiesOnSide(BattleSideEnum.Defender))
                     {
                         var roster = defender.Party.MemberRoster;
-                        // Keep the roster populated with a wounded regular in every defending party.
+                        // Replace each roster with one wounded regular.
                         roster.Clear();
                         roster.AddToCounts(woundedTroop, 1, woundedCount: 1);
                         Assert.True(roster.TotalManCount > 0);

@@ -12,7 +12,9 @@ namespace GameInterface.Services.Villages;
 /// <summary>Routes a denied force-action Continue back to the active encounter.</summary>
 public interface IClientForceActionDenialTracker
 {
+    /// <summary>[Client, game thread] Whether encounter init should suppress reopening the force-action menu during a denied Continue return.</summary>
     bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent);
+    /// <summary>[Client, game thread] Return to the encounter menu if still on a force-action menu for the open denied battle.</summary>
     void ReturnFromDeniedForceAction(MapEvent deniedMapEvent);
 }
 
