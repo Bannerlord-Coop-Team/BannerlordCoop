@@ -133,7 +133,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     [Fact]
     public void CampaignEntry_LeavesSettlementPartyParkedUntilSynchronizationCompletes()
     {
-        var peer = CreateConnectedPeer();
+        var peer = new TestNetwork().CreatePeer();
         var player = CreatePlayer();
         var party = CreateParty(isActive: false);
         var hero = CreateActiveHero();
@@ -263,7 +263,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty(isActive: false);
         party._isCurrentlyAtSea = true;
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var peer = new TestNetwork().CreatePeer();
         var (playerManager, connectionCollection, objectManager) =
             CreateReleaseMocks(player, party, peer, isConnected: true, isSynchronized: true);
         var broker = new TestMessageBroker();
@@ -285,7 +285,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     {
         var player = CreatePlayer();
         var party = CreateParty();
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var peer = new TestNetwork().CreatePeer();
         var (playerManager, connectionCollection, objectManager) =
             CreateReleaseMocks(player, party, peer, isConnected: true, isSynchronized: false);
         var broker = new TestMessageBroker();
@@ -307,7 +307,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var player = CreatePlayer();
         var party = CreateParty();
         var hero = CreateActiveHero();
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
+        var peer = new TestNetwork().CreatePeer();
         var (playerManager, connectionCollection, objectManager) =
             CreateReleaseMocks(player, party, peer, isConnected: true, isSynchronized: false);
         objectManager
@@ -420,7 +420,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     public void PlayerDisconnected_ReplacementRebindsBeforeGameThreadDrains_LeavesReplacementPartyActive()
     {
         var supersededPeer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        var replacementPeer = CreateConnectedPeer();
+        var replacementPeer = new TestNetwork().CreatePeer();
         var player = CreatePlayer();
         var party = CreateParty(isActive: true);
 
@@ -614,7 +614,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     {
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        if (isConnected) MarkConnected(peer);
         playerManager.Setup(manager => manager.TryGetCurrentPlayer(peer, out player)).Returns(isConnected);
         playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
         playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer)).Returns(isConnected);
@@ -630,16 +629,6 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         return (playerManager, connectionCollection, objectManager);
     }
-
-    private static NetPeer CreateConnectedPeer()
-    {
-        var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
-        MarkConnected(peer);
-        return peer;
-    }
-
-    private static void MarkConnected(NetPeer peer) =>
-        AccessTools.Field(typeof(NetPeer), "_connectionState").SetValue(peer, ConnectionState.Connected);
 
     private static Player CreatePlayer() =>
         new Player("PlayerOne", "Hero_One", "Party_One", "Clan_One", "Character_One");

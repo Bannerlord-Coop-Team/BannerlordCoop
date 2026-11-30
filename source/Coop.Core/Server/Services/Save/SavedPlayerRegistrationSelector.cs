@@ -121,6 +121,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         return claims;
     }
 
+    // Every row whose claimed hero or party is also claimed by a different controller
     private static IEnumerable<Player> SharedClaims<T>(IEnumerable<(Player Player, T Claimed)> claims) =>
         claims.GroupBy(claim => claim.Claimed)
             .Where(group => group.Select(claim => claim.Player.ControllerId).Distinct().Count() > 1)

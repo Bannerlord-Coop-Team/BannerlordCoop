@@ -276,7 +276,7 @@ public class ResolveCharacterState : ConnectionStateBase
                         "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
                         "dropping the stale registration and creating a new character",
                         controllerId, player.HeroId);
-                    // Falls through to character creation.
+                    // Leaves the switch; character creation runs below.
                     break;
 
                 case RejoinRepair.Ready:

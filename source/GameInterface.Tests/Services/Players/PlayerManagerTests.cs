@@ -162,32 +162,21 @@ public class PlayerManagerTests
         Assert.False(playerManager.TryGetPeer(ControllerId, out _));
     }
 
-    // A join checks a registration on the network thread, and a deletion on the game thread can remove it before the peer is bound.
-    [Fact]
-    public void TrySetPeer_RegistrationRemovedAfterValidation_BindsNothing()
+    // A join checks a registration on the network thread, and a deletion or heir swap on the game thread can change it
+    // before the peer is bound. The peer must not land on a registration it wasn't checked against.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrySetPeer_RegistrationChangedAfterValidation_BindsNothing(bool replacedByHeir)
     {
         var playerManager = CreatePlayerManager(out _);
         var validated = new Player(ControllerId, "Hero", string.Empty, string.Empty, string.Empty);
         var peer = new TestNetwork().CreatePeer();
         Assert.True(playerManager.AddPlayer(validated));
-        Assert.True(playerManager.RemovePlayer(validated));
-
-        Assert.False(playerManager.TrySetPeer(validated, peer));
-
-        Assert.False(playerManager.TryGetPlayer(peer, out _));
-        Assert.False(playerManager.TryGetPeer(ControllerId, out _));
-    }
-
-    // An heir swap can replace it instead, and the peer must not land on a registration it wasn't checked against.
-    [Fact]
-    public void TrySetPeer_RegistrationReplacedAfterValidation_BindsNothing()
-    {
-        var playerManager = CreatePlayerManager(out _);
-        var validated = new Player(ControllerId, "Hero", string.Empty, string.Empty, string.Empty);
-        var replacement = new Player(ControllerId, "Heir", string.Empty, string.Empty, string.Empty);
-        var peer = new TestNetwork().CreatePeer();
-        Assert.True(playerManager.AddPlayer(validated));
-        Assert.True(playerManager.ReplacePlayer(validated, replacement));
+        if (replacedByHeir)
+            Assert.True(playerManager.ReplacePlayer(validated, new Player(ControllerId, "Heir", string.Empty, string.Empty, string.Empty)));
+        else
+            Assert.True(playerManager.RemovePlayer(validated));
 
         Assert.False(playerManager.TrySetPeer(validated, peer));
 

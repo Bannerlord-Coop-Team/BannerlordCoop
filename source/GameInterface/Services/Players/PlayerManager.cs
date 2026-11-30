@@ -476,6 +476,7 @@ public class PlayerManager : IPlayerManager
                 !ReferenceEquals(currentPeer, peer))
                 return false;
 
+            // The registry entry is the source of truth, and it also fails once the controller is no longer registered
             return _players.TryGetValue(boundPlayer.ControllerId, out player);
         }
     }

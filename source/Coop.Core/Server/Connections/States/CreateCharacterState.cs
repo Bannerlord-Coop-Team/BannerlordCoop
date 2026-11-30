@@ -134,7 +134,7 @@ public class CreateCharacterState : ConnectionStateBase
                 // player registration and every imported graph object after any setup-side cleanup broadcasts.
                 network.SendAllBut(netPeer, new NetworkPlayerCreationRolledBack(player, registrationIds));
                 ConnectionLogic.Peer.Disconnect();
-            }, context: "CreateCharacterState.PlayerCreationRollback");
+            }, context: "CreateCharacterState.RollbackAnnounced");
             return;
         }
 
@@ -151,7 +151,7 @@ public class CreateCharacterState : ConnectionStateBase
     private void RollbackUnregisteredCreation(Player player)
     {
         GameThread.RunCleanupSafe(() => playerCreationRollback.RollbackUnannounced(player),
-            then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+            then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.RollbackUnregistered");
     }
 
     private void DeregisterAndRollbackCreation(Player player)
@@ -161,7 +161,7 @@ public class CreateCharacterState : ConnectionStateBase
             // If the registration changed, its replacement or deletion owns the cleanup.
             if (!playerManager.RemovePlayer(player)) return;
             playerCreationRollback.RollbackUnannounced(player);
-        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.PlayerCreationRollback");
+        }, then: () => ConnectionLogic.Peer.Disconnect(), context: "CreateCharacterState.DeregisterAndRollback");
     }
 
     private bool TryCreatePlayer(string controllerId, Hero hero, out Player player)
