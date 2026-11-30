@@ -106,3 +106,5 @@ it once the user agrees:
   during the owner's replay. (#3948)
 - **Pin each ending log with `Assert.Single` on its key.** Comparing only the last journal entry misses an ending log
   the owner's replay adds twice. (#3948)
+- **Build a test giver's issue through `QuestScenario`'s issue factory.** Writing a quest issue over the scenario's
+  own issue runs `OnIssueCreatedForHero` twice with two issues. Pass a factory like `HeadmanNeedsGrainTests` does. (#3948)
