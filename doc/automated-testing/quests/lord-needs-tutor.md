@@ -1,6 +1,6 @@
-# Lord Needs a Tutor: live handoff
+# Lord Needs a Tutor
 
-All live flows below are pending. Run only after the supervisor assigns a live lane, with the draft PR head on the dedicated server and two clients. Automated E2E results are not live evidence.
+The accept, introduction, training and hand-in flow passed live on `c0296dab2` with a dedicated server and one client, through `coop.debug.issues.lords_needs_tutor.setup` and the real dialogs. The other flows below have not been run live yet; run them with a dedicated server and two clients. Automated E2E results are not live evidence.
 
 Source: installed Native v1.4.8, `TaleWorlds.CampaignSystem.dll` SHA-256 `1F8E33E2ED73E6EC653D7629180AFB70649DDC6E5BD1657A802A264EFDA1C3AE`. Whole-type decompilations inspected: `LordsNeedsTutorIssueBehavior`, `IssueBase`, `QuestBase`, `QuestManager`, `CampaignEventDispatcher`. Member names in this table refer to those types.
 
