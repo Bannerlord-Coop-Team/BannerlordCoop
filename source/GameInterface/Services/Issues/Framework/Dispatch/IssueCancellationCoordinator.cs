@@ -199,7 +199,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         }
     }
 
-    private static TextObject BuildGiverDeathLog(IssueBase issue)
+    public TextObject BuildGiverDeathLog(IssueBase issue)
     {
         var text = new TextObject("{=rTvWdMXF}{DIED_HERO.LINK} died and your agreement with {?DIED_HERO.GENDER}her{?}him{\\?} canceled.");
         try

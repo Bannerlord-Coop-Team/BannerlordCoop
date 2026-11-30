@@ -3,7 +3,6 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.ObjectManager;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -14,13 +13,13 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 internal sealed class TutorJournalHandler : IHandler
 {
     private readonly IMessageBroker broker;
-    private readonly IObjectManager objects;
+    private readonly IIssueResolver issueResolver;
     private readonly IIssueConversationGuard conversationGuard;
 
-    public TutorJournalHandler(IMessageBroker broker, IObjectManager objects, IIssueConversationGuard conversationGuard)
+    public TutorJournalHandler(IMessageBroker broker, IIssueResolver issueResolver, IIssueConversationGuard conversationGuard)
     {
         this.broker = broker;
-        this.objects = objects;
+        this.issueResolver = issueResolver;
         this.conversationGuard = conversationGuard;
         broker.Subscribe<NetworkTutorJournal>(Handle);
         broker.Subscribe<NetworkTutorReward>(HandleReward);
@@ -44,8 +43,8 @@ internal sealed class TutorJournalHandler : IHandler
         var data = payload.What;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!objects.TryGetObjectWithLogging<Hero>(data.GiverId, out var giver) ||
-                giver.Issue?.StringId != data.IssueId || giver.Issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
+            if (!issueResolver.TryResolve(data.GiverId, data.IssueId, out _, out var issue, out _) ||
+                issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
 
             using var allowed = new AllowedThread();
             using var replay = new QuestJournalReplay();

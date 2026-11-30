@@ -1,0 +1,59 @@
+﻿using Common;
+using Common.Network;
+using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.Localization;
+using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
+
+namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor;
+
+internal interface ILordsNeedsTutorProgress
+{
+    // Sends the owner's client the server's journal and dialogue flags
+    void SendJournal(Quest quest);
+
+    // Shows the gift message to the player the server is paying
+    void NotifyReward(TextObject message);
+}
+
+internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
+{
+    private readonly IObjectManager objects;
+    private readonly IIssueOwnerResolver owners;
+    private readonly IPlayerManager players;
+    private readonly INetwork network;
+
+    public LordsNeedsTutorProgress(IObjectManager objects, IIssueOwnerResolver owners, IPlayerManager players, INetwork network)
+    {
+        this.objects = objects;
+        this.owners = owners;
+        this.players = players;
+        this.network = network;
+    }
+
+    public void SendJournal(Quest quest)
+    {
+        if (ModInformation.IsClient || quest._startQuestLog == null) return;
+        var issue = IssueManager.GetIssueOfQuest(quest);
+        if (issue == null || !objects.TryGetId(quest.QuestGiver, out var giverId) ||
+            !owners.TryGetOwnerControllerId(issue, out var controllerId) || !players.TryGetPeer(controllerId, out var peer)) return;
+        network.Send(peer, new NetworkTutorJournal(giverId, issue.StringId,
+            firstConversation: quest._firstConversationInitialized,
+            ready: quest._questCompletedStartConversation,
+            failed: quest._showQuestFailedConversation,
+            entries: quest.JournalEntries.Select(entry => new IssueJournalEntry(entry)).ToArray()));
+    }
+
+    public void NotifyReward(TextObject message)
+    {
+        // Vanilla shows the gift after the quest has ended and its issue is gone, so the owner comes from the branch's scope
+        if (ModInformation.IsClient || !players.TryGetPlayer(Hero.MainHero, out var player) ||
+            !players.TryGetPeer(player.ControllerId, out var peer)) return;
+        network.Send(peer, new NetworkTutorReward(message));
+    }
+}

@@ -259,7 +259,9 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
                 if (!isOwnerIncluded(ownerHero)) continue;
 
-                using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
+                // Native capture takes the hero out of their party before it raises its event, so use the registered party
+                var ownerParty = ownerResolver.TryResolveOwnerParty(issue, out var registeredParty) ? registeredParty : ownerHero.PartyBelongedTo;
+                using (new MainHeroSubstitutionScope(ownerHero, ownerParty))
                 {
                     listener((TQuest)issue.IssueQuest);
                 }

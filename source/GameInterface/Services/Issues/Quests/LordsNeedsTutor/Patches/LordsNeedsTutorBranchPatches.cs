@@ -16,8 +16,7 @@ internal class LordsNeedsTutorBranchPatches
     [HarmonyPrefix]
     private static bool FirstConversationEndConsequencePrefix(Quest __instance)
     {
-        if (ModInformation.IsServer) return true;
-        if (!ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return false;
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
         // Stops the introduction being offered again while the server confirms it
         __instance._firstConversationInitialized = true;
         return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Introduction);
@@ -27,11 +26,9 @@ internal class LordsNeedsTutorBranchPatches
     [HarmonyPrefix]
     private static bool QuestCompletedWithSuccessAfterConversationPrefix(Quest __instance)
     {
-        if (ModInformation.IsServer)
-            return __instance.IsOngoing && __instance._youngHero.IsAlive && __instance._firstConversationInitialized &&
-                __instance._youngHero.HeroDeveloper.GetTotalSkillPoints() >= __instance._targetSkillGain;
-        return ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) &&
-            dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Success);
+        // The finalization proof strategy checks the training on the server before it calls this
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
+        return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Success);
     }
 }
 
@@ -44,7 +41,9 @@ internal class LordsNeedsTutorRejoinBranchPatch
         method.Name.StartsWith("<GetYoungHeroSecondDialogFlow>b__", StringComparison.Ordinal) &&
         !method.IsStatic && method.GetParameters().Length == 0);
 
-    private static bool Prefix(Quest __instance) =>
-        ModInformation.IsServer || (ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) &&
-            dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Rejoin));
+    private static bool Prefix(Quest __instance)
+    {
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
+        return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Rejoin);
+    }
 }

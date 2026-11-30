@@ -18,7 +18,8 @@ internal sealed class LordsNeedsTutorQuestSolutionAcceptStrategy : IQuestSolutio
     public void Apply(IssueBase issue, byte[] captured)
     {
         if (ModInformation.IsClient || issue.IssueQuest is not Quest quest || quest._startQuestLog != null) return;
-        if (!ownerResolver.TryResolveOwnerHero(issue, out var owner)) throw new InvalidOperationException("Tutor quest has no owner");
-        using (new MainHeroSubstitutionScope(owner, owner.PartyBelongedTo)) quest.QuestAcceptedConsequences();
+        if (!ownerResolver.TryResolveOwnerHero(issue, out var owner) || !ownerResolver.TryResolveOwnerParty(issue, out var party))
+            throw new InvalidOperationException("Tutor quest has no owner");
+        using (new MainHeroSubstitutionScope(owner, party)) quest.QuestAcceptedConsequences();
     }
 }

@@ -11,50 +11,65 @@ internal sealed class LordsNeedsTutorFinalizationProofStrategy : IFinalizationPr
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LordsNeedsTutorFinalizationProofStrategy>();
 
-    private readonly ILordsNeedsTutorService tutor;
-    public LordsNeedsTutorFinalizationProofStrategy(ILordsNeedsTutorService tutor) => this.tutor = tutor;
+    private readonly ILordsNeedsTutorProgress progress;
+    public LordsNeedsTutorFinalizationProofStrategy(ILordsNeedsTutorProgress progress) => this.progress = progress;
 
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
         if (quest is not Quest tutorQuest || !tutorQuest.IsOngoing || tutorQuest._startQuestLog == null) return false;
-        var branch = (LordsNeedsTutorBranch)proof;
-        if (branch != LordsNeedsTutorBranch.Success && branch != LordsNeedsTutorBranch.Introduction &&
-            branch != LordsNeedsTutorBranch.Rejoin) return false;
-
-        var pupil = tutorQuest._youngHero;
-        if (Hero.MainHero.IsPrisoner || !pupil.IsAlive ||
-            (pupil.PartyBelongedTo != MobileParty.MainParty &&
-                (MobileParty.MainParty.CurrentSettlement == null || pupil.CurrentSettlement != MobileParty.MainParty.CurrentSettlement)))
+        switch ((LordsNeedsTutorBranch)proof)
         {
-            Logger.Warning("The owner of {quest} is captive or away from the pupil, skipped branch {branch}", tutorQuest.StringId, branch);
-            // The owner's client already marked the introduction as done, the journal puts its flags back
-            tutor.SendJournal(tutorQuest);
+            case LordsNeedsTutorBranch.Success: return RunSuccess(tutorQuest);
+            case LordsNeedsTutorBranch.Introduction: return RunIntroduction(tutorQuest);
+            case LordsNeedsTutorBranch.Rejoin: return RunRejoin(tutorQuest);
+            default: return false;
+        }
+    }
+
+    private bool RunSuccess(Quest quest)
+    {
+        if (!CanTalkToPupil(quest, LordsNeedsTutorBranch.Success)) return true;
+        if (!quest._firstConversationInitialized || quest._youngHero.HeroDeveloper.GetTotalSkillPoints() < quest._targetSkillGain)
+        {
+            Logger.Warning("The pupil of {quest} has not finished training, skipped branch {branch}", quest.StringId, LordsNeedsTutorBranch.Success);
             return true;
         }
+        quest.QuestCompletedWithSuccessAfterConversation();
+        return true;
+    }
 
-        switch (branch)
+    private bool RunIntroduction(Quest quest)
+    {
+        if (!CanTalkToPupil(quest, LordsNeedsTutorBranch.Introduction)) return true;
+        quest.FirstConversationEndConsequence();
+        progress.SendJournal(quest);
+        return true;
+    }
+
+    private bool RunRejoin(Quest quest)
+    {
+        if (!CanTalkToPupil(quest, LordsNeedsTutorBranch.Rejoin)) return true;
+        var pupil = quest._youngHero;
+        if (!quest._firstConversationInitialized || quest._questCompletedStartConversation ||
+            pupil.CompanionOf != Hero.MainHero.Clan || !quest.PupilJoinMeCondition())
         {
-            case LordsNeedsTutorBranch.Success:
-                if (!tutorQuest._firstConversationInitialized || pupil.HeroDeveloper.GetTotalSkillPoints() < tutorQuest._targetSkillGain)
-                {
-                    Logger.Warning("The pupil of {quest} has not finished training, skipped branch {branch}", tutorQuest.StringId, branch);
-                    return true;
-                }
-                tutorQuest.QuestCompletedWithSuccessAfterConversation();
-                return true;
-            case LordsNeedsTutorBranch.Introduction:
-                tutorQuest.FirstConversationEndConsequence();
-                tutor.SendJournal(tutorQuest);
-                return true;
-            default:
-                if (!tutorQuest._firstConversationInitialized || tutorQuest._questCompletedStartConversation ||
-                    pupil.CompanionOf != Hero.MainHero.Clan || !tutorQuest.PupilJoinMeCondition())
-                {
-                    Logger.Warning("The pupil of {quest} cannot rejoin the owner, skipped branch {branch}", tutorQuest.StringId, branch);
-                    return true;
-                }
-                MobileParty.MainParty.MemberRoster.AddToCounts(pupil.CharacterObject, 1);
-                return true;
+            Logger.Warning("The pupil of {quest} cannot rejoin the owner, skipped branch {branch}", quest.StringId, LordsNeedsTutorBranch.Rejoin);
+            return true;
         }
+        MobileParty.MainParty.MemberRoster.AddToCounts(pupil.CharacterObject, 1);
+        return true;
+    }
+
+    private bool CanTalkToPupil(Quest quest, LordsNeedsTutorBranch branch)
+    {
+        var pupil = quest._youngHero;
+        bool PupilWithOwner() => pupil.PartyBelongedTo == MobileParty.MainParty ||
+            (MobileParty.MainParty.CurrentSettlement != null && pupil.CurrentSettlement == MobileParty.MainParty.CurrentSettlement);
+        if (!Hero.MainHero.IsPrisoner && pupil.IsAlive && PupilWithOwner()) return true;
+
+        Logger.Warning("The owner of {quest} is captive or away from the pupil, skipped branch {branch}", quest.StringId, branch);
+        // The owner's client already marked the introduction as done, the journal puts its flags back
+        progress.SendJournal(quest);
+        return false;
     }
 }

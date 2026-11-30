@@ -31,7 +31,8 @@ internal sealed class LordsNeedsTutorCreationCaptureStrategy : ICreationCaptureS
     {
         using var reader = new BinaryReader(new MemoryStream(captured));
         var pupilId = reader.ReadString();
-        objectManager.TryGetObjectWithLogging<Hero>(pupilId, out var pupil);
+        if (!objectManager.TryGetObjectWithLogging<Hero>(pupilId, out var pupil))
+            throw new InvalidDataException("Tutor issue references an unknown pupil");
         return new Issue(issueOwner, pupil);
     }
 

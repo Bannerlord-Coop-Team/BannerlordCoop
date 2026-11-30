@@ -21,18 +21,22 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 [HarmonyPatch(typeof(Quest))]
 internal class TutorConsequencesPatches
 {
+    // Vanilla's training goal, in skill points gained
+    private const int TargetSkillGain = 30;
+
     [HarmonyPatch(nameof(Quest.QuestAcceptedConsequences))]
     [HarmonyPrefix]
     private static bool AcceptPrefix(Quest __instance)
     {
         if (__instance._startQuestLog != null) return false;
         if (ModInformation.IsServer) return true;
+        // The server adds the pupil to the clan and party and grants the focus, so the owner only starts the quest and its log
         __instance.StartQuest();
         __instance._youngHeroBeginningSkillPoints = __instance._youngHero.HeroDeveloper.GetTotalSkillPoints();
-        __instance._targetSkillGain = __instance._youngHeroBeginningSkillPoints + 30;
+        __instance._targetSkillGain = __instance._youngHeroBeginningSkillPoints + TargetSkillGain;
         var task = new TextObject("{=8GbGTDtL}{YOUNG_HERO.LINK}'s experience progress");
         Helpers.StringHelpers.SetCharacterProperties("YOUNG_HERO", __instance._youngHero.CharacterObject, task);
-        __instance._startQuestLog = __instance.AddDiscreteLog(__instance.PlayerStartsQuestLogText, task, 0, 30);
+        __instance._startQuestLog = __instance.AddDiscreteLog(__instance.PlayerStartsQuestLogText, task, 0, TargetSkillGain);
         __instance._checkForMissionEnd = true;
         foreach (var skill in Skills.All) __instance._oldSkillValues[skill] = __instance._youngHero.GetSkillValue(skill);
         return false;
@@ -46,9 +50,8 @@ internal class TutorConsequencesPatches
         if (ModInformation.IsClient) return false;
         // Nothing was given to the pupil before the quest was accepted
         if (__instance._startQuestLog == null) return false;
-        if (!ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) return true;
-        tutor.SendJournal(__instance);
-        __state = tutor.EnterFinalizeScope(__instance);
+        if (ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.SendJournal(__instance);
+        if (ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) __state = tutor.EnterFinalizeScope(__instance);
         return true;
     }
 
@@ -90,7 +93,7 @@ internal class TutorConsequencesPatches
 
     private static void NotifyReward(TextObject message, int priority, BasicCharacterObject character, Equipment equipment, string sound)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) tutor.NotifyReward(message);
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.NotifyReward(message);
     }
 
     [HarmonyPatch(MethodType.Constructor, new[] { typeof(string), typeof(Hero), typeof(Hero) })]

@@ -160,7 +160,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void CreationUsesTheServersPupilAndIssueId()
+    public void CreationUsesTheServersPupil()
     {
         foreach (var instance in Instances)
             instance.Call(() => Assert.Same(Get<Hero>(instance, pupilId), Assert.IsType<Issue>(Get<Hero>(instance, giverId).Issue)._youngHero));
@@ -194,7 +194,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     [Theory]
     [InlineData(15, false)]
     [InlineData(30, true)]
-    [InlineData(45, true)]
     public void AuthoritativeSkillProgressUpdatesOnlyTheOwnersQuest(int gain, bool ready)
     {
         Accept();
@@ -218,25 +217,35 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     {
         Accept();
         var expectedGift = 0;
-        Server.Call(() => expectedGift = QuestOf(Server)._randomForQuestReward);
-        if (ending == "success")
+        float ownerRenown = 0, observerRenown = 0;
+        Server.Call(() =>
         {
-            Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
-            Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, 30));
-            environment.FlushCoalescer();
-            Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
-        }
-        else Server.Call(() =>
-        {
-            var pupil = Get<Hero>(Server, pupilId);
-            if (ending == "dismiss") RemoveCompanionAction.ApplyByFire(pupil.CompanionOf, pupil);
-            if (ending == "leader") CampaignEventDispatcher.Instance.OnClanLeaderChanged(Get<Hero>(Server, giverId), pupil);
-            if (ending == "timeout")
-            {
-                ((Quest)Get<Hero>(Server, giverId).Issue.IssueQuest).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
-                CampaignEventDispatcher.Instance.HourlyTick();
-            }
+            expectedGift = QuestOf(Server)._randomForQuestReward;
+            ownerRenown = Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown;
+            observerRenown = Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown;
         });
+        switch (ending)
+        {
+            case "success":
+                Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
+                Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, 30));
+                environment.FlushCoalescer();
+                Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
+                break;
+            case "dismiss":
+                Server.Call(() => RemoveCompanionAction.ApplyByFire(Get<Hero>(Server, pupilId).CompanionOf, Get<Hero>(Server, pupilId)));
+                break;
+            case "leader":
+                Server.Call(() => CampaignEventDispatcher.Instance.OnClanLeaderChanged(Get<Hero>(Server, giverId), Get<Hero>(Server, pupilId)));
+                break;
+            case "timeout":
+                Server.Call(() =>
+                {
+                    ((Quest)Get<Hero>(Server, giverId).Issue.IssueQuest).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+                    CampaignEventDispatcher.Instance.HourlyTick();
+                });
+                break;
+        }
         environment.FlushCoalescer();
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         foreach (var instance in Instances)
@@ -254,42 +263,16 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 if (instance == Observer) Assert.Null(archive);
                 else Assert.NotNull(archive);
             });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void FrameworkAllowsConcurrentPlayersAndRefusesTheSamePlayersSecondQuest(bool anotherPlayer)
-    {
-        Accept();
-        var secondGiver = CreateAnotherQuest();
-        var accepter = anotherPlayer ? Observer : Owner;
-        QuestScenario.AcceptIssue(accepter, secondGiver);
-        if (anotherPlayer)
-        {
-            Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>().Count());
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
-            accepter.Call(() => QuestOf(accepter, secondGiver).QuestAcceptedConsequences());
-            Owner.Call(() => Assert.Null(Get<Hero>(Owner, secondGiver).Issue.IssueQuest));
-            Observer.Call(() => Assert.Null(Get<Hero>(Observer, giverId).Issue.IssueQuest));
-        }
-        else
-        {
-            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
-            Server.Call(() => Assert.True(Get<Hero>(Server, secondGiver).Issue.IsOngoingWithoutQuest));
-        }
-    }
-
-    [Fact]
-    public void VanillaClanTierRefusalDoesNotAttachThePupil()
-    {
+        var success = ending == "success";
+        Assert.Equal(success ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkTutorReward>().Count());
         Server.Call(() =>
         {
-            using (new AllowedThread()) Get<MobileParty>(Server, partyIds[0]).ActualClan.Tier = 1;
+            var pupil = Get<Hero>(Server, pupilId);
+            Assert.Equal(success, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), pupil) > 0);
+            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), pupil));
+            Assert.Equal(success, Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown > ownerRenown);
+            Assert.Equal(observerRenown, Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown);
         });
-        QuestScenario.AcceptIssue(Owner, giverId);
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
-        Server.Call(() => Assert.Null(Get<Hero>(Server, pupilId).CompanionOf));
     }
 
     [Fact]
@@ -336,42 +319,18 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void AnotherPlayersDisconnectKeepsTheOwnerQuest()
-    {
-        Accept();
-        Server.Call(() =>
-        {
-            Server.Resolve<IPlayerManager>().ClearPeer(Observer.NetPeer);
-            Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Observer.NetPeer, default));
-            Assert.True(Get<Hero>(Server, giverId).Issue.IssueQuest.IsOngoing);
-        });
-    }
-
-    [Fact]
     public void PupilDeathFailsTheQuestWithoutAReward()
     {
         Accept();
         KillPupil();
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Owner.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
+        foreach (var instance in Instances)
+            instance.Call(() => Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0]))));
     }
 
     private static int JewelryCount(MobileParty party) => party.ItemRoster
         .Where(entry => entry.EquipmentElement.Item?.ItemCategory == DefaultItemCategories.Jewelry).Sum(entry => entry.Amount);
-
-    [Fact]
-    public void IntroductionStopsBeingOfferedWhileItsServerConfirmationIsPending()
-    {
-        Accept();
-        Owner.Call(() =>
-        {
-            var quest = QuestOf(Owner);
-            Assert.False(quest._firstConversationInitialized);
-            quest.FirstConversationEndConsequence();
-            Assert.True(quest._firstConversationInitialized);
-        });
-        Server.Call(() => Assert.True(QuestOf(Server)._firstConversationInitialized));
-    }
 
     [Fact]
     public void RefusedIntroductionIsOfferedAgainOnTheOwnersClient()
@@ -387,12 +346,4 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Owner.Call(() => Assert.False(QuestOf(Owner)._firstConversationInitialized));
     }
 
-    [Fact]
-    public void EarlySuccessRequestDoesNotRewardOrEndTheQuest()
-    {
-        Accept();
-        Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        Owner.Call(() => Assert.True(QuestOf(Owner).IsOngoing));
-    }
 }

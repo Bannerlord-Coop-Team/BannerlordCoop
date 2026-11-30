@@ -33,11 +33,10 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
-- **A capture listener runs after the owner left their party.** Native `TakePrisonerAction` takes the hero out of
-  their party before it raises `OnHeroPrisonerTaken`, so `IOutcomeDispatcher.RunAsOwners` swaps in no `MainParty`
-  and a vanilla `MobileParty.MainParty` check reads the server's. Run it with the owner's registered party, which
-  `IIssueOwnerResolver.TryResolveOwnerParty` returns while the hero is captive, like
-  `LordsNeedsTutorService.RunListener`. (#3951)
+- **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
+  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
+  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
 
 ### Server authority
 
@@ -89,6 +88,9 @@ it once the user agrees:
 - **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
   update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
   wrap the apply in `QuestJournalReplay` too. (#3953)
+- **Reach the owner's peer through the issue.** Use `IIssueOwnerResolver.TryGetOwnerControllerId` and
+  `IPlayerManager.TryGetPeer`, not a hero-to-player lookup or a guess from game state like the pupil's clan. Keep such
+  a fallback to the startup dismissal, the only place the ownership registry is empty. (#3951)
 - **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
   confirms it stays stuck when the server refuses, and the step is never offered again. Log the skip and send the
   owner the server's journal, like `LordsNeedsTutorFinalizationProofStrategy`. (#3951)
@@ -99,4 +101,6 @@ it once the user agrees:
   does, or the client keeps waiting. (#3795)
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
+- **Check a branch's rule once.** The finalization proof strategy is the only server caller of a branch method, so
+  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
