@@ -1,7 +1,6 @@
 ﻿using Common;
 using Common.Util;
 using GameInterface.AutoSync;
-using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -12,13 +11,10 @@ using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoo
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods.Patches;
 
 /// <summary>Lets the owning client reveal its quest hideout without suppressing the StartQuest notification.</summary>
-internal sealed class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch : IAutoSync
+internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
 {
-    public GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch(IAutoSyncPatchCollector collector, IQuestFeatureFlag questFeatureFlag)
+    internal static void AddPatches(IAutoSyncPatchCollector collector)
     {
-        if (!questFeatureFlag.IsEnabled) return;
-
-        // Compile the accept after AutoSync patches the visibility setter.
         collector.AddTranspiler(
             AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences)),
             AccessTools.Method(typeof(GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch), nameof(Transpiler)));
