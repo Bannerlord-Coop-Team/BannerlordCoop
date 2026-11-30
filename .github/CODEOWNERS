@@ -3,6 +3,7 @@
 /.github/ @garrettluskey
 
 /source/Common/ @garrettluskey
+/source/Coop.Api*/ @jordanbrymora
 /source/Coop.Core/ @garrettluskey
 /source/Missions @garrettluskey
 /source/Coop.Naval/ @garrettluskey @jordanbrymora
