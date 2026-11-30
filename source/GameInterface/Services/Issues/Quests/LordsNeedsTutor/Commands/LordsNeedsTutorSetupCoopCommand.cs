@@ -58,8 +58,9 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             return Failed($"{nameof(LordsNeedsTutorIssueBehavior)} is not running");
         }
 
+        // The server only allows an issue talk with a giver the player is with, so the giver has to wait in a settlement
         bool CanOffer(Hero hero) => hero.IsLord && !hero.IsPlayerHero() && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
-            hero.GetRelation(playerHero) >= -10;
+            hero.GetRelation(playerHero) >= -10 && hero.CurrentSettlement != null && !hero.CurrentSettlement.IsHideout;
 
         // Vanilla gives a lord one issue at a time, so an untaken Tutor offer already in the save is the usual giver
         var giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue is Issue offered && offered.IsOngoingWithoutQuest &&
@@ -142,6 +143,7 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             pupil = issue._youngHero.Name.ToString(),
             issueId = issue.StringId,
             clanTier = playerClan.Tier,
+            settlementId = giver.CurrentSettlement.StringId,
             how,
             pupilLevel = issue._youngHero.Level,
             loweredFrom,
