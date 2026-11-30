@@ -3,7 +3,6 @@ using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.ObjectManager;
 using Serilog;
 using System;
@@ -79,15 +78,16 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
             if (failedEndings.ContainsKey(issue)) return;
             RunOnce(issue, () =>
             {
-                IssueEndingClaim claim = null;
                 if (issue.IsSolvingWithAlternative)
                 {
-                    claim = ReturnTroopsIfStillOut(issue);
-                    CancelOpenJournal(issue, claim);
+                    ReturnTroopsIfStillOut(issue);
+                    CancelOpenJournal(issue);
                 }
-                // SentEnding is read after ending runs, because the troop ending notes it on the claim. A quest ending has no claim and closes as a cancel.
-                EndAndAnnounce(issue, outcome, ending,
-                    () => journalCloser.CloseJournal(issue, claim?.SentEnding ?? IssueBase.IssueUpdateDetails.IssueCancel));
+                var issueOwnerId = RunEnding(issue, ending);
+                // Read after the ending, because the troop ending notes the ending it sends while it runs
+                var closeWith = claims.GetSentEnding(issue) ?? IssueBase.IssueUpdateDetails.IssueCancel;
+                Step(issue, "Closing the journal of {issue} failed", () => journalCloser.CloseJournal(issue, closeWith));
+                AnnounceOrRetry(issue, outcome, issueOwnerId);
             });
         }
     }
@@ -123,7 +123,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest)
             return TroopReturnDecision.RunVanilla;
 
-        var party = quest.PrepareTroopReturn(issue);
+        var party = quest.TroopReturnStrategy.PrepareTroopReturn(issue);
         if (party == null)
         {
             Logger.Warning("Skipping troop return for {issue}: the quest provided no destination party", issue.StringId);
@@ -131,8 +131,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
 
         claims.NoteTroopReturnHandled(issue);
-        party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
-        issue.AlternativeSolutionSentTroops.Clear();
+        issueDismisser.MoveSentTroops(issue, party);
         return TroopReturnDecision.ReturnedByQuest;
     }
 
@@ -147,7 +146,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
         var isRegisteredTroopEnding = issue.IsSolvingWithAlternative &&
-            AlternativeSolutionEndingObserved.IsEnding(details) && registry.IsRegistered(issue.GetType());
+            AlternativeSolutionJournalHandler.IsTroopEnding(details) && registry.IsRegistered(issue.GetType());
         if (!isRegisteredTroopEnding) return;
 
         claims.NoteSentEnding(issue, details);
@@ -155,17 +154,25 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     }
 
     // With no owner hero left to end them, the issue's unfinished journal rows go
-    private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending) =>
-        EndAndAnnounce(issue, outcome, ending, () => journalCloser.DropUnfinishedJournal(issue));
+    private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending)
+    {
+        var issueOwnerId = RunEnding(issue, ending);
+        Step(issue, "Closing the journal of {issue} failed", () => journalCloser.DropUnfinishedJournal(issue));
+        AnnounceOrRetry(issue, outcome, issueOwnerId);
+    }
 
-    // Clients still holding the issue would ignore the giver's next issue, so they hear once it is out of the manager
-    private void EndAndAnnounce(IssueBase issue, IssueOutcome outcome, Action ending, Action closeJournal)
+    // Returns the giver's id read before the ending clears it, and drops the owner entry only if it still names this issue
+    private string RunEnding(IssueBase issue, Action ending)
     {
         var hasOwnerId = objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId);
         Step(issue, "Ending {issue} failed", ending);
         if (hasOwnerId) ownership.Remove(issueOwnerId, issue.StringId);
-        Step(issue, "Closing the journal of {issue} failed", closeJournal);
+        return issueOwnerId;
+    }
 
+    // Clients still holding the issue would ignore the giver's next issue, so they hear once it is out of the manager
+    private void AnnounceOrRetry(IssueBase issue, IssueOutcome outcome, string issueOwnerId)
+    {
         if (issues.IsInManager(issue))
         {
             Logger.Warning("{issue} is still in the manager, removal will be retried before the next daily tick", issue.StringId);
@@ -178,21 +185,23 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     }
 
     // An outcome can throw before return starts, or companion activation can throw before the roster is transferred.
-    private IssueEndingClaim ReturnTroopsIfStillOut(IssueBase issue)
+    private void ReturnTroopsIfStillOut(IssueBase issue)
     {
-        var claim = claims.Get(issue);
         var returnedByVanilla = false;
-        switch (claim.ReturnState)
+        switch (claims.GetReturnState(issue))
         {
             case TroopReturnState.Handled:
-                return claim;
+                return;
             case TroopReturnState.NotStarted:
                 returnedByVanilla = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
                 break;
+            case TroopReturnState.Activating:
+                // Companion activation threw before the transfer, so only the recovery below is left
+                break;
         }
 
-        // Recheck the claim after the patch can mark it. Recover only if no transfer started.
-        var needsRecovery = claim.ReturnState != TroopReturnState.Handled;
+        // The patches mark the return handled once vanilla's transfer starts. Recover only if it never did.
+        var needsRecovery = claims.GetReturnState(issue) != TroopReturnState.Handled;
         var recovered = false;
         if (needsRecovery)
         {
@@ -202,14 +211,13 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
         // An ending the owner was already sent carries vanilla's own report of the troops.
         var returnedTroops = needsRecovery ? recovered : returnedByVanilla;
-        if (returnedTroops && claim.SentEnding == null) AddTroopsReturnedLog(issue);
-        return claim;
+        if (returnedTroops && claims.GetSentEnding(issue) == null) AddTroopsReturnedLog(issue);
     }
 
     // A throw before vanilla's ending event left the owner's accepted journal row open, so it is cancelled like vanilla's cancel
-    private void CancelOpenJournal(IssueBase issue, IssueEndingClaim claim)
+    private void CancelOpenJournal(IssueBase issue)
     {
-        if (claim.SentEnding != null) return;
+        if (claims.GetSentEnding(issue) != null) return;
 
         Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.SendCancel(issue));
     }

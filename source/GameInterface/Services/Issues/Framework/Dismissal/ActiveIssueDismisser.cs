@@ -84,6 +84,11 @@ internal class ActiveIssueDismisser : IHandler
     // Troops whose accept threw lost their owner entry, so the sweep also ends every issue of a gone player.
     private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)
     {
+        if (ModInformation.IsClient)
+        {
+            return;
+        }
+
         var controllerId = payload.What.ControllerId;
         GameThread.RunSafe(() => EndIssuesWhere(issue => IsOwnedBy(issue, controllerId) || IsOfAGonePlayer(issue)),
             context: nameof(ActiveIssueDismisser));

@@ -106,6 +106,7 @@ internal class IssuesModule : Module
             || typeof(ICreationCaptureStrategy).IsAssignableFrom(type)
             || typeof(IQuestSolutionAcceptStrategy).IsAssignableFrom(type)
             || typeof(IAlternativeSolutionAcceptStrategy).IsAssignableFrom(type)
-            || typeof(IFinalizationProofStrategy).IsAssignableFrom(type);
+            || typeof(IFinalizationProofStrategy).IsAssignableFrom(type)
+            || typeof(ITroopReturnStrategy).IsAssignableFrom(type);
     }
 }

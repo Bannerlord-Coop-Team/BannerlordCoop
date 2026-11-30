@@ -92,6 +92,12 @@ internal class IssueDismisser : IIssueDismisser
         }
     }
 
+    public void MoveSentTroops(IssueBase issue, MobileParty party)
+    {
+        party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
+        issue.AlternativeSolutionSentTroops.Clear();
+    }
+
     private static void FreeCompanion(Hero companion, Settlement settlement)
     {
         if (settlement == null)

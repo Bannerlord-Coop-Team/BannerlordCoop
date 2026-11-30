@@ -24,11 +24,6 @@ public readonly struct AlternativeSolutionEndingObserved : IEvent
         Issue = issue;
         Ending = ending;
     }
-
-    internal static bool IsEnding(IssueBase.IssueUpdateDetails ending) =>
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
-        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
-        ending == IssueBase.IssueUpdateDetails.IssueCancel;
 }
 
 /// <summary>Replays the owner's authoritative alternative acceptance and ending journals.</summary>
@@ -60,6 +55,12 @@ internal class AlternativeSolutionJournalHandler : IHandler
         broker.Subscribe<NetworkAlternativeSolutionJournal>(HandleJournal);
     }
 
+    // The sent troops endings whose journal this handler replays to the owner
+    internal static bool IsTroopEnding(IssueBase.IssueUpdateDetails ending) =>
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
+        ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
+        ending == IssueBase.IssueUpdateDetails.IssueCancel;
+
     public void Dispose()
     {
         broker.Unsubscribe<AlternativeSolutionEndingObserved>(HandleObserved);
@@ -89,7 +90,8 @@ internal class AlternativeSolutionJournalHandler : IHandler
         var isAcceptance = data.Ending == IssueBase.IssueUpdateDetails.PlayerSentTroopsToQuest;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!isAcceptance && !AlternativeSolutionEndingObserved.IsEnding(data.Ending)) return;
+            var isReplayedJournal = isAcceptance || IsTroopEnding(data.Ending);
+            if (!isReplayedJournal) return;
             if (!resolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
             if (!issue.IsSolvingWithAlternative) return;
             if (!owners.TryGetOwnerControllerId(issue, out var owner) || owner != controller.ControllerId) return;

@@ -1,4 +1,5 @@
 ﻿using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
 
@@ -19,4 +20,7 @@ public interface IIssueDismisser
 
     // Returns survivors to the owner scope's main party after activation interrupted the roster transfer.
     void ReturnSurvivingTroops(IssueBase issue);
+
+    // Moves every sent troop into the party a quest's own return chose
+    void MoveSentTroops(IssueBase issue, MobileParty party);
 }

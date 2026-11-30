@@ -18,8 +18,11 @@ internal class IssueGiverDeathDispatchPatches
     {
         // Kept here, since the cancel clears the giver's issue
         __state = (victim.Issue, null);
-        return !ContainerProvider.TryResolve<IIssueCancellationCoordinator>(out var coordinator) ||
-            coordinator.BeforeGiverDeath(victim, out __state.Owner);
+        if (!ContainerProvider.TryResolve<IIssueCancellationCoordinator>(out var coordinator)) return true;
+
+        var runVanilla = coordinator.BeforeGiverDeath(victim, out var owner);
+        __state.Owner = owner;
+        return runVanilla;
     }
 
     // Vanilla cancels the quest inline, so a throw there would otherwise leave it unannounced and unwind the death
