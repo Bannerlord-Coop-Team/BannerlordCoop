@@ -67,7 +67,8 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<LordSolutionCoordinator>()).As<ILordSolutionCoordinator>();
         builder.Register(context => context.Resolve<FinalizationCoordinator>()).As<IIssueFinalizationReplay>();
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
-        builder.Register(context => context.Resolve<GangLeaderGoodsService>()).As<IGangLeaderGoodsService>();
+        builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
+        builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
         builder.RegisterType<TheConquestOfSettlementService>()
             .As<ITheConquestOfSettlementService>()
             .SingleInstance();

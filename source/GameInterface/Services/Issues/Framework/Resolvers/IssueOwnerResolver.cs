@@ -3,6 +3,7 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using LiteNetLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
@@ -40,6 +41,18 @@ internal class IssueOwnerResolver : IIssueOwnerResolver
     {
         ownerParty = null;
         return TryResolveOwnerPlayer(issue, out var player) &&
+            objectManager.TryGetObjectWithLogging(player.MobilePartyId, out ownerParty);
+    }
+
+    public bool TryResolveRequestingOwner(IssueBase issue, NetPeer peer, out Hero ownerHero, out MobileParty ownerParty)
+    {
+        ownerHero = null;
+        ownerParty = null;
+
+        if (!playerManager.TryGetPlayer(peer, out var player) ||
+            !TryGetOwnerControllerId(issue, out var ownerId) || ownerId != player.ControllerId) return false;
+
+        return objectManager.TryGetObjectWithLogging(player.HeroId, out ownerHero) &&
             objectManager.TryGetObjectWithLogging(player.MobilePartyId, out ownerParty);
     }
 
