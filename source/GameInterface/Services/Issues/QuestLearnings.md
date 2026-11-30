@@ -36,11 +36,15 @@ it once the user agrees:
 - **The owner's dialog and quest listeners only run on the owner's client.** State a consequence or listener sets
   (`_isPayingForGoods`) stays at vanilla's default on the server, so a server check on it always fails, and a payment
   in it is never charged because `GiveGoldAction` is blocked on clients. Send the choice as a request the server
-  checks and applies as the owner, then reply to the owner, like `GangLeaderGoodsService`. Evidence the client sends
+  checks and applies as the owner, then reply to the owner, like `GangLeaderDealHandler`. Evidence the client sends
   right before its own branch request can't tell a stale request from a fresh one. (#4025)
 - **`RunAsOwners` keeps the caller's `MainParty` for an owner without a party.** `MainHeroSubstitutionScope` only
   swaps it when the owner has one, so a captured owner reads the party of whoever started the battle. Compare with
   the owner's `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
+- **Decide who fought a battle with the shared trackers.** A defeated party is gone before the battle completes, and a
+  retreated one stays on its side until the map event is finalized. Record joins from `MapEventInvolvedPartiesAdded`,
+  check `IRetreatedMapEventPartyTracker`, and keep the rule in a static classifier that a unit test can call, like
+  `GangLeaderHideoutBattleService.Classify`. (#4025)
 
 ### Server authority
 
@@ -62,6 +66,8 @@ it once the user agrees:
 - **Server checks must run as the owner.** `CanAccept`, fee and difficulty checks that run before
   `MainHeroSubstitutionScope` and `IssueDifficultyOverride` use the server's own `PlayerProgress`, which is per
   machine. Run them in the same scope as the charge. (#3834)
+- **Resolve a request's sender with `IIssueOwnerResolver.TryResolveRequestingOwner`.** It checks the sender owns the
+  issue and returns their hero and party, so a request handler doesn't copy that chain. (#4025)
 - **Check the owner can pay on the server.** `Hero.Gold` clamps at 0, so a fee charged without a server-side check
   lets the companion go out when the owner's gold dropped after the dialog. (#3834)
 - **Don't be stricter than vanilla.** A server check vanilla doesn't have (a 120 skill companion when vanilla only
@@ -103,3 +109,6 @@ it once the user agrees:
 - **Test a finalization proof with the real quest type.** `QuestScenario`'s `UnstartedQuest` fails the proof's quest
   type check, so the checks after it never run. Attach an uninitialized real quest with the fields its constructor
   sets, like `GangLeaderNeedsToOffloadStolenGoodsTests`. (#4025)
+- **Rewiring a dialog line keeps vanilla's when it can't.** Resolve the service before replacing a line's consequence,
+  and log when the expected lines aren't found, otherwise a game update that changes a text id quietly brings back
+  the client-only consequence. See `GangLeaderDealPatches`. (#4025)
