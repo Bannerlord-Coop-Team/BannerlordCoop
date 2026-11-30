@@ -1944,6 +1944,7 @@ public class SiegeDebugCommand
         return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
     }
 
+    // Returns null when the requested slot is missing, empty, or holds a different engine after deployment.
     private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
         BattleSideEnum side, SiegeEngineType type, int index)
     {
@@ -1971,6 +1972,7 @@ public class SiegeDebugCommand
         private readonly ICommandObjectResolver resolver;
         private readonly ISiegeEventInterface siegeEventInterface;
 
+        // Uses the settlement resolver to find the siege and the siege interface to deploy the fixture engines.
         public StageAiReadinessCoopCommand(ICommandObjectResolver resolver, ISiegeEventInterface siegeEventInterface)
         {
             this.resolver = resolver;
