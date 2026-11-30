@@ -36,6 +36,7 @@ public class CrashedBattleHostTests : MissionTestEnvironment
         using var engine = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("A", "npc", "B");
         var clients = Clients.ToArray();
+        // Party 1 is the enemy no client plays, so the second client takes the third id, an ally of A.
         SetControllerId(clients[1], "B");
         var (a, b) = (clients[0], clients[1]);
         string characterId = CreateRegisteredObject<CharacterObject>();
