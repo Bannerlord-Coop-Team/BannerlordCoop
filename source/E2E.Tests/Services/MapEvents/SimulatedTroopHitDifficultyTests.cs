@@ -142,7 +142,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
         {
             models.CombatSimulationModel = combatModel.Object;
             models.CombatXpModel = xpModel.Object;
-            models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == 0.5f);
+            models.DifficultyModel = Mock.Of<DifficultyModel>(m => m.GetPlayerTroopsReceivedDamageMultiplier() == (float)ScaledHitDamage / UnscaledHitDamage);
             exercise(hitDamage);
         }
         finally
