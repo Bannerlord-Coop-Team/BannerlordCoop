@@ -67,7 +67,10 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
                 AddTroopsReturnedLog(issue);
                 FinishWithoutOwner(issue, outcome, () => DismissTroops(issue));
             }
-            else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
+            else
+            {
+                FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
+            }
         });
     }
 
@@ -153,7 +156,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
     }
 
-    // With no owner hero left to end them, the issue's unfinished journal rows go
+    // No owner hero is left to end the issue's unfinished journal rows, so they are dropped instead of closed
     private void FinishWithoutOwner(IssueBase issue, IssueOutcome outcome, Action ending)
     {
         var issueOwnerId = RunEnding(issue, ending);

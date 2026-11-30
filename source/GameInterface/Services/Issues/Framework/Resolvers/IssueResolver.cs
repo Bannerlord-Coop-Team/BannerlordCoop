@@ -2,6 +2,9 @@
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using Serilog;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
@@ -24,6 +27,14 @@ internal class IssueResolver : IIssueResolver
     public bool IsInManager(IssueBase issue) =>
         Campaign.Current.IssueManager.Issues.TryGetValue(issue.IssueOwner, out var registered) &&
         ReferenceEquals(registered, issue);
+
+    public IReadOnlyList<IssueBase> RegisteredIssues()
+    {
+        var issueManager = Campaign.Current?.IssueManager;
+        if (issueManager == null) return Array.Empty<IssueBase>();
+
+        return issueManager.Issues.Values.Where(issue => registry.IsRegistered(issue.GetType())).ToList();
+    }
 
     public bool TryResolve(
         string issueOwnerId,

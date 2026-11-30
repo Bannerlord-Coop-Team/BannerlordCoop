@@ -1,4 +1,5 @@
-﻿using TaleWorlds.CampaignSystem;
+﻿using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
@@ -15,4 +16,7 @@ public interface IIssueResolver
 
     // Whether the issue manager still holds this exact issue for its giver.
     bool IsInManager(IssueBase issue);
+
+    // The manager's issues of registered quest types, empty without a campaign
+    IReadOnlyList<IssueBase> RegisteredIssues();
 }

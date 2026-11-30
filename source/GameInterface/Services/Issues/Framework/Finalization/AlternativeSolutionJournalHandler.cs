@@ -14,6 +14,7 @@ using TaleWorlds.CampaignSystem.LogEntries;
 
 namespace GameInterface.Services.Issues.Framework.Finalization;
 
+/// <summary>Server: published only by IIssueEndingCoordinator.NoteSentEnding, for registered issues ending their sent troops.</summary>
 public readonly struct AlternativeSolutionEndingObserved : IEvent
 {
     public readonly IssueBase Issue;

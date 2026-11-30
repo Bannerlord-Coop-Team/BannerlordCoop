@@ -16,12 +16,16 @@ internal class IssueGiverDeathDispatchPatches
     [HarmonyPrefix]
     private static bool Prefix(Hero victim, out (IssueBase Issue, IDisposable Owner) __state)
     {
-        // Kept here, since the cancel clears the giver's issue
-        __state = (victim.Issue, null);
-        if (!ContainerProvider.TryResolve<IIssueCancellationCoordinator>(out var coordinator)) return true;
+        // Read first, since the cancel clears the giver's issue
+        var issue = victim.Issue;
+        if (!ContainerProvider.TryResolve<IIssueCancellationCoordinator>(out var coordinator))
+        {
+            __state = (issue, null);
+            return true;
+        }
 
         var runVanilla = coordinator.BeforeGiverDeath(victim, out var owner);
-        __state.Owner = owner;
+        __state = (issue, owner);
         return runVanilla;
     }
 

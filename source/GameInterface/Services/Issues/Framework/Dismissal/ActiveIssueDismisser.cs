@@ -9,8 +9,6 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Messages;
 using Serilog;
 using System;
-using System.Linq;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -23,20 +21,20 @@ internal class ActiveIssueDismisser : IHandler
     private static readonly ILogger Logger = LogManager.GetLogger<ActiveIssueDismisser>();
 
     private readonly IMessageBroker messageBroker;
-    private readonly IQuestTypeRegistry registry;
+    private readonly IIssueResolver issues;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IPlayerManager playerManager;
     private readonly IIssueEndingCoordinator endings;
 
     public ActiveIssueDismisser(
         IMessageBroker messageBroker,
-        IQuestTypeRegistry registry,
+        IIssueResolver issues,
         IIssueOwnerResolver ownerResolver,
         IPlayerManager playerManager,
         IIssueEndingCoordinator endings)
     {
         this.messageBroker = messageBroker;
-        this.registry = registry;
+        this.issues = issues;
         this.ownerResolver = ownerResolver;
         this.playerManager = playerManager;
         this.endings = endings;
@@ -96,16 +94,8 @@ internal class ActiveIssueDismisser : IHandler
 
     private void EndIssuesWhere(Func<IssueBase, bool> playerIsGone)
     {
-        var issueManager = Campaign.Current?.IssueManager;
-        if (issueManager == null)
-        {
-            return;
-        }
-
         var dismissed = 0;
-
-        foreach (var issue in issueManager.Issues.Values.ToList()
-                     .Where(issue => registry.IsRegistered(issue.GetType())))
+        foreach (var issue in issues.RegisteredIssues())
         {
             var beingSolved = issue.IsSolvingWithQuest || issue.IsSolvingWithLordSolution || issue.IsSolvingWithAlternative;
             if (!beingSolved || !playerIsGone(issue)) continue;

@@ -33,10 +33,7 @@ internal class HeadmanHerdCleanup : IHeadmanHerdCleanup
     private Dictionary<string, string> questIssueIds = new Dictionary<string, string>();
     private readonly Dictionary<string, (int HerdCount, int GrainCount)> grantSnapshots = new();
 
-    public HeadmanHerdCleanup(IIssueOwnerResolver owners)
-    {
-        this.owners = owners;
-    }
+    public HeadmanHerdCleanup(IIssueOwnerResolver owners) => this.owners = owners;
 
     public bool RememberOwnerParty(IssueBase issue)
     {
