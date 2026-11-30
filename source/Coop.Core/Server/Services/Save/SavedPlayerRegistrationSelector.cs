@@ -97,9 +97,10 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     {
         var heroes = new Hero[rows.Count];
         var savedHeroes = new List<Hero>(rows.Count);
+        // KeepsParty needs every saved hero first, to tell whether another player's hero now owns the party
         for (var index = 0; index < rows.Count; index++)
         {
-            if (objectManager.TryGetObject(rows[index].HeroId, out Hero hero) && hero != null)
+            if (objectManager.TryGetObject(rows[index].HeroId, out Hero hero))
             {
                 heroes[index] = hero;
                 savedHeroes.Add(hero);
@@ -111,8 +112,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
         {
             var player = rows[index];
             var hero = heroes[index];
-            if (!objectManager.TryGetObject(player.MobilePartyId, out MobileParty party))
-                party = null;
+            var party = objectManager.TryGetObject(player.MobilePartyId, out MobileParty found) ? found : null;
 
             bool keepsParty = hero != null && party != null && playerPartyRestorer.KeepsParty(hero, party, savedHeroes);
             claims[index] = new SavedRowClaim(player, hero, party, keepsParty);

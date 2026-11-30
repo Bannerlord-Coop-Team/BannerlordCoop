@@ -14,6 +14,8 @@ namespace GameInterface.Tests.Services.Players;
 
 public class PlayerCreationRollbackTests
 {
+    private static readonly string[] AnnouncedRegistrationIds = { "Character_announced", "Hero_announced" };
+
     [Fact]
     public void Rollback_RemovesCapturedChildAfterPartyRegistrationWasAlreadyDestroyed()
     {
@@ -66,7 +68,7 @@ public class PlayerCreationRollbackTests
 
         var registrationIds = rollback.RollbackAnnounced(player);
 
-        Assert.Equal(new[] { "Character_announced", "Hero_announced" }, registrationIds);
+        Assert.Equal(AnnouncedRegistrationIds, registrationIds);
         Assert.False(objectManager.Contains(hero));
         Assert.False(objectManager.Contains(character));
     }
@@ -83,7 +85,7 @@ public class PlayerCreationRollbackTests
 
         var registrationIds = rollback.RollbackAnnounced(player);
 
-        Assert.Equal(new[] { "Character_announced", "Hero_announced" }, registrationIds);
+        Assert.Equal(AnnouncedRegistrationIds, registrationIds);
         Assert.True(objectManager.Contains(hero));
         Assert.True(objectManager.Contains(character));
         coalescer.Verify(value => value.DropInstance("Hero_announced"), Times.Once);

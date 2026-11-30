@@ -31,7 +31,6 @@ public class ConnectionLogic : IConnectionLogic
 
     private readonly ConnectionContext context;
     private readonly IReadOnlyDictionary<Type, Func<IConnectionState>> stateFactories;
-    private readonly Func<Player, TransferSaveState> transferSaveFactory;
     private readonly object stateGate = new object();
     private bool disposed;
 
@@ -52,7 +51,7 @@ public class ConnectionLogic : IConnectionLogic
     {
         Peer = peer;
         this.context = context;
-        stateFactories = CreateStateFactories(out transferSaveFactory);
+        stateFactories = CreateStateFactories();
         SetState<ResolveCharacterState>();
     }
 
@@ -67,7 +66,7 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
-        ChangeState(transferSaveFactory(acknowledgedPlayer));
+        ChangeState(CreateTransferSaveState(acknowledgedPlayer));
 
     private TState ChangeState<TState>(TState newState) where TState : IConnectionState
     {
@@ -92,14 +91,8 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     // Explicit, container-free construction of each connection state from the shared context.
-    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories(
-        out Func<Player, TransferSaveState> createTransferSave)
+    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories()
     {
-        createTransferSave = player => new TransferSaveState(
-            this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-            context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
-            context.LootShipHold, context.PlayerManager, player);
-
         return new Dictionary<Type, Func<IConnectionState>>
         {
             [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog),
@@ -109,6 +102,12 @@ public class ConnectionLogic : IConnectionLogic
             [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
         };
     }
+
+    // Kept out of the table because it needs the acknowledged player; SetTransferSaveState is its only caller.
+    private TransferSaveState CreateTransferSaveState(Player acknowledgedPlayer) => new TransferSaveState(
+        this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
+        context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
+        context.LootShipHold, context.PlayerManager, acknowledgedPlayer);
 
     public void Dispose()
     {

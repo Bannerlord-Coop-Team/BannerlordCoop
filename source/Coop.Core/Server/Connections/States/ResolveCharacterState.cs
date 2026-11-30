@@ -231,7 +231,13 @@ public class ResolveCharacterState : ConnectionStateBase
     {
         if (playerManager.TryGetPlayer(controllerId, out var player))
         {
-            var (repair, registration) = RepairOnGameThread(peer, player);
+            // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
+            // The outcome stays RepairFailed when RunSafe catches a throw from RepairAndBindPeer.
+            (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RepairFailed, player);
+            GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
+                blocking: true, context: "ResolveCharacterState.RejoinRepair");
+
+            var (repair, registration) = outcome;
             switch (repair)
             {
                 case RejoinRepair.RegistrationChanged:
@@ -252,19 +258,19 @@ public class ResolveCharacterState : ConnectionStateBase
                     Logger.Error(
                         "Controller {ControllerId} hero {HeroId} has no recoverable player party; disconnecting the joiner",
                         controllerId,
-                        player.HeroId);
+                        registration.HeroId);
                     peer.Disconnect();
                     return;
 
                 case RejoinRepair.RepairFailed:
                     Logger.Warning(
                         "Rejoin repair for hero {HeroId} failed for peer {Peer}; disconnecting the joiner",
-                        player.HeroId, peer.Id);
+                        registration.HeroId, peer.Id);
                     peer.Disconnect();
                     return;
 
                 case RejoinRepair.HeroMissing:
-                    // Registered, but the hero it names is not in the campaign. RepairOnGameThread already removed
+                    // Registered, but the hero it names is not in the campaign. RepairAndBindPeer already removed
                     // the stale registration atomically before returning here, so character creation can register cleanly.
                     Logger.Warning(
                         "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
@@ -286,20 +292,8 @@ public class ResolveCharacterState : ConnectionStateBase
         ConnectionLogic.CreateCharacter();
     }
 
-    // Resolve campaign objects, repair the registration, and bind the peer in one game-thread step.
-    // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
-    private (RejoinRepair Repair, Player Registration) RepairOnGameThread(NetPeer peer, Player player)
-    {
-        (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RepairFailed, player);
-        GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
-            blocking: true, context: "ResolveCharacterState.RejoinRepair");
-        return outcome;
-    }
-
     // Checks the registration, repairs its party, and binds the peer in one game-thread step.
-    private (RejoinRepair Repair, Player Registration) RepairAndBindPeer(
-        NetPeer peer,
-        Player player)
+    private (RejoinRepair Repair, Player Registration) RepairAndBindPeer(NetPeer peer, Player player)
     {
         // A retirement with an heir or a deletion queued ahead of this step can replace the registration the caller
         // read, and restoring its retired hero would build a party nobody plays
