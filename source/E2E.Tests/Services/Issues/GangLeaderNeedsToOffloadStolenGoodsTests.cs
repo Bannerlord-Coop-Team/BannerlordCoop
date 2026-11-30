@@ -9,7 +9,7 @@ using SandBox.GauntletUI.Map;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -195,7 +195,8 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
 
             try
             {
-                LeaveSettlementAction.ApplyForParty(party);
+                // The hideout menu's Leave, which co-op sends to the server instead of leaving here
+                new HideoutCampaignBehavior().game_menu_hideout_leave_on_consequence(null!);
             }
             finally
             {
