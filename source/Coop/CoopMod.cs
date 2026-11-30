@@ -77,7 +77,7 @@ namespace Coop
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
         private IContainer mainMenuNoticesContainer;
-        private IMainMenuNoticesPanel mainMenuNotices;
+        private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -638,45 +638,22 @@ namespace Coop
             StartMainMenuNotices();
         }
 
-        // Built into its own container, because the session container only exists once co-op starts.
         private void StartMainMenuNotices()
         {
-            if (isServer || mainMenuNotices != null) return;
+            if (isServer || mainMenuNoticesContainer != null) return;
 
             try
             {
-                var manifestUrl = GetMainMenuNoticesManifestUrl();
-                // A test manifest gets its own cache, so it never replaces the cached production notices.
-                var cacheFolder = manifestUrl == MainMenuNoticeSource.DefaultManifestUrl
-                    ? MainMenuNoticeCache.DefaultFolderPath
-                    : MainMenuNoticeCache.DefaultFolderPath + "Debug";
                 var builder = new ContainerBuilder();
-                builder.RegisterModule(new MainMenuNoticesModule(manifestUrl, cacheFolder));
+                builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
                 mainMenuNoticesContainer = builder.Build();
-                mainMenuNotices = mainMenuNoticesContainer.Resolve<IMainMenuNoticesPanel>();
+                mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
             }
             catch (Exception exception)
             {
                 // The notices are optional, so a failure here must not stop the main menu from opening.
                 Logger.Error(exception, "Main menu notices could not be started");
             }
-        }
-
-        private static Uri GetMainMenuNoticesManifestUrl()
-        {
-#if DEBUG
-            // Lets a test point the notices at a preview deployment or a local copy of the website's files.
-            var args = Environment.GetCommandLineArgs();
-            var index = Array.FindIndex(args, arg => arg.Equals("/coopnoticesurl", StringComparison.OrdinalIgnoreCase));
-            if (index >= 0 && index + 1 < args.Length &&
-                Uri.TryCreate(args[index + 1], UriKind.Absolute, out var url) &&
-                (url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)))
-            {
-                Logger.Information("Main menu notices use the debug manifest {Url}", url);
-                return url;
-            }
-#endif
-            return MainMenuNoticeSource.DefaultManifestUrl;
         }
 
         public override void OnGameEnd(Game game)
@@ -724,7 +701,7 @@ namespace Coop
             TryShowCrashReportingConsent(isAtMainMenu);
             TryShowBugReportConsent(isAtMainMenu);
             TryInitializeBugReportOverlay();
-            mainMenuNotices?.Tick(dt);
+            mainMenuNoticesOverlay?.Tick(dt);
 
             // Boot Steam services once the main menu is up, so a +connect_lobby launch resolves while joining is possible.
             if (!steamBootAttempted && isAtMainMenu)

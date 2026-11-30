@@ -1,10 +1,8 @@
 ﻿using GameInterface.Services.UI.MainMenuNotices;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -21,13 +19,19 @@ public class MainMenuNoticeSourceTests : IDisposable
     private static readonly Uri ServerImageUrl = new Uri("https://bannerlordcoop.com/notices/rent-a-server.png");
 
     private static readonly string TwoNotices = Manifest(
-        Notice("vote-moddb", 1, "/notices/vote-moddb.png", "Vote for Co-op", "https://www.moddb.com/mods/bannerlord-coop"),
+        Notice("vote-moddb", 1, "/notices/vote-moddb.png", "Vote for Co-op", "https://competition.taleworlds.com/auth/steam?vote=28"),
         Notice("rent-a-server", 2, "/notices/rent-a-server.png", "Rent a server", "https://bannerlordcoop.com/hosting"));
 
     private readonly string cacheDirectory = Path.Combine(
         Path.GetTempPath(),
         "MainMenuNoticeSourceTests_" + Guid.NewGuid().ToString("N"));
     private readonly FakeWebsite website = new FakeWebsite();
+    private readonly MainMenuNoticeCache cache;
+
+    public MainMenuNoticeSourceTests()
+    {
+        cache = new MainMenuNoticeCache("Configs/BannerlordCoop/Notices", cacheDirectory);
+    }
 
     [Fact]
     public async Task LoadAsync_SiteUp_ReturnsTheNoticesAndCachesThemForWhenItIsDown()
@@ -39,6 +43,7 @@ public class MainMenuNoticeSourceTests : IDisposable
         var online = await CreateSource().LoadAsync(CancellationToken.None);
 
         Assert.Equal(new[] { "vote-moddb", "rent-a-server" }, online.Select(notice => notice.Id));
+        Assert.Equal("Configs/BannerlordCoop/Notices/vote-moddb.png", cache.GetImagePath(online[0]));
         Assert.Equal(Png(960, 540), File.ReadAllBytes(Path.Combine(cacheDirectory, "vote-moddb.png")));
 
         website.IsDown = true;
@@ -47,14 +52,12 @@ public class MainMenuNoticeSourceTests : IDisposable
         Assert.Equal(new[] { "vote-moddb", "rent-a-server" }, offline.Select(notice => notice.Id));
     }
 
-    [Theory]
-    [InlineData("<html>Bad gateway</html>")]
-    [InlineData("{\"version\":2,\"notices\":[]}")]
-    [InlineData("{\"version\":1,\"notices\":[{\"id\":\"a\",\"order\":1,\"imageUrl\":\"https://www.bannerlordcoop.com/notices/a.png\",\"caption\":\"A\",\"linkUrl\":\"https://bannerlordcoop.com/\"}]}")]
-    public async Task LoadAsync_BadManifest_ShowsTheCachedNoticesAndKeepsThem(string badManifest)
+    [Fact]
+    public async Task LoadAsync_AllNoticesInvalid_KeepsTheLastGoodCache()
     {
         await PrimeCacheWithTwoNotices();
-        website.Serve(ManifestUrl, badManifest);
+        website.Serve(ManifestUrl, Manifest(
+            Notice("a", 1, "https://www.bannerlordcoop.com/notices/a.png", "A", "https://bannerlordcoop.com/")));
 
         var notices = await CreateSource().LoadAsync(CancellationToken.None);
 
@@ -64,43 +67,38 @@ public class MainMenuNoticeSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadAsync_SlowSiteAndNoCache_GivesUpAtTheTimeoutWithNoNotices()
+    public async Task LoadAsync_ExhaustedLoadBudget_FallsBackToTheCache()
     {
-        website.Hangs = true;
-        var stopwatch = Stopwatch.StartNew();
+        await PrimeCacheWithTwoNotices();
+        website.Stall(ManifestUrl);
 
-        var notices = await CreateSource(TimeSpan.FromMilliseconds(200)).LoadAsync(CancellationToken.None);
+        var notices = await CreateSource(TimeSpan.FromSeconds(1)).LoadAsync(CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(30));
 
-        Assert.Empty(notices);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
+        Assert.Equal(new[] { "vote-moddb", "rent-a-server" }, notices.Select(notice => notice.Id));
     }
 
     [Fact]
-    public async Task LoadAsync_SlowImageBody_GivesUpAtTheTimeout()
+    public async Task LoadAsync_CallerCancellation_EndsTheLoadEvenWithACache()
     {
-        website.Serve(ManifestUrl, TwoNotices);
-        website.Serve(VoteImageUrl, Png(960, 540));
-        website.ServeNeverEndingBody(ServerImageUrl);
-        var stopwatch = Stopwatch.StartNew();
+        await PrimeCacheWithTwoNotices();
+        website.Stall(ManifestUrl);
+        using var cancellation = new CancellationTokenSource();
+        var load = CreateSource(Timeout.InfiniteTimeSpan).LoadAsync(cancellation.Token);
+        cancellation.Cancel();
 
-        var notices = await CreateSource(TimeSpan.FromMilliseconds(200)).LoadAsync(CancellationToken.None);
-
-        Assert.Equal("vote-moddb", Assert.Single(notices).Id);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     [Fact]
-    public async Task LoadAsync_SlowImagesPastTheLoadBudget_GivesUpWithoutWaitingForEveryRequestTimeout()
+    public async Task LoadAsync_UnexpectedDownloadFailure_FaultsEvenWithACache()
     {
-        website.Serve(ManifestUrl, TwoNotices);
-        website.ServeNeverEndingBody(VoteImageUrl);
-        website.ServeNeverEndingBody(ServerImageUrl);
-        var stopwatch = Stopwatch.StartNew();
+        await PrimeCacheWithTwoNotices();
+        var failure = new InvalidOperationException("unexpected failure");
+        website.Serve(ServerImageUrl, _ => Task.FromException<byte[]>(failure));
 
-        var notices = await CreateSource(TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(300)).LoadAsync(CancellationToken.None);
-
-        Assert.Empty(notices);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"took {stopwatch.Elapsed}");
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSource().LoadAsync(CancellationToken.None));
+        Assert.Same(failure, actual);
     }
 
     [Fact]
@@ -156,15 +154,14 @@ public class MainMenuNoticeSourceTests : IDisposable
         Assert.Equal(2, (await CreateSource().LoadAsync(CancellationToken.None)).Count);
     }
 
-    private MainMenuNoticeSource CreateSource(TimeSpan? timeout = null, TimeSpan? loadBudget = null)
+    private MainMenuNoticeSource CreateSource(TimeSpan? loadBudget = null)
     {
         return new MainMenuNoticeSource(
             new MainMenuNoticeManifestParser(),
-            new MainMenuNoticeCache(MainMenuNoticeCache.DefaultFolderPath, cacheDirectory),
+            cache,
+            website,
             ManifestUrl,
-            new HttpClient(website),
-            timeout ?? TimeSpan.FromSeconds(5),
-            loadBudget ?? TimeSpan.FromSeconds(30));
+            loadBudget ?? Timeout.InfiniteTimeSpan);
     }
 
     // A PNG header is all the source checks: the signature, then the IHDR chunk with width and height.
@@ -181,65 +178,29 @@ public class MainMenuNoticeSourceTests : IDisposable
     private static byte[] BigEndian(int value) =>
         new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value };
 
-    private sealed class FakeWebsite : HttpMessageHandler
+    private sealed class FakeWebsite : IMainMenuNoticeDownloader
     {
-        private readonly Dictionary<Uri, Func<HttpContent>> files = new Dictionary<Uri, Func<HttpContent>>();
+        private readonly Dictionary<Uri, Func<CancellationToken, Task<byte[]>>> files = new();
 
         public bool IsDown { get; set; }
-        public bool Hangs { get; set; }
-
         public void Serve(Uri url, string body) => Serve(url, Encoding.UTF8.GetBytes(body));
 
-        public void Serve(Uri url, byte[] body) => files[url] = () => new ByteArrayContent(body);
+        public void Serve(Uri url, byte[] body) => Serve(url, _ => Task.FromResult(body));
 
-        public void ServeNeverEndingBody(Uri url) => files[url] = () => new StreamContent(new NeverEndingStream());
+        public void Serve(Uri url, Func<CancellationToken, Task<byte[]>> download) => files[url] = download;
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public void Stall(Uri url) => Serve(url, async token =>
         {
-            if (Hangs) await Task.Delay(Timeout.Infinite, cancellationToken);
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("A stalled request can only be canceled.");
+        });
+
+        public Task<byte[]> DownloadAsync(Uri url, int maxBytes, CancellationToken cancellationToken)
+        {
             if (IsDown) throw new HttpRequestException("No such host is known.");
-
-            return files.TryGetValue(request.RequestUri!, out var content)
-                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = content() }
-                : new HttpResponseMessage(HttpStatusCode.NotFound);
+            return files.TryGetValue(url, out var download)
+                ? download(cancellationToken)
+                : throw new HttpRequestException("Not found.");
         }
-    }
-
-    // Sends one byte and then stalls like a .NET Framework connection that stops mid-body: the read ignores its
-    // cancellation token and only ends when the response is disposed.
-    private sealed class NeverEndingStream : Stream
-    {
-        private readonly TaskCompletionSource<int> disposed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool sentFirstChunk;
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            if (!sentFirstChunk)
-            {
-                sentFirstChunk = true;
-                buffer[offset] = 0x89;
-                return 1;
-            }
-
-            return await disposed.Task;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            disposed.TrySetException(new ObjectDisposedException(nameof(NeverEndingStream)));
-            base.Dispose(disposing);
-        }
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

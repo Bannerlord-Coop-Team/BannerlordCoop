@@ -21,7 +21,4 @@ public class MainMenuNotice
     public Uri ImageUrl { get; }
     public string Caption { get; }
     public Uri LinkUrl { get; }
-
-    // The id is limited to [a-z0-9-], so it is safe as a file name in the cache folder.
-    public string ImageFileName => Id + ".png";
 }

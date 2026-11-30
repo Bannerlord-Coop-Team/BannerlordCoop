@@ -12,26 +12,24 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 /// <summary>Keeps the last good notices manifest and its images on disk for when the website can't be reached.</summary>
 public interface IMainMenuNoticeCache
 {
-    /// <summary>The cache folder relative to the game's user folder, which is what the texture loader takes.</summary>
-    string FolderPath { get; }
     bool TryLoadManifest(out string json);
     void SaveManifest(string json);
-    bool HasImage(string fileName);
-    void SaveImage(string fileName, byte[] data);
+    /// <summary>The image path relative to the game's user folder, as required by the texture loader.</summary>
+    string GetImagePath(MainMenuNotice notice);
+    bool HasImage(MainMenuNotice notice);
+    void SaveImage(MainMenuNotice notice, byte[] data);
     /// <summary>Deletes cached images that are no longer named in the manifest.</summary>
-    void DeleteImagesExcept(IEnumerable<string> fileNames);
+    void DeleteImagesExcept(IEnumerable<MainMenuNotice> notices);
 }
 
 /// <inheritdoc />
 public class MainMenuNoticeCache : IMainMenuNoticeCache
 {
-    // Beside CoopOptionsStore's coop_options.json in the game's user folder.
-    public const string DefaultFolderPath = "Configs/BannerlordCoop/Notices";
-
     private const string ManifestFileName = "notices.json";
 
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeCache>();
 
+    private readonly string folderPath;
     private readonly string directory;
 
     public MainMenuNoticeCache(string folderPath) : this(folderPath, GetDirectory(folderPath))
@@ -40,11 +38,9 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
 
     internal MainMenuNoticeCache(string folderPath, string directory)
     {
-        FolderPath = folderPath;
+        this.folderPath = folderPath;
         this.directory = directory;
     }
-
-    public string FolderPath { get; }
 
     public bool TryLoadManifest(out string json)
     {
@@ -58,15 +54,17 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
 
     public void SaveManifest(string json) => WriteReplacing(ManifestFileName, Encoding.UTF8.GetBytes(json));
 
-    public bool HasImage(string fileName) => File.Exists(Path.Combine(directory, fileName));
+    public string GetImagePath(MainMenuNotice notice) => folderPath + "/" + GetImageFileName(notice);
 
-    public void SaveImage(string fileName, byte[] data) => WriteReplacing(fileName, data);
+    public bool HasImage(MainMenuNotice notice) => File.Exists(Path.Combine(directory, GetImageFileName(notice)));
 
-    public void DeleteImagesExcept(IEnumerable<string> fileNames)
+    public void SaveImage(MainMenuNotice notice, byte[] data) => WriteReplacing(GetImageFileName(notice), data);
+
+    public void DeleteImagesExcept(IEnumerable<MainMenuNotice> notices)
     {
         if (!Directory.Exists(directory)) return;
 
-        var keep = new HashSet<string>(fileNames, StringComparer.OrdinalIgnoreCase);
+        var keep = new HashSet<string>(notices.Select(GetImageFileName), StringComparer.OrdinalIgnoreCase);
         foreach (var path in Directory.GetFiles(directory, "*.png").Where(path => !keep.Contains(Path.GetFileName(path))))
         {
             try
@@ -80,6 +78,9 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
             }
         }
     }
+
+    // The manifest parser restricts IDs to lowercase letters, digits and hyphens.
+    private static string GetImageFileName(MainMenuNotice notice) => notice.Id + ".png";
 
     // Written beside the target under a unique name and swapped in, so a crash or a second game instance writing
     // the same file never leaves a half written file under the real name.

@@ -13,7 +13,7 @@ using TaleWorlds.ScreenSystem;
 namespace GameInterface.Services.UI.MainMenuNotices;
 
 /// <summary>Shows the notices card on the client's main menu.</summary>
-public interface IMainMenuNoticesPanel : IDisposable
+public interface IMainMenuNoticesOverlay : IDisposable
 {
     /// <summary>
     /// Runs every application tick on the game thread. Adds the card to the main menu screen, fills it once the
@@ -23,12 +23,12 @@ public interface IMainMenuNoticesPanel : IDisposable
 }
 
 /// <inheritdoc />
-public class MainMenuNoticesPanel : IMainMenuNoticesPanel
+public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
 {
     private const string MovieName = "CoopMainMenuNotices";
     private const int LayerOrder = 1;
 
-    private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticesPanel>();
+    private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticesOverlay>();
 
     private readonly IMainMenuNoticeSource source;
     private readonly IMainMenuNoticeCache cache;
@@ -40,7 +40,7 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
     private bool noticesShown;
     private bool failed;
 
-    public MainMenuNoticesPanel(IMainMenuNoticeSource source, IMainMenuNoticeCache cache)
+    public MainMenuNoticesOverlay(IMainMenuNoticeSource source, IMainMenuNoticeCache cache)
     {
         this.source = source;
         this.cache = cache;
@@ -57,7 +57,11 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
             if (screen != mainMenu) Attach(mainMenu);
 
             // Loaded once per game launch, off the game thread; later visits to the main menu reuse it.
-            loading ??= Task.Run(() => source.LoadAsync(disposed.Token));
+            if (loading == null)
+            {
+                var token = disposed.Token;
+                loading = Task.Run(() => source.LoadAsync(token), token);
+            }
             if (!noticesShown && loading.IsCompleted)
             {
                 noticesShown = true;
@@ -85,8 +89,8 @@ public class MainMenuNoticesPanel : IMainMenuNoticesPanel
     private void Attach(ScreenBase mainMenu)
     {
         Release();
-        dataSource = new MainMenuNoticesVM(cache.FolderPath, OpenLink);
-        layer = new GauntletLayer("CoopMainMenuNotices", LayerOrder);
+        dataSource = new MainMenuNoticesVM(cache.GetImagePath, OpenLink);
+        layer = new GauntletLayer(MovieName, LayerOrder);
         // Mouse input reaches the card, while the full screen root stays click-through to the main menu.
         layer.InputRestrictions.SetInputRestrictions(isMouseVisible: true, mask: InputUsageMask.Mouse);
         layer.LoadMovie(MovieName, dataSource);

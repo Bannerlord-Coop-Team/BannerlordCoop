@@ -12,7 +12,7 @@ public class MainMenuNoticesVM : ViewModel
 {
     public const float AdvanceSeconds = 10f;
 
-    private readonly string imageFolderPath;
+    private readonly Func<MainMenuNotice, string> getImagePath;
     private readonly Action<Uri> openLink;
     private MBBindingList<MainMenuNoticeVM> notices = new MBBindingList<MainMenuNoticeVM>();
     private int selectedIndex;
@@ -21,9 +21,9 @@ public class MainMenuNoticesVM : ViewModel
     private bool hasMultipleNotices;
     private string caption = string.Empty;
 
-    public MainMenuNoticesVM(string imageFolderPath, Action<Uri> openLink)
+    public MainMenuNoticesVM(Func<MainMenuNotice, string> getImagePath, Action<Uri> openLink)
     {
-        this.imageFolderPath = imageFolderPath;
+        this.getImagePath = getImagePath;
         this.openLink = openLink;
     }
 
@@ -93,7 +93,7 @@ public class MainMenuNoticesVM : ViewModel
         var items = new MBBindingList<MainMenuNoticeVM>();
         foreach (var notice in loaded)
         {
-            items.Add(new MainMenuNoticeVM(notice, imageFolderPath + "/" + notice.ImageFileName, Select));
+            items.Add(new MainMenuNoticeVM(notice, getImagePath(notice), Select));
         }
 
         Notices = items;

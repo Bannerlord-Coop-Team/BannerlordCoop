@@ -23,6 +23,7 @@ public interface IMainMenuNoticeManifestParser
 public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
 {
     public const int SupportedVersion = 1;
+    // Keep in sync with the NoticeSlide states in UIMovies/CoopMainMenuNotices.xml.
     public const int MaxNotices = 10;
     public const int MaxCaptionLength = 80;
     public const int MaxLinkLength = 2048;
@@ -51,14 +52,7 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
 
         using (document)
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("version", out var versionElement) ||
-                versionElement.ValueKind != JsonValueKind.Number ||
-                !versionElement.TryGetInt32(out var version) ||
-                version != SupportedVersion ||
-                !root.TryGetProperty("notices", out var noticesElement) ||
-                noticesElement.ValueKind != JsonValueKind.Array)
+            if (!TryGetSupportedNotices(document.RootElement, out var noticesElement))
             {
                 Logger.Warning("Main menu notices manifest has an unsupported version or no notices list");
                 return false;
@@ -94,6 +88,15 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
         }
     }
 
+    private static bool TryGetSupportedNotices(JsonElement root, out JsonElement notices)
+    {
+        notices = default;
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (!TryGetInt32(root, "version", out var version) || version != SupportedVersion) return false;
+
+        return root.TryGetProperty("notices", out notices) && notices.ValueKind == JsonValueKind.Array;
+    }
+
     private static bool TryReadNotice(JsonElement element, Uri manifestUrl, out MainMenuNotice notice)
     {
         notice = null;
@@ -101,9 +104,7 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
 
         if (!TryGetString(element, "id", out var id) || !IdPattern.IsMatch(id)) return false;
 
-        if (!element.TryGetProperty("order", out var orderElement) ||
-            orderElement.ValueKind != JsonValueKind.Number ||
-            !orderElement.TryGetInt32(out var order)) return false;
+        if (!TryGetInt32(element, "order", out var order)) return false;
 
         if (!TryGetString(element, "caption", out var caption)) return false;
         caption = caption.Trim();
@@ -122,6 +123,14 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
 
         notice = new MainMenuNotice(id, order, imageUrl, caption, linkUrl);
         return true;
+    }
+
+    private static bool TryGetInt32(JsonElement element, string name, out int value)
+    {
+        value = default;
+        return element.TryGetProperty(name, out var property) &&
+               property.ValueKind == JsonValueKind.Number &&
+               property.TryGetInt32(out value);
     }
 
     private static bool TryGetString(JsonElement element, string name, out string value)

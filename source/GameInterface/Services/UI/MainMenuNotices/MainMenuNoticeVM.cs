@@ -4,8 +4,7 @@ using TaleWorlds.Library;
 namespace GameInterface.Services.UI.MainMenuNotices;
 
 /// <summary>
-/// One notice in the main menu card. Its image stays loaded and is only shown while selected, and it doubles
-/// as the notice's dot under the card.
+/// Backs both the notice image in the sliding row and its selection dot below the card.
 /// </summary>
 public class MainMenuNoticeVM : ViewModel
 {
