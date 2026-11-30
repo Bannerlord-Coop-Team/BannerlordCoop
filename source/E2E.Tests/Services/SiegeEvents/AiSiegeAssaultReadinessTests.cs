@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
+using GameInterface.Services.SiegeEvents;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -63,6 +64,8 @@ public class AiSiegeAssaultReadinessTests : MapEventTestBase
             Campaign.Current._gameModels = new GameModels(models);
 
             Assert.True(camp.IsPreparationComplete);
+            // an uncounted defender would start the assault without the roll, so the cap would go untested
+            Assert.Equal(10f, Server.Resolve<IAiSiegeAssaultReadiness>().Evaluate(camp).DefenderStrength);
             Assert.True(camp.IsReadyToBesiege);
         }, SiegeCreationDisabledMethods);
     }
