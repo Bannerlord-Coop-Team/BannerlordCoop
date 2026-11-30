@@ -3868,21 +3868,34 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(side, request.Side);
 
         Server.NetworkSentMessages.Clear();
-        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), MapEventDisabledMethods);
-        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), disabledMethods);
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.True(reply.Accepted);
 
+        // Deliver the server's changes in wire order, stopping before the join reply.
+        var beforeReply = Server.NetworkSentMessages.Messages.TakeWhile(message => message is not NetworkJoinBattleReply).ToArray();
+        Assert.Contains(beforeReply, message => message is NetworkAddBattleParty);
         client.NetworkSentMessages.Clear();
         client.Call(() =>
         {
+            foreach (var message in beforeReply)
+                client.SimulateMessage(Server.NetPeer, Server.SerializeForWire(message));
             client.PumpGameThread();
             var mapEvent = client.GetRegisteredObject<MapEvent>(join.MapEventId);
             var joinerParty = client.GetRegisteredObject<MobileParty>(join.JoinerMobilePartyId);
             Assert.Same(mapEvent.GetMapEventSide(side), joinerParty.Party.MapEventSide);
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.True(PlayerEncounter.Current.IsJoinedBattle);
-            Assert.False(client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
+            var requests = client.Resolve<IBattleJoinRequestTracker>();
+            Assert.True(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
+            Assert.Equal("encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(1, join.EncounterInits);
 
-            // The add opens the encounter menu, whose init now reads the joiner's side, and a Leave click asks the server to remove the joiner.
+            client.SimulateMessage(Server.NetPeer, Server.SerializeForWire<IMessage>(reply));
+            client.PumpGameThread();
+
+            Assert.False(requests.TryGetPendingJoin(PartyBase.MainParty, out _));
             var menuContext = Campaign.Current.CurrentMenuContext;
             Assert.Equal("encounter", menuContext.GameMenu.StringId);
             Assert.Equal(1, join.EncounterInits);
@@ -3899,14 +3912,15 @@ public class VillageHostileActionTests : MapEventTestBase
     // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
     // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
     [Theory]
-    [InlineData(VillageHostileAction.ForceSupplies, false, false, "menu_siege_strategies")]
-    [InlineData(VillageHostileAction.ForceVolunteers, true, false, "army_wait")]
-    [InlineData(VillageHostileAction.ForceSupplies, true, true, "join_encounter")]
+    [InlineData(VillageHostileAction.ForceSupplies, false, false, "menu_siege_strategies", false)]
+    [InlineData(VillageHostileAction.ForceVolunteers, true, false, "army_wait", true)]
+    [InlineData(VillageHostileAction.ForceSupplies, true, true, "join_encounter", false)]
     public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
         VillageHostileAction action,
         bool inArmy,
         bool leadsArmy,
-        string expectedMenu)
+        string expectedMenu,
+        bool attachesToLeader)
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
@@ -3928,6 +3942,7 @@ public class VillageHostileActionTests : MapEventTestBase
 
             ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
             Assert.Equal(expectedMenu, Campaign.Current.CurrentMenuContext.GameMenu.StringId);
+            Assert.Equal(attachesToLeader, army.LeaderParty?.AttachedParties.Contains(MobileParty.MainParty) == true);
             Assert.Equal(0, join.EncounterInits);
         }, disabledMethods);
 
@@ -4008,6 +4023,40 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(Campaign.Current.CurrentMenuContext);
         }, WithoutNetworkDelivery());
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
+    }
+
+    [Fact]
+    public void VillageJoinEncounter_ArmyMemberWhileJoinPending_HidesAbandonArmyUntilServerDeadline()
+    {
+        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
+        var client = join.Client;
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+
+        client.NetworkSentMessages.Clear();
+        client.Call(() =>
+        {
+            using (new AllowedThread()) MobileParty.MainParty.Army = client.GetRegisteredObject<Army>(armyId);
+
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var abandonArmy = JoinOption(menuContext, "join_encounter_abandon");
+            Assert.True(helpDefenders.IsEnabled);
+            Assert.True(abandonArmy.GetConditionsHold(Game.Current, menuContext));
+
+            ClickHelp(join.Behavior, BattleSideEnum.Defender, new MenuCallbackArgs(menuContext, helpDefenders.Text));
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            Assert.False(abandonArmy.GetConditionsHold(Game.Current, menuContext));
+        }, WithoutNetworkDelivery());
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
+        JoinPastServerDeadline(join, request, () =>
+        {
+            var menuContext = Campaign.Current.CurrentMenuContext;
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
+            var abandonArmy = JoinOption(menuContext, "join_encounter_abandon");
+            Assert.True(abandonArmy.GetConditionsHold(Game.Current, menuContext));
+        });
     }
 
     /// <summary>Holds a server join at reservation until the deadline rejects it, and runs afterRejection on the client while it is still held.</summary>
