@@ -4015,9 +4015,9 @@ public class VillageHostileActionTests : MapEventTestBase
             AssertJoinerWaitsInJoinEncounter(join);
             Assert.Equal(1, refreshes);
             Assert.False(helpAttackers.IsEnabled);
-            Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip?.ToString());
+            Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip.ToString());
             Assert.False(helpDefenders.IsEnabled);
-            Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpDefenders.Tooltip?.ToString());
+            Assert.Equal(EncounterMenuConditionRefresher.PendingJoinTooltip.ToString(), helpDefenders.Tooltip.ToString());
             Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
 
             // Detaching the opposing party while the battle continues must not re-enable Leave through a fallback lookup.

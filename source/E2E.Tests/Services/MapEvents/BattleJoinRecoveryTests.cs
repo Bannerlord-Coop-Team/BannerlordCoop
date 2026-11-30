@@ -1,5 +1,4 @@
-﻿using Common.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
@@ -103,23 +102,9 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             using var deadline = ServerPoller.LimitDeadline();
             var setterRan = false;
             using var attach = new BattlePartyAttachScope(party.Party, beforeAttach: () => setterRan = true);
-            var broker = Server.Resolve<IMessageBroker>();
-            ServerPoller? poller = null;
-
-            // A subscriber that stalls validation lets the poller reject before the siege exit and attach.
-            void HoldReservation(MessagePayload<BattleJoinAccepted> _) => poller!.AssertTimedOut();
-
-            broker.Subscribe<BattleJoinAccepted>(HoldReservation);
-            try
-            {
-                poller = ServerPoller.Receive(Server, join.Client.NetPeer, join.Request);
-                ServerPoller.DrainNext(Server);
-                poller.AssertTimedOut();
-            }
-            finally
-            {
-                broker.Unsubscribe<BattleJoinAccepted>(HoldReservation);
-            }
+            // Stall validation so the poller rejects before the siege exit and attach.
+            ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, BattleJoinAccepted>(
+                Server, join.Client.NetPeer, join.Request).AssertTimedOut();
 
             Assert.Same(settlement, party.CurrentSettlement);
             Assert.False(setterRan);

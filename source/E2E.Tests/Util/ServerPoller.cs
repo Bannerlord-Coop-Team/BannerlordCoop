@@ -28,6 +28,31 @@ internal sealed class ServerPoller
         return new ServerPoller(() => broker.Publish(peer, message));
     }
 
+    /// <summary>Drains the request and holds its game-thread action on the specified message until the poller exits.</summary>
+    public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
+        where TRequest : IMessage
+        where THold : IMessage
+    {
+        ServerPoller? poller = null;
+        var exitedWhileHeld = false;
+        void Hold(MessagePayload<THold> _) => exitedWhileHeld = poller!.TryJoin(WaitTimeout);
+
+        var broker = server.Resolve<IMessageBroker>();
+        broker.Subscribe<THold>(Hold);
+        try
+        {
+            poller = Receive(server, peer, request);
+            DrainNext(server);
+        }
+        finally
+        {
+            broker.Unsubscribe<THold>(Hold);
+        }
+
+        Assert.True(exitedWhileHeld, "the poller did not exit while the game-thread action was held");
+        return poller;
+    }
+
     public static IDisposable LimitDeadline() =>
         GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
 

@@ -1,5 +1,4 @@
 ﻿using Common;
-using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -66,7 +65,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.Call(() =>
         {
             using (ServerPoller.LimitDeadline())
-                RunHeldUntilThePollerGivesUp<NetworkMapEventFinalizeAttempted, MapEventFinalized>(client, request).AssertReturned();
+                ServerPoller.ReceiveHeldOn<NetworkMapEventFinalizeAttempted, MapEventFinalized>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, MapEventDisabledMethods);
@@ -124,7 +123,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
             var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
             ServerPoller? poller = null;
             var gaveUpDuringAttach = false;
-            (int Replies, int Adds) sentWhileHeld = (-1, -1);
+            (int Replies, int Adds)? sentWhileHeld = null;
 
             // A native setter callback can outlast the poller's remaining blocking wait.
             using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
@@ -139,7 +138,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
 
             poller.AssertTimedOut();
             Assert.True(gaveUpDuringAttach);
-            Assert.Equal((0, 0), sentWhileHeld);
+            Assert.Equal((0, 0), Assert.IsType<(int Replies, int Adds)>(sentWhileHeld));
             Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
 
@@ -183,7 +182,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.Call(() =>
         {
             using (ServerPoller.LimitDeadline())
-                RunHeldUntilThePollerGivesUp<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(client, request).AssertReturned();
+                ServerPoller.ReceiveHeldOn<NetworkRequestLeaveBattle, PartyBehaviorChangeAttempted>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, LeaveDisabledMethods());
@@ -222,7 +221,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Server.Call(() =>
         {
             using (ServerPoller.LimitDeadline())
-                RunHeldUntilThePollerGivesUp<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(client, request).AssertReturned();
+                ServerPoller.ReceiveHeldOn<NetworkEndPlayerCaptivityAttempted, PlayerPartyReleasedFromCaptivity>(Server, client.NetPeer, request).AssertReturned();
 
             RunQueuedActions(Server);
         }, ReleaseDisabledMethods());
@@ -314,33 +313,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerCaptivityEnded>());
         AssertCaptivity(Server, heroId, null);
         AssertPlayerPartyRestored(Server, heroId, partyId);
-    }
-
-    /// <summary>
-    /// Receives <paramref name="request"/> on a poller and runs its queued action, holding the game thread inside it
-    /// on <typeparamref name="THold"/> until the poller gave up on both waits. Call inside the server's scope.
-    /// </summary>
-    private ServerPoller RunHeldUntilThePollerGivesUp<TRequest, THold>(EnvironmentInstance client, TRequest request)
-        where TRequest : IMessage
-        where THold : IMessage
-    {
-        ServerPoller? receive = null;
-        bool gaveUpWhileItRan = false;
-        Action<MessagePayload<THold>> hold = _ => gaveUpWhileItRan = receive!.TryJoin(LongTimeout);
-        var broker = Server.Resolve<IMessageBroker>();
-        broker.Subscribe(hold);
-        try
-        {
-            receive = ServerPoller.Receive(Server, client.NetPeer, request);
-            ServerPoller.DrainNext(Server);
-        }
-        finally
-        {
-            broker.Unsubscribe(hold);
-        }
-
-        Assert.True(gaveUpWhileItRan, "the poller did not time out while the request ran");
-        return receive;
     }
 
     /// <summary>Runs everything queued inside the instance's scope, so its disabled methods stay in place.</summary>

@@ -22,14 +22,17 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
 {
     internal static readonly TextObject PendingJoinTooltip = new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
 
-    internal static bool IsWaitingForAnyJoin() =>
-        ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-        requests.TryGetPendingJoin(PartyBase.MainParty, out _);
+    internal static bool IsWaitingForAnyJoin() => TryGetMainPartyPendingJoin(out _);
 
     internal static bool IsWaitingForCurrentBattle() =>
-        ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-        requests.TryGetPendingJoin(PartyBase.MainParty, out var pending) &&
-        pending.IsForBattle(PlayerEncounter.Current);
+        TryGetMainPartyPendingJoin(out var pending) && pending.IsForBattle(PlayerEncounter.Current);
+
+    private static bool TryGetMainPartyPendingJoin(out PendingBattleJoin pending)
+    {
+        pending = default;
+        return ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+            requests.TryGetPendingJoin(PartyBase.MainParty, out pending);
+    }
 
     internal static void DisableWhileJoinIsPending(MenuCallbackArgs args)
     {
