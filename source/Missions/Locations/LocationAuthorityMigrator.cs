@@ -338,19 +338,14 @@ public class LocationAuthorityMigrator : ILocationAuthorityMigrator
     // back to plain engine AI — stationary for humans (SR-031), native idle wandering for animals.
     private bool ReviveSettlementAi(Agent agent, System.Guid agentId, bool reconnectPointUse)
     {
-        var interpolator = coopMissionComponent.AgentMovementHandler.Interpolator;
+        // A kept follow target or frame lock would pin the agent on the old owner's pose. That includes a horse,
+        // which the movement poll hands to AI like any locally owned mount, as in battle.
+        coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
 
         // An adopted MOUNT (scene horses) only changes authority — it is not a simulated combatant
-        // and must not get an engine AI controller, mirroring battle mount adoption. It keeps the follow's
-        // frame lock, otherwise it would drift on its last replicated input.
-        if (agent.IsMount)
-        {
-            interpolator.Forget(agent);
-            return true;
-        }
+        // and must not get an engine AI controller here, mirroring battle mount adoption.
+        if (agent.IsMount) return true;
 
-        // A kept follow target or frame lock would pin the AI on the old owner's pose.
-        interpolator.Release(agent);
         agent.Controller = AgentControllerType.AI;
         agent.SetIsAIPaused(false);
 
