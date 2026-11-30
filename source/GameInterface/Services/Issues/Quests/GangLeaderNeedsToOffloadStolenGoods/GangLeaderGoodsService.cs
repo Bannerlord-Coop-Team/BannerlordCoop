@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -48,6 +49,7 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
     private readonly IPlayerManager playerManager;
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IIssueConversationGuard conversationGuard;
+    private readonly IMenuOptionsRefresher menuRefresher;
     private readonly Dictionary<MapEvent, HashSet<Quest>> fighters = new();
 
     public GangLeaderGoodsService(
@@ -58,7 +60,8 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         IIssueOwnerResolver ownerResolver,
         IPlayerManager playerManager,
         IOutcomeDispatcher dispatcher,
-        IIssueConversationGuard conversationGuard)
+        IIssueConversationGuard conversationGuard,
+        IMenuOptionsRefresher menuRefresher)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -68,6 +71,7 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         this.playerManager = playerManager;
         this.dispatcher = dispatcher;
         this.conversationGuard = conversationGuard;
+        this.menuRefresher = menuRefresher;
 
         messageBroker.Subscribe<RequestGangLeaderDeal>(Handle_RequestGangLeaderDeal);
         messageBroker.Subscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
@@ -133,10 +137,8 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
 
             ApplyDeal(quest, data.Fight);
 
-            // The hideout menu came back before the reply, so its meeting option still shows
-            var menu = Campaign.Current.CurrentMenuContext;
-            if (menu?.GameMenu.StringId == "hideout_place")
-                Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menu);
+            // The hideout menu built its options before the reply, so the meeting option would still show
+            menuRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
         }, data.IssueOwnerId), context: nameof(GangLeaderGoodsService));
     }
 
