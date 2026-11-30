@@ -10,15 +10,17 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
-/// <summary>
-/// Replaces vanilla's <c>PartyBase.MainParty</c> damage difficulty check in auto resolve so every player party on the
-/// server gets the player troops received damage multiplier. Uses a transpiler because the check sits mid-method.
-/// </summary>
+/// <summary>Gives every player party on the server the player troops received damage multiplier in auto resolve, where
+/// vanilla only checks <c>PartyBase.MainParty</c>. Uses a transpiler because the check sits mid-method.</summary>
 [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.SimulateSingleTroopHit))]
 internal class SimulatedTroopHitDifficultyPatch
 {
+    private const string Target = nameof(MapEvent) + "." + nameof(MapEvent.SimulateSingleTroopHit);
+
     // Expected IL: if (IsPlayerSimulation && struckParty == PartyBase.MainParty) as
     // ldarg.0, call IsPlayerSimulation, brfalse skip, ldloc struckParty, call MainParty, bne.un skip.
+    private const int DifficultyCheckLength = 6;
+
     [HarmonyTranspiler]
     internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
@@ -45,19 +47,21 @@ internal class SimulatedTroopHitDifficultyPatch
         var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
 
         int struckPartyLocal = FindStruckPartyLocal(codes);
-        var matches = Enumerable.Range(0, Math.Max(0, codes.Count - 5))
+        var matches = Enumerable.Range(0, Math.Max(0, codes.Count - DifficultyCheckLength + 1))
             .Where(start => MatchesDifficultyCheck(codes, start, struckPartyLocal, isPlayerSimulation, mainParty))
             .ToArray();
         if (matches.Length != 1)
-            throw new InvalidOperationException($"Expected one player damage difficulty check in MapEvent.SimulateSingleTroopHit, found {matches.Length}.");
+            throw new InvalidOperationException($"Expected one player damage difficulty check in {Target}, found {matches.Length}.");
 
         int match = matches[0];
         var simulationCall = codes[match + 1];
         var simulationSkipBranch = codes[match + 2];
+        var mainPartyCall = codes[match + 4];
+        var mainPartySkipBranch = codes[match + 5];
         if (simulationCall.labels.Count != 0 || simulationSkipBranch.labels.Count != 0)
-            throw new InvalidOperationException("Removed difficulty-check instructions carry branch labels in MapEvent.SimulateSingleTroopHit.");
+            throw new InvalidOperationException($"Removed difficulty-check instructions carry branch labels in {Target}.");
 
-        return (simulationCall, simulationSkipBranch, codes[match + 4], codes[match + 5]);
+        return (simulationCall, simulationSkipBranch, mainPartyCall, mainPartySkipBranch);
     }
 
     private static bool MatchesDifficultyCheck(List<CodeInstruction> codes, int start, int struckPartyLocal,
@@ -93,14 +97,14 @@ internal class SimulatedTroopHitDifficultyPatch
         var getAllocatedTroopParty = AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.GetAllocatedTroopParty));
         int strikerCall = codes.FindIndex(instruction => instruction.Calls(getAllocatedTroopParty));
         if (strikerCall < 0)
-            throw new InvalidOperationException("The striker's GetAllocatedTroopParty call was not found in MapEvent.SimulateSingleTroopHit.");
+            throw new InvalidOperationException($"The striker's GetAllocatedTroopParty call was not found in {Target}.");
 
         int struckCall = codes.FindIndex(strikerCall + 1, instruction => instruction.Calls(getAllocatedTroopParty));
         if (struckCall < 0)
-            throw new InvalidOperationException("The struck party's GetAllocatedTroopParty call was not found in MapEvent.SimulateSingleTroopHit.");
+            throw new InvalidOperationException($"The struck party's GetAllocatedTroopParty call was not found in {Target}.");
 
         if (struckCall + 1 >= codes.Count || !codes[struckCall + 1].IsStloc())
-            throw new InvalidOperationException("The struck party's GetAllocatedTroopParty result is no longer stored in a local in MapEvent.SimulateSingleTroopHit.");
+            throw new InvalidOperationException($"The struck party's GetAllocatedTroopParty result is no longer stored in a local in {Target}.");
 
         return codes[struckCall + 1].LocalIndex();
     }
