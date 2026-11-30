@@ -132,7 +132,7 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         return true;
     }
 
-    // Vanilla's QuestCanBeFinalized without its conversation check, the dedicated server has no conversation
+    // Vanilla's under-sold option condition, QuestCanBeFinalized && _productsUndersold, minus the conversation check
     private static bool CanSettleUndersold(Quest trade) =>
         trade._productsUndersold &&
         (trade.ItemCountLeftToSell <= 0 || (trade._daysPassed >= 1 && trade.CheckIfPlayerLostItem()));

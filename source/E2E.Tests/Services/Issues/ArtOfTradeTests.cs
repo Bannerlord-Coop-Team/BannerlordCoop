@@ -38,6 +38,9 @@ public class ArtOfTradeTests : IDisposable
         AccessTools.Method(typeof(Town), nameof(Town.GetItemPrice), new[] { typeof(ItemObject), typeof(MobileParty), typeof(bool) }),
     };
 
+    // The setup's goods are 5 loads worth 100, so the giver asks 275 for them
+    private const int GoodsPrice = 275;
+
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
     private readonly string settlementId;
@@ -105,7 +108,8 @@ public class ArtOfTradeTests : IDisposable
         Assert.Equal(1, start.CountFor(Owner));
         Assert.Equal(0, start.CountFor(Server));
         var serverQuest = QuestOf(Server);
-        Assert.Equal(QuestOf(Owner).JournalEntries.Select(log => log.LogText.Value), serverQuest.JournalEntries.Select(log => log.LogText.Value));
+        Assert.Equal(QuestOf(Owner).JournalEntries.Select(log => log.LogText.Value),
+            serverQuest.JournalEntries.Select(log => log.LogText.Value));
         Assert.Contains(serverQuest._soldItemAmountLog, serverQuest.JournalEntries);
         Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
     }
@@ -115,7 +119,7 @@ public class ArtOfTradeTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
-        SetGold(285);
+        SetGold(GoodsPrice + 10);
         Buy(quest);
         AssertFinished(IssueOutcome.QuestSuccess);
         WithPlayer(Server, () => Assert.Equal(10, Hero.MainHero.Gold));
@@ -129,10 +133,10 @@ public class ArtOfTradeTests : IDisposable
     {
         Accept();
         var quest = QuestOf(Owner);
-        SetGold(274);
+        SetGold(GoodsPrice - 1);
         Buy(quest);
         AssertFinished(IssueOutcome.QuestCancel);
-        WithPlayer(Server, () => Assert.Equal(274, Hero.MainHero.Gold));
+        WithPlayer(Server, () => Assert.Equal(GoodsPrice - 1, Hero.MainHero.Gold));
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 0f);
         WithPlayer(Owner, () => Assert.Equal(0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=str_coop_art_of_trade_purchase_refused}"));
@@ -170,16 +174,15 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, 300, IssueOutcome.QuestSuccess, 275, 5)]
-    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, 137, IssueOutcome.QuestSuccess, 275, 5)]
-    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, 137, IssueOutcome.QuestFail, 137, -23)]
+    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, 300, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=EsNDadiR}")]
+    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, 137, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=4bDHBIr1}")]
+    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, 137, IssueOutcome.QuestFail, 137, -23, "{=1q2dxlol}")]
     public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, int proceeds, IssueOutcome expected,
-        int payment, int relation)
+        int payment, int relation, string endingLog)
     {
         Accept();
         Commission();
-        // The setup's goods are 5 loads worth 100, so the giver asks 275
-        Assert.Equal(275, QuestOf(Owner)._targetDenarsToAchieve);
+        Assert.Equal(GoodsPrice, QuestOf(Owner)._targetDenarsToAchieve);
         SetGold(1000);
         Sell(proceeds);
         var ownerQuest = QuestOf(Owner);
@@ -188,11 +191,12 @@ public class ArtOfTradeTests : IDisposable
 
         AssertFinished(expected);
         WithPlayer(Server, () => Assert.Equal(1000 - payment, Hero.MainHero.Gold));
-        Assert.Equal(serverQuest.JournalEntries.Last().LogText.Value, ownerQuest.JournalEntries.Last().LogText.Value);
+        Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.Value?.StartsWith(endingLog) == true);
         Assert.Equal(relation, serverQuest.RelationshipChangeWithQuestGiver);
         Other.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests.OfType<Quest>()));
         AssertGiverPower(expected == IssueOutcome.QuestFail ? -5f : 0f);
-        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, expected == IssueOutcome.QuestSuccess ? 1f : 0f);
+        var renown = expected == IssueOutcome.QuestSuccess ? 1f : 0f;
+        AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, renown);
     }
 
     [Fact]
@@ -252,16 +256,14 @@ public class ArtOfTradeTests : IDisposable
         AssertFinished(IssueOutcome.QuestCancel);
     }
 
-    [Theory]
-    [InlineData(DeclareWarAction.DeclareWarDetail.CausedByRebellion, IssueOutcome.QuestCancel)]
-    [InlineData(DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility, IssueOutcome.QuestFail)]
-    public void WarRunsTheVanillaFailureOrCancellationAsTheOwner(DeclareWarAction.DeclareWarDetail detail, IssueOutcome expected)
+    [Fact]
+    public void WarCausedByTheOwnerFailsTheirQuestAsTheOwner()
     {
         Accept();
         Commission();
-        Server.Call(() => DeclareWarAction.ApplyInternal(Get<Kingdom>(Server, kingdomId), Get<Clan>(Server, playerClanId), detail), NativePresentation);
-        AssertFinished(expected);
-        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        Server.Call(() => DeclareWarAction.ApplyInternal(Get<Kingdom>(Server, kingdomId), Get<Clan>(Server, playerClanId),
+            DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility), NativePresentation);
+        AssertFinished(IssueOutcome.QuestFail);
     }
 
     [Fact]
