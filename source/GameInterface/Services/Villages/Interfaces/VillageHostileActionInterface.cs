@@ -112,8 +112,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return;
 
         var defenders = mapEvent.DefenderSide.Parties;
-        bool emptyDefenders = HasNoHealthyDefenders(mapEvent);
-        if (!emptyDefenders)
+        if (HasHealthyDefenders(mapEvent))
         {
             // Match EncounterGameMenuBehavior.ConsiderVillageSurrenderPossibility without a host encounter.
             if (defenders.Any(party => party.Party.MobileParty?.IsLordParty == true))
@@ -367,7 +366,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return ForceActionConclusionDecision.Ignore;
         }
 
-        if (!HasNoHealthyDefenders(mapEvent))
+        if (HasHealthyDefenders(mapEvent))
         {
             Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: healthy defenders remain",
                 mapEventId, requesterParty.Id);
@@ -384,8 +383,8 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         return ForceActionConclusionDecision.Conclude;
     }
 
-    private static bool HasNoHealthyDefenders(MapEvent mapEvent) =>
-        mapEvent.DefenderSide.Parties.All(party => party.Party.MemberRoster.TotalHealthyCount == 0);
+    private static bool HasHealthyDefenders(MapEvent mapEvent) =>
+        mapEvent.DefenderSide.Parties.Any(party => party.Party.MemberRoster.TotalHealthyCount > 0);
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {

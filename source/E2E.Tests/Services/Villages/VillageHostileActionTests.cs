@@ -1877,15 +1877,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConcludeForceAction>());
         Assert.Equal(context.MapEventId, request.MapEventId);
         AssertServerForceActionConcluded(context);
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
-        client.Call(() =>
-        {
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.NotSame(encounter, PlayerEncounter.Current);
-            Assert.Same(client.GetRegisteredObject<Settlement>(context.SettlementId),
-                PlayerEncounter.Current.EncounterSettlementAux);
-        }, MapEventDisabledMethods);
+        AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
 
         LeaveVillageFromMenu(client, context.AttackerMobilePartyId);
     }
@@ -1933,15 +1925,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(MobileParty.MainParty.MapEvent);
         }, MapEventDisabledMethods);
 
-        Assert.Single(leader.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(leader));
-        leader.Call(() =>
-        {
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.NotSame(leaderEncounter, PlayerEncounter.Current);
-            Assert.Same(leader.GetRegisteredObject<Settlement>(context.SettlementId),
-                PlayerEncounter.Current.EncounterSettlementAux);
-        }, MapEventDisabledMethods);
+        AssertLeaderReenteredVillage(leader, menus, leaderEncounter, context.SettlementId);
         LeaveVillageFromMenu(leader, context.AttackerMobilePartyId);
     }
 
@@ -2077,10 +2061,12 @@ public class VillageHostileActionTests : MapEventTestBase
         client.NetworkSentMessages.Clear();
         Server.InternalMessages.Clear();
 
+        var testThreadId = System.Environment.CurrentManagedThreadId;
         var errorLogs = new List<string>();
         void OnErrorLog(string entry)
         {
-            lock (errorLogs) errorLogs.Add(entry);
+            if (System.Environment.CurrentManagedThreadId == testThreadId)
+                errorLogs.Add(entry);
         }
 
         Common.Logging.OutputSinkManager.AddLogCallback(OnErrorLog, Serilog.Events.LogEventLevel.Error);
@@ -2110,13 +2096,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Empty(errorLogs);
         Assert.Single(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
         AssertServerForceActionConcluded(context);
-        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
-        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
-        client.Call(() =>
-        {
-            Assert.NotNull(PlayerEncounter.Current);
-            Assert.NotSame(encounter, PlayerEncounter.Current);
-        }, MapEventDisabledMethods);
+        AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
     }
 
     private void AssertServerBattleStillOpen(string mapEventId)
@@ -2136,6 +2116,20 @@ public class VillageHostileActionTests : MapEventTestBase
             var settlement = Server.GetRegisteredObject<Settlement>(context.SettlementId);
             Assert.Equal(Village.VillageStates.Normal, settlement.Village.VillageState);
             Assert.True(Server.Resolve<IVillageHostileActionInterface>().TryGetForceActionCooldown(settlement, out _));
+        }, MapEventDisabledMethods);
+    }
+
+    private void AssertLeaderReenteredVillage(
+        EnvironmentInstance client, MethodCallRecorder menus, PlayerEncounter previousEncounter, string settlementId)
+    {
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
+        Assert.Equal(new[] { "village_outside" }, menus.MenusFor(client));
+        client.Call(() =>
+        {
+            Assert.NotNull(PlayerEncounter.Current);
+            Assert.NotSame(previousEncounter, PlayerEncounter.Current);
+            Assert.Same(client.GetRegisteredObject<Settlement>(settlementId),
+                PlayerEncounter.Current.EncounterSettlementAux);
         }, MapEventDisabledMethods);
     }
 

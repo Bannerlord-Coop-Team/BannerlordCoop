@@ -26,7 +26,7 @@ internal class EncounterGameMenuBehaviorPatches
         if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
             return false;
 
-        // Suppress reopening the force-action menu while returning from a denied Continue.
+        // When the client's roster still looks undefended, vanilla would reopen the force-action menu the server just denied.
         if (ContainerProvider.TryResolve<IClientForceActionDenialTracker>(out var tracker) &&
             tracker.ShouldSuppressDeniedForceActionEncounterReturn(battle))
             return false;
