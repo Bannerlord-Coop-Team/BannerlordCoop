@@ -42,7 +42,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
             return false;
 
         if (!joinRequests.TryGetPendingJoin(mainParty, out var request) ||
-            !ReferenceEquals(request.Encounter, currentEncounter) || !ReferenceEquals(request.MapEvent, mapEvent))
+            !request.IsPendingIn(currentEncounter))
             return false;
 
         if (ReferenceEquals(mainParty.MapEvent, mapEvent))
@@ -84,7 +84,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
 /// </summary>
 public enum SiegeJoinMenuDeferralResult
 {
-    /// <summary>No deferred menu opens for this snapshot, so the caller takes its normal path; a deferral whose main party has not joined yet stays pending.</summary>
+    /// <summary>No menu opens for this snapshot. A deferral whose main party has not joined yet stays pending.</summary>
     None,
 
     /// <summary>The deferred menu should open now.</summary>

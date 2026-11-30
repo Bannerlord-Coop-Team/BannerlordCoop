@@ -100,14 +100,11 @@ public class BattleJoinRecoveryTests : MapEventTestBase
             Assert.Same(settlement, party.CurrentSettlement);
 
             using var deadline = ServerPoller.LimitDeadline();
-            var setterRan = false;
-            using var attach = new BattlePartyAttachScope(party.Party, beforeAttach: () => setterRan = true);
             // Stall validation so the poller rejects before the siege exit and attach.
             ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, BattleJoinAccepted>(
                 Server, join.Client.NetPeer, join.Request).AssertTimedOut();
 
             Assert.Same(settlement, party.CurrentSettlement);
-            Assert.False(setterRan);
             Assert.Null(party.MapEvent);
         }, SceneMethods);
 

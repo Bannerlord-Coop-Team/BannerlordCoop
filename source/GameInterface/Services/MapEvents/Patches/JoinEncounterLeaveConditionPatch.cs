@@ -3,11 +3,13 @@ using HarmonyLib;
 using System.Collections.Generic;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Disables join_encounter leave options on a client while a join request for that battle awaits the server reply.
+/// Hides join_encounter leave options on a client while a join request for that battle awaits the server reply.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterLeaveConditionPatch
@@ -25,7 +27,8 @@ internal class JoinEncounterLeaveConditionPatch
         if (ModInformation.IsServer || !__result) return;
 
         // Vanilla Leave would finish an encounter whose battle the party has not joined yet.
-        if (EncounterMenuConditionRefresher.IsWaitingForCurrentBattle())
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+            requests.IsPendingForBattle(PartyBase.MainParty, PlayerEncounter.Current))
             __result = false;
     }
 }

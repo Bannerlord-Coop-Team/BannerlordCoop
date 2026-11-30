@@ -16,6 +16,9 @@ public interface IBattleJoinRequestTracker : IGameAbstraction
     /// <summary>Gets the party's pending join, if it has one.</summary>
     bool TryGetPendingJoin(PartyBase party, out PendingBattleJoin request);
 
+    /// <summary>Checks whether the party is waiting to join the battle in this encounter.</summary>
+    bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter);
+
     /// <summary>Removes the matching request and returns the original battle and encounter.</summary>
     bool TryComplete(string requestId, out PendingBattleJoin request);
 
@@ -39,6 +42,9 @@ public readonly struct PendingBattleJoin
     public PlayerEncounter Encounter { get; }
     internal string RequestId { get; }
 
+    internal bool IsPendingIn(PlayerEncounter encounter) =>
+        ReferenceEquals(Encounter, encounter) && ReferenceEquals(MapEvent, encounter?._mapEvent);
+
     // The encountered party can detach after vanilla records the battle on the encounter.
     internal bool IsForBattle(PlayerEncounter encounter) =>
         ReferenceEquals(MapEvent, encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull());
@@ -59,6 +65,9 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         request = default;
         return party != null && requests.TryGetValue(party, out request);
     }
+
+    public bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter) =>
+        TryGetPendingJoin(party, out var request) && request.IsForBattle(encounter);
 
     public bool TryComplete(string requestId, out PendingBattleJoin request)
     {

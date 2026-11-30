@@ -241,9 +241,7 @@ internal class BattleJoinLeaveHandler : IHandler
         var encounter = request.Encounter;
         if (!ReferenceEquals(party, PartyBase.MainParty) || encounter == null) return;
 
-        var isPendingEncounter = ReferenceEquals(PlayerEncounter.Current, encounter) &&
-            encounter.IsJoinedBattle && ReferenceEquals(encounter._mapEvent, mapEvent);
-        if (!isPendingEncounter) return;
+        if (!request.IsPendingIn(PlayerEncounter.Current) || !encounter.IsJoinedBattle) return;
 
         var partyAlreadyJoined = ReferenceEquals(party.MapEvent, mapEvent) || mapEvent.FindMapEventParty(party) != null;
         if (partyAlreadyJoined) return;
@@ -274,6 +272,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (payload.Who is not NetPeer requestingPeer) return;
 
         var data = payload.What;
+        // Whoever claims this sends the one reply the client waits for.
         int replyClaim = 0;
 
         void Reply(bool accepted) => network.Send(requestingPeer,
@@ -295,7 +294,13 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (Interlocked.CompareExchange(ref replyClaim, 1, 0) != 0) return;
                 committed = true;
 
-                AttachToBattle(party, side, mapEvent);
+                if (!TryAttachToBattle(party, side, mapEvent))
+                {
+                    Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
+                        data.PartyId, data.MapEventId);
+                    return;
+                }
+
                 joined = mapEvent.FindMapEventParty(party) != null;
                 if (!joined)
                 {
@@ -320,6 +325,7 @@ internal class BattleJoinLeaveHandler : IHandler
         }
         finally
         {
+            // An unclaimed request expired or failed validation before the join could start.
             if (Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0) Reply(false);
         }
     }
@@ -376,7 +382,7 @@ internal class BattleJoinLeaveHandler : IHandler
             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
-    private static void AttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent)
+    private static bool TryAttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent)
     {
         var mobileParty = party.MobileParty;
         if (side.MissionSide == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
@@ -384,11 +390,12 @@ internal class BattleJoinLeaveHandler : IHandler
         {
             // The client's vanilla join consequence cannot apply this authoritative exit itself.
             LeaveSettlementAction.ApplyForParty(mobileParty);
-            if (mobileParty.CurrentSettlement != null) return;
+            if (mobileParty.CurrentSettlement != null) return false;
         }
 
         // The native setter publishes the membership through AddIntercept. Run it with patches active.
         party.MapEventSide = side;
+        return true;
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>

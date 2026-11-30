@@ -7,6 +7,7 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -17,6 +18,9 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch
 {
+    internal static readonly TextObject PendingJoinTooltip =
+        new("{=str_coop_battle_join_pending}Waiting for the server to finish your battle join.");
+
     private const string HelpAttackersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_attackers_on_condition);
     private const string HelpDefendersCondition = nameof(EncounterGameMenuBehavior.game_menu_join_encounter_help_defenders_on_condition);
 
@@ -69,7 +73,14 @@ internal class JoinEncounterConditionPatch
         if (ModInformation.IsServer || !__result) return;
 
         // Help must not send a second join while the server is deciding the first, even for another battle.
-        if (EncounterMenuConditionRefresher.IsWaitingForAnyJoin())
-            EncounterMenuConditionRefresher.DisableWhileJoinIsPending(args);
+        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
+            requests.TryGetPendingJoin(PartyBase.MainParty, out _))
+            DisableWhileJoinIsPending(args);
+    }
+
+    internal static void DisableWhileJoinIsPending(MenuCallbackArgs args)
+    {
+        args.IsEnabled = false;
+        args.Tooltip = PendingJoinTooltip;
     }
 }

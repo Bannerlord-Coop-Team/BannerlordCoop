@@ -123,22 +123,23 @@ public class ExpiredClientRequestTests : MapEventTestBase
             var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
             ServerPoller? poller = null;
             var gaveUpDuringAttach = false;
-            (int Replies, int Adds)? sentWhileHeld = null;
+            var repliesWhileHeld = 0;
+            var addsWhileHeld = 0;
 
             // A native setter callback can outlast the poller's remaining blocking wait.
             using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
             {
                 gaveUpDuringAttach = poller!.TryJoin(LongTimeout);
-                sentWhileHeld = (
-                    Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count(),
-                    Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count());
+                repliesWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count();
+                addsWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count();
             });
             poller = ServerPoller.Receive(Server, client.NetPeer, request);
             ServerPoller.DrainNext(Server);
 
             poller.AssertTimedOut();
             Assert.True(gaveUpDuringAttach);
-            Assert.Equal((0, 0), Assert.IsType<(int Replies, int Adds)>(sentWhileHeld));
+            Assert.Equal(0, repliesWhileHeld);
+            Assert.Equal(0, addsWhileHeld);
             Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
 
