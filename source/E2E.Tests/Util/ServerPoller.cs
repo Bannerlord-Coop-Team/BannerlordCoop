@@ -2,6 +2,7 @@
 using Common.Messaging;
 using E2E.Tests.Environment.Instance;
 using LiteNetLib;
+using System.Runtime.ExceptionServices;
 
 namespace E2E.Tests.Util;
 
@@ -31,11 +32,33 @@ internal sealed class ServerPoller
     /// <summary>Drains the request and holds its game-thread action on the specified message until the poller exits.</summary>
     public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
         where TRequest : IMessage
+        where THold : IMessage =>
+        ReceiveHeldOn<TRequest, THold>(server, peer, request, static () => { });
+
+    /// <summary>Runs an observation while the game thread is held after the poller exits.</summary>
+    public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request,
+        Action whileHeld)
+        where TRequest : IMessage
         where THold : IMessage
     {
         ServerPoller? poller = null;
         var exitedWhileHeld = false;
-        void Hold(MessagePayload<THold> _) => exitedWhileHeld = poller!.TryJoin(WaitTimeout);
+        ExceptionDispatchInfo? observationFailure = null;
+        void Hold(MessagePayload<THold> _)
+        {
+            exitedWhileHeld = poller!.TryJoin(WaitTimeout);
+            if (!exitedWhileHeld) return;
+
+            try
+            {
+                whileHeld();
+            }
+            catch (Exception exception)
+            {
+                // The broker swallows subscriber exceptions, so report them after draining.
+                observationFailure = ExceptionDispatchInfo.Capture(exception);
+            }
+        }
 
         var broker = server.Resolve<IMessageBroker>();
         broker.Subscribe<THold>(Hold);
@@ -50,6 +73,7 @@ internal sealed class ServerPoller
         }
 
         Assert.True(exitedWhileHeld, "the poller did not exit while the game-thread action was held");
+        observationFailure?.Throw();
         return poller;
     }
 

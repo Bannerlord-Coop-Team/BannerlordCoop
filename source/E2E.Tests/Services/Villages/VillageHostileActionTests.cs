@@ -4104,37 +4104,19 @@ public class VillageHostileActionTests : MapEventTestBase
         Server.Call(() =>
         {
             using var deadline = ServerPoller.LimitDeadline();
-            var broker = Server.Resolve<IMessageBroker>();
-            ServerPoller? poller = null;
-            bool rollbackObservedAtDeadline = false;
-
-            void HoldUntilDeadline(MessagePayload<BattleJoinAccepted> reservation)
-            {
-                poller!.AssertTimedOut();
-
-                // Deliver the rejection while the reservation is still held on the server.
-                join.Client.PumpGameThread();
-                join.Client.Call(() =>
+            ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, BattleJoinAccepted>(
+                Server, join.Client.NetPeer, request, () =>
                 {
-                    var pending = join.Client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _);
-                    rollbackObservedAtDeadline = PlayerEncounter.Battle == null &&
-                        !PlayerEncounter.Current.IsJoinedBattle && !pending;
-                });
-            }
+                    // Deliver the rejection while the reservation is still held on the server.
+                    join.Client.PumpGameThread();
+                    join.Client.Call(() =>
+                    {
+                        Assert.Null(PlayerEncounter.Battle);
+                        Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+                        Assert.False(join.Client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
+                    });
+                }).AssertTimedOut();
 
-            broker.Subscribe<BattleJoinAccepted>(HoldUntilDeadline);
-            try
-            {
-                poller = ServerPoller.Receive(Server, join.Client.NetPeer, request);
-                ServerPoller.DrainNext(Server);
-                poller.AssertTimedOut();
-            }
-            finally
-            {
-                broker.Unsubscribe<BattleJoinAccepted>(HoldUntilDeadline);
-            }
-
-            Assert.True(rollbackObservedAtDeadline);
             var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
             Assert.Equal(request.RequestId, reply.RequestId);
             Assert.False(reply.Accepted);
