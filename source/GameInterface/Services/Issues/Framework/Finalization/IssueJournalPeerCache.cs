@@ -11,12 +11,14 @@ namespace GameInterface.Services.Issues.Framework.Finalization;
 internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
 {
     private readonly IPlayerManager players;
+    private readonly IIssueOwnershipRegistry ownership;
     private readonly ConditionalWeakTable<IssueBase, AcceptedRecipient> recipients = new();
     private readonly object sync = new();
 
-    public IssueJournalPeerCache(IPlayerManager players)
+    public IssueJournalPeerCache(IPlayerManager players, IIssueOwnershipRegistry ownership)
     {
         this.players = players;
+        this.ownership = ownership;
     }
 
     public void Remember(IssueBase issue, string controllerId)
@@ -34,9 +36,10 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
         }
     }
 
-    public bool TryGetRecipientForOwner(IssueBase issue, string controllerId, out NetPeer peer)
+    public bool TryGetRecipient(IssueBase issue, string giverId, out NetPeer peer)
     {
-        if (!players.TryGetPeer(controllerId, out var ownerPeer))
+        if (!ownership.TryGetOwner(giverId, issue.StringId, out var controllerId) ||
+            !players.TryGetPeer(controllerId, out var ownerPeer))
             return TryGetAcceptingPeer(issue, out peer);
 
         peer = null;
@@ -46,7 +49,7 @@ internal sealed class IssueJournalPeerCache : IIssueJournalPeerCache
         return true;
     }
 
-    public bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer)
+    private bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer)
     {
         peer = null;
         AcceptedRecipient accepted;

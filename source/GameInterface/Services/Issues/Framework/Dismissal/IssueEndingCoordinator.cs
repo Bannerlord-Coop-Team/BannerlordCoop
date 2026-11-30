@@ -9,8 +9,8 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
@@ -28,12 +28,11 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private readonly IIssueJournalCloser journalCloser;
     private readonly IIssueEndingClaimRegistry claims;
     private readonly IQuestTypeRegistry registry;
+    private readonly IOutcomeDispatcher outcomes;
     // Issues whose ending threw while they were still in the manager, with their outcome, until the daily retry removes them
     private readonly Dictionary<IssueBase, IssueOutcome> failedEndings = new(ReferenceComparer<IssueBase>.Instance);
     // Troop return and outcome listeners can re-enter the coordinator while an issue is ending.
     private readonly HashSet<IssueBase> activeEndings = new(ReferenceComparer<IssueBase>.Instance);
-    // Issues whose outcome has already been published on the broker, collected with the issue
-    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
 
     public IssueEndingCoordinator(
         IMessageBroker messageBroker,
@@ -42,7 +41,8 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         IIssueDismisser issueDismisser,
         IIssueJournalCloser journalCloser,
         IIssueEndingClaimRegistry claims,
-        IQuestTypeRegistry registry)
+        IQuestTypeRegistry registry,
+        IOutcomeDispatcher outcomes)
     {
         this.messageBroker = messageBroker;
         this.ownership = ownership;
@@ -51,6 +51,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         this.journalCloser = journalCloser;
         this.claims = claims;
         this.registry = registry;
+        this.outcomes = outcomes;
     }
 
     public void EndWithoutOwner(IssueBase issue, IssueOutcome outcome)
@@ -59,7 +60,11 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (failedEndings.ContainsKey(issue)) return;
         RunOnce(issue, () =>
         {
-            if (issue.IsSolvingWithAlternative) FinishWithoutOwner(issue, outcome, () => DismissTroops(issue));
+            if (issue.IsSolvingWithAlternative)
+            {
+                AddTroopsReturnedLog(issue);
+                FinishWithoutOwner(issue, outcome, () => DismissTroops(issue));
+            }
             else FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
         });
     }
@@ -103,8 +108,6 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         // The ending already ran, so the retry only takes the issue out of the manager
         foreach (var failed in failedEndings.ToArray())
         {
-            if (!failedEndings.ContainsKey(failed.Key)) continue;
-
             RunOnce(failed.Key, () =>
                 FinishWithoutOwner(failed.Key, failed.Value, () => issueDismisser.ForceRemove(failed.Key)));
         }
@@ -116,7 +119,22 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         issueDismisser.LeaveBehindDeadCompanions(issue);
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest) return true;
 
-        return !quest.ReturnTroops(issue);
+        var party = quest.PrepareTroopReturn(issue);
+        if (party != null)
+        {
+            claims.NoteTroopReturnHandled(issue);
+            party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
+            issue.AlternativeSolutionSentTroops.Clear();
+        }
+        return false;
+    }
+
+    public void BeforeTroopTransfer(TroopRoster troops) => claims.NoteTroopTransferStarted(troops);
+
+    public void AfterTroopReturn(IssueBase issue)
+    {
+        claims.NoteTroopReturnHandled(issue);
+        messageBroker.Publish(issue, new AlternativeTroopsReturned(issue));
     }
 
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
@@ -127,21 +145,6 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
         claims.NoteSentEnding(issue, details);
         messageBroker.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
-    }
-
-    public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
-    {
-        if (issueDismisser.IsInManager(issue)) return;
-        if (!TryClaimAnnouncement(issue)) return;
-
-        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
-    }
-
-    private bool TryClaimAnnouncement(IssueBase issue)
-    {
-        if (announcedIssues.TryGetValue(issue, out _)) return false;
-        announcedIssues.Add(issue, new object());
-        return true;
     }
 
     // With no owner hero left to end them, the issue's unfinished journal rows go
@@ -164,7 +167,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
 
         failedEndings.Remove(issue);
-        AnnounceIfEnded(issue, outcome, issueOwnerId);
+        outcomes.AnnounceIfEnded(issue, outcome, issueOwnerId);
     }
 
     // An outcome can throw before return starts, or companion activation can throw before the roster is transferred.
@@ -173,17 +176,21 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var claim = claims.Get(issue);
         if (claim.ReturnHandled) return claim;
 
-        var returned = false;
-        if (!claim.ReturnStarted)
-            returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        var returnedByVanilla = !claim.ReturnStarted &&
+            Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
 
-        if (!claim.ReturnHandled)
+        // Recheck the claim after the patch can mark it. Recover only if no transfer started.
+        var needsRecovery = !claim.ReturnHandled;
+        var recovered = false;
+        if (needsRecovery)
         {
             claims.NoteTroopReturnHandled(issue);
-            returned = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
+            recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
         }
-        // An ending the owner was already sent carries vanilla's own report of the troops
-        if (returned && claim.SentEnding == null) AddTroopsReturnedLog(issue);
+
+        // An ending the owner was already sent carries vanilla's own report of the troops.
+        var returnedTroops = needsRecovery ? recovered : returnedByVanilla;
+        if (returnedTroops && claim.SentEnding == null) AddTroopsReturnedLog(issue);
         return claim;
     }
 
@@ -240,7 +247,6 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         Logger.Information("Dismissing the troops sent for {issue} offered by {owner}, their player is gone", issue.StringId, issue.IssueOwner.StringId);
 
-        AddTroopsReturnedLog(issue);
         // The observed ending also sends the cancel journal.
         NoteSentEnding(issue, IssueBase.IssueUpdateDetails.IssueCancel);
         issueDismisser.Dismiss(issue);

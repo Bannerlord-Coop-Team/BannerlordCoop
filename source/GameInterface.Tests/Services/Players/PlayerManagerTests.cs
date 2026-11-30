@@ -6,7 +6,6 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using GameInterface.Services.Players.Messages;
 using HarmonyLib;
 using Moq;
 using Serilog;
@@ -31,12 +30,12 @@ public class PlayerManagerTests
         RuntimeHelpers.RunModuleConstructor(typeof(Coop.Tests.Mocks.TestNetwork).Module.ModuleHandle);
     }
 
-    private static PlayerManager CreatePlayerManager(out Mock<IObjectManager> objectManager, IMessageBroker? messageBroker = null)
+    private static PlayerManager CreatePlayerManager(out Mock<IObjectManager> objectManager)
     {
         objectManager = new Mock<IObjectManager>();
         var controllerIdProvider = new ControllerIdProvider();
 
-        return new PlayerManager(new Mock<ILogger>().Object, objectManager.Object, controllerIdProvider, messageBroker ?? Mock.Of<IMessageBroker>());
+        return new PlayerManager(new Mock<ILogger>().Object, objectManager.Object, controllerIdProvider, Mock.Of<IMessageBroker>());
     }
 
     [Fact]
@@ -392,23 +391,6 @@ public class PlayerManagerTests
 
         Assert.True(playerManager.TryGetPlayer(ControllerId, out var resolved));
         Assert.Same(current, resolved);
-    }
-
-    [Fact]
-    public void RemoveAndAnnounce_RegisteredPlayer_RemovesAndPublishesPlayerRemoved()
-    {
-        var broker = new Mock<IMessageBroker>();
-        var playerManager = CreatePlayerManager(out _, broker.Object);
-        var player = new Player(ControllerId, HeroId, PartyId, string.Empty, string.Empty);
-
-        Assert.True(playerManager.AddPlayer(player));
-        Assert.True(playerManager.RemoveAndAnnounce(player));
-        Assert.False(playerManager.RemoveAndAnnounce(player));
-
-        Assert.Empty(playerManager.Players);
-        broker.Verify(
-            value => value.Publish(playerManager, It.Is<PlayerRemoved>(removed => removed.ControllerId == ControllerId)),
-            Times.Once);
     }
 
     [Theory]

@@ -1,10 +1,11 @@
 ﻿using GameInterface.Services.Issues.Framework.Finalization;
 using System;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Roster;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
 
-/// <summary>Server: ends an issue without its vanilla outcome once, and announces it once it is out of the manager.</summary>
+/// <summary>Server: ends an issue and releases sent troops when its normal outcome cannot finish.</summary>
 public interface IIssueEndingCoordinator
 {
     // Ends the issue of a player who is gone without any vanilla outcome and drops its unfinished journal rows.
@@ -25,9 +26,12 @@ public interface IIssueEndingCoordinator
     // Tracks the return, drops companions whose death already ran and lets a quest replace the native return.
     bool BeforeTroopReturn(IssueBase issue);
 
+    // Marks the native roster transfer before any troop can move.
+    void BeforeTroopTransfer(TroopRoster troops);
+
+    // Marks a completed return and notifies quest handlers.
+    void AfterTroopReturn(IssueBase issue);
+
     // Records the first troop ending on the issue's claim and publishes AlternativeSolutionEndingObserved for registered alternative issues
     void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);
-
-    // Publishes IssueOutcomeObserved once the issue has left the manager, claiming it so no path publishes it twice
-    void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
 }

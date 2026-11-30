@@ -21,7 +21,6 @@ internal interface IHeadmanHerdCleanup : IGameAbstraction
     void RollbackGrant(IssueBase issue, Quest quest);
     void Forget(IssueBase issue);
     bool HasRememberedParty(IssueBase issue);
-    bool ReturnAlternativeTroops(IssueBase issue);
     void RemoveRemaining(Quest quest);
     void Finalize(IssueBase issue);
     void SyncData(IDataStore dataStore);
@@ -30,15 +29,13 @@ internal interface IHeadmanHerdCleanup : IGameAbstraction
 internal class HeadmanHerdCleanup : IHeadmanHerdCleanup
 {
     private readonly IIssueOwnerResolver owners;
-    private readonly IIssueEndingClaimRegistry claims;
     private Dictionary<string, MobileParty> parties = new Dictionary<string, MobileParty>();
     private Dictionary<string, string> questIssueIds = new Dictionary<string, string>();
     private readonly Dictionary<string, (int HerdCount, int GrainCount)> grantSnapshots = new();
 
-    public HeadmanHerdCleanup(IIssueOwnerResolver owners, IIssueEndingClaimRegistry claims)
+    public HeadmanHerdCleanup(IIssueOwnerResolver owners)
     {
         this.owners = owners;
-        this.claims = claims;
     }
 
     public bool RememberOwnerParty(IssueBase issue)
@@ -87,24 +84,6 @@ internal class HeadmanHerdCleanup : IHeadmanHerdCleanup
             parties.Remove(issue.StringId);
             grantSnapshots.Remove(issue.StringId);
         }
-    }
-
-    public bool ReturnAlternativeTroops(IssueBase issue)
-    {
-        // Completion and cancellation establish the current owner's scope, including after heir replacement.
-        var party = MobileParty.MainParty;
-        if (party == null) return true;
-
-        foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
-        {
-            if (element.Character.IsHero)
-                element.Character.HeroObject.ChangeState(Hero.CharacterStates.Active);
-        }
-
-        claims.NoteTroopReturnHandled(issue);
-        party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
-        issue.AlternativeSolutionSentTroops.Clear();
-        return true;
     }
 
     public void Finalize(IssueBase issue)

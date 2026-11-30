@@ -33,6 +33,9 @@ public interface IOutcomeDispatcher
 
     void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner);
 
+    /// <summary>Publishes an issue outcome once it has left the manager.</summary>
+    void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
+
     // Server: runs a vanilla quest listener on every running quest of that type, as its owning player
     void RunAsOwners<TQuest>(Action<TQuest> listener) where TQuest : QuestBase;
 

@@ -187,17 +187,6 @@ public class IssueCancellationTests : IDisposable
     }
 
     [Fact]
-    public void GiverOwnerChangeCancelThatThrowsOutOfTheManagerIsStillAnnounced()
-    {
-        var heirId = environment.CreateRegisteredObject<Hero>();
-        AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced((_, _) =>
-        {
-            using (new AllowedThread()) Giver().ChangeState(Hero.CharacterStates.Dead);
-            Campaign.Current.IssueManager.ChangeIssueOwner(Giver().Issue, scenario.Server.GetRegisteredObject<Hero>(heirId));
-        });
-    }
-
-    [Fact]
     public void IssueCancelThatThrowsOutOfTheManagerIsStillAnnounced() =>
         AssertCancelThatThrowsOutOfTheManagerIsStillAnnounced((_, _) => Giver().Issue.CompleteIssueWithCancel());
 

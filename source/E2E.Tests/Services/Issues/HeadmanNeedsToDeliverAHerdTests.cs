@@ -694,6 +694,34 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         }
     }
 
+    [Fact]
+    public void HerdTransferThatThrowsAfterAddingTroopsDoesNotReturnThemAgain()
+    {
+        var (companionId, troopId) = StartCompanions();
+
+        Server.Call(() =>
+        {
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            issue._failureChance = 1f;
+            issue.AlternativeSolutionReturnTimeForTroops = CampaignTime.DaysFromNow(-1f);
+            // A postfix throw models a roster listener failing after the troops have landed.
+            var transfer = AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.Add), new[] { typeof(TroopRoster) });
+            using var fault = ThrowingMethodsScope.After(transfer);
+
+            Campaign.Current.IssueManager.DailyTick();
+        });
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Server.Call(() =>
+        {
+            var roster = Party(Server, QuestScenario.ControllerA).MemberRoster;
+            Assert.Equal(40, roster.GetTroopCount(Object<CharacterObject>(Server, troopId)));
+            Assert.Equal(1, roster.GetTroopCount(Object<Hero>(Server, companionId).CharacterObject));
+            Assert.Null(Object<Hero>(Server, scenario.NotableId).Issue);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

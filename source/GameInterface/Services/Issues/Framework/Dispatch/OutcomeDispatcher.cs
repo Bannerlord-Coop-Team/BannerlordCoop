@@ -11,6 +11,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.Localization;
@@ -24,7 +25,9 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IMessageBroker messageBroker;
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
-    private readonly IIssueEndingCoordinator endings;
+    private readonly IIssueDismisser issueDismisser;
+    // Retained for the issue's lifetime so re-entrant endings publish only once.
+    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
         new Dictionary<QuestBase, QuestOutcomeObservation>(ReferenceComparer<QuestBase>.Instance);
 
@@ -39,12 +42,12 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         IMessageBroker messageBroker,
         IQuestTypeRegistry registry,
         IIssueOwnerResolver ownerResolver,
-        IIssueEndingCoordinator endings)
+        IIssueDismisser issueDismisser)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
-        this.endings = endings;
+        this.issueDismisser = issueDismisser;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -207,7 +210,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        endings.AnnounceIfEnded(observed, outcome);
+        AnnounceIfEnded(observed, outcome);
     }
 
     public void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner)
@@ -217,7 +220,16 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        endings.AnnounceIfEnded(issue, IssueOutcome.AlternativeSolution);
+        AnnounceIfEnded(issue, IssueOutcome.AlternativeSolution);
+    }
+
+    public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
+    {
+        if (issueDismisser.IsInManager(issue)) return;
+        if (announcedIssues.TryGetValue(issue, out _)) return;
+
+        announcedIssues.Add(issue, new object());
+        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
     }
 
     // A vanilla listener replayed on a client, like a war or a settlement entry, can end a quest or issue there, only the server's ending may

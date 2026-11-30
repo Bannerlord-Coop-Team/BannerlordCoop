@@ -60,18 +60,24 @@ public class IssueDailyTickRetryTests : IDisposable
     {
         StageFailedEndingWaitingForDailyRetry();
 
-        var inManagerAtPublish = new List<bool>();
-        Action<MessagePayload<IssueManagerDailyTicked>> onDailyTicked = _ =>
+        IssueManager? managerThatTicked = null;
+        var notifications = new List<(IssueManager Manager, bool IssueStillPresent)>();
+        Action<MessagePayload<IssueManagerDailyTicked>> onDailyTicked = payload =>
         {
-            inManagerAtPublish.Add(Campaign.Current.IssueManager.Issues.ContainsKey(
-                Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId)));
+            var manager = payload.What.IssueManager;
+            var giver = Scenario.Server.GetRegisteredObject<Hero>(Scenario.NotableId);
+            notifications.Add((manager, manager.Issues.ContainsKey(giver)));
         };
 
         var broker = Scenario.Server.Resolve<IMessageBroker>();
         broker.Subscribe(onDailyTicked);
         try
         {
-            Scenario.Server.Call(() => Campaign.Current.IssueManager.DailyTick());
+            Scenario.Server.Call(() =>
+            {
+                managerThatTicked = Campaign.Current.IssueManager;
+                managerThatTicked.DailyTick();
+            });
         }
         finally
         {
@@ -79,7 +85,9 @@ public class IssueDailyTickRetryTests : IDisposable
         }
         mission.Environment.FlushCoalescer();
 
-        Assert.False(Assert.Single(inManagerAtPublish));
+        var notification = Assert.Single(notifications);
+        Assert.Same(managerThatTicked, notification.Manager);
+        Assert.False(notification.IssueStillPresent);
         mission.AssertEndedOnce();
     }
 

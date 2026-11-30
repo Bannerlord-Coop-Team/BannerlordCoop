@@ -35,7 +35,7 @@ internal class HeadmanNeedsGrainServerSyncHandler : IHandler
     // A client whose own daily tick misses the clearing day still clears the village's effects
     private void SendResolvedEffects(MessagePayload<IssueManagerDailyTicked> payload)
     {
-        foreach (var issue in Campaign.Current.IssueManager.Issues.Values.OfType<Issue>())
+        foreach (var issue in payload.What.IssueManager.Issues.Values.OfType<Issue>())
         {
             if (issue.IsSolvingWithAlternative && issue._areIssueEffectsResolved &&
                 objectManager.TryGetIdWithLogging(issue.IssueOwner, out var giverId))

@@ -50,6 +50,7 @@ public class IssueCancellationCoordinatorTests
             var owners = new Mock<IIssueOwnerResolver>();
             var controller = "player-A";
             owners.Setup(value => value.TryGetOwnerControllerId(issue, out controller)).Returns(true);
+            var outcomes = Mock.Of<IOutcomeDispatcher>();
             var endings = new IssueEndingCoordinator(
                 Mock.Of<IMessageBroker>(),
                 Mock.Of<IIssueOwnershipRegistry>(),
@@ -57,8 +58,9 @@ public class IssueCancellationCoordinatorTests
                 Mock.Of<IIssueDismisser>(),
                 Mock.Of<IIssueJournalCloser>(),
                 Mock.Of<IIssueEndingClaimRegistry>(),
-                registry.Object);
-            var service = new IssueCancellationCoordinator(registry.Object, owners.Object, endings);
+                registry.Object,
+                outcomes);
+            var service = new IssueCancellationCoordinator(registry.Object, owners.Object, endings, outcomes);
 
             service.CancelForPlayerDeath(controller, hero, party);
             service.CancelForPlayerDeath(controller, hero, party);

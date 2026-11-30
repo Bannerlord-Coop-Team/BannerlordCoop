@@ -88,7 +88,8 @@ internal class IssueDismisser : IIssueDismisser
         var roster = MobileParty.MainParty.MemberRoster;
         foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
         {
-            if (!element.Character.IsHero || element.Character.HeroObject.IsActive) roster.Add(element);
+            var survived = !element.Character.IsHero || element.Character.HeroObject.IsActive;
+            if (survived) roster.Add(element);
         }
     }
 

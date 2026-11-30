@@ -46,7 +46,7 @@ internal class MerchantOutlawsProgressHandler : IHandler
 
     private void SendAlternativeProgress(MessagePayload<IssueManagerDailyTicked> payload)
     {
-        foreach (var issue in Campaign.Current.IssueManager.Issues.Values.OfType<Issue>()) progress.Send(issue);
+        foreach (var issue in payload.What.IssueManager.Issues.Values.OfType<Issue>()) progress.Send(issue);
     }
 
     private void Handle(MessagePayload<NetworkMerchantOutlawsProgress> payload)

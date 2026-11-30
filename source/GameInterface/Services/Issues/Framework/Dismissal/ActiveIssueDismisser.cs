@@ -5,7 +5,6 @@ using Common.Network.Messages;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Messages;
 using Serilog;
@@ -25,24 +24,21 @@ internal class ActiveIssueDismisser : IHandler
 
     private readonly IMessageBroker messageBroker;
     private readonly IQuestTypeRegistry registry;
-    private readonly IIssueOwnershipRegistry ownership;
+    private readonly IIssueOwnerResolver ownerResolver;
     private readonly IPlayerManager playerManager;
-    private readonly IObjectManager objectManager;
     private readonly IIssueEndingCoordinator endings;
 
     public ActiveIssueDismisser(
         IMessageBroker messageBroker,
         IQuestTypeRegistry registry,
-        IIssueOwnershipRegistry ownership,
+        IIssueOwnerResolver ownerResolver,
         IPlayerManager playerManager,
-        IObjectManager objectManager,
         IIssueEndingCoordinator endings)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
-        this.ownership = ownership;
+        this.ownerResolver = ownerResolver;
         this.playerManager = playerManager;
-        this.objectManager = objectManager;
         this.endings = endings;
 
         messageBroker.Subscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
@@ -127,23 +123,15 @@ internal class ActiveIssueDismisser : IHandler
         return !OwnerIsConnected(issue);
     }
 
-    private bool HasOwner(IssueBase issue) => TryGetControllerId(issue, out _);
+    private bool HasOwner(IssueBase issue) => ownerResolver.TryGetOwnerControllerId(issue, out _);
 
     private bool IsOwnedBy(IssueBase issue, string controllerId) =>
-        TryGetControllerId(issue, out var owner) && owner == controllerId;
+        ownerResolver.TryGetOwnerControllerId(issue, out var owner) && owner == controllerId;
 
     private bool OwnerIsConnected(IssueBase issue)
     {
-        return TryGetControllerId(issue, out var controllerId)
+        return ownerResolver.TryGetOwnerControllerId(issue, out var controllerId)
             && playerManager.TryGetPlayer(controllerId, out var player)
             && playerManager.IsConnected(player);
-    }
-
-    private bool TryGetControllerId(IssueBase issue, out string controllerId)
-    {
-        controllerId = null;
-
-        return objectManager.TryGetId(issue.IssueOwner, out var issueOwnerId)
-            && ownership.TryGetOwner(issueOwnerId, issue.StringId, out controllerId);
     }
 }

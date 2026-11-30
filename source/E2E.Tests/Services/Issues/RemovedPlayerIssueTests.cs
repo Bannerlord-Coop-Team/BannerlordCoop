@@ -293,7 +293,7 @@ public class RemovedPlayerIssueTests : IDisposable
         scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>()
             .TrySetOwner(scenario.NotableId, nextId, QuestScenario.ControllerB)));
 
-        scenario.Server.Call(() => scenario.Server.Resolve<IIssueEndingCoordinator>()
+        scenario.Server.Call(() => scenario.Server.Resolve<IOutcomeDispatcher>()
             .AnnounceIfEnded(oldIssue, IssueOutcome.QuestCancel, scenario.NotableId));
         environment.FlushCoalescer();
 

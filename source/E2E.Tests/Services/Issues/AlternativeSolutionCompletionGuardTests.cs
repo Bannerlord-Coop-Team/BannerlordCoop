@@ -74,27 +74,6 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         AssertCompanionState(Hero.CharacterStates.Active);
     }
 
-    // A teleport listener that throws once is retried, one that always throws ends in the last-resort deactivation
-    [Theory]
-    [InlineData(1, Hero.CharacterStates.Active)]
-    [InlineData(int.MaxValue, Hero.CharacterStates.Disabled)]
-    public void DirectCompletion_CompanionReleaseThatThrowsWaitsForTheDailyRetry(int throwingTeleports,
-        Hero.CharacterStates companionAfterRetry)
-    {
-        var teleports = Scenario.FailCompanionTeleports(this, throwingTeleports);
-
-        Assert.Empty(CompleteWithoutDailyTickRetry(DueTroopMission.TroopReturnMethod));
-        // Deactivating it now would leave the companion disabled with no retry left
-        AssertManagerAndAnnouncements(inManager: true, announcements: 0);
-        AssertCompanionState(Hero.CharacterStates.Disabled);
-
-        Assert.Empty(TickThreeDays(DueTroopMission.TroopReturnMethod));
-        AssertManagerAndAnnouncements(inManager: false, announcements: 1);
-        mission.AssertEndedOnce();
-        AssertCompanionState(companionAfterRetry);
-        Assert.Equal(2, teleports());
-    }
-
     // A due troop mission failing inside DailyTick must wait for the next day instead of force-removing on the same tick
     [Theory]
     [InlineData(1, Hero.CharacterStates.Active)]

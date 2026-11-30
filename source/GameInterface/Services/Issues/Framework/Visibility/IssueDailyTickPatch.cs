@@ -43,6 +43,6 @@ internal class IssueDailyTickPatch
     private static void Finalizer(IssueManager __instance, Exception __exception)
     {
         if (ModInformation.IsServer && __exception == null)
-            MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked());
+            MessageBroker.Instance.Publish(__instance, new IssueManagerDailyTicked(__instance));
     }
 }

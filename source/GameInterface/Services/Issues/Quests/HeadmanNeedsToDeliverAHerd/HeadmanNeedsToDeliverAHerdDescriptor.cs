@@ -1,14 +1,14 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
 using System;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using Issue = TaleWorlds.CampaignSystem.Issues.HeadmanNeedsToDeliverAHerdIssueBehavior.HeadmanNeedsToDeliverAHerdIssue;
 
 namespace GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 
 internal class HeadmanNeedsToDeliverAHerdDescriptor : IQuestTypeDescriptor, ITroopReturnDescriptor
 {
-    private readonly IHeadmanHerdCleanup cleanup;
-
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }
     public IQuestSolutionAcceptStrategy QuestSolutionAcceptStrategy { get; }
@@ -19,16 +19,25 @@ internal class HeadmanNeedsToDeliverAHerdDescriptor : IQuestTypeDescriptor, ITro
         HeadmanNeedsToDeliverAHerdCreationCaptureStrategy creation,
         HeadmanNeedsToDeliverAHerdQuestSolutionAcceptStrategy accept,
         HeadmanNeedsToDeliverAHerdAlternativeSolutionAcceptStrategy alternative,
-        HeadmanNeedsToDeliverAHerdFinalizationProofStrategy finalization,
-        IHeadmanHerdCleanup cleanup)
+        HeadmanNeedsToDeliverAHerdFinalizationProofStrategy finalization)
     {
         CreationCaptureStrategy = creation;
         QuestSolutionAcceptStrategy = accept;
         AlternativeSolutionAcceptStrategy = alternative;
         FinalizationProofStrategy = finalization;
-        this.cleanup = cleanup;
     }
 
-    // Both returns use the owner's scoped main party. This return empties the sent roster immediately.
-    public bool ReturnTroops(IssueBase issue) => cleanup.ReturnAlternativeTroops(issue);
+    public MobileParty PrepareTroopReturn(IssueBase issue)
+    {
+        // Completion and cancellation establish the current owner's scope, including after heir replacement.
+        var party = MobileParty.MainParty;
+        if (party == null) return null;
+
+        foreach (var element in issue.AlternativeSolutionSentTroops.GetTroopRoster())
+        {
+            if (element.Character.IsHero)
+                element.Character.HeroObject.ChangeState(Hero.CharacterStates.Active);
+        }
+        return party;
+    }
 }

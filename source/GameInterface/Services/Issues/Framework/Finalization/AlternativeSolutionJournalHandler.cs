@@ -6,7 +6,6 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using Helpers;
-using LiteNetLib;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -77,11 +76,7 @@ internal class AlternativeSolutionJournalHandler : IHandler
         if (payload.What.Ending == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest &&
             report != null && issue.AlternativeSolutionHero != null)
             StringHelpers.SetCharacterProperties("COMPANION", issue.AlternativeSolutionHero.CharacterObject, report);
-        NetPeer peer;
-        var hasRecipient = owners.TryGetOwnerControllerId(issue, out var controllerId)
-            ? journalPeers.TryGetRecipientForOwner(issue, controllerId, out peer)
-            : journalPeers.TryGetAcceptingPeer(issue, out peer);
-        if (!hasRecipient) return;
+        if (!journalPeers.TryGetRecipient(issue, giverId, out var peer)) return;
 
         var entries = issue.JournalEntries.Select(log => new IssueJournalEntry(log)).ToArray();
         network.Send(peer, new NetworkAlternativeSolutionJournal(giverId, issue.StringId, payload.What.Ending, entries));

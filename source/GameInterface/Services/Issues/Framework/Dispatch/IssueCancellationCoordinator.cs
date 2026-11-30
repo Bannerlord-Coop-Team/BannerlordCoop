@@ -25,13 +25,16 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
+    private readonly IOutcomeDispatcher outcomes;
     private readonly Dictionary<IssueBase, TextObject> pending = new Dictionary<IssueBase, TextObject>();
 
-    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver, IIssueEndingCoordinator endings)
+    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver,
+        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes)
     {
         this.registry = registry;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
+        this.outcomes = outcomes;
     }
 
     public bool IsPending(IssueBase issue) => issue != null && pending.ContainsKey(issue);
@@ -99,9 +102,9 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            var finalized = CancelQuestAndIssue(issue, log);
-            if (finalized && ModInformation.IsServer)
-                endings.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+            CancelQuestAndIssue(issue, log);
+            if (ModInformation.IsServer)
+                outcomes.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
             return false;
         }
 
@@ -211,15 +214,13 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         return text;
     }
 
-    private bool CancelQuestAndIssue(IssueBase issue, TextObject log)
+    private static void CancelQuestAndIssue(IssueBase issue, TextObject log)
     {
         var quest = issue.IssueQuest;
         if (quest != null && quest.IsOngoing)
             quest.CompleteQuestWithCancel(log);
 
-        if (issue.IssueOwner?.Issue != issue) return false;
-
-        issue.IssueFinalized();
-        return true;
+        if (issue.IssueOwner?.Issue == issue)
+            issue.IssueFinalized();
     }
 }

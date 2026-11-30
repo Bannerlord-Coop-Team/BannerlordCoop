@@ -1,5 +1,4 @@
 ﻿using Common;
-using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
@@ -28,9 +27,8 @@ internal class AlternativeTroopsReturnPatch
     private static void Postfix(IssueBase issue)
     {
         if (!ModInformation.IsServer) return;
-        if (ContainerProvider.TryResolve<IIssueEndingClaimRegistry>(out var claims))
-            claims.NoteTroopReturnHandled(issue);
-        MessageBroker.Instance.Publish(issue, new AlternativeTroopsReturned(issue));
+        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            endings.AfterTroopReturn(issue);
     }
 }
 
@@ -55,8 +53,8 @@ internal static class AlternativeTroopTransferPatch
 
     private static void Transfer(TroopRoster destination, TroopRoster troops)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<IIssueEndingClaimRegistry>(out var claims))
-            claims.NoteTroopTransferStarted(troops);
+        if (ModInformation.IsServer && ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            endings.BeforeTroopTransfer(troops);
         destination.Add(troops);
     }
 }

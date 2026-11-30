@@ -7,6 +7,6 @@ namespace GameInterface.Services.Issues.Framework.Interface;
 internal interface IIssueJournalPeerCache
 {
     void Remember(IssueBase issue, string controllerId);
-    bool TryGetRecipientForOwner(IssueBase issue, string controllerId, out NetPeer peer);
-    bool TryGetAcceptingPeer(IssueBase issue, out NetPeer peer);
+    /// <summary>Finds the current owner's peer or the still-registered accepting peer.</summary>
+    bool TryGetRecipient(IssueBase issue, string giverId, out NetPeer peer);
 }
