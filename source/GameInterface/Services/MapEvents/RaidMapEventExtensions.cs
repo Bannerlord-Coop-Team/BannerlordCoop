@@ -54,7 +54,7 @@ public static class RaidMapEventExtensions
                !HasDefenderTroops(mapEvent);
     }
 
-    private static bool HasDefenderTroops(MapEvent mapEvent)
+    public static bool HasDefenderTroops(this MapEvent mapEvent)
     {
         return mapEvent.DefenderSide?.TroopCount > 0;
     }

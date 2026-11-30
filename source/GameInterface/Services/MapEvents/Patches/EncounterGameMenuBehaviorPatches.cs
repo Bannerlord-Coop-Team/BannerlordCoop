@@ -23,7 +23,7 @@ internal class EncounterGameMenuBehaviorPatches
         var battle = PlayerEncounter.Battle;
 
         // The owner waits for authoritative surrender instead of detaching defenders from its replica.
-        if (battle.IsRaidHostileAction() && battle.DefenderSide.TroopCount != 0)
+        if (battle.IsRaidHostileAction() && battle.HasDefenderTroops())
             return false;
 
         // When the client's roster still looks undefended, vanilla would reopen the force-action menu the server just denied.

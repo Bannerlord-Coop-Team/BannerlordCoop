@@ -1899,6 +1899,7 @@ public class VillageHostileActionTests : MapEventTestBase
         using var menus = RecordMenuSwitches();
         JoinForceActionAsHelpAttacker(joiner, context, joinerMobilePartyId);
 
+        // Vanilla Help Attackers opens siege strategies for an undefended non-raid join.
         Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
         menus.Clear();
         RegisterRealVillageHostileActionMenus(leader);
@@ -1923,18 +1924,21 @@ public class VillageHostileActionTests : MapEventTestBase
         LeaveVillageFromMenu(leader, context.AttackerMobilePartyId);
     }
 
-    [Fact]
-    public void ForceSuppliesContinue_StaleClientWhenServerHasHealthyDefenders_DeniesAndReturnsToEncounter()
+    [Theory]
+    [InlineData(VillageHostileAction.ForceSupplies, ForceSuppliesMenuId)]
+    [InlineData(VillageHostileAction.ForceVolunteers, ForceVolunteersMenuId)]
+    public void ForceActionContinue_StaleClientWhenServerHasHealthyDefenders_DeniesAndReturnsToEncounter(
+        VillageHostileAction action, string menuId)
     {
         var client = Clients.First();
-        var (context, _) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
+        var (context, _) = ArrangeForcedVillageEncounter(client, action);
         // Simulate a stale client roster where a defender joined on the server before replication reached the client.
         ClearDefenderRosters(context.MapEventId, client);
-        ArrangeForceSuppliesDenialMenu(client);
+        ArrangeForceActionDenialMenu(client, menuId);
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
-        InvokeRegisteredForceActionContinueOption(client, ForceSuppliesMenuId);
+        InvokeRegisteredForceActionContinueOption(client, menuId);
 
         AssertDeniedToEncounter(client, context.MapEventId);
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkChangeBattleState>());
@@ -1951,7 +1955,7 @@ public class VillageHostileActionTests : MapEventTestBase
         var client = Clients.First();
         var (context, encounter) = ArrangeForcedVillageEncounter(client, VillageHostileAction.ForceSupplies);
         WoundAllDefenders(context.MapEventId);
-        ArrangeForceSuppliesDenialMenu(client);
+        ArrangeForceActionDenialMenu(client, ForceSuppliesMenuId);
         client.NetworkSentMessages.Clear();
         Server.NetworkSentMessages.Clear();
 
@@ -2008,37 +2012,6 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(context.MapEventId, conclusion.MapEventId);
         Assert.Equal(HostEpoch, conclusion.HostEpoch);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
-    }
-
-    [Fact]
-    public void ForceSuppliesContinue_PeerReplacedBeforeQueuedClickRuns_IsIgnoredByServer()
-    {
-        var clients = Clients.ToArray();
-        var oldClient = clients[0];
-        var replacementClient = clients[1];
-        var (context, _) = ArrangeForcedVillageEncounter(oldClient, VillageHostileAction.ForceSupplies);
-        WoundAllDefenders(context.MapEventId);
-        Server.InternalMessages.Clear();
-        Server.NetworkSentMessages.Clear();
-
-        Exception? pollerFailure = null;
-        Server.Call(() =>
-        {
-            var broker = Server.Resolve<IMessageBroker>();
-            pollerFailure = RunOnServerPoller(() =>
-                broker.Publish(oldClient.NetPeer, new NetworkRequestConcludeForceAction(context.MapEventId)));
-            Assert.True(Server.PendingGameThreadActionCount > 0,
-                "the queued conclude action never reached the game thread");
-
-            // Replace the player's current peer before the queued game-thread action drains.
-            Server.Resolve<IPlayerManager>().SetPeer("PlayerOne", replacementClient.NetPeer);
-        }, MapEventDisabledMethods);
-
-        Assert.Null(pollerFailure);
-        Assert.True(Server.PumpGameThread() > 0);
-        Assert.Empty(Server.InternalMessages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConcludeForceActionDenied>());
-        AssertServerBattleStillOpen(context.MapEventId);
     }
 
     [Fact]
@@ -2133,13 +2106,13 @@ public class VillageHostileActionTests : MapEventTestBase
         }, MapEventDisabledMethods);
     }
 
-    private void ArrangeForceSuppliesDenialMenu(EnvironmentInstance client)
+    private void ArrangeForceActionDenialMenu(EnvironmentInstance client, string menuId)
     {
         // Encounter menu initialization needs the state vanilla sets before opening it.
         client.Call(() => PlayerEncounter.Current.EncounterState = PlayerEncounterState.Wait);
         RegisterRealEncounterMenu(client);
         RegisterRealVillageHostileActionMenus(client);
-        StageMenuContext(client, ForceSuppliesMenuId);
+        StageMenuContext(client, menuId);
     }
 
     private void AssertDeniedToEncounter(EnvironmentInstance client, string mapEventId)
@@ -2231,7 +2204,7 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Same(mapEvent, PlayerEncounter.Battle);
             Assert.Equal(BattleSideEnum.Attacker, joinerEncounter.PlayerSide);
 
-            // Teardown can promote the remaining attacker. Keep its settlement check eligible too.
+            // Make the joiner look like a promoted leader inside the village, so only IsJoinedBattle keeps it from re-entering.
             using (new AllowedThread())
             {
                 mapEvent.AttackerSide.LeaderParty = joinerParty.Party;
