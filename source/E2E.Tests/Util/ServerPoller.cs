@@ -29,15 +29,9 @@ internal sealed class ServerPoller
         return new ServerPoller(() => broker.Publish(peer, message));
     }
 
-    /// <summary>Drains the request and holds its game-thread action on the specified message until the poller exits.</summary>
-    public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
-        where TRequest : IMessage
-        where THold : IMessage =>
-        ReceiveHeldOn<TRequest, THold>(server, peer, request, static () => { });
-
-    /// <summary>Like the overload above, then runs whileHeld after the poller exits and before the held game-thread action returns.</summary>
+    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits, then runs whileHeld before the action returns.</summary>
     public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request,
-        Action whileHeld)
+        Action? whileHeld = null)
         where TRequest : IMessage
         where THold : IMessage
     {
@@ -51,7 +45,7 @@ internal sealed class ServerPoller
 
             try
             {
-                whileHeld();
+                whileHeld?.Invoke();
             }
             catch (Exception exception)
             {

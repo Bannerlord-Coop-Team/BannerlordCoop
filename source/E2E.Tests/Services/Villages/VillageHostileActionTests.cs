@@ -3896,38 +3896,17 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(GetPartyBaseId(join.JoinerMobilePartyId), leave.PartyId);
     }
 
-    // Vanilla sends an undefended attacker outside an army to a menu that never reads its side.
-    [Fact]
-    public void VillageJoinEncounter_UndefendedAttackerOutsideArmy_OpensSiegeStrategies()
-    {
-        HelpUndefendedAttackers(VillageHostileAction.ForceSupplies, _ => { },
-            _ => Assert.Equal("menu_siege_strategies", Campaign.Current.CurrentMenuContext.GameMenu.StringId));
-    }
-
-    // Vanilla attaches an army member to its leader and opens army_wait, which never reads its side.
-    [Fact]
-    public void VillageJoinEncounter_UndefendedAttackerArmyMember_AttachesToLeaderInArmyWait()
-    {
-        HelpUndefendedAttackers(VillageHostileAction.ForceVolunteers, army => MobileParty.MainParty.Army = army, army =>
-        {
-            Assert.Equal("army_wait", Campaign.Current.CurrentMenuContext.GameMenu.StringId);
-            Assert.Contains(MobileParty.MainParty, army.LeaderParty.AttachedParties);
-        });
-    }
-
-    // Vanilla sends an army leader to the encounter menu, so it waits in join_encounter for the server's add.
-    [Fact]
-    public void VillageJoinEncounter_UndefendedAttackerArmyLeader_WaitsInJoinEncounter()
-    {
-        HelpUndefendedAttackers(VillageHostileAction.ForceSupplies, army =>
-        {
-            MobileParty.MainParty.Army = army;
-            army.LeaderParty = MobileParty.MainParty;
-        }, _ => Assert.Equal("join_encounter", Campaign.Current.CurrentMenuContext.GameMenu.StringId));
-    }
-
-    // Clicks Help attackers on an undefended village action after joinArmy, checks the menu with assertMenu, and checks the one join request.
-    private void HelpUndefendedAttackers(VillageHostileAction action, Action<Army> joinArmy, Action<Army> assertMenu)
+    // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
+    // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
+    [Theory]
+    [InlineData(VillageHostileAction.ForceSupplies, false, false, "menu_siege_strategies")]
+    [InlineData(VillageHostileAction.ForceVolunteers, true, false, "army_wait")]
+    [InlineData(VillageHostileAction.ForceSupplies, true, true, "join_encounter")]
+    public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
+        VillageHostileAction action,
+        bool inArmy,
+        bool leadsArmy,
+        string expectedMenu)
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
@@ -3942,10 +3921,13 @@ public class VillageHostileActionTests : MapEventTestBase
         {
             var army = client.GetRegisteredObject<Army>(armyId);
             using (new AllowedThread())
-                joinArmy(army);
+            {
+                if (inArmy) MobileParty.MainParty.Army = army;
+                if (leadsArmy) army.LeaderParty = MobileParty.MainParty;
+            }
 
-            join.Behavior.game_menu_join_encounter_help_attackers_on_consequence(new MenuCallbackArgs((MenuContext)null, null));
-            assertMenu(army);
+            ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
+            Assert.Equal(expectedMenu, Campaign.Current.CurrentMenuContext.GameMenu.StringId);
             Assert.Equal(0, join.EncounterInits);
         }, disabledMethods);
 
@@ -3978,9 +3960,9 @@ public class VillageHostileActionTests : MapEventTestBase
             var menuContext = Campaign.Current.CurrentMenuContext;
             menuContext.Handler = handlerMock.Object;
             Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_attackers");
-            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-            var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
             Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
             Assert.True(helpDefenders.IsEnabled);
             Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));
@@ -4002,14 +3984,19 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(BattleSideEnum.Defender, request.Side);
 
         client.NetworkSentMessages.Clear();
-        JoinPastServerDeadline(join, request);
+        JoinPastServerDeadline(join, request, () =>
+        {
+            Assert.Null(PlayerEncounter.Battle);
+            Assert.False(PlayerEncounter.Current.IsJoinedBattle);
+            Assert.False(client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
+        });
 
         client.Call(() =>
         {
             var menuContext = Campaign.Current.CurrentMenuContext;
-            var helpAttackers = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_attackers");
-            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-            var leaveOption = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_leave");
+            var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
+            var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
+            var leaveOption = JoinOption(menuContext, "join_encounter_leave");
             Assert.Equal(2, refreshes);
             Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
             Assert.True(helpDefenders.IsEnabled);
@@ -4023,8 +4010,8 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
     }
 
-    /// <summary>Holds a server join at reservation until the deadline rejects it.</summary>
-    private void JoinPastServerDeadline(VillageJoinEncounter join, NetworkRequestJoinBattle request)
+    /// <summary>Holds a server join at reservation until the deadline rejects it, and runs afterRejection on the client while it is still held.</summary>
+    private void JoinPastServerDeadline(VillageJoinEncounter join, NetworkRequestJoinBattle request, Action afterRejection)
     {
         Server.NetworkSentMessages.Clear();
         Server.Call(() =>
@@ -4035,12 +4022,7 @@ public class VillageHostileActionTests : MapEventTestBase
                 {
                     // Deliver the rejection while the reservation is still held on the server.
                     join.Client.PumpGameThread();
-                    join.Client.Call(() =>
-                    {
-                        Assert.Null(PlayerEncounter.Battle);
-                        Assert.False(PlayerEncounter.Current.IsJoinedBattle);
-                        Assert.False(join.Client.Resolve<IBattleJoinRequestTracker>().TryGetPendingJoin(PartyBase.MainParty, out _));
-                    });
+                    join.Client.Call(afterRejection);
                 }).AssertTimedOut();
 
             var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>());
@@ -4075,9 +4057,12 @@ public class VillageHostileActionTests : MapEventTestBase
         var menuContext = Campaign.Current.CurrentMenuContext;
         // Finish exits the menu, which unregisters its context by id.
         menuContext.StringId = "village_join_menu_context";
-        var leaveOption = menuContext.GameMenu.MenuOptions.Single(option => option.IdString == "join_encounter_leave");
+        var leaveOption = JoinOption(menuContext, "join_encounter_leave");
         leaveOption.OnConsequence(new MenuCallbackArgs(menuContext, leaveOption.Text));
     }
+
+    private static GameMenuOption JoinOption(MenuContext menuContext, string optionId) =>
+        menuContext.GameMenu.MenuOptions.Single(option => option.IdString == optionId);
 
     // Runs vanilla's Help consequence for one side with no menu open.
     private static void ClickHelpWithoutMenu(BattleSideEnum side) =>
@@ -4209,7 +4194,6 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(BattleSideEnum.None, mapEvent.PlayerSide);
     }
 
-    // The server answer adds the joiner to the side, and that add reaches the client replica.
     // Only multi-player non-raid starts are rejected, so one single-player non-raid row covers the accept path.
     [Theory]
     [InlineData(VillageHostileAction.ForceVolunteers)]

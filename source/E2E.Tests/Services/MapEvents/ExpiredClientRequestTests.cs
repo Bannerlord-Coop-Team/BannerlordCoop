@@ -124,7 +124,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
             var repliesWhileHeld = 0;
             var addsWhileHeld = 0;
 
-            // A native setter callback can outlast the poller's remaining blocking wait.
+            // Hold the setter until the poller times out, so the join that claimed the reply still sends it after attaching.
             using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
             {
                 gaveUpDuringAttach = poller!.TryJoin();

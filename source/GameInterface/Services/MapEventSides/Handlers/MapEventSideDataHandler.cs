@@ -197,7 +197,11 @@ internal class MapEventSideDataHandler : IHandler
 
     private static void SwitchVillageMenuToEncounterIfNeeded(MapEvent mapEvent)
     {
-        if (MobileParty.MainParty.MapEvent != mapEvent)
+        if (!mapEvent.IsVillageHostileAction())
+            return;
+
+        // A client gets battle party adds before its main party is assigned.
+        if (MobileParty.MainParty?.MapEvent != mapEvent)
             return;
 
         var encounter = PlayerEncounter.Current;
@@ -207,7 +211,7 @@ internal class MapEventSideDataHandler : IHandler
         if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
             return;
 
-        if (ShouldSwitchToEncounter(Campaign.Current.CurrentMenuContext?.GameMenu?.StringId, mapEvent))
+        if (ShouldSwitchToEncounter(Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId, mapEvent))
             GameMenu.SwitchToMenu("encounter");
     }
 

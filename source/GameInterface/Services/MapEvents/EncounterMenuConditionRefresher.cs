@@ -51,9 +51,8 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
 
         if (IsMissingMainPartyBattle(mapEvent, encounter))
         {
-            // The menu opened before the server's membership arrived. The option conditions need
-            // PlayerEncounter.Battle, so re-entering runs vanilla's
-            // game_menu_encounter_on_init, which adopts MainParty.MapEvent through PlayerEncounter.Init().
+            // The menu opened before the server's membership arrived, and its option conditions need PlayerEncounter.Battle.
+            // Re-entering runs vanilla's game_menu_encounter_on_init, which adopts MainParty.MapEvent through PlayerEncounter.Init().
             GameMenu.SwitchToMenu("encounter");
             return;
         }

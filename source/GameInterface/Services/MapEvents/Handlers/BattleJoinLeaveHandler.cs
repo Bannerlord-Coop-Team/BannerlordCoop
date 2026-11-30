@@ -222,6 +222,7 @@ internal class BattleJoinLeaveHandler : IHandler
                 {
                     Logger.Warning("Server rejected battle join for party {PartyId} and map event {MapEventId}",
                         reply.PartyId, reply.MapEventId);
+                    siegeJoinMenuDeferralTracker.Clear();
                     RollbackUnattachedJoin(request);
                 }
             }
@@ -234,7 +235,6 @@ internal class BattleJoinLeaveHandler : IHandler
 
     private void RollbackUnattachedJoin(PendingBattleJoin request)
     {
-        siegeJoinMenuDeferralTracker.Clear();
         if (Campaign.Current == null) return;
 
         var encounter = PlayerEncounter.Current;
@@ -353,9 +353,13 @@ internal class BattleJoinLeaveHandler : IHandler
         }
 
         side = mapEvent.GetMapEventSide(data.Side);
-        if (side != null) return true;
-        Logger.Warning("Ignoring join request: map event {MapEventId} has no side {Side}", data.MapEventId, data.Side);
-        return false;
+        if (side == null)
+        {
+            Logger.Warning("Ignoring join request: map event {MapEventId} has no side {Side}", data.MapEventId, data.Side);
+            return false;
+        }
+
+        return true;
     }
 
     private void CompleteServerJoin(NetPeer requestingPeer, NetworkRequestJoinBattle data, MapEvent mapEvent, PartyBase party)

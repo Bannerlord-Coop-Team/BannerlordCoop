@@ -132,25 +132,26 @@ internal class SiegeEntryFlowPatches
         if (ModInformation.IsServer) return true;
 
         var mapEvent = Settlement.CurrentSettlement?.Party?.MapEvent;
-        if (mapEvent != null)
+        if (mapEvent == null)
         {
-            PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
-
-            // A fresh join completes asynchronously and opens after its involved-party snapshot.
-            // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
-            if (MobileParty.MainParty?.MapEvent == mapEvent)
-            {
-                GameMenu.SwitchToMenu("encounter");
-            }
-            else if (ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker))
-            {
-                if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
-                    Logger.Debug("No pending siege join for the current encounter");
-            }
+            MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
             return false;
         }
 
-        MessageBroker.Instance.Publish(null, new JoinSiegeCampAttempted(MobileParty.MainParty, Settlement.CurrentSettlement));
+        PlayerEncounter.JoinBattle(!mapEvent.IsSallyOut ? BattleSideEnum.Attacker : BattleSideEnum.Defender);
+
+        // An already-involved party has no snapshot to wait for, so preserve vanilla's switch.
+        if (MobileParty.MainParty?.MapEvent == mapEvent)
+        {
+            GameMenu.SwitchToMenu("encounter");
+            return false;
+        }
+
+        if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return false;
+
+        // A fresh join completes asynchronously and opens after its involved-party snapshot.
+        if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
+            Logger.Debug("No pending siege join for the current encounter");
         return false;
     }
 
