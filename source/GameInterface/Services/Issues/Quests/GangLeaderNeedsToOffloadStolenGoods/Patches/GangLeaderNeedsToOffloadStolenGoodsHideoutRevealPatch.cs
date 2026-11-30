@@ -16,7 +16,7 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoo
 internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
 {
     [HarmonyTranspiler]
-    internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var setter = AccessTools.PropertySetter(typeof(Settlement), nameof(Settlement.IsVisible));
         var replacement = AccessTools.Method(
@@ -35,7 +35,7 @@ internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
         if (replaced != 1) throw new InvalidOperationException("Stolen goods quest accept hideout reveal changed");
     }
 
-    internal static void SetVisibleOnOwner(Settlement hideout, bool visible)
+    private static void SetVisibleOnOwner(Settlement hideout, bool visible)
     {
         using (ModInformation.IsClient ? new AllowedThread() : null)
         {

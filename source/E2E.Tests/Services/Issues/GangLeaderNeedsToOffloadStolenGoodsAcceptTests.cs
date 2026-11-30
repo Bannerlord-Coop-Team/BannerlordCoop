@@ -33,6 +33,10 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
     public GangLeaderNeedsToOffloadStolenGoodsAcceptTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
+        // Recompile the accept after AutoSync patches the setter so a bare write reaches the managed setter.
+        var accept = AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences));
+        ClientA.Call(() => { }, new[] { accept });
+
         hideoutId = TestEnvironment.CreateRegisteredObject<Settlement>();
 
         foreach (var instance in new[] { Server, ClientA, ClientB })
