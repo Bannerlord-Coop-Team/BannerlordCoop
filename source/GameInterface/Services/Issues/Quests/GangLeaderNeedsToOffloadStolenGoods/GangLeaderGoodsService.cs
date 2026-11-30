@@ -10,6 +10,7 @@ using GameInterface.Services.Players;
 using LiteNetLib;
 using Serilog;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
@@ -28,6 +29,9 @@ internal interface IGangLeaderGoodsService
 {
     // Client: the owner picked a deal line in the hideout leader's dialog
     void RequestDeal(Quest quest, bool fight);
+
+    // Client: vanilla's OnSettlementLeft for the owner's quests, which opens the merchant meeting after the hideout
+    void OwnerLeavingSettlement(MobileParty party);
 
     // Server: records an owner whose party joins a hideout battle, at its start or later
     void PartyJoinedBattle(MapEvent mapEvent, PartyBase party);
@@ -90,6 +94,16 @@ internal class GangLeaderGoodsService : IGangLeaderGoodsService, IHandler
         if (issue == null || !objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
 
         network.SendAll(new RequestGangLeaderDeal(issueOwnerId, issue.StringId, fight));
+    }
+
+    public void OwnerLeavingSettlement(MobileParty party)
+    {
+        var settlement = party.CurrentSettlement;
+        if (party != MobileParty.MainParty || settlement == null) return;
+
+        // Only the owner's client runs its quest, so these are the local player's
+        foreach (var quest in Campaign.Current.QuestManager.Quests.OfType<Quest>().Where(quest => quest.IsOngoing).ToList())
+            quest.OnSettlementLeft(party, settlement);
     }
 
     private void Handle_RequestGangLeaderDeal(MessagePayload<RequestGangLeaderDeal> payload)

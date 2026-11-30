@@ -1,7 +1,10 @@
 ﻿using Common;
+using GameInterface.Policies;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssueQuest;
 
@@ -33,6 +36,18 @@ internal class GangLeaderGoodsPatches
                 if (ContainerProvider.TryResolve<IGangLeaderGoodsService>(out var goods)) goods.RequestDeal(__instance, fight);
             };
         }
+    }
+
+    // The client's leave is blocked and comes back from the server as a synced value, so vanilla's OnSettlementLeft
+    // never reaches the owner's quest. Run it here, ahead of the prefix that blocks the leave, as vanilla would.
+    [HarmonyPatch(typeof(LeaveSettlementAction), nameof(LeaveSettlementAction.ApplyForParty))]
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static void LeavingSettlementPrefix(MobileParty mobileParty)
+    {
+        if (ModInformation.IsClient && !CallOriginalPolicy.IsOriginalAllowed() &&
+            ContainerProvider.TryResolve<IGangLeaderGoodsService>(out var goods))
+            goods.OwnerLeavingSettlement(mobileParty);
     }
 
     // Every party joining a battle passes here, at the start or later, before a defeat can take it out
