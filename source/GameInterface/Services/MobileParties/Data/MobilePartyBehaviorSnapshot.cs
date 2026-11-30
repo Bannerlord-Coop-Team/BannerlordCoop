@@ -481,7 +481,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         if (interactable is AnchorPoint anchor)
             return anchor.Owner != null && liveParties.Contains(anchor.Owner);
         if (interactable is BattleWreckage battleWreckage)
-            return Campaign.Current?.CampaignObjectManager?.Wreckages.Contains(battleWreckage) == true;
+            return Campaign.Current.Wreckages.Contains(battleWreckage);
         if (interactable is PartyBase partyBase)
         {
             if (partyBase.MobileParty != null) return liveParties.Contains(partyBase.MobileParty);

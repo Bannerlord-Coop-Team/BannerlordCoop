@@ -23,17 +23,4 @@ internal class BattleWreckageCampaignObjectManagerPatches
 
         MessageBroker.Instance.Publish(battleWreckage, new BattleWreckageAdded(battleWreckage));
     }
-
-    /// <summary>
-    /// Runs before the registry's DestroyWreckage postfix sends the destroy, so clients can still resolve the wreckage when this arrives
-    /// </summary>
-    [HarmonyPatch(nameof(CampaignObjectManager.RemoveWreckage))]
-    [HarmonyPostfix]
-    public static void RemoveWreckagePostfix(BattleWreckage battleWreckage)
-    {
-        // Clients remove wreckages in BattleWreckageCampaignBehaviorInterface.RemoveWreckageFromMap
-        if (ModInformation.IsClient) return;
-
-        MessageBroker.Instance.Publish(battleWreckage, new BattleWreckageRemoved(battleWreckage));
-    }
 }

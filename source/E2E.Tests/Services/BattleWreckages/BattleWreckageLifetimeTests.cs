@@ -5,6 +5,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.BattleWreckages;
 using GameInterface.Services.BattleWreckages.Interfaces;
 using GameInterface.Services.BattleWreckages.Messages;
+using GameInterface.Services.BattleWreckages.Patches;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -15,6 +16,7 @@ using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.BattleWreckages;
@@ -221,15 +223,15 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(heldWreckageId, out var heldWreckage));
                 Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out var idleWreckage));
                 StartMapClock();
-                AddBattleWreckageBehavior();
+                var behavior = AddBattleWreckageBehavior();
                 var hero = CreatePartyLeader();
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
                 var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
                 campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero);
 
-                // Act
-                campaignBehaviorInterface.OnHourlyTick();
+                // Act, vanilla's own tick, so its destroy loop runs through the patched IsWreckageDestroyable
+                behavior.OnHourlyTick();
 
                 // Assert, the investigation keeps its wreckage alive
                 Assert.Contains(heldWreckage, Campaign.Current.Wreckages);
@@ -238,11 +240,11 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 // Act, an interrupt that nobody resumes within the expiry window ends
                 campaignBehaviorInterface.LeaveWreckageEncounter(hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
                 AdvanceHours(BattleWreckageCampaignBehavior.InterruptedSnapshotExpiryAsHours - 1);
-                campaignBehaviorInterface.OnHourlyTick();
+                behavior.OnHourlyTick();
                 Assert.True(encounterTracker.TryGetEncounter(hero, out _));
 
                 AdvanceHours(2);
-                campaignBehaviorInterface.OnHourlyTick();
+                behavior.OnHourlyTick();
 
                 // Assert
                 Assert.False(encounterTracker.TryGetEncounter(hero, out _));
@@ -265,6 +267,42 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 Assert.False(client.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out _));
             });
         }
+    }
+
+    [Fact]
+    public void ServerEpicSpawn_NearAWreckageAPlayerIsInvestigating_IsStopped()
+    {
+        // Arrange, two Small wreckages near an Epic one's spawn, and a player investigates one of them
+        var heldWreckageId = CreateServerWreckage();
+        var idleWreckageId = CreateServerWreckage();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(heldWreckageId, out var heldWreckage));
+            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out var idleWreckage));
+            var behavior = AddBattleWreckageBehavior();
+            var hero = CreatePartyLeader();
+            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(heldWreckage, hero);
+
+            // The server never has an encountered or visible wreckage, so vanilla would replace both
+            MBList<BattleWreckage>? nearby = null;
+            Assert.True(behavior.CanEpicWreckageReplaceNearbyWreckage(heldWreckage, ref nearby));
+            Assert.True(behavior.CanEpicWreckageReplaceNearbyWreckage(idleWreckage, ref nearby));
+            Assert.Equal(new[] { heldWreckage, idleWreckage }, nearby);
+
+            // Act, the end of vanilla CanMapEventCreateWreckage with and without the investigated wreckage nearby
+            var canSpawnNearHeld = true;
+            MBReadOnlyList<BattleWreckage> nearHeld = nearby!;
+            BattleWreckageCampaignBehaviorPatches.CanMapEventCreateWreckagePostfix(ref canSpawnNearHeld, ref nearHeld);
+
+            var canSpawnNearIdle = true;
+            MBReadOnlyList<BattleWreckage> nearIdle = new MBList<BattleWreckage> { idleWreckage };
+            BattleWreckageCampaignBehaviorPatches.CanMapEventCreateWreckagePostfix(ref canSpawnNearIdle, ref nearIdle);
+
+            // Assert
+            Assert.False(canSpawnNearHeld);
+            Assert.True(canSpawnNearIdle);
+        });
     }
 
     [Fact]

@@ -4,12 +4,15 @@ using GameInterface.Services.BattleWreckages.Interfaces;
 using GameInterface.Services.BattleWreckages.Messages;
 using GameInterface.Services.MapEvents;
 using HarmonyLib;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.BattleWreckages.Patches;
 
@@ -39,6 +42,23 @@ internal class BattleWreckageCampaignBehaviorPatches
         battleWreckageCampaignBehaviorInterface.OnHourlyTick();
 
         return false;
+    }
+
+    /// <summary>
+    /// An Epic wreckage would replace a nearby one a player is investigating, the inlinable IsWreckageDestroyable can't stop it
+    /// </summary>
+    [HarmonyPatch(nameof(BattleWreckageCampaignBehavior.CanMapEventCreateWreckage))]
+    [HarmonyPostfix]
+    public static void CanMapEventCreateWreckagePostfix(ref bool __result, ref MBReadOnlyList<BattleWreckage> wreckagesToDestroy)
+    {
+        if (!__result || wreckagesToDestroy.Count == 0) return;
+        if (!ContainerProvider.TryResolve<IBattleWreckageEncounterTracker>(out var encounterTracker)) return;
+
+        var toDestroy = wreckagesToDestroy;
+        if (encounterTracker.Encounters.Any(encounter => toDestroy.Contains(encounter.BattleWreckage)))
+        {
+            __result = false;
+        }
     }
 
     [HarmonyPatch(nameof(BattleWreckageCampaignBehavior.OnAiHourlyTickEvent))]

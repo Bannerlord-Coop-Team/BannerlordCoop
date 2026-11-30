@@ -30,7 +30,6 @@ namespace GameInterface.Services.BattleWreckages.Interfaces;
 public interface IBattleWreckageCampaignBehaviorInterface : IGameAbstraction
 {
     void AddWreckageToMap(BattleWreckage battleWreckage);
-    void RemoveWreckageFromMap(BattleWreckage battleWreckage);
     void StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero);
     void OpenWreckageEncounter(BattleWreckage battleWreckage, bool isInterrupted, CampaignTime requiredInvestigationDuration);
     void ShowWreckageEncounterDenied();
@@ -82,16 +81,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             Campaign.Current.CampaignObjectManager.AddWreckage(battleWreckage);
             CampaignEventDispatcher.Instance.OnMapInteractableCreated(battleWreckage);
             LogEntry.AddLogEntry(new WreckageCreatedLogEntry(battleWreckage));
-        }
-    }
-
-    public void RemoveWreckageFromMap(BattleWreckage battleWreckage)
-    {
-        // Vanilla BattleWreckage.DestroyWreckage, whose prefix skips it on clients.
-        using (new AllowedThread())
-        {
-            Campaign.Current.CampaignObjectManager.RemoveWreckage(battleWreckage);
-            CampaignEventDispatcher.Instance.OnMapInteractableDestroyed(battleWreckage);
         }
     }
 
@@ -177,8 +166,8 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         var hero = defenderParty.LeaderHero;
         if (hero == null || !encounterTracker.TryGetEncounter(hero, out var encounter)) return;
 
-        // Co-op keeps time running on the loot screens, and an interrupt there would clear the loot the client is still taking
-        if (encounter.AreResultsSent) return;
+        // Re-interrupting would cut the time left and extend the lock, and on the loot screens it would clear the client's loot
+        if (!encounter.IsInvestigating) return;
 
         LeaveWreckageEncounter(hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
     }

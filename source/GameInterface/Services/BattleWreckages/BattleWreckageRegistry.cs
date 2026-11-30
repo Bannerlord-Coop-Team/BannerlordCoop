@@ -1,4 +1,5 @@
-﻿using GameInterface.Registry.Auto;
+﻿using Common.Util;
+using GameInterface.Registry.Auto;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using Serilog;
@@ -38,6 +39,12 @@ internal class BattleWreckageRegistry : AutoRegistryBase<BattleWreckage>
 
     public override void OnClientDestroyed(BattleWreckage obj, string id)
     {
+        // Vanilla BattleWreckage.DestroyWreckage, whose prefix skips it on clients
+        using (new AllowedThread())
+        {
+            Campaign.Current.CampaignObjectManager.RemoveWreckage(obj);
+            CampaignEventDispatcher.Instance.OnMapInteractableDestroyed(obj);
+        }
     }
 
     public override void OnServerCreated(BattleWreckage obj, string id)

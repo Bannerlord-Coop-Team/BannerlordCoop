@@ -28,16 +28,12 @@ internal class BattleWreckageHandler : IHandler
 
         messageBroker.Subscribe<BattleWreckageAdded>(Handle_BattleWreckageAdded);
         messageBroker.Subscribe<NetworkAddBattleWreckage>(Handle_NetworkAddBattleWreckage);
-        messageBroker.Subscribe<BattleWreckageRemoved>(Handle_BattleWreckageRemoved);
-        messageBroker.Subscribe<NetworkRemoveBattleWreckage>(Handle_NetworkRemoveBattleWreckage);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<BattleWreckageAdded>(Handle_BattleWreckageAdded);
         messageBroker.Unsubscribe<NetworkAddBattleWreckage>(Handle_NetworkAddBattleWreckage);
-        messageBroker.Unsubscribe<BattleWreckageRemoved>(Handle_BattleWreckageRemoved);
-        messageBroker.Unsubscribe<NetworkRemoveBattleWreckage>(Handle_NetworkRemoveBattleWreckage);
     }
 
     private void Handle_BattleWreckageAdded(MessagePayload<BattleWreckageAdded> obj)
@@ -56,25 +52,6 @@ internal class BattleWreckageHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
 
             battleWreckageCampaignBehaviorInterface.AddWreckageToMap(battleWreckage);
-        });
-    }
-
-    private void Handle_BattleWreckageRemoved(MessagePayload<BattleWreckageRemoved> obj)
-    {
-        if (!objectManager.TryGetIdWithLogging(obj.What.BattleWreckage, out var battleWreckageId)) return;
-
-        network.SendAll(new NetworkRemoveBattleWreckage(battleWreckageId));
-    }
-
-    private void Handle_NetworkRemoveBattleWreckage(MessagePayload<NetworkRemoveBattleWreckage> obj)
-    {
-        var data = obj.What;
-
-        GameThread.RunSafe(() =>
-        {
-            if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
-
-            battleWreckageCampaignBehaviorInterface.RemoveWreckageFromMap(battleWreckage);
         });
     }
 }

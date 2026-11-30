@@ -443,6 +443,46 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
     }
 
     [Fact]
+    public void ServerPartyEncounter_AlreadyInterruptedInvestigator_KeepsTheirTimeAndExpiry()
+    {
+        // Arrange
+        var battleWreckageId = CreateServerWreckage();
+
+        var clock = UseMapClock();
+        try
+        {
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
+                StartMapClock();
+                AddBattleWreckageBehavior();
+                var hero = CreatePartyLeader();
+                var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
+
+                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
+                Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
+                var remainingDuration = encounter.RequiredInvestigationDuration;
+                var interruptedAt = encounter.LastInteractionTime;
+
+                // Act, attacked again somewhere else after walking away
+                AdvanceHours(5);
+                campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
+
+                // Assert, another interrupt would cut the time left to an hour and hold the wreckage from others for another day
+                Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
+                Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
+                Assert.Equal(interruptedAt, encounter.LastInteractionTime);
+            });
+        }
+        finally
+        {
+            clock.UnpatchAll(clock.Id);
+        }
+    }
+
+    [Fact]
     public void DisconnectedPlayer_OnTheLootScreens_FinishesTheirInvestigation()
     {
         // Arrange

@@ -63,12 +63,11 @@ public abstract class BattleWreckageTestBase : IDisposable
         return behavior;
     }
 
-    // The host has no party, so vanilla's MainParty and MainHero reads come from this party under substitution
+    // The party's own leader, since attacks look the encounter up by LeaderHero
     protected static Hero CreatePartyLeader()
     {
-        var hero = GameObjectCreator.CreateInitializedObject<Hero>();
-        var party = GameObjectCreator.CreateInitializedObject<MobileParty>();
-        party.MemberRoster.AddToCounts(hero.CharacterObject, 1);
+        var hero = GameObjectCreator.CreateInitializedObject<MobileParty>().LeaderHero;
+        Assert.NotNull(hero);
         return hero;
     }
 
