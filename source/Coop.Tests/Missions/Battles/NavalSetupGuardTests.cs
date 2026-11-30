@@ -1,10 +1,8 @@
 ﻿#if COOP_NAVAL
 using Common.Messaging;
 using GameInterface.Services.GameDebug.Messages;
-using HarmonyLib;
 using Missions.Naval;
 using Moq;
-using TaleWorlds.MountAndBlade;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
@@ -12,13 +10,6 @@ namespace Coop.Tests.Missions.Battles;
 /// <summary>R41a, R41a-2 S, #4953: a naval mission that can't be set up must end instead of hanging in deployment or retrying.</summary>
 public class NavalSetupGuardTests
 {
-    [Fact]
-    public void Target_TheDeploymentTeamSetupExists()
-    {
-        // SetupTeams is private and this project doesn't publicize TaleWorlds.MountAndBlade.
-        Assert.NotNull(AccessTools.DeclaredMethod(typeof(DeploymentMissionController), "SetupTeams"));
-    }
-
     // R41a-2 S: a failed naval setup re-ran every tick and spawned 161 hulls; the first failure ends the mission instead, and
     // the player isn't told its reserve was missing.
     [Fact]

@@ -41,13 +41,13 @@ public class NavalSetupGuard : MissionLogic
     /// <summary>Set once vanilla's naval team setup threw; a rerun would spawn a fresh hull per formation each tick (R41a-2 S).</summary>
     public bool SetupFailed { get; private set; }
 
-    /// <summary>
-    /// [Game thread] Ends the mission from its next tick and tells the player once; a setup failure is latched even after an
-    /// earlier end. True when this call recorded anything.
-    /// </summary>
+    /// <summary>Ends the mission with the generic setup failed message.</summary>
     internal bool End(NavalSetupEndReason reason) => End(reason, SetupFailedMessage);
 
-    /// <summary>As <see cref="End(NavalSetupEndReason)"/>, telling the player <paramref name="message"/> instead.</summary>
+    /// <summary>
+    /// [Game thread] Ends the mission from its next tick and tells the player <paramref name="message"/> once; a setup failure
+    /// is latched even after an earlier end. True when this call recorded anything.
+    /// </summary>
     protected bool End(NavalSetupEndReason reason, string message)
     {
         bool newFailure = reason == NavalSetupEndReason.TeamSetupFailed && !SetupFailed;
