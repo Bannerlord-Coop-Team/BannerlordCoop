@@ -279,7 +279,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     public void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney)
     {
         // Ending a feud is the clan's decision, vanilla's player always leads their clan
-        if (!playerHero.IsClanLeader) return;
+        if (!playerHero.IsClanLeader)
+        {
+            playerMessageInterface.SendInformationMessageToHero(playerHero, GameTexts.FindText("str_coop_clan_blood_feud_leader_only").ToString());
+            return;
+        }
         if (!store.TryGetPlayerClan(playerHero.Clan, out var playerClan)) return;
         // Player clans end their feuds with each other by agreement in a trade
         if (store.TryGetPlayerClan(clan, out _)) return;

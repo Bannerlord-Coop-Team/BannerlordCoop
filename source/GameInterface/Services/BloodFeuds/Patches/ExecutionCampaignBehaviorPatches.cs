@@ -1,6 +1,8 @@
 ﻿using Common;
+using Common.Logging;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using HarmonyLib;
+using Serilog;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -20,6 +22,8 @@ namespace GameInterface.Services.BloodFeuds.Patches;
 [HarmonyPatch(typeof(ExecutionCampaignBehavior))]
 internal class ExecutionCampaignBehaviorPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<ExecutionCampaignBehaviorPatches>();
+
     [HarmonyPatch(nameof(ExecutionCampaignBehavior.OnPrisonerDonatedToSettlement))]
     [HarmonyPrefix]
     private static bool OnPrisonerDonatedToSettlementPrefix(MobileParty oldOwner, FlattenedTroopRoster prisonerRoster)
@@ -171,10 +175,16 @@ internal class ExecutionCampaignBehaviorPatches
         var sentences = Campaign.Current.ConversationManager._sentences;
 
         var endFeudSentence = sentences.FirstOrDefault(sentence => sentence.Id == RansomBrokerEndFeudLineId);
-        if (endFeudSentence != null) endFeudSentence.OnClickableCondition = RansomBrokerEndFeudClickableCondition;
+        if (endFeudSentence != null)
+            endFeudSentence.OnClickableCondition = RansomBrokerEndFeudClickableCondition;
+        else
+            Logger.Error("Unable to find the {SentenceId} ransom broker line", RansomBrokerEndFeudLineId);
 
         var feudClanSentence = sentences.FirstOrDefault(sentence => sentence.Id == RansomBrokerFeudClanLineId);
-        if (feudClanSentence != null) feudClanSentence.OnClickableCondition = RansomBrokerFeudClanClickableCondition;
+        if (feudClanSentence != null)
+            feudClanSentence.OnClickableCondition = RansomBrokerFeudClanClickableCondition;
+        else
+            Logger.Error("Unable to find the {SentenceId} ransom broker line", RansomBrokerFeudClanLineId);
     }
 
     private static bool RansomBrokerEndFeudClickableCondition(out TextObject explanation)
