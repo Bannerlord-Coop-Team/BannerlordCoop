@@ -19,13 +19,15 @@ internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var setter = AccessTools.PropertySetter(typeof(Settlement), nameof(Settlement.IsVisible));
+        var replacement = AccessTools.Method(
+            typeof(GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch), nameof(SetVisibleOnOwner));
         var replaced = 0;
         foreach (var instruction in instructions)
         {
             if (instruction.Calls(setter))
             {
                 instruction.opcode = OpCodes.Call;
-                instruction.operand = AccessTools.Method(typeof(GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch), nameof(SetVisibleOnOwner));
+                instruction.operand = replacement;
                 replaced++;
             }
             yield return instruction;
