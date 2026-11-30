@@ -32,7 +32,7 @@ internal class GangLeaderNeedsToOffloadStolenGoodsHideoutRevealPatch
             }
             yield return instruction;
         }
-        if (replaced != 1) throw new InvalidOperationException("Stolen goods quest accept hideout reveal changed");
+        if (replaced != 1) throw new InvalidOperationException("The stolen goods quest accept no longer sets Settlement.IsVisible once");
     }
 
     private static void SetVisibleOnOwner(Settlement hideout, bool visible)
