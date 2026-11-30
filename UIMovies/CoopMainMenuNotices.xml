@@ -59,11 +59,11 @@
               </Children>
             </Widget>
 
-            <!-- Caption on a dark plate so it reads over the menu's background video. -->
-            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginTop="10">
+            <!-- Caption on a dark plate so it reads over the menu's background video. The plate is the container's
+                 own sprite, because a StretchToParent child of a CoverChildren parent grows to the whole screen. -->
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginTop="10"
+                    Sprite="rounded_canvas_9" Color="#070806B3">
               <Children>
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
-                        Sprite="rounded_canvas_9" Color="#070806FF" AlphaFactor="0.7"/>
                 <TextWidget Id="NoticeCaption" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
                             MarginLeft="12" MarginRight="12" MarginTop="6" MarginBottom="6"
                             Brush="InitialMenuButtonBrush" Brush.FontSize="24"
