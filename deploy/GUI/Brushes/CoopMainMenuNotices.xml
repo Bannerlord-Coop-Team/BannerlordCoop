@@ -1,0 +1,71 @@
+<Brushes>
+  <!-- Main menu notices arrows: a light ring around a dark backing with a cream chevron, so they read on any card
+       image. Hover turns them gold and brighter, press darkens them; the brush transitions animate the change. -->
+  <Brush Name="Coop.MainMenuNotices.ArrowRing" TransitionDuration="0.12">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteCircle" Color="#E8E4DAFF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" Color="#E8E4DAFF" AlphaFactor="0.85" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" Color="#F3C697FF" AlphaFactor="1" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" Color="#AA9760FF" AlphaFactor="1" />
+      </Style>
+    </Styles>
+  </Brush>
+
+  <Brush Name="Coop.MainMenuNotices.ArrowBacking" TransitionDuration="0.12">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteCircle" Color="#070806FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" AlphaFactor="0.85" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" AlphaFactor="0.95" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" AlphaFactor="1" />
+      </Style>
+    </Styles>
+  </Brush>
+
+  <Brush Name="Coop.MainMenuNotices.ArrowChevronLeft" TransitionDuration="0.12">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="StdAssets\arrow_pointing_left" Color="#F1ECE1FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" Color="#F1ECE1FF" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" Color="#F3C697FF" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" Color="#D9B97AFF" />
+      </Style>
+    </Styles>
+  </Brush>
+
+  <Brush Name="Coop.MainMenuNotices.ArrowChevronRight" TransitionDuration="0.12">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="StdAssets\arrow_pointing_left" Color="#F1ECE1FF" HorizontalFlip="true" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" Color="#F1ECE1FF" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" Color="#F3C697FF" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" Color="#D9B97AFF" />
+      </Style>
+    </Styles>
+  </Brush>
+</Brushes>

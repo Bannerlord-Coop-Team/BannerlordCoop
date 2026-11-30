@@ -39,6 +39,19 @@ public class MainMenuNoticesVM : ViewModel
         }
     }
 
+    /// <summary>The selected notice's position, which the card's slide animation moves to.</summary>
+    [DataSourceProperty]
+    public int SelectedIndex
+    {
+        get => selectedIndex;
+        set
+        {
+            if (value == selectedIndex) return;
+            selectedIndex = value;
+            OnPropertyChangedWithValue(value, nameof(SelectedIndex));
+        }
+    }
+
     [DataSourceProperty]
     public bool IsVisible
     {
@@ -123,7 +136,7 @@ public class MainMenuNoticesVM : ViewModel
 
     private void Select(int index)
     {
-        selectedIndex = index;
+        SelectedIndex = index;
         secondsShown = 0f;
         for (int i = 0; i < notices.Count; i++)
         {
