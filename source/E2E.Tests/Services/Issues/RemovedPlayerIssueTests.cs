@@ -458,10 +458,44 @@ public class RemovedPlayerIssueTests : IDisposable
         // The game over player stays connected, so no disconnect sweep would ever end it
         TakeQuestAsPlayerA();
         var archive = AcceptQuestOnServer();
+        const string otherIssueId = "issue_other_quest";
+        var otherNotableId = environment.CreateRegisteredObject<Hero>();
+        scenario.AddIssue(otherNotableId, otherIssueId);
+        var otherQuests = new Dictionary<EnvironmentInstance, QuestBase>();
+        foreach (var instance in Instances)
+        {
+            instance.Call(() =>
+            {
+                var giver = instance.GetRegisteredObject<Hero>(otherNotableId);
+                using (new AllowedThread())
+                {
+                    giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+                    var quest = new UnstartedQuest("quest_other_player", giver);
+                    quest._questState = QuestBase.QuestStates.Ongoing;
+                    giver.Issue.IssueQuest = quest;
+                    otherQuests.Add(instance, quest);
+                }
+                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
+                    otherNotableId, otherIssueId, QuestScenario.ControllerB));
+            });
+        }
+        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IPlayerManager>().IsConnected(scenario.PlayerB)));
         StageGameOver();
 
         Remove(Removal.GameOver);
 
+        foreach (var instance in Instances)
+        {
+            instance.Call(() =>
+            {
+                var giver = instance.GetRegisteredObject<Hero>(otherNotableId);
+                Assert.True(Campaign.Current.IssueManager.Issues.TryGetValue(giver, out var issue));
+                Assert.Same(otherQuests[instance], issue.IssueQuest);
+                Assert.Equal(QuestBase.QuestStates.Ongoing, issue.IssueQuest._questState);
+                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TryGetOwner(otherNotableId, otherIssueId, out var owner));
+                Assert.Equal(QuestScenario.ControllerB, owner);
+            });
+        }
         AssertEnded(IssueOutcome.QuestCancel);
         // Its registration is gone, so no owner hero can end the row and the server save would keep it open
         scenario.Server.Call(() => Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs));

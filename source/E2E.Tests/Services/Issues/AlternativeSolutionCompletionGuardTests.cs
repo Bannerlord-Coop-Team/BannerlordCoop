@@ -2,6 +2,7 @@
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
@@ -84,6 +85,7 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         var teleports = Scenario.FailCompanionTeleports(this, throwingTeleports);
 
         Assert.Empty(TickDays(1, DueTroopMission.TroopReturnMethod));
+        Assert.Empty(Scenario.Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
         AssertManagerAndAnnouncements(inManager: true, announcements: 0);
         AssertCompanionState(Hero.CharacterStates.Disabled);
         Assert.Equal(1, teleports());
