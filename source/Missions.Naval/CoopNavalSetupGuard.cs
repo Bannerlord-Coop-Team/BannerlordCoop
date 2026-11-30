@@ -47,10 +47,6 @@ public class CoopNavalSetupGuard : NavalSetupGuard
         if (!ownSupplier.IsPopulated)
             ownSupplier.SetReserve(Array.Empty<PartyReserve>(), 0, 0, 0);
 
-        End(NavalSetupEndReason.MissingReserve);
+        End(NavalSetupEndReason.MissingReserve, CoopBattleMissionSpawnHandler.InvalidPlayerReserveMessage);
     }
-
-    // A missing reserve has its own player message; the other reasons are no fault of the player's party.
-    protected override string MessageFor(NavalSetupEndReason reason) =>
-        reason == NavalSetupEndReason.MissingReserve ? CoopBattleMissionSpawnHandler.InvalidPlayerReserveMessage : base.MessageFor(reason);
 }

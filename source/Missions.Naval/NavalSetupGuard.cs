@@ -27,7 +27,7 @@ public class NavalSetupGuard : MissionLogic
 {
     private static readonly ILogger Logger = LogManager.GetLogger<NavalSetupGuard>();
 
-    internal const string SetupFailedMessage = "Unable to start the naval battle. Returning to the campaign map.";
+    internal const string SetupFailedMessage = "Unable to start the naval battle.";
 
     private readonly IMessageBroker messageBroker;
     private NavalSetupEndReason? endReason;
@@ -45,22 +45,22 @@ public class NavalSetupGuard : MissionLogic
     /// [Game thread] Ends the mission from its next tick and tells the player once; a setup failure is latched even after an
     /// earlier end. True when this call recorded anything.
     /// </summary>
-    internal bool End(NavalSetupEndReason reason)
+    internal bool End(NavalSetupEndReason reason) => End(reason, SetupFailedMessage);
+
+    /// <summary>As <see cref="End(NavalSetupEndReason)"/>, telling the player <paramref name="message"/> instead.</summary>
+    protected bool End(NavalSetupEndReason reason, string message)
     {
         bool newFailure = reason == NavalSetupEndReason.TeamSetupFailed && !SetupFailed;
         if (newFailure) SetupFailed = true;
         if (endReason != null) return newFailure;
 
         endReason = reason;
-        messageBroker.Publish(this, new SendInformationMessage(MessageFor(reason)));
+        messageBroker.Publish(this, new SendInformationMessage(message));
         // Mission.AfterStart sets the state back to Continuing after EarlyStart, and CheckMissionEnd then never ends an
         // already ended mission, so the end waits for the first tick (R41a).
         endPending = true;
         return true;
     }
-
-    /// <summary>The message the player sees when the mission ends for <paramref name="reason"/>.</summary>
-    protected virtual string MessageFor(NavalSetupEndReason reason) => SetupFailedMessage;
 
     // Ends a mission that can't be set up; runs before any behaviour's mission tick of the frame.
     public override void OnPreDisplayMissionTick(float dt)

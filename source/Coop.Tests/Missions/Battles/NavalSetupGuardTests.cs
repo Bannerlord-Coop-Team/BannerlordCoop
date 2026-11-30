@@ -57,18 +57,15 @@ public class NavalSetupGuardTests
         broker.Verify(b => b.Publish(guard, It.IsAny<SendInformationMessage>()), Times.Once);
     }
 
-    // A shipless player team asks the guard to end the mission and the player is told once; the reserve message belongs to
-    // the coop battle guard, so a raid's guard reports every reason as a failed setup.
-    [Theory]
-    [InlineData(NavalSetupEndReason.MissingReserve)]
-    [InlineData(NavalSetupEndReason.PlayerTeamNotAllocatable)]
-    public void End_OnlyTheFirstRequestEndsTheMission_WithTheSetupFailedMessage(NavalSetupEndReason reason)
+    // A shipless player team asks the guard to end the mission and the player is told once.
+    [Fact]
+    public void End_PlayerTeamNotAllocatable_OnlyTheFirstRequestEndsTheMission()
     {
         var broker = new Mock<IMessageBroker>();
         var guard = new NavalSetupGuard(broker.Object);
 
-        bool first = guard.End(reason);
-        bool second = guard.End(reason);
+        bool first = guard.End(NavalSetupEndReason.PlayerTeamNotAllocatable);
+        bool second = guard.End(NavalSetupEndReason.PlayerTeamNotAllocatable);
 
         Assert.True(first);
         Assert.False(second);

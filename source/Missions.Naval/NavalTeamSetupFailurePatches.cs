@@ -15,31 +15,32 @@ namespace Missions.Naval;
 /// </summary>
 [HarmonyPatch]
 [HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
-internal class CoopNavalTeamSetupFailurePatches
+internal class NavalTeamSetupFailurePatches
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<CoopNavalTeamSetupFailurePatches>();
+    private static readonly ILogger Logger = LogManager.GetLogger<NavalTeamSetupFailurePatches>();
 
-    // Runs the player team's initial allocation only with a ship and a player origin to put on it; it would throw every tick
-    // otherwise. The mission ends, as in vanilla where a wounded hero can't enter a battle. Coop battles only: a raid keeps
-    // vanilla's allocation, and a throw there still ends through the finalizer below.
+    // Runs a coop battle's player team allocation only with a ship and a player origin to put on it; it would throw every
+    // tick otherwise. The mission ends, as in vanilla where a wounded hero can't enter a battle.
     [HarmonyPatch(typeof(NavalTeamSideSpawnContext), nameof(NavalTeamSideSpawnContext.AllocateAndDeployInitialTroopsOfPlayerTeam))]
     [HarmonyPrefix]
     private static bool AllocationPrefix(NavalTeamSideSpawnContext __instance)
     {
-        if (!NavalMissionTracker.IsActiveHere()) return true;
+        var guard = Mission.Current?.GetMissionBehavior<CoopNavalSetupGuard>();
+        if (guard == null) return true;
 
         bool hasShip = __instance._shipsLogic.GetShipAssignment(TeamSideEnum.PlayerTeam, FormationClass.Infantry)?.HasMissionShip == true;
         bool hasPlayerOrigin = __instance._agentsLogic.FindTroopOrigin(__instance.TeamSide, origin => origin.Troop.IsPlayerCharacter) != null;
         if (hasShip && hasPlayerOrigin) return true;
 
-        if (Mission.Current?.GetMissionBehavior<NavalSetupGuard>()?.End(NavalSetupEndReason.PlayerTeamNotAllocatable) == true)
+        if (guard.End(NavalSetupEndReason.PlayerTeamNotAllocatable))
             Logger.Warning("[NavalBattle] The player's team can't be allocated (ship={HasShip} hero={HasHero}); skipping its initial troop allocation and ending the mission",
                 hasShip, hasPlayerOrigin);
         return false;
     }
 
-    // Records a naval setup failure on the guard, which ends the mission; the exception still reaches the tick's log. Keyed
-    // on the guard because a raid's controller derives straight from DeploymentMissionController.
+    // Records a naval setup failure on the guard, which ends the mission; the exception still reaches the tick's log. A raid
+    // bypasses the Order of Battle, so SetupTeams always runs its FinishDeployment and the raid's OnDeploymentFinished throw
+    // (#4953) arrives here. Keyed on the guard because a raid's controller isn't a NavalDeploymentMissionController.
     [HarmonyPatch(typeof(DeploymentMissionController), nameof(DeploymentMissionController.SetupTeams))]
     [HarmonyFinalizer]
     private static Exception SetupTeamsFinalizer(DeploymentMissionController __instance, Exception __exception)
