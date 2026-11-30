@@ -61,8 +61,8 @@ public interface IPlayerManager
     /// <summary>
     /// Deletes a player's registration entirely: the Player entry, every peer link, and the
     /// controlled-object markers on its hero/party/clan. The game objects themselves are
-    /// untouched. Used when a player's character is deleted; afterwards a rejoin with the same
-    /// controller id goes through character creation again.
+    /// untouched. It publishes nothing, so a server removal of a played character uses
+    /// <see cref="RemoveAndAnnounce"/> to end that player's issues.
     /// </summary>
     /// <param name="player">The player to delete from the registry</param>
     /// <returns>true if the player was registered and is now removed</returns>

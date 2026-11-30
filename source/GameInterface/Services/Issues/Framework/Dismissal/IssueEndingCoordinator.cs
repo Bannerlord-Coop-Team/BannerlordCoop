@@ -97,7 +97,9 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
     public Exception EndAfterThrow(IssueBase issue, IssueOutcome outcome, IDisposable owner, Exception exception)
     {
-        if (exception == null || owner == null)
+        // Without an owner scope vanilla ran outside the framework, so its throw is left alone
+        var ownerScopeOpened = owner != null;
+        if (exception == null || !ownerScopeOpened)
         {
             owner?.Dispose();
             return exception;
@@ -190,26 +192,21 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     // An outcome can throw before return starts, or companion activation can throw before the roster is transferred.
     private void ReturnTroopsIfStillOut(IssueBase issue)
     {
-        var returnedByVanilla = false;
-        switch (claims.GetReturnState(issue))
+        var state = claims.GetReturnState(issue);
+        if (state == TroopReturnState.Handled) return;
+
+        if (state == TroopReturnState.NotStarted)
         {
-            case TroopReturnState.Handled:
+            var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+            // The patches mark the return handled once vanilla's transfer starts
+            if (claims.GetReturnState(issue) == TroopReturnState.Handled)
+            {
+                if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);
                 return;
-            case TroopReturnState.NotStarted:
-                returnedByVanilla = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
-                break;
-            case TroopReturnState.Activating:
-                // Companion activation threw before the transfer, so only the recovery below is left
-                break;
+            }
         }
 
-        // The patches mark the return handled once vanilla's transfer starts. Recover only if it never did.
-        if (claims.GetReturnState(issue) == TroopReturnState.Handled)
-        {
-            if (returnedByVanilla) AddTroopsReturnedLogUnlessEndingSent(issue);
-            return;
-        }
-
+        // Companion activation or the return threw before the transfer started, so the survivors are recovered
         claims.NoteTroopReturnHandled(issue);
         var recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
         if (recovered) AddTroopsReturnedLogUnlessEndingSent(issue);

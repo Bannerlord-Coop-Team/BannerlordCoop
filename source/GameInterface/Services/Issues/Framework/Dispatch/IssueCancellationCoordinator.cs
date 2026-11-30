@@ -85,7 +85,8 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             if (!registry.IsRegistered(issue.GetType()) || quest == null || !quest.IsOngoing || quest.IsSpecialQuest ||
                 !ownerResolver.TryGetOwnerControllerId(issue, out var owner) || owner != controllerId) continue;
 
-            // The controller is still here, so the quest's journal row ends as a cancel instead of being dropped
+            // The controller is still here, so the quest's journal row ends as a cancel instead of being dropped.
+            // EndAsOwner disposes the scope once the ending is done.
             var ownerScope = new MainHeroSubstitutionScope(oldHero, originalParty);
             endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, HeirCancelLog), ownerScope);
         }
