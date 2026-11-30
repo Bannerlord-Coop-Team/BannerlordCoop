@@ -19,6 +19,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -142,12 +143,13 @@ internal class MapEventPatches
             return false;
 
         // A receive callback's AllowedThread does not authorize ending a server-owned raid.
-        if (ModInformation.IsClient && __instance.IsRaidHostileAction() &&
+        if (ModInformation.IsClient && __instance.IsLiveRaid() &&
             AllowedThread.IsThisThreadAllowed() &&
             !CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
         {
-            Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
-                __instance.StringId, System.Environment.StackTrace);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+                Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
+                    __instance.StringId, Environment.StackTrace);
             return false;
         }
 
