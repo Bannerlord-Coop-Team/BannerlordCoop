@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
 using Serilog;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -9,10 +10,22 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBeha
 
 namespace GameInterface.Services.Issues.Quests.ArtOfTrade;
 
-// Loaning the goods and counting lost goods read the owner's party
+/// <summary>
+/// Runs the owner's choice on the server. Sales only happen on the owner's client, so the totals a choice settles with
+/// are read from the owner's journal the framework mirrors here. Loaning and counting lost goods read the owner's party.
+/// </summary>
 internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy, IOwnerPartyRequiredFinalizationProofStrategy
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ArtOfTradeFinalizationProofStrategy>();
+
+    private readonly IArtOfTradeLoanTracker loans;
+    private readonly ITextObjectComparer texts;
+
+    public ArtOfTradeFinalizationProofStrategy(IArtOfTradeLoanTracker loans, ITextObjectComparer texts)
+    {
+        this.loans = loans;
+        this.texts = texts;
+    }
 
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
@@ -21,13 +34,12 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
         var branch = (ArtOfTradeBranch)proof;
         if (branch < ArtOfTradeBranch.SellOnCommission || branch > ArtOfTradeBranch.BreakAgreement) return false;
 
-        // Vanilla sets the sold log when the goods are loaned, so it tells a commission from an open offer
-        var commissioned = trade._soldItemAmountLog != null;
-        var answersOffer = branch == ArtOfTradeBranch.SellOnCommission || branch == ArtOfTradeBranch.BuyGoods;
-        if (!trade.IsOngoing || commissioned == answersOffer)
+        // Buying and the commission answer the open offer, the other choices settle a commission
+        var expectsCommission = branch != ArtOfTradeBranch.SellOnCommission && branch != ArtOfTradeBranch.BuyGoods;
+        if (!trade.IsOngoing || loans.IsCommissioned(trade) != expectsCommission)
         {
             Logger.Warning("Skipping {branch} for {quest}: ongoing {ongoing}, commissioned {commissioned}",
-                branch, trade.StringId, trade.IsOngoing, commissioned);
+                branch, trade.StringId, trade.IsOngoing, loans.IsCommissioned(trade));
             return true;
         }
 
@@ -37,42 +49,86 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
                 Commission(trade);
                 break;
             case ArtOfTradeBranch.BuyGoods:
-                if (trade.PlayerBuyClickableOptionCondition(out _)) trade.QuestFinishedPlayerBoughtTheGoods();
-                // The owner's gold changed after the dialog, the open offer can't be restored without its dialog
-                else trade.CompleteQuestWithCancel(new TextObject(
-                    "{=str_coop_art_of_trade_purchase_refused}You no longer had the gold to buy the goods, so the deal was called off."));
+                Buy(trade);
                 break;
             case ArtOfTradeBranch.PaySaleProceeds:
-                if (!trade._productsUndersold) trade.QuestSuccessPlayerSoldTheProducts();
-                else Logger.Warning("Skipping sale proceeds for {quest}: gathered {gathered} of {target}",
-                    trade.StringId, trade._gatheredDenars, trade._targetDenarsToAchieve);
+                TryRun(trade, branch, () => !trade._productsUndersold, trade.QuestSuccessPlayerSoldTheProducts);
                 break;
             case ArtOfTradeBranch.PayAgreedSum:
-                if (CanSettleUndersold(trade) && trade.PlayerPayAgreedDenarsClickableCondition(out _)) trade.PlayerPaidAgreedDenarsQuestSuccess();
-                else Logger.Warning("Skipping the agreed sum for {quest}: the owner can't settle or pay", trade.StringId);
+                TryRun(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerPayAgreedDenarsClickableCondition(out _),
+                    trade.PlayerPaidAgreedDenarsQuestSuccess);
                 break;
             case ArtOfTradeBranch.BreakAgreement:
-                if (CanSettleUndersold(trade) && trade.PlayerFailWithGoldClickableCondition(out _)) trade.QuestFailedPlayerBrokeTheAgreement();
-                else Logger.Warning("Skipping the broken agreement for {quest}: the owner can't settle or pay", trade.StringId);
+                TryRun(trade, branch, () => CanSettleUndersold(trade) && trade.PlayerFailWithGoldClickableCondition(out _),
+                    trade.QuestFailedPlayerBrokeTheAgreement);
                 break;
         }
 
         return true;
     }
 
-    // The owner's client already wrote vanilla's commission journal, which the framework mirrored here
-    private static void Commission(Quest trade)
+    private void Commission(Quest trade)
     {
-        trade._soldItemAmountLog = trade.JournalEntries.FirstOrDefault(log => log.Range == trade._selectedItemObjectCount);
-        trade._gatheredDenarsLog = trade.JournalEntries.LastOrDefault(log => log.Range == trade._targetDenarsToAchieve);
-        if (trade._soldItemAmountLog == null || trade._gatheredDenarsLog == null)
+        if (!TryReadSales(trade))
         {
-            Logger.Warning("The commission journal of {quest} was not mirrored before its goods were loaned", trade.StringId);
-            trade._soldItemAmountLog ??= new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, 0, trade._selectedItemObjectCount, LogType.Discreate);
-            trade._gatheredDenarsLog ??= new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, 0, trade._targetDenarsToAchieve, LogType.Discreate);
+            Logger.Warning("Skipping the commission of {quest}: the owner's commission journal was not mirrored", trade.StringId);
+            return;
         }
 
         MobileParty.MainParty.ItemRoster.AddToCounts(trade._selectedItemObject, trade._selectedItemObjectCount);
+    }
+
+    private static void Buy(Quest trade)
+    {
+        if (trade.PlayerBuyClickableOptionCondition(out _))
+        {
+            trade.QuestFinishedPlayerBoughtTheGoods();
+            return;
+        }
+
+        // The owner's gold changed after the dialog, the open offer can't be restored without its dialog
+        trade.CompleteQuestWithCancel(new TextObject(
+            "{=str_coop_art_of_trade_purchase_refused}You no longer had the gold to buy the goods, so the deal was called off."));
+    }
+
+    private void TryRun(Quest trade, ArtOfTradeBranch branch, Func<bool> canSettle, Action settle)
+    {
+        if (!TryReadSales(trade))
+        {
+            Logger.Warning("Skipping {branch} for {quest}: the owner's sale journal was not mirrored", branch, trade.StringId);
+            return;
+        }
+
+        if (!canSettle())
+        {
+            Logger.Warning("Skipping {branch} for {quest}: sold {sold} of {goods}, gathered {gathered} of {target}, days {days}",
+                branch, trade.StringId, trade._soldCount, trade._selectedItemObjectCount, trade._gatheredDenars,
+                trade._targetDenarsToAchieve, trade._daysPassed);
+            return;
+        }
+
+        settle();
+    }
+
+    // The owner's client writes the commission journal and its sales, and the framework mirrors them into this quest
+    private bool TryReadSales(Quest trade)
+    {
+        // QuestAcceptedConsequences adds the sold log before the gathered log, so First and Last tell them apart when both ranges match
+        var sold = trade.JournalEntries.FirstOrDefault(log => log.Range == trade._selectedItemObjectCount);
+        var gathered = trade.JournalEntries.LastOrDefault(log => log.Range == trade._targetDenarsToAchieve);
+        if (sold == null || gathered == null) return false;
+
+        trade._soldItemAmountLog = sold;
+        trade._gatheredDenarsLog = gathered;
+        trade._soldCount = sold.CurrentProgress;
+        trade._gatheredDenars = gathered.CurrentProgress;
+        trade._productsUndersold = trade._gatheredDenars < trade._targetDenarsToAchieve;
+
+        // Vanilla's HourlyTick adds the under-sold log in the same step that counts the one day it checks
+        var underSold = trade.QuestReadyToBeFinishedUnderSoldLogText;
+        trade._underSoldLogAdded = trade.JournalEntries.Any(log => texts.SameKey(log.LogText, underSold));
+        trade._daysPassed = trade._underSoldLogAdded ? 1 : 0;
+        return true;
     }
 
     // Vanilla's QuestCanBeFinalized without its conversation check, the dedicated server has no conversation

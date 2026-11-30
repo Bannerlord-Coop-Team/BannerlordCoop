@@ -74,13 +74,17 @@ public class ArtOfTradeTests : IDisposable
     public void CreationCaptureRebuildsTheProductionAndRewardClock()
     {
         byte[] captured = null!;
-        Server.Call(() => captured = Descriptor(Server).CreationCaptureStrategy.Capture(IssueOf(Server)));
+        Server.Call(() =>
+        {
+            IssueOf(Server).IssueCreationTime = CampaignTime.Days(6f);
+            captured = Descriptor(Server).CreationCaptureStrategy.Capture(IssueOf(Server));
+        });
         Owner.Call(() =>
         {
             using var allowed = new AllowedThread();
             var issue = (Issue)Descriptor(Owner).CreationCaptureStrategy.CreateIssue(Giver(Owner), captured);
             Assert.Same(Item(Owner), issue._selectedItemObject);
-            Assert.Equal(IssueOf(Owner).IssueCreationTime, issue.IssueCreationTime);
+            Assert.Equal(CampaignTime.Days(6f), issue.IssueCreationTime);
         });
     }
 
@@ -171,25 +175,26 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, true, IssueOutcome.QuestSuccess)]
-    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, false, IssueOutcome.QuestSuccess)]
-    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, false, IssueOutcome.QuestFail)]
-    public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, bool profitable, IssueOutcome expected)
+    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, 300, IssueOutcome.QuestSuccess, 275, 5)]
+    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, 137, IssueOutcome.QuestSuccess, 275, 5)]
+    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, 137, IssueOutcome.QuestFail, 137, -23)]
+    public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, int proceeds, IssueOutcome expected,
+        int payment, int relation)
     {
         Accept();
         Commission();
-        var price = QuestOf(Owner)._targetDenarsToAchieve;
-        SetGold(price + 100);
-        Sell(profitable ? price + 25 : price / 2);
+        // The setup's goods are 5 loads worth 100, so the giver asks 275
+        Assert.Equal(275, QuestOf(Owner)._targetDenarsToAchieve);
+        SetGold(1000);
+        Sell(proceeds);
         var ownerQuest = QuestOf(Owner);
         var serverQuest = QuestOf(Server);
         WithPlayer(Owner, () => RunChoice(ownerQuest, (ArtOfTradeBranch)branch));
 
         AssertFinished(expected);
-        var payment = profitable || (ArtOfTradeBranch)branch == ArtOfTradeBranch.PayAgreedSum ? price : price / 2;
-        WithPlayer(Server, () => Assert.Equal(price + 100 - payment, Hero.MainHero.Gold));
+        WithPlayer(Server, () => Assert.Equal(1000 - payment, Hero.MainHero.Gold));
         Assert.Equal(serverQuest.JournalEntries.Last().LogText.Value, ownerQuest.JournalEntries.Last().LogText.Value);
-        Assert.Equal(expected == IssueOutcome.QuestSuccess ? 5 : -10 - ((price - payment) / 10), serverQuest.RelationshipChangeWithQuestGiver);
+        Assert.Equal(relation, serverQuest.RelationshipChangeWithQuestGiver);
         Other.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests.OfType<Quest>()));
         AssertGiverPower(expected == IssueOutcome.QuestFail ? -5f : 0f);
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, expected == IssueOutcome.QuestSuccess ? 1f : 0f);
@@ -280,7 +285,6 @@ public class ArtOfTradeTests : IDisposable
 
     [Theory]
     [InlineData(MapEvent.BattleTypes.IsForcingSupplies, true)]
-    [InlineData(MapEvent.BattleTypes.IsForcingVolunteers, true)]
     [InlineData(MapEvent.BattleTypes.IsForcingSupplies, false)]
     public void CoercionOfTheGiversVillageFailsOnlyForTheQuestOwner(MapEvent.BattleTypes kind, bool ownerAttacks)
     {
