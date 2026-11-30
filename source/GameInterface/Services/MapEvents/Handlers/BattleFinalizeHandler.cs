@@ -573,7 +573,7 @@ internal class BattleFinalizeHandler : IHandler
             }
 
             // The matching reply must still leave the pending capture choice open.
-            if (ModInformation.IsClient && SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
+            if (SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
 
             // When this battle ended with the local player captured, the captivity flow owns the UI:

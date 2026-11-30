@@ -18,6 +18,7 @@ using HarmonyLib;
 using Helpers;
 using SandBox.View.Map;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -381,14 +382,15 @@ internal class PlayerEncounterPatches
         if (!mapEvent.IsLiveRaid())
             return true;
 
-        if (CallOriginalPolicy.IsOriginalAllowed())
+        if (!CallOriginalPolicy.IsOriginalAllowed())
         {
-            if (Logger.IsEnabled(Serilog.Events.LogEventLevel.Debug))
-                Logger.Debug("Ignored received raid encounter finish for {MapEventId}. {StackTrace}",
-                    mapEvent.StringId, System.Environment.StackTrace);
-        }
-        else
             MessageBroker.Instance.Publish(mapEvent, new MapEventFinalizeAttempted(mapEvent));
+            return false;
+        }
+
+        if (Logger.IsEnabled(LogEventLevel.Debug))
+            Logger.Debug("Ignored received raid encounter finish for {MapEventId}. {StackTrace}",
+                mapEvent.StringId, Environment.StackTrace);
 
         return false;
     }

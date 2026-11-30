@@ -273,8 +273,8 @@ public class ServerSettlementExitEnterHandler : IHandler
 
     private void LeaveRaidDefenderMapEvent(MobileParty mobileParty)
     {
-        var party = mobileParty?.Party;
-        var mapEvent = party?.MapEvent;
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         // Detach a leaving village defender before the settlement reply closes its menus.
         if (mapEvent.IsLiveRaid() && party.MapEventSide == mapEvent.DefenderSide)
             messageBroker.Publish(this, new PlayerLeaveBattleAttempted(party, finishLocalMenus: false));
@@ -282,8 +282,8 @@ public class ServerSettlementExitEnterHandler : IHandler
 
     private void LeaveHideoutMapEvent(MobileParty mobileParty)
     {
-        var party = mobileParty?.Party;
-        var mapEvent = party?.MapEvent;
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         if (mapEvent?.EventType != MapEvent.BattleTypes.Hideout) return;
 
         foreach (var player in playerManager.Players)

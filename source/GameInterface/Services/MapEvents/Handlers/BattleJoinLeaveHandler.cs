@@ -547,7 +547,8 @@ internal class BattleJoinLeaveHandler : IHandler
             if (party.MapEventSide != null)
                 party.MapEventSide = null;
 
-            // Clear this before the later PlayerEncounter.Finish so it closes menus without finalizing the continuing raid.
+            // Drop the raid from the encounter before the settlement-leave reply calls PlayerEncounter.Finish, otherwise
+            // FinishPrefix blocks that Finish to protect the live raid.
             if (isMainParty && mapEvent.IsRaidHostileAction() && PlayerEncounter.Battle == mapEvent)
                 PlayerEncounter.Current._mapEvent = null;
 

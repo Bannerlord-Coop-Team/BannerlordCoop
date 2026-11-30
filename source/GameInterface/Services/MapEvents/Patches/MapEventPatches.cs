@@ -19,6 +19,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -146,9 +147,9 @@ internal class MapEventPatches
             AllowedThread.IsThisThreadAllowed() &&
             !CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
         {
-            if (Logger.IsEnabled(Serilog.Events.LogEventLevel.Debug))
+            if (Logger.IsEnabled(LogEventLevel.Debug))
                 Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
-                    __instance.StringId, System.Environment.StackTrace);
+                    __instance.StringId, Environment.StackTrace);
             return false;
         }
 
