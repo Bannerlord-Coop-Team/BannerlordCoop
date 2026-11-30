@@ -1877,7 +1877,7 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
-    public void UndefendedForceSuppliesFinish_ReentersVillageForLeaderAndClosesJoiner()
+    public void ForceSuppliesContinue_WithHelpAttackerJoiner_LeaderReentersVillageAndJoinerCloses()
     {
         var clients = Clients.ToArray();
         var leader = clients[0];
@@ -2053,7 +2053,12 @@ public class VillageHostileActionTests : MapEventTestBase
     // Only this test's thread is observed.
     private sealed class ForceActionErrorCapture : IDisposable
     {
-        private static readonly string[] Fragments = { "Failed to get", "ForceAction", nameof(NetworkChangeBattleState) };
+        private static readonly string[] Fragments =
+        {
+            "Failed to get", // a registry lookup for a battle or party the first Continue already removed
+            "ForceAction", // an error from the force-action handlers
+            nameof(NetworkChangeBattleState), // a failure applying the battle result
+        };
         private readonly int threadId = System.Environment.CurrentManagedThreadId;
 
         public ForceActionErrorCapture() =>

@@ -127,17 +127,18 @@ internal class ServerVillageHostileActionHandler : IHandler
             return;
         }
 
-        var decision = villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty.Party);
-        if (decision == ForceActionConclusionDecision.Ignore) return;
-        if (decision == ForceActionConclusionDecision.Deny)
+        switch (villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty.Party))
         {
-            network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
-            return;
+            case ForceActionConclusionDecision.Ignore:
+                break;
+            case ForceActionConclusionDecision.Deny:
+                network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
+                break;
+            case ForceActionConclusionDecision.Conclude:
+                messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
+                    mapEventId, BattleState.AttackerVictory, battleHostRegistry.CurrentEpochOrZero(mapEventId)));
+                break;
         }
-
-        var epoch = battleHostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
-        messageBroker.Publish(
-            this, new AuthoritativeBattleConclusionRequested(mapEventId, BattleState.AttackerVictory, epoch));
     }
 
     private bool TryValidateRequester(string controllerId, string mobilePartyId)

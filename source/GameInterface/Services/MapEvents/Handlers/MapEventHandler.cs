@@ -66,7 +66,7 @@ internal class MapEventHandler : IHandler
 
         // BR-102: a battle-state report exercises host authority, so stamp it with our current host epoch
         // for this battle. Battles without a host assignment (no coop mission) send 0 = unstamped.
-        int hostEpoch = hostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
+        int hostEpoch = hostRegistry.CurrentEpochOrZero(mapEventId);
 
         var message = new NetworkChangeBattleState(mapEventId, payload.What.BattleState, hostEpoch);
         network.SendAll(message);
@@ -212,7 +212,7 @@ internal class MapEventHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(payload.What.MapEvent, out var mapEventId))
             return;
 
-        int epoch = hostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
+        int epoch = hostRegistry.CurrentEpochOrZero(mapEventId);
         network.SendAll(new NetworkMapEventSurrender(mapEventId, payload.What.Side, epoch));
     }
 
