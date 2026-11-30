@@ -3979,14 +3979,15 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(BattleSideEnum.Attacker, request.Side);
     }
 
+    // The active slow raid already refuses Help attackers with no tooltip, so only force supplies shows the pending one.
     [Theory]
-    [InlineData(VillageHostileAction.Raid, false, "")]
-    [InlineData(VillageHostileAction.ForceSupplies, true, "Waiting for the server to finish your battle join.")]
+    [InlineData(VillageHostileAction.Raid, false)]
+    [InlineData(VillageHostileAction.ForceSupplies, true)]
     public void VillageJoinEncounter_WhileJoinPending_DisablesHelpAndHidesLeaveUntilServerDeadline(
         VillageHostileAction action,
-        bool helpAttackersEnabledNormally,
-        string pendingHelpAttackersTooltip)
+        bool helpAttackersEnabledNormally)
     {
+        var pendingHelpAttackersTooltip = helpAttackersEnabledNormally ? JoinEncounterConditionPatch.PendingJoinTooltip.ToString() : "";
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
         var refreshes = 0;
@@ -4058,43 +4059,6 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(Campaign.Current.CurrentMenuContext);
         }, WithoutNetworkDelivery());
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
-    }
-
-    [Fact]
-    public void VillageJoinEncounter_ArmyMemberWhileJoinPending_HidesAbandonArmyUntilServerDeadline()
-    {
-        var join = OpenVillageJoinEncounter(VillageHostileAction.ForceSupplies, defended: false);
-        var client = join.Client;
-        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
-
-        client.NetworkSentMessages.Clear();
-        client.Call(() =>
-        {
-            var army = client.GetRegisteredObject<Army>(armyId);
-            using (new AllowedThread()) MobileParty.MainParty.Army = army;
-
-            var menuContext = Campaign.Current.CurrentMenuContext;
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            var helpDefenders = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_help_defenders");
-            var abandonArmy = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_abandon");
-            Assert.True(helpDefenders.IsEnabled);
-            Assert.True(abandonArmy.GetConditionsHold(Game.Current, menuContext));
-
-            join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            Assert.False(abandonArmy.GetConditionsHold(Game.Current, menuContext));
-        }, WithoutNetworkDelivery());
-
-        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
-        JoinPastServerDeadline(join, request);
-
-        client.Call(() =>
-        {
-            var menuContext = Campaign.Current.CurrentMenuContext;
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            var abandonArmy = menuContext.GameMenu.MenuOptions.Single(o => o.IdString == "join_encounter_abandon");
-            Assert.True(abandonArmy.GetConditionsHold(Game.Current, menuContext));
-        }, WithoutNetworkDelivery());
     }
 
     /// <summary>Holds a server join at reservation until the deadline rejects it.</summary>

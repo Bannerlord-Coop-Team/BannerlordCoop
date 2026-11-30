@@ -1,4 +1,5 @@
 using Common.Messaging;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -15,11 +16,14 @@ internal readonly struct PlayerJoinBattleAttempted : IEvent
     public readonly PartyBase JoiningParty;
     public readonly MapEvent MapEvent;
     public readonly BattleSideEnum Side;
+    /// <summary>The player encounter that was current when the side setter started the join.</summary>
+    public readonly PlayerEncounter Encounter;
 
-    public PlayerJoinBattleAttempted(PartyBase joiningParty, MapEvent mapEvent, BattleSideEnum side)
+    public PlayerJoinBattleAttempted(PartyBase joiningParty, MapEvent mapEvent, BattleSideEnum side, PlayerEncounter encounter)
     {
         JoiningParty = joiningParty;
         MapEvent = mapEvent;
         Side = side;
+        Encounter = encounter;
     }
 }

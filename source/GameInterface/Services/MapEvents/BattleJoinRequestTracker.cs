@@ -45,6 +45,11 @@ public readonly struct PendingBattleJoin
     internal bool IsPendingIn(PlayerEncounter encounter) =>
         ReferenceEquals(Encounter, encounter) && ReferenceEquals(MapEvent, encounter?._mapEvent);
 
+    /// <summary>Checks that the main party's join is still open in its encounter and the party never reached the battle.</summary>
+    internal bool IsUnattachedIn(PlayerEncounter encounter, PartyBase mainParty) =>
+        ReferenceEquals(Party, mainParty) && IsPendingIn(encounter) && encounter.IsJoinedBattle &&
+        !ReferenceEquals(Party.MapEvent, MapEvent) && MapEvent.FindMapEventParty(Party) == null;
+
     // The encountered party can detach after vanilla records the battle on the encounter.
     internal bool IsForBattle(PlayerEncounter encounter) =>
         ReferenceEquals(MapEvent, encounter?._mapEvent ?? encounter.GetEncounteredBattleOrNull());

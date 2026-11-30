@@ -35,7 +35,7 @@ internal sealed class ServerPoller
         where THold : IMessage =>
         ReceiveHeldOn<TRequest, THold>(server, peer, request, static () => { });
 
-    /// <summary>Runs an observation while the game thread is held after the poller exits.</summary>
+    /// <summary>Like the overload above, then runs whileHeld after the poller exits and before the held game-thread action returns.</summary>
     public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request,
         Action whileHeld)
         where TRequest : IMessage
@@ -46,7 +46,7 @@ internal sealed class ServerPoller
         ExceptionDispatchInfo? observationFailure = null;
         void Hold(MessagePayload<THold> _)
         {
-            exitedWhileHeld = poller!.TryJoin(WaitTimeout);
+            exitedWhileHeld = poller!.TryJoin();
             if (!exitedWhileHeld) return;
 
             try
@@ -91,17 +91,17 @@ internal sealed class ServerPoller
         GameThread.Instance.Update(TimeSpan.Zero);
     }
 
-    public bool TryJoin(TimeSpan timeout) => thread.Join(timeout);
+    public bool TryJoin() => thread.Join(WaitTimeout);
 
     public void AssertTimedOut()
     {
-        Assert.True(TryJoin(WaitTimeout), "the poller did not give up after the blocking timeout");
+        Assert.True(TryJoin(), "the poller did not give up after the blocking timeout");
         Assert.IsType<TimeoutException>(failure?.GetBaseException());
     }
 
     public void AssertReturned()
     {
-        Assert.True(TryJoin(WaitTimeout), "the poller did not return");
+        Assert.True(TryJoin(), "the poller did not return");
         Assert.Null(failure);
     }
 }

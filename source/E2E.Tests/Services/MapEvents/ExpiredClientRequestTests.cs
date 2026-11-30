@@ -25,8 +25,6 @@ namespace E2E.Tests.Services.MapEvents;
 /// </summary>
 public class ExpiredClientRequestTests : MapEventTestBase
 {
-    private static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(10);
-
     public ExpiredClientRequestTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -129,7 +127,7 @@ public class ExpiredClientRequestTests : MapEventTestBase
             // A native setter callback can outlast the poller's remaining blocking wait.
             using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
             {
-                gaveUpDuringAttach = poller!.TryJoin(LongTimeout);
+                gaveUpDuringAttach = poller!.TryJoin();
                 repliesWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count();
                 addsWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count();
             });

@@ -48,9 +48,6 @@ internal class VillageHostileActionJoinEncounterPatch
 
         switch (action)
         {
-            case JoinEncounterAction.RunVanilla:
-                return true;
-
             case JoinEncounterAction.ShowRaidOccupied:
                 GameMenu.SwitchToMenu("raid_occupied");
                 return false;
@@ -70,9 +67,11 @@ internal class VillageHostileActionJoinEncounterPatch
                 // Encounter menu init reads the joiner's side, so MapEventSideDataHandler opens it once the server's add lands.
                 PlayerEncounter.JoinBattle(side);
                 return false;
-        }
 
-        return true;
+            case JoinEncounterAction.RunVanilla:
+            default:
+                return true;
+        }
     }
 
     private static JoinEncounterAction ChooseAction(MapEvent mapEvent, BattleSideEnum side, MobileParty mainParty)

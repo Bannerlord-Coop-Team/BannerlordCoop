@@ -177,6 +177,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (result != SiegeJoinMenuDeferralResult.Open)
             return;
 
+        // A held-back activation never opened join_siege_event, while a deferral from its Join click is already in it.
         if (campaign.CurrentMenuContext?.GameMenu?.StringId != "join_siege_event")
             GameMenu.ActivateGameMenu("join_siege_event");
         GameMenu.SwitchToMenu("encounter");
@@ -193,7 +194,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(data.JoiningParty, out var partyId)) return;
 
         var requestId = Guid.NewGuid().ToString();
-        if (!joinRequests.TryStart(data.JoiningParty, data.MapEvent, requestId, PlayerEncounter.Current))
+        if (!joinRequests.TryStart(data.JoiningParty, data.MapEvent, requestId, data.Encounter))
         {
             mapEventLogger.DebugMapEvent(data.MapEvent, "Battle join is already pending for PartyId={PartyId}", partyId);
             return;
@@ -236,17 +237,10 @@ internal class BattleJoinLeaveHandler : IHandler
         siegeJoinMenuDeferralTracker.Clear();
         if (Campaign.Current == null) return;
 
-        var party = request.Party;
-        var mapEvent = request.MapEvent;
-        var encounter = request.Encounter;
-        if (!ReferenceEquals(party, PartyBase.MainParty) || encounter == null) return;
+        var encounter = PlayerEncounter.Current;
+        if (!request.IsUnattachedIn(encounter, PartyBase.MainParty)) return;
 
-        if (!request.IsPendingIn(PlayerEncounter.Current) || !encounter.IsJoinedBattle) return;
-
-        var partyAlreadyJoined = ReferenceEquals(party.MapEvent, mapEvent) || mapEvent.FindMapEventParty(party) != null;
-        if (partyAlreadyJoined) return;
-
-        // Vanilla LeaveBattle operates on the party's current battle, which may be a different encounter.
+        // Reset the encounter by hand, because vanilla LeaveBattle acts on the party's current battle, which may belong to another encounter.
         encounter.IsJoinedBattle = false;
         encounter._mapEvent = null;
         var menuContext = Campaign.Current.CurrentMenuContext;
@@ -280,6 +274,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
         void JoinOnGameThread()
         {
+            // The deadline already sent the rejection, so don't reserve a slot for a join that won't run.
             if (Volatile.Read(ref replyClaim) != 0) return;
 
             var reservationId = Guid.NewGuid();
@@ -294,13 +289,15 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (Interlocked.CompareExchange(ref replyClaim, 1, 0) != 0) return;
                 committed = true;
 
-                if (!TryAttachToBattle(party, side, mapEvent))
+                if (!TryLeaveBesiegedSettlement(party, side, mapEvent))
                 {
                     Logger.Warning("Battle join could not leave the settlement for party {PartyId} in siege {MapEventId}",
                         data.PartyId, data.MapEventId);
                     return;
                 }
 
+                // The native setter publishes the membership through AddIntercept. Run it with patches active.
+                party.MapEventSide = side;
                 joined = mapEvent.FindMapEventParty(party) != null;
                 if (!joined)
                 {
@@ -382,20 +379,16 @@ internal class BattleJoinLeaveHandler : IHandler
             network.SendAll(new NetworkOpenBattleSimulation(data.MapEventId));
     }
 
-    private static bool TryAttachToBattle(PartyBase party, MapEventSide side, MapEvent mapEvent)
+    private static bool TryLeaveBesiegedSettlement(PartyBase party, MapEventSide side, MapEvent mapEvent)
     {
         var mobileParty = party.MobileParty;
-        if (side.MissionSide == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
-            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement)
-        {
-            // The client's vanilla join consequence cannot apply this authoritative exit itself.
-            LeaveSettlementAction.ApplyForParty(mobileParty);
-            if (mobileParty.CurrentSettlement != null) return false;
-        }
+        var attackerInsideSettlement = side.MissionSide == BattleSideEnum.Attacker && mapEvent.IsSiegeAssault &&
+            mobileParty?.CurrentSettlement != null && mobileParty.CurrentSettlement == mapEvent.MapEventSettlement;
+        if (!attackerInsideSettlement) return true;
 
-        // The native setter publishes the membership through AddIntercept. Run it with patches active.
-        party.MapEventSide = side;
-        return true;
+        // The client's vanilla join consequence cannot apply this authoritative exit itself.
+        LeaveSettlementAction.ApplyForParty(mobileParty);
+        return mobileParty.CurrentSettlement == null;
     }
 
     /// <summary>[Client] Bridge a joiner's leave to a server request; [Server] perform it directly.</summary>
@@ -501,7 +494,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
     private string ReserveJoin(NetPeer requestingPeer, string mapEventId, Guid reservationId)
     {
-        if (requestingPeer == null || !playerManager.TryGetPlayer(requestingPeer, out var player))
+        if (!playerManager.TryGetPlayer(requestingPeer, out var player))
             return null;
 
         messageBroker.Publish(requestingPeer,
