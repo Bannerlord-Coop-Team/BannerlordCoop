@@ -16,6 +16,9 @@ namespace E2E.Tests.Services.MapEvents;
 /// <summary>Verifies auto-resolve troop hit difficulty scaling in a co-op session and after returning to single player.</summary>
 public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 {
+    private const int UnscaledHitDamage = 10;
+    private const int ScaledHitDamage = 5;
+
     public SimulatedTroopHitDifficultyTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -34,13 +37,14 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
 
             RunWithSimulatedHitModels(hitDamage =>
             {
-                // The side argument is the striker, so the defender hits the player-party attacker first.
+                // The defender strikes the player-party attacker.
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
+                // The player-party attacker strikes the AI defender.
                 mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
 
-                Assert.Equal(attackerHitPoints - 5, attackerHero.HitPoints);
-                Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
-                Assert.Equal(new[] { 5, 10 }, hitDamage);
+                Assert.Equal(attackerHitPoints - ScaledHitDamage, attackerHero.HitPoints);
+                Assert.Equal(defenderHitPoints - UnscaledHitDamage, defenderHero.HitPoints);
+                Assert.Equal(new[] { ScaledHitDamage, UnscaledHitDamage }, hitDamage);
             });
         }, MapEventDisabledMethods);
     }
@@ -67,17 +71,20 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
             {
                 RunWithSimulatedHitModels(hitDamage =>
                 {
+                    // Main party struck outside a player simulation.
                     mapEvent.IsPlayerSimulation = false;
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                    Assert.Equal(attackerHitPoints - 10, attackerHero.HitPoints);
+                    Assert.Equal(attackerHitPoints - UnscaledHitDamage, attackerHero.HitPoints);
 
+                    // Main party struck in a player simulation.
                     mapEvent.IsPlayerSimulation = true;
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Defender, 0f, 1f, 1f);
-                    Assert.Equal(attackerHitPoints - 15, attackerHero.HitPoints);
+                    Assert.Equal(attackerHitPoints - (UnscaledHitDamage + ScaledHitDamage), attackerHero.HitPoints);
 
+                    // AI defender struck in a player simulation.
                     mapEvent.SimulateSingleTroopHit(BattleSideEnum.Attacker, 0f, 1f, 1f);
-                    Assert.Equal(defenderHitPoints - 10, defenderHero.HitPoints);
-                    Assert.Equal(new[] { 10, 5, 10 }, hitDamage);
+                    Assert.Equal(defenderHitPoints - UnscaledHitDamage, defenderHero.HitPoints);
+                    Assert.Equal(new[] { UnscaledHitDamage, ScaledHitDamage, UnscaledHitDamage }, hitDamage);
                 });
             }
             finally
@@ -123,7 +130,7 @@ public class SimulatedTroopHitDifficultyTests : MapEventTestBase
         // Even unscaled this hit leaves a full health hero standing.
         combatModel.Setup(m => m.SimulateHit(It.IsAny<CharacterObject>(), It.IsAny<CharacterObject>(), It.IsAny<PartyBase>(),
             It.IsAny<PartyBase>(), It.IsAny<float>(), It.IsAny<MapEvent>(), It.IsAny<BattleEnvironment>(), It.IsAny<float>(), It.IsAny<float>()))
-            .Returns(new ExplainedNumber(10));
+            .Returns(new ExplainedNumber(UnscaledHitDamage));
         // The striker's hit reward should get the same damage the struck hero takes.
         var hitDamage = new List<int>();
         var xpModel = new Mock<CombatXpModel>();

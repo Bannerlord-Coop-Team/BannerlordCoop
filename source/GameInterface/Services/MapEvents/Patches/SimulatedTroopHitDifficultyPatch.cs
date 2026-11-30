@@ -22,19 +22,23 @@ internal class SimulatedTroopHitDifficultyPatch
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var codes = instructions.ToList();
-        var (checkIndex, mainPartyCall, mainPartySkipBranch) = FindDifficultyCheck(codes);
+        var (simulationCall, simulationSkipBranch, mainPartyCall, mainPartySkipBranch) = FindDifficultyCheck(codes);
         var isReceivedDamageScaled = AccessTools.Method(typeof(SimulatedTroopHitDifficultyPatch), nameof(IsReceivedDamageScaled));
 
         // Keep ldarg.0 and ldloc struckParty as IsReceivedDamageScaled's arguments, and reuse bne.un's skip label.
         mainPartyCall.opcode = OpCodes.Call;
         mainPartyCall.operand = isReceivedDamageScaled;
         mainPartySkipBranch.opcode = OpCodes.Brfalse;
-        codes.RemoveRange(checkIndex, 2);
+        codes.Remove(simulationCall);
+        codes.Remove(simulationSkipBranch);
         return codes;
     }
 
-    private static (int CheckIndex, CodeInstruction MainPartyCall, CodeInstruction MainPartySkipBranch) FindDifficultyCheck(
-        List<CodeInstruction> codes)
+    private static (
+        CodeInstruction SimulationCall,
+        CodeInstruction SimulationSkipBranch,
+        CodeInstruction MainPartyCall,
+        CodeInstruction MainPartySkipBranch) FindDifficultyCheck(List<CodeInstruction> codes)
     {
         var isPlayerSimulation = AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
         var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
@@ -52,7 +56,6 @@ internal class SimulatedTroopHitDifficultyPatch
         var mainPartyCall = codes[i + 3];
         var mainPartySkipBranch = codes[i + 4];
 
-        int struckPartyLocal = FindStruckPartyLocal(codes);
         bool isSimulationSkipBranch = simulationSkipBranch.opcode == OpCodes.Brfalse || simulationSkipBranch.opcode == OpCodes.Brfalse_S;
         bool isMainPartySkipBranch = mainPartySkipBranch.opcode == OpCodes.Bne_Un || mainPartySkipBranch.opcode == OpCodes.Bne_Un_S;
 
@@ -65,7 +68,8 @@ internal class SimulatedTroopHitDifficultyPatch
         if (simulationCall.labels.Count != 0 || simulationSkipBranch.labels.Count != 0)
             throw new InvalidOperationException("Removed difficulty-check instructions carry branch labels in MapEvent.SimulateSingleTroopHit.");
 
-        if (!(struckPartyLoad.IsLdloc() && struckPartyLoad.LocalIndex() == struckPartyLocal))
+        int struckPartyLocal = FindStruckPartyLocal(codes);
+        if (!struckPartyLoad.IsLdloc() || struckPartyLoad.LocalIndex() != struckPartyLocal)
             throw new InvalidOperationException("The player damage difficulty check no longer tests the struck party in MapEvent.SimulateSingleTroopHit.");
 
         var simulationSkip = (Label)simulationSkipBranch.operand;
@@ -73,7 +77,7 @@ internal class SimulatedTroopHitDifficultyPatch
         if (!codes.Any(code => code.labels.Contains(simulationSkip) && code.labels.Contains(mainPartySkip)))
             throw new InvalidOperationException("The player damage difficulty check branches no longer share a skip target in MapEvent.SimulateSingleTroopHit.");
 
-        return (i, mainPartyCall, mainPartySkipBranch);
+        return (simulationCall, simulationSkipBranch, mainPartyCall, mainPartySkipBranch);
     }
 
     // Vanilla resolves striker party then struck party via MapEventSide.GetAllocatedTroopParty.
@@ -82,13 +86,14 @@ internal class SimulatedTroopHitDifficultyPatch
         var getAllocatedTroopParty = AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.GetAllocatedTroopParty));
         int strikerCall = codes.FindIndex(instruction => instruction.Calls(getAllocatedTroopParty));
         if (strikerCall < 0)
-            throw new InvalidOperationException("Failed to find the struck party local in MapEvent.SimulateSingleTroopHit.");
+            throw new InvalidOperationException("The striker's GetAllocatedTroopParty call was not found in MapEvent.SimulateSingleTroopHit.");
 
         int struckCall = codes.FindIndex(strikerCall + 1, instruction => instruction.Calls(getAllocatedTroopParty));
-        if (struckCall < 0
-            || struckCall + 1 >= codes.Count
-            || !codes[struckCall + 1].IsStloc())
-            throw new InvalidOperationException("Failed to find the struck party local in MapEvent.SimulateSingleTroopHit.");
+        if (struckCall < 0)
+            throw new InvalidOperationException("The struck party's GetAllocatedTroopParty call was not found in MapEvent.SimulateSingleTroopHit.");
+
+        if (struckCall + 1 >= codes.Count || !codes[struckCall + 1].IsStloc())
+            throw new InvalidOperationException("The struck party's GetAllocatedTroopParty result is no longer stored in a local in MapEvent.SimulateSingleTroopHit.");
 
         return codes[struckCall + 1].LocalIndex();
     }
