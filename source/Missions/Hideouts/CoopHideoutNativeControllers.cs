@@ -312,6 +312,17 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         base.OnObjectUsed(Mission.MainAgent, area.StealthAreaUsePoint);
     }
 
+    // Restores the lighter's fire and alarm markers after the host turns down the call.
+    // Escorts only spawn after stealth ends, and sentries are puppets on the lighter, so StealthAreaUsePoint.OnUse pauses no local AI.
+    internal void ReopenSignalFire(int usePointId)
+    {
+        var fire = FindStealthArea(usePointId).StealthAreaUsePoint;
+        fire._isAlreadyUsed = false;
+        fire.EnableStealthAreaUsePoint();
+        // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
+        Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
+    }
+
     internal void RestoreDefender(Agent agent)
     {
         var component = agent.GetComponent<CampaignAgentComponent>();
@@ -325,17 +336,6 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
             component.CreateAgentNavigator();
             SandBoxManager.Instance.AgentBehaviorManager.AddStealthAgentBehaviors(agent);
         }
-    }
-
-    // Restores the lighter's fire and alarm markers after the host turns down the call.
-    // Escorts only spawn after stealth ends, and sentries are puppets on the lighter, so StealthAreaUsePoint.OnUse pauses no local AI.
-    internal void ReopenSignalFire(int usePointId)
-    {
-        var fire = FindStealthArea(usePointId).StealthAreaUsePoint;
-        fire._isAlreadyUsed = false;
-        fire.EnableStealthAreaUsePoint();
-        // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
-        Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
     }
 
     public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
