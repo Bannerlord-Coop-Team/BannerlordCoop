@@ -351,6 +351,8 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
     private void OnPlayerExecutedHero(BloodFeudPlayerClan playerClan, Hero victim)
     {
+        // Executing a clan's last lord destroys the clan before this runs, which leaves no clan to feud with
+        if (victim.Clan.IsEliminated) return;
         // KillCharacterActionPatches charges the trait penalty, before DestroyClanAction can unregister the victim's clan
         if (!store.HasBloodFeud(playerClan.ClanId, victim.Clan))
         {
@@ -469,13 +471,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         {
             store.RemovePendingSettlementExecution(oldPlayerClanId, heroId);
             movedExecution = pendingExecution;
-
-            var oldPlayerClan = playerClans.FirstOrDefault(candidate => candidate.ClanId == oldPlayerClanId);
-            if (oldPlayerClan != null)
-                SendToClan(oldPlayerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(heroId, pendingExecution.CapturerClanId));
         }
-
-        if (newPlayerClan == null || hero.IsPlayerHero()) return;
 
         Clan capturerClan = null;
         if (movedExecution != null && hero.PartyBelongedToAsPrisoner?.Settlement != null)
@@ -484,7 +480,17 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             objectManager.TryGetObject(movedExecution.CapturerClanId, out capturerClan);
         }
 
-        if (capturerClan != null && store.HasBloodFeud(newPlayerClan.ClanId, capturerClan))
+        bool executionCarriesOver = newPlayerClan != null && !hero.IsPlayerHero() && capturerClan != null && store.HasBloodFeud(newPlayerClan.ClanId, capturerClan);
+        // A joining player is still in the old clan while their companions move, and keeps a countdown that carries over
+        var oldPlayerClan = playerClans.FirstOrDefault(candidate => candidate.ClanId == oldPlayerClanId);
+        if (movedExecution != null && !executionCarriesOver && oldPlayerClan != null)
+        {
+            SendToClan(oldPlayerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(heroId, movedExecution.CapturerClanId));
+        }
+
+        if (newPlayerClan == null || hero.IsPlayerHero()) return;
+
+        if (executionCarriesOver)
         {
             StartClanMemberExecutionAtSettlement(newPlayerClan, hero, capturerClan, movedExecution.ExecutionDateTicks);
         }

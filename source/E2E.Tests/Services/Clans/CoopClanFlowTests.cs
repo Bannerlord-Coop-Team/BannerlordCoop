@@ -359,9 +359,12 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
             data.PlayerClanPendingSettlementExecutions[member.ClanId] = new() { [companionId] = new PendingSettlementExecution(captorClanId, executionDateTicks) };
         });
         leaderClient.InternalMessages.Clear();
+        memberClient.InternalMessages.Clear();
 
         Join();
 
+        // The joining player is still in their old clan when the companion moves, and keeps the countdown
+        Assert.Empty(memberClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
         Server.Call(() =>
         {
             var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
