@@ -1,6 +1,8 @@
-﻿using Common.Messaging;
+﻿using Common;
+using Common.Messaging;
 using Common.Network.Messages;
 using Common.Util;
+using Coop.Core.Server.Connections.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -137,6 +139,48 @@ public class RemovedPlayerIssueTests : IDisposable
             Assert.Null(companion.PartyBelongedTo);
             Assert.Equal(companionState, companion.HeroState);
         });
+    }
+
+    [Fact]
+    public void RejoinWithMissingHero_FinalizesOldIssueBeforeOfferingCharacterCreation()
+    {
+        AcceptTroopSolution();
+        var server = scenario.Server;
+        var peer = scenario.ClientA.NetPeer;
+        var broker = server.Resolve<IMessageBroker>();
+        var timeout = TimeSpan.FromSeconds(10);
+
+        // Hold deliveries so the poller can send while the harness holds the server's campaign statics.
+        server.Resolve<TestNetworkRouter>().AutoDrainReady = false;
+        server.NetworkSentMessages.Clear();
+        server.Call(() =>
+        {
+            var hero = server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            Assert.True(server.ObjectManager.Remove(hero));
+            broker.Publish(this, new PlayerConnected(peer));
+
+            Exception? receiveFailure = null;
+            var poller = new Thread(() => receiveFailure = Record.Exception(() =>
+                broker.Publish(peer, new NetworkClientValidate(QuestScenario.ControllerA))))
+            {
+                IsBackground = true,
+            };
+            poller.Start();
+
+            Assert.True(SpinWait.SpinUntil(() => server.PendingGameThreadActionCount > 0, timeout));
+            GameThread.Instance.Update(TimeSpan.Zero);
+            Assert.True(poller.Join(timeout));
+            Assert.Null(receiveFailure);
+            // A sweep queued from the poller runs in this later frame, after validation has replied.
+            GameThread.Instance.Update(TimeSpan.Zero);
+
+            Assert.False(InManager(server));
+            Assert.False(server.Resolve<IIssueOwnershipRegistry>().TryGetOwner(scenario.NotableId, QuestScenario.IssueId, out _));
+        });
+
+        Assert.Collection(server.NetworkSentMessages.Where(message => message is NetworkIssueFinalized or NetworkClientValidated),
+            message => Assert.Equal(IssueOutcome.AlternativeSolution, Assert.IsType<NetworkIssueFinalized>(message).Outcome),
+            message => Assert.False(Assert.IsType<NetworkClientValidated>(message).HeroExists));
     }
 
     [Fact]

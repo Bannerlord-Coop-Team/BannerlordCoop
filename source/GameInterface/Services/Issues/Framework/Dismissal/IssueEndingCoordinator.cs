@@ -120,12 +120,15 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest) return true;
 
         var party = quest.PrepareTroopReturn(issue);
-        if (party != null)
+        if (party == null)
         {
-            claims.NoteTroopReturnHandled(issue);
-            party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
-            issue.AlternativeSolutionSentTroops.Clear();
+            Logger.Warning("Skipping troop return for {IssueId}: the quest provided no destination party", issue.StringId);
+            return false;
         }
+
+        claims.NoteTroopReturnHandled(issue);
+        party.MemberRoster.Add(issue.AlternativeSolutionSentTroops);
+        issue.AlternativeSolutionSentTroops.Clear();
         return false;
     }
 
@@ -176,8 +179,9 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var claim = claims.Get(issue);
         if (claim.ReturnHandled) return claim;
 
-        var returnedByVanilla = !claim.ReturnStarted &&
-            Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        var returnedByVanilla = false;
+        if (!claim.ReturnStarted)
+            returnedByVanilla = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
 
         // Recheck the claim after the patch can mark it. Recover only if no transfer started.
         var needsRecovery = !claim.ReturnHandled;

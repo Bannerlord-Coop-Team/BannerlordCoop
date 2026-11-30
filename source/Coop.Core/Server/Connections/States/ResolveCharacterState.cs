@@ -229,7 +229,17 @@ public class ResolveCharacterState : ConnectionStateBase
             GameThread.Run(() =>
             {
                 heroExists = objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _);
-                if (!heroExists) return;
+                if (!heroExists)
+                {
+                    Logger.Warning(
+                        "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
+                        "dropping the stale registration and creating a new character",
+                        controllerId, player.HeroId);
+
+                    // PlayerRemoved ends stale issues inline before this controller can create a new character.
+                    playerManager.RemoveAndAnnounce(player);
+                    return;
+                }
 
                 partyRestored = playerPartyRestorer.TryRestore(player, out restoredPlayer);
                 if (!partyRestored || ReferenceEquals(restoredPlayer, player)) return;
@@ -261,17 +271,6 @@ public class ResolveCharacterState : ConnectionStateBase
                 existingPlayerSender.SendExistingPlayers(peer, controllerId);
                 return;
             }
-
-            // Registered, but the hero it names is not in the campaign — a registration that
-            // outlived its objects. Deregister it before routing to character creation: the
-            // character created next registers this same controller id, and leaving the dead
-            // entry behind would make the controller ambiguous for the rest of the session.
-            Logger.Warning(
-                "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
-                "dropping the stale registration and creating a new character",
-                controllerId, player.HeroId);
-
-            playerManager.RemoveAndAnnounce(player);
         }
 
         network.SendImmediate(peer, new NetworkClientValidated(false, null));

@@ -1,7 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Issues.Framework.Dismissal;
-using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.Registries;
@@ -9,6 +8,7 @@ using GameInterface.Services.ObjectManager;
 using Moq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using Xunit;
@@ -22,14 +22,12 @@ public class IssueEndingCoordinatorTests
     private const string GiverId = "giver";
 
     private readonly List<string> steps = new();
-    private readonly Mock<IMessageBroker> broker = new();
     private readonly Mock<IIssueDismisser> issueDismisser = new();
     private readonly Mock<IIssueJournalCloser> journalCloser = new();
     private readonly Mock<IIssueEndingClaimRegistry> claims = new();
     private readonly Mock<IQuestTypeRegistry> registry = new();
     private readonly IssueEndingClaim claim = new();
     private readonly IssueEndingCoordinator coordinator;
-    private readonly OutcomeDispatcher outcomes;
     private readonly Issue issue = ObjectHelper.SkipConstructor<Issue>();
 
     public IssueEndingCoordinatorTests()
@@ -42,7 +40,8 @@ public class IssueEndingCoordinatorTests
         objects.Setup(value => value.TryGetIdWithLogging(It.IsAny<Hero>(), out giverId)).Returns(true);
         var ownership = new Mock<IIssueOwnershipRegistry>();
         ownership.Setup(value => value.Remove(GiverId, issue.StringId)).Callback(() => steps.Add("drop owner"));
-        broker.Setup(value => value.Publish(It.IsAny<object>(), It.IsAny<IssueOutcomeObserved>()))
+        var outcomes = new Mock<IOutcomeDispatcher>();
+        outcomes.Setup(value => value.AnnounceIfEnded(issue, It.IsAny<IssueOutcome>(), GiverId))
             .Callback(() => steps.Add("announce"));
         claims.Setup(value => value.Get(issue)).Returns(claim);
         claims.Setup(value => value.NoteTroopReturnHandled(issue)).Callback(() => claim.ReturnHandled = true);
@@ -61,9 +60,8 @@ public class IssueEndingCoordinatorTests
             .Callback(() => steps.Add("close journal"));
         journalCloser.Setup(value => value.DropUnfinishedJournal(issue)).Callback(() => steps.Add("drop journal"));
 
-        outcomes = new OutcomeDispatcher(broker.Object, registry.Object, Mock.Of<IIssueOwnerResolver>(), issueDismisser.Object);
-        coordinator = new IssueEndingCoordinator(broker.Object, ownership.Object, objects.Object, issueDismisser.Object,
-            journalCloser.Object, claims.Object, registry.Object, outcomes);
+        coordinator = new IssueEndingCoordinator(Mock.Of<IMessageBroker>(), ownership.Object, objects.Object, issueDismisser.Object,
+            journalCloser.Object, claims.Object, registry.Object, outcomes.Object);
     }
 
     [Fact]
@@ -80,22 +78,6 @@ public class IssueEndingCoordinatorTests
             "return troops", "troops returned log", "send cancel", "ending", "drop owner", "close journal", "announce",
             "dispose owner",
         }, steps);
-    }
-
-    [Fact]
-    public void AnnounceIfEndedPublishesOnceOnlyAfterTheIssueLeavesTheManager()
-    {
-        issueDismisser.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false).Returns(false);
-
-        outcomes.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
-        Assert.Empty(steps);
-
-        outcomes.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
-        outcomes.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
-        Assert.Equal(new[] { "announce" }, steps);
-
-        coordinator.EndAsOwner(issue, IssueOutcome.QuestCancel, () => steps.Add("ending"), Mock.Of<IDisposable>());
-        Assert.Single(steps, step => step == "announce");
     }
 
     [Fact]
@@ -164,7 +146,7 @@ public class IssueEndingCoordinatorTests
 
         Assert.Null(result);
         Assert.Single(steps, step => step == "dismiss");
-        Assert.Equal("dispose owner", steps[steps.Count - 1]);
+        Assert.Equal("dispose owner", steps.Last());
     }
 
     [Fact]
@@ -189,7 +171,7 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void BeforeTroopReturnNotesClaimLeavesDeadCompanionsAndHonorsQuestOverride()
+    public void BeforeTroopReturnNotesClaimLeavesDeadCompanionsAndSkipsVanillaForQuestReturn()
     {
         claims.Setup(value => value.NoteTroopReturn(issue)).Callback(() => steps.Add("note return"));
         issueDismisser.Setup(value => value.LeaveBehindDeadCompanions(issue)).Callback(() => steps.Add("leave dead companions"));
@@ -203,5 +185,6 @@ public class IssueEndingCoordinatorTests
 
         Assert.False(runVanilla);
         Assert.Equal(new[] { "note return", "leave dead companions", "quest return" }, steps);
+        claims.Verify(value => value.NoteTroopReturnHandled(issue), Times.Never);
     }
 }

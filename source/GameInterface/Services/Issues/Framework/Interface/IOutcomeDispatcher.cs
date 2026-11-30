@@ -6,9 +6,7 @@ using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
 
-/// <summary>
-/// The decisions the patches on vanilla's outcome methods make
-/// </summary>
+/// <summary>Dispatches vanilla quest and issue outcomes and announces ended issues once.</summary>
 public interface IOutcomeDispatcher
 {
     // Whether vanilla may run the quest outcome. A client hands it to the server instead.
@@ -33,7 +31,7 @@ public interface IOutcomeDispatcher
 
     void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner);
 
-    /// <summary>Publishes an issue outcome once it has left the manager.</summary>
+    // Publishes an issue outcome once it has left the manager.
     void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
 
     // Server: runs a vanilla quest listener on every running quest of that type, as its owning player
