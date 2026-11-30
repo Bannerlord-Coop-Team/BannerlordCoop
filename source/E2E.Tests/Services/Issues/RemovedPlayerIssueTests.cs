@@ -215,6 +215,25 @@ public class RemovedPlayerIssueTests : IDisposable
         Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkAlternativeSolutionJournal>());
     }
 
+    [Fact]
+    public void GameOverAfterAcceptingQuest_DoesNotSendQuestJournalToRemovedPeer()
+    {
+        using var quests = new StubIssueQuestGenerator();
+        using var preconditions = new StubIssuePreconditions(QuestScenario.IssueType);
+        scenario.Accept(scenario.ClientA, JournalTextLinks);
+        environment.FlushCoalescer();
+        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
+        scenario.QuestOf(scenario.Server);
+
+        StageGameOver();
+        scenario.Server.NetworkSentMessages.Clear();
+        Remove(Removal.GameOver);
+
+        AssertRemovedPeerRemainsConnected();
+        AssertEnded(IssueOutcome.QuestCancel);
+        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
+    }
+
     private void AssertRemovedPeerRemainsConnected()
     {
         scenario.Server.Call(() =>

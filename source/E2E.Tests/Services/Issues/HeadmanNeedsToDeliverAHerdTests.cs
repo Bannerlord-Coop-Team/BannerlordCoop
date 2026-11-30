@@ -638,18 +638,35 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CompanionSolution_RunsOnServerAndReturnsOnlyTheOwnersTroops(bool fail)
+    [InlineData(false, false, Hero.CharacterStates.Active, 1)]
+    [InlineData(true, false, Hero.CharacterStates.Active, 1)]
+    [InlineData(true, true, Hero.CharacterStates.Disabled, 0)]
+    public void CompanionSolution_RunsOnServerAndReturnsOnlyTheOwnersTroops(bool fail, bool deathAlreadyRan,
+        Hero.CharacterStates expectedCompanionState, int expectedCompanionCount)
     {
         var (companionId, troopId) = StartCompanions();
+        using var nativeState = new NativeHeroStateScope();
 
         Server.Call(() =>
         {
+            var companion = Object<Hero>(Server, companionId);
+            if (deathAlreadyRan)
+            {
+                using (new AllowedThread())
+                {
+                    companion.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+                    companion._defaultAge = 30f;
+                    // Vanilla death can clear the developer while the companion stays Disabled on the mission.
+                    companion.OnDeath();
+                }
+                new CharacterDevelopmentCampaignBehavior().RegisterEvents();
+            }
+
             var issue = Object<Hero>(Server, scenario.NotableId).Issue;
             // Force the inherited mutually exclusive endings without depending on the random draw.
             issue._failureChance = fail ? 1f : -1f;
             issue.CompleteIssueWithAlternativeSolution();
+            Assert.Equal(expectedCompanionState, companion.HeroState);
         });
         environment.FlushCoalescer();
         Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
@@ -659,7 +676,8 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
             {
                 Assert.Null(Object<Hero>(instance, scenario.NotableId).Issue);
                 Assert.Equal(40, Party(instance, QuestScenario.ControllerA).MemberRoster.GetTroopCount(Object<CharacterObject>(instance, troopId)));
-                Assert.True(Party(instance, QuestScenario.ControllerA).MemberRoster.Contains(Object<Hero>(instance, companionId).CharacterObject));
+                Assert.Equal(expectedCompanionCount, Party(instance, QuestScenario.ControllerA).MemberRoster
+                    .GetTroopCount(Object<Hero>(instance, companionId).CharacterObject));
                 Assert.Empty(Campaign.Current.QuestManager.Quests);
                 Assert.Equal(0, Party(instance, QuestScenario.ControllerB).ItemRoster.GetItemNumber(Object<ItemObject>(instance, livestockId)));
             });
