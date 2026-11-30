@@ -8,8 +8,8 @@ namespace Coop.Api;
 /// is for the module it ships in.
 /// </summary>
 /// <remarks>
-/// When several active addons are for one module, co-op loads the one shipped in that module, otherwise the first one in
-/// module load order. When that addon doesn't load, co-op tries the next.
+/// When several active addons are for one module, co-op loads the one shipped in that module, otherwise the last one in
+/// module load order, so a later module overrides an earlier one's addon. When that addon doesn't load, co-op tries the next.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class CoopAddonForAttribute : Attribute

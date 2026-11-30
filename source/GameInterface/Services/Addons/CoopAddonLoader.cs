@@ -72,13 +72,14 @@ public class CoopAddonLoader : ICoopAddonLoader
         return loaded.OrderBy(entry => entry.LoadOrder).Select(entry => entry.Addon).ToList();
     }
 
-    // Tries the modules shipping addons for one module in turn: that module itself, then load order. The first whose addons
-    // load wins, so a mod's outdated or broken addon falls back to another one for it.
+    // Tries the modules shipping addons for one module in turn: that module itself, then the latest in load order, so an
+    // addon loaded later overrides an earlier one as other modules do. The first whose addons load wins, so an outdated or
+    // broken addon falls back to another one for the same module.
     private static List<(int LoadOrder, CoopAddon Addon)> LoadAddonsFor(IGrouping<string, AddonFile> forModule, HashSet<Assembly> loadedAssemblies)
     {
         var candidateModules = forModule
             .OrderBy(addonFile => addonFile.ModuleId != forModule.Key)
-            .ThenBy(addonFile => addonFile.LoadOrder)
+            .ThenByDescending(addonFile => addonFile.LoadOrder)
             .GroupBy(addonFile => addonFile.ModuleId);
 
         var loaded = new List<(int LoadOrder, CoopAddon Addon)>();

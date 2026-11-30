@@ -100,16 +100,16 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Empty(CreateLoader(community).LoadAddons());
     }
 
-    // The other addon comes first in load order, so only priority can pick the mod's own.
+    // The other addon comes later in load order, so only priority can pick the mod's own.
     [Fact]
     public void LoadAddons_ModShipsItsOwnAddon_SkipsOtherAddonsForIt()
     {
-        string community = CreateModule("DiplomacyCoop");
         string mod = CreateModule("Diplomacy");
-        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string community = CreateModule("DiplomacyCoop");
         string ownTypeName = WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion);
+        WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
-        var addon = Assert.Single(CreateLoader(community, mod).LoadAddons());
+        var addon = Assert.Single(CreateLoader(mod, community).LoadAddons());
 
         Assert.Equal(ownTypeName, addon.GetType().FullName);
     }
@@ -128,18 +128,19 @@ public class CoopAddonLoaderTests : IDisposable
         Assert.Equal(communityTypeName, addon.GetType().FullName);
     }
 
+    // A later module overrides an earlier one's addon, such as one shipped in the co-op module.
     [Fact]
-    public void LoadAddons_TwoCommunityAddonsForOneMod_LoadsTheFirstInLoadOrder()
+    public void LoadAddons_TwoOtherAddonsForOneMod_LoadsTheLastInLoadOrder()
     {
-        string first = CreateModule("DiplomacyCoop");
-        string second = CreateModule("DiplomacyCoopFork");
         string mod = CreateModule("Diplomacy");
-        string firstTypeName = WriteAddon(first, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
-        WriteAddon(second, "DiplomacyCoopFork.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string first = CreateModule("Coop");
+        string last = CreateModule("DiplomacyCoop");
+        WriteAddon(first, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
+        string lastTypeName = WriteAddon(last, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
-        var addon = Assert.Single(CreateLoader(first, second, mod).LoadAddons());
+        var addon = Assert.Single(CreateLoader(mod, first, last).LoadAddons());
 
-        Assert.Equal(firstTypeName, addon.GetType().FullName);
+        Assert.Equal(lastTypeName, addon.GetType().FullName);
     }
 
     // Each module's id is its folder name.
