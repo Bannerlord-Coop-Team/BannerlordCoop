@@ -51,7 +51,7 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         if (MobileParty.MainParty?.MapEvent != mapEvent && encounter?._mapEvent != mapEvent)
             return;
 
-        if (mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized && !mapEvent.HasWinner &&
+        if (mapEvent.IsLiveRaid() && !mapEvent.HasWinner &&
             encounter?._mapEvent == mapEvent && MobileParty.MainParty?.Party.MapEventSide == mapEvent.AttackerSide &&
             mapEvent.DefenderSide.TroopCount == 0 && mapEvent.MapEventSettlement?.Militia == 0f &&
             Game.Current?.GameStateManager.ActiveState is MapState { MapConversationActive: false })
