@@ -177,7 +177,7 @@ internal class BattleJoinLeaveHandler : IHandler
         if (result != SiegeJoinMenuDeferralResult.Open)
             return;
 
-        // The activation prefix kept join_siege_event closed, while a deferral from its Join click is already in it.
+        // A deferred activation never opened join_siege_event, so open it first. A deferral from the Join click is already in that menu.
         if (campaign.CurrentMenuContext?.GameMenu?.StringId != "join_siege_event")
             GameMenu.ActivateGameMenu("join_siege_event");
         GameMenu.SwitchToMenu("encounter");
@@ -275,8 +275,10 @@ internal class BattleJoinLeaveHandler : IHandler
         finally
         {
             // An unclaimed request expired or failed validation before the join could start.
-            if (Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0) Reply(false);
+            if (TryClaimReply()) Reply(false);
         }
+
+        bool TryClaimReply() => Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0;
 
         void Reply(bool accepted) => network.Send(requestingPeer,
             new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
@@ -295,8 +297,8 @@ internal class BattleJoinLeaveHandler : IHandler
                 if (!TryResolveJoin(requestingPeer, data, out var mapEvent, out var party, out var side)) return;
 
                 // Once the deadline has claimed the reply, neither the settlement exit nor the setter may run.
-                if (Interlocked.CompareExchange(ref replyClaim, 1, 0) != 0) return;
-                committed = true;
+                committed = TryClaimReply();
+                if (!committed) return;
 
                 if (!TryLeaveBesiegedSettlement(party, side, mapEvent))
                 {

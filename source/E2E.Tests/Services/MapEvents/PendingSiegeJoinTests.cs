@@ -170,18 +170,9 @@ public class PendingSiegeJoinTests : MapEventTestBase
     private static void RegisterMenus()
     {
         var behavior = new EncounterGameMenuBehavior();
-        var vanillaMenus = new GameMenuManager();
-        behavior.AddGameMenus(new CampaignGameStarter(vanillaMenus, Campaign.Current.ConversationManager));
-        var siegeOptions = vanillaMenus.GetGameMenu("join_siege_event").MenuOptions;
-        var vanillaJoinSiege = siegeOptions.Single(o => o.IdString == "join_siege_event");
-        var vanillaLeaveSiege = siegeOptions.Single(o => o.IdString == "join_encounter_leave");
-
-        var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
-        starter.AddGameMenu("join_siege_event", "Join siege", _ => { });
-        starter.AddGameMenuOption("join_siege_event", vanillaJoinSiege.IdString, "Join siege",
-            vanillaJoinSiege.OnCondition, vanillaJoinSiege.OnConsequence);
-        starter.AddGameMenuOption("join_siege_event", vanillaLeaveSiege.IdString, "Don't get involved.",
-            vanillaLeaveSiege.OnCondition, vanillaLeaveSiege.OnConsequence, isLeave: true);
+        var starter = AddVanillaMenu(behavior, "join_siege_event",
+            ("join_siege_event", "Join siege", false),
+            ("join_encounter_leave", "Don't get involved.", true));
         starter.AddGameMenu("encounter", "Encounter", behavior.game_menu_encounter_on_init);
         starter.AddGameMenuOption("encounter", "leave", "Leave",
             behavior.game_menu_encounter_leave_on_condition, behavior.game_menu_encounter_leave_on_consequence, isLeave: true);

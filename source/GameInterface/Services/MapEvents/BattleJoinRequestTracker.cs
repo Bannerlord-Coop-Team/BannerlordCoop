@@ -47,7 +47,14 @@ public readonly struct PendingBattleJoin
 
     /// <summary>Checks that the main party's join is still open in its encounter and the party never reached the battle.</summary>
     internal bool IsUnattachedIn(PlayerEncounter encounter, PartyBase mainParty) =>
-        ReferenceEquals(Party, mainParty) && IsPendingIn(encounter) && encounter.IsJoinedBattle &&
+        ReferenceEquals(Party, mainParty) && IsPendingIn(encounter) && encounter.IsJoinedBattle && HasNotAttached;
+
+    // Unlike IsPendingIn, any encounter on the battle matches, so a menu rebuilt for the same battle still sees the join.
+    // The recorded battle wins because the encountered party can detach from it.
+    internal bool IsForBattleIn(PlayerEncounter encounter) =>
+        ReferenceEquals(MapEvent, encounter._mapEvent ?? encounter.GetEncounteredBattleOrNull());
+
+    private bool HasNotAttached =>
         !ReferenceEquals(Party.MapEvent, MapEvent) && MapEvent.FindMapEventParty(Party) == null;
 }
 
@@ -67,13 +74,8 @@ internal sealed class BattleJoinRequestTracker : IBattleJoinRequestTracker
         return party != null && requests.TryGetValue(party, out request);
     }
 
-    public bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter)
-    {
-        if (encounter == null || !TryGetPendingJoin(party, out var request)) return false;
-
-        // The encountered party can detach after vanilla records the battle on the encounter.
-        return ReferenceEquals(request.MapEvent, encounter._mapEvent ?? encounter.GetEncounteredBattleOrNull());
-    }
+    public bool IsPendingForBattle(PartyBase party, PlayerEncounter encounter) =>
+        encounter != null && TryGetPendingJoin(party, out var request) && request.IsForBattleIn(encounter);
 
     public bool TryComplete(string requestId, out PendingBattleJoin request)
     {
