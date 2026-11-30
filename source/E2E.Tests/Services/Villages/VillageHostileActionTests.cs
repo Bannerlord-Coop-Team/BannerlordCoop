@@ -2076,11 +2076,11 @@ public class VillageHostileActionTests : MapEventTestBase
         AssertLeaderReenteredVillage(client, menus, encounter, context.SettlementId);
     }
 
-    // Collects the test thread's Error lines from failed object lookups and the force-action handlers, the errors a
-    // duplicate Continue could cause. Other threads and unrelated headless errors are left out.
+    // Captures errors a second Continue could cause, including failure to apply the battle result.
+    // Only this test's thread is observed.
     private sealed class ForceActionErrorCapture : IDisposable
     {
-        private static readonly string[] Fragments = { "Failed to get", "ForceAction" };
+        private static readonly string[] Fragments = { "Failed to get", "ForceAction", nameof(NetworkChangeBattleState) };
         private readonly int threadId = System.Environment.CurrentManagedThreadId;
 
         public ForceActionErrorCapture() =>

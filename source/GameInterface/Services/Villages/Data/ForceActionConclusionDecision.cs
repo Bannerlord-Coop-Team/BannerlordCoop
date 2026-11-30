@@ -1,4 +1,4 @@
-namespace GameInterface.Services.Villages.Data;
+﻿namespace GameInterface.Services.Villages.Data;
 
 /// <summary>Server outcome of a village force-action Continue request.</summary>
 public enum ForceActionConclusionDecision
