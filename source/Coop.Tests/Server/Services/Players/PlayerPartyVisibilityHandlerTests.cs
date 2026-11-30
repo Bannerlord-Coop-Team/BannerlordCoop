@@ -367,25 +367,29 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         Assert.False(party.IsVisible);
     }
 
-    [Fact]
-    public void PlayerDisconnected_AfterClearingPeer_PublishesConnectionStateChanged()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PlayerDisconnected_PublishesConnectionStateChangedWhetherPartyExists(bool partyExists)
     {
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
-        var party = CreateParty();
+        var party = partyExists ? CreateParty() : null;
         var playerManager = new Mock<IPlayerManager>();
         playerManager.Setup(manager => manager.ClearPeer(peer)).Returns(player);
 
         var objectManager = new Mock<IObjectManager>();
         objectManager
             .Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party))
-            .Returns(true);
+            .Returns(partyExists);
 
         var broker = new TestMessageBroker();
         using var handler = CreateHandler(broker, playerManager.Object, objectManager.Object);
 
         broker.Publish(this, new PlayerDisconnected(peer, default));
+        GameThread.Run(() => { }, blocking: true);
 
+        objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party), Times.Once);
         playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
     }

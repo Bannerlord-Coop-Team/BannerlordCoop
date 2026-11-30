@@ -161,6 +161,27 @@ public class SaveGameHandlerTests
             player => Assert.Same(restoredThird, player));
     }
 
+    [Fact]
+    public void AllGameObjectsRegistered_RestorerDeclinesOneRow_RegistersTheNextRestoredRow()
+    {
+        var declined = new Player("PlayerOne", StaleHeroId, StalePartyId, "Clan_One", "Character_A");
+        var next = new Player("PlayerTwo", LiveHeroId, LivePartyId, "Clan_Two", "Character_B");
+        var restored = new Player(next.ControllerId, LiveHeroId, "Party_Restored", next.ClanId, next.CharacterObjectId);
+        var registered = new List<Player>();
+        var playerRegistry = new Mock<IPlayerManager>();
+        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>()))
+            .Callback<Player>(player => registered.Add(player))
+            .Returns(true);
+
+        var restorer = new Mock<IPlayerPartyRestorer>();
+        restorer.Setup(value => value.TryRestore(declined, out declined)).Returns(false);
+        restorer.Setup(value => value.TryRestore(next, out restored)).Returns(true);
+
+        using var handler = CreateHandler(playerRegistry, new[] { declined, next }, restorer: restorer.Object);
+
+        Assert.Same(restored, Assert.Single(registered));
+    }
+
     private delegate void TryRestoreCallback(Player input, out Player restored);
 
     // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
