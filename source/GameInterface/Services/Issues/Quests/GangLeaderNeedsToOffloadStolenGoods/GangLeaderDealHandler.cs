@@ -8,6 +8,8 @@ using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using LiteNetLib;
 using Serilog;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
@@ -16,18 +18,25 @@ using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoo
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 
 /// <summary>
-/// Sends the hideout leader's deal to the server, which checks it like vanilla's dialog, takes the price as the
-/// owner and records it before the owner's client applies it.
+/// Routes the hideout leader's deal lines through the server. The server checks and applies the owner's choice,
+/// then replies so the owner's client can apply it.
 /// </summary>
 internal interface IGangLeaderDealHandler
 {
-    // Client: the owner picked a deal line in the hideout leader's dialog
-    void RequestDeal(Quest quest, GangLeaderDeal deal);
+    void RewireDealLines(Quest quest, DialogFlow flow);
 }
 
 internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<GangLeaderDealHandler>();
+
+    // Vanilla's text ids of the hideout leader's answers to paying and to refusing to pay
+    internal static readonly IReadOnlyDictionary<string, GangLeaderDeal> DealLines =
+        new ReadOnlyDictionary<string, GangLeaderDeal>(new Dictionary<string, GangLeaderDeal>
+        {
+            ["21Y4tWE9"] = GangLeaderDeal.Pay,
+            ["M8j6J8aN"] = GangLeaderDeal.Fight,
+        });
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -64,7 +73,24 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
         messageBroker.Unsubscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
     }
 
-    public void RequestDeal(Quest quest, GangLeaderDeal deal)
+    public void RewireDealLines(Quest quest, DialogFlow flow)
+    {
+        var found = new HashSet<string>();
+        foreach (var line in flow.Lines)
+        {
+            var id = line.Text?.GetID();
+            if (id == null || !DealLines.TryGetValue(id, out var deal)) continue;
+
+            line.ConsequenceDelegate = () => RequestDeal(quest, deal);
+            found.Add(id);
+        }
+
+        if (found.Count != DealLines.Count)
+            Logger.Error("Found {count} of {expected} hideout leader deal lines for {quest}, the rest stay on this client",
+                found.Count, DealLines.Count, quest.StringId);
+    }
+
+    private void RequestDeal(Quest quest, GangLeaderDeal deal)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
@@ -79,17 +105,22 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
 
         GameThread.RunSafe(() =>
         {
-            if (!TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest) || !quest.IsOngoing) return;
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
 
-            var issue = quest.QuestGiver.Issue;
+            if (!(issue.IssueQuest is Quest quest) || !quest.IsOngoing)
+            {
+                Logger.Information("Refused the stolen goods deal of {issue} because the quest is no longer active", data.IssueId);
+                return;
+            }
+
             if (!ownerResolver.TryResolveRequestingOwner(issue, peer, out var controllerId, out var hero, out var party)) return;
 
             // What vanilla's hideout leader dialog checks
             var inHideout = party.CurrentSettlement == quest._questHideout;
+            var cantAfford = data.Deal == GangLeaderDeal.Pay && hero.Gold < quest._stolenTradeGoodPrice;
             // A double click or a stale dialog sends the deal again after it applied
             var alreadyDealt = quest._isPayingForGoods || quest._isFightingForGoods;
-            var cantAfford = data.Deal == GangLeaderDeal.Pay && hero.Gold < quest._stolenTradeGoodPrice;
-            if (!inHideout || alreadyDealt || cantAfford)
+            if (!inHideout || cantAfford || alreadyDealt)
             {
                 Logger.Information(
                     "Refused the stolen goods deal of {issue} from {controller}: inHideout={inHideout} alreadyDealt={alreadyDealt} cantAfford={cantAfford}",
@@ -113,7 +144,8 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
 
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest)) return;
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
+                !(issue.IssueQuest is Quest quest)) return;
 
             ApplyDeal(quest, data.Deal);
 
@@ -136,14 +168,5 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
                 quest._isFightingForGoods = true;
                 break;
         }
-    }
-
-    private bool TryGetQuest(string issueOwnerId, string issueId, out Quest quest)
-    {
-        quest = null;
-        if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _)) return false;
-
-        quest = issue.IssueQuest as Quest;
-        return quest != null;
     }
 }

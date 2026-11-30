@@ -11,14 +11,15 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 
 /// <summary>
-/// Runs vanilla's hideout battle result for the stolen goods quest on the server, where the quest's own listener
-/// never fires, for the owners whose party fought the battle.
+/// Records attacks on the quest's hideout and applies battle results for owners who fought on the server.
+/// Delivers the goods to the owner's client after a win at the quest hideout.
 /// </summary>
 internal interface IGangLeaderHideoutBattleService
 {
@@ -26,6 +27,7 @@ internal interface IGangLeaderHideoutBattleService
     void HideoutBattleCompleted(BattleSideEnum winnerSide, MapEvent mapEvent);
 }
 
+/// <inheritdoc/>
 internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService, IHandler
 {
     private readonly IMessageBroker messageBroker;
@@ -76,7 +78,7 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         fighters.Clear();
     }
 
-    // Published when a player party joins a battle, at its start or later
+    // Records owners who join at any point and marks attacks on their quest hideout as fights for the goods.
     private void Handle_MapEventInvolvedPartiesAdded(MessagePayload<MapEventInvolvedPartiesAdded> payload)
     {
         var mapEvent = payload.What.MapEvent;
@@ -111,7 +113,8 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         {
             if (!quests.Contains(quest)) return;
 
-            var outcome = Classify(OwnerSide(mapEvent), winnerSide,
+            var party = Hero.MainHero.PartyBelongedTo?.Party;
+            var outcome = Classify(OwnerSide(mapEvent, party), winnerSide,
                 atQuestHideout: mapEvent.MapEventSettlement == quest._questHideout,
                 hasGoods: quest._playerHasTheGoods);
 
@@ -137,14 +140,11 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         return GangLeaderHideoutBattleOutcome.GoodsTaken;
     }
 
-    // Run as the owner. A defeated party is already out of the battle and a retreated one stays on its side until the
-    // event is finalized, so both are on no side, which vanilla fails.
-    private BattleSideEnum OwnerSide(MapEvent mapEvent)
+    // A retreated party keeps its side until finalization but counts as out of the battle.
+    private BattleSideEnum OwnerSide(MapEvent mapEvent, PartyBase party)
     {
-        var party = Hero.MainHero.PartyBelongedTo?.Party;
-        var side = BattleSideEnum.None;
-        if (party?.MapEvent == mapEvent && !retreatedPartyTracker.IsRetreated(mapEvent, party)) side = party.Side;
-        return side;
+        if (party?.MapEvent != mapEvent || retreatedPartyTracker.IsRetreated(mapEvent, party)) return BattleSideEnum.None;
+        return party.Side;
     }
 
     private void Handle_MapEventFinalized(MessagePayload<MapEventFinalized> payload) => fighters.Remove(payload.What.MapEvent);
@@ -165,16 +165,10 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
 
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest)) quest._playerHasTheGoods = true;
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
+                !(issue.IssueQuest is Quest quest)) return;
+
+            quest._playerHasTheGoods = true;
         }, data.IssueOwnerId), context: nameof(GangLeaderHideoutBattleService));
-    }
-
-    private bool TryGetQuest(string issueOwnerId, string issueId, out Quest quest)
-    {
-        quest = null;
-        if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _)) return false;
-
-        quest = issue.IssueQuest as Quest;
-        return quest != null;
     }
 }

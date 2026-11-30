@@ -4,6 +4,7 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
@@ -25,9 +26,6 @@ namespace E2E.Tests.Services.Issues;
 
 public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
 {
-    // Vanilla's text ids of the hideout leader's answers to paying and to refusing to pay
-    private const string PaidLineId = "21Y4tWE9";
-    private const string FightLineId = "M8j6J8aN";
     private const int Price = 100;
     private const int StartingGold = 1000;
 
@@ -85,8 +83,8 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     {
         PutOwnerInHideout();
 
-        ChooseDealLine(PaidLineId);
-        ChooseDealLine(PaidLineId);
+        ChooseDealLine(GangLeaderDeal.Pay);
+        ChooseDealLine(GangLeaderDeal.Pay);
 
         Server.Call(() =>
         {
@@ -111,7 +109,7 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     {
         PutOwnerInHideout();
 
-        ChooseDealLine(FightLineId);
+        ChooseDealLine(GangLeaderDeal.Fight);
 
         Server.Call(() =>
         {
@@ -123,25 +121,27 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
         Owner.Call(() => Assert.True(clientQuest._isFightingForGoods));
     }
 
-    [Theory]
-    // The owner starts the raid
-    [InlineData(true)]
-    // Another player starts it and the owner joins later
-    [InlineData(false)]
-    public void WinningTheFightAtTheHideoutGivesTheOwnerTheGoods(bool ownerStarts)
+    [Fact]
+    public void WinningARaidTheOwnerStartedGivesTheGoodsThroughFinalization()
     {
-        if (ownerStarts)
-        {
-            var battle = StartHideoutBattle(scenario.OwnerHeroId, scenario.OwnerPartyId);
-            FinalizeVictoriousHideout(battle);
-        }
-        else
-        {
-            var battle = StartHideoutBattle(scenario.OtherHeroId, scenario.OtherPartyId);
-            JoinHideoutBattle(battle, scenario.OwnerPartyId);
-            CompleteHideoutBattle(battle, BattleSideEnum.Attacker);
-        }
+        var battle = StartHideoutBattle(scenario.OwnerHeroId, scenario.OwnerPartyId);
+        FinalizeVictoriousHideout(battle);
 
+        AssertOwnerCanHandInGoodsTakenByForce();
+    }
+
+    [Fact]
+    public void AnOwnerWhoJoinsARaidLateGetsTheGoodsWhenItIsWon()
+    {
+        var battle = StartHideoutBattle(scenario.OtherHeroId, scenario.OtherPartyId);
+        JoinHideoutBattle(battle, scenario.OwnerPartyId);
+        CompleteHideoutBattle(battle, BattleSideEnum.Attacker);
+
+        AssertOwnerCanHandInGoodsTakenByForce();
+    }
+
+    private void AssertOwnerCanHandInGoodsTakenByForce()
+    {
         Server.Call(() =>
         {
             Assert.True(serverQuest._isFightingForGoods);
@@ -236,8 +236,9 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
         Server.Call(() => Assert.False(serverQuest._playerHasTheGoods));
     }
 
-    private void ChooseDealLine(string lineId)
+    private void ChooseDealLine(GangLeaderDeal deal)
     {
+        var lineId = GangLeaderDealHandler.DealLines.Single(line => line.Value == deal).Key;
         DialogFlow flow = null!;
         Owner.Call(() => flow = clientQuest.GetHideoutLeaderDialogFlow(), TextDisabledMethods);
         Owner.Call(() => flow.Lines.Single(line => line.Text?.GetID() == lineId).ConsequenceDelegate(), TextDisabledMethods);
