@@ -16,12 +16,12 @@ public readonly struct NetworkGangLeaderDealAccepted : ICommand
     public readonly string IssueId;
 
     [ProtoMember(3)]
-    public readonly bool Fight;
+    public readonly GangLeaderDeal Deal;
 
-    public NetworkGangLeaderDealAccepted(string issueOwnerId, string issueId, bool fight)
+    public NetworkGangLeaderDealAccepted(string issueOwnerId, string issueId, GangLeaderDeal deal)
     {
         IssueOwnerId = issueOwnerId;
         IssueId = issueId;
-        Fight = fight;
+        Deal = deal;
     }
 }

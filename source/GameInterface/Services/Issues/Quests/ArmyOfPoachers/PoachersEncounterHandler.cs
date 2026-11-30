@@ -85,7 +85,7 @@ internal class PoachersEncounterHandler : IHandler
         GameThread.RunSafe(() =>
         {
             if (!TryGetQuest(request.IssueOwnerId, request.IssueId, out var quest) ||
-                !owners.TryResolveRequestingOwner(quest.QuestGiver.Issue, peer, out var hero, out var party)) return;
+                !owners.TryResolveRequestingOwner(quest.QuestGiver.Issue, peer, out var ownerId, out var hero, out var party)) return;
 
             if (quest._poachersParty == null)
             {
@@ -100,8 +100,7 @@ internal class PoachersEncounterHandler : IHandler
                 }
             }
 
-            if (!objects.TryGetIdWithLogging(quest._poachersParty, out var partyId) ||
-                !owners.TryGetOwnerControllerId(quest.QuestGiver.Issue, out var ownerId)) return;
+            if (!objects.TryGetIdWithLogging(quest._poachersParty, out var partyId)) return;
             network.Send(peer, new NetworkPoachersPartyCreated(request.IssueOwnerId, request.IssueId, ownerId, partyId));
         }, context: nameof(PoachersEncounterHandler));
     }

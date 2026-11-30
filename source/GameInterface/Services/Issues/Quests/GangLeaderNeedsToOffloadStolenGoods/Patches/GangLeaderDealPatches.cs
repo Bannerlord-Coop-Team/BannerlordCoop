@@ -30,8 +30,8 @@ internal class GangLeaderDealPatches
             var id = line.Text?.GetID();
             if (id != PaidLineId && id != FightLineId) continue;
 
-            var fight = id == FightLineId;
-            line.ConsequenceDelegate = () => deals.RequestDeal(__instance, fight);
+            var deal = id == PaidLineId ? GangLeaderDeal.Pay : GangLeaderDeal.Fight;
+            line.ConsequenceDelegate = () => deals.RequestDeal(__instance, deal);
             rewired++;
         }
 

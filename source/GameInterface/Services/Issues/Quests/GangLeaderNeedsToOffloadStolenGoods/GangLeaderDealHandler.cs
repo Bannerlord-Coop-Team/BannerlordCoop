@@ -22,7 +22,7 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoo
 internal interface IGangLeaderDealHandler
 {
     // Client: the owner picked a deal line in the hideout leader's dialog
-    void RequestDeal(Quest quest, bool fight);
+    void RequestDeal(Quest quest, GangLeaderDeal deal);
 }
 
 internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
@@ -64,12 +64,12 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
         messageBroker.Unsubscribe<NetworkGangLeaderDealAccepted>(Handle_NetworkGangLeaderDealAccepted);
     }
 
-    public void RequestDeal(Quest quest, bool fight)
+    public void RequestDeal(Quest quest, GangLeaderDeal deal)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
 
-        network.SendAll(new RequestGangLeaderDeal(issueOwnerId, issue.StringId, fight));
+        network.SendAll(new RequestGangLeaderDeal(issueOwnerId, issue.StringId, deal));
     }
 
     private void Handle_RequestGangLeaderDeal(MessagePayload<RequestGangLeaderDeal> payload)
@@ -82,16 +82,15 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
             if (!TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest) || !quest.IsOngoing) return;
 
             var issue = quest.QuestGiver.Issue;
-            if (!ownerResolver.TryResolveRequestingOwner(issue, peer, out var hero, out var party)) return;
+            if (!ownerResolver.TryResolveRequestingOwner(issue, peer, out var controllerId, out var hero, out var party)) return;
 
             // What vanilla's hideout leader dialog checks
             var inHideout = party.CurrentSettlement == quest._questHideout;
             // A double click or a stale dialog sends the deal again after it applied
             var alreadyDealt = quest._isPayingForGoods || quest._isFightingForGoods;
-            var cantAfford = !data.Fight && hero.Gold < quest._stolenTradeGoodPrice;
+            var cantAfford = data.Deal == GangLeaderDeal.Pay && hero.Gold < quest._stolenTradeGoodPrice;
             if (!inHideout || alreadyDealt || cantAfford)
             {
-                ownerResolver.TryGetOwnerControllerId(issue, out var controllerId);
                 Logger.Information(
                     "Refused the stolen goods deal of {issue} from {controller}: inHideout={inHideout} alreadyDealt={alreadyDealt} cantAfford={cantAfford}",
                     data.IssueId, controllerId, inHideout, alreadyDealt, cantAfford);
@@ -100,11 +99,11 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
 
             using (new MainHeroSubstitutionScope(hero, party))
             {
-                if (!data.Fight) GiveGoldAction.ApplyBetweenCharacters(hero, null, quest._stolenTradeGoodPrice);
-                ApplyDeal(quest, data.Fight);
+                if (data.Deal == GangLeaderDeal.Pay) GiveGoldAction.ApplyBetweenCharacters(hero, null, quest._stolenTradeGoodPrice);
+                ApplyDeal(quest, data.Deal);
             }
 
-            network.Send(peer, new NetworkGangLeaderDealAccepted(data.IssueOwnerId, data.IssueId, data.Fight));
+            network.Send(peer, new NetworkGangLeaderDealAccepted(data.IssueOwnerId, data.IssueId, data.Deal));
         }, context: nameof(GangLeaderDealHandler));
     }
 
@@ -116,7 +115,7 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
         {
             if (!TryGetQuest(data.IssueOwnerId, data.IssueId, out var quest)) return;
 
-            ApplyDeal(quest, data.Fight);
+            ApplyDeal(quest, data.Deal);
 
             // The hideout menu built its options before the reply, so the meeting option would still show
             menuRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
@@ -124,17 +123,19 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
     }
 
     // Vanilla's consequence of the deal lines, the payment is the server's
-    private static void ApplyDeal(Quest quest, bool fight)
+    private static void ApplyDeal(Quest quest, GangLeaderDeal deal)
     {
-        if (fight)
+        switch (deal)
         {
-            quest.AddLog(quest.BeforeAttackHideoutQuestLogText);
-            quest._isFightingForGoods = true;
-            return;
+            case GangLeaderDeal.Pay:
+                quest._isPayingForGoods = true;
+                quest._playerHasTheGoods = true;
+                break;
+            case GangLeaderDeal.Fight:
+                quest.AddLog(quest.BeforeAttackHideoutQuestLogText);
+                quest._isFightingForGoods = true;
+                break;
         }
-
-        quest._isPayingForGoods = true;
-        quest._playerHasTheGoods = true;
     }
 
     private bool TryGetQuest(string issueOwnerId, string issueId, out Quest quest)

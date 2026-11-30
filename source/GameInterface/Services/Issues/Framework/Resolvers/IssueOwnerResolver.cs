@@ -44,16 +44,20 @@ internal class IssueOwnerResolver : IIssueOwnerResolver
             objectManager.TryGetObjectWithLogging(player.MobilePartyId, out ownerParty);
     }
 
-    public bool TryResolveRequestingOwner(IssueBase issue, NetPeer peer, out Hero ownerHero, out MobileParty ownerParty)
+    public bool TryResolveRequestingOwner(IssueBase issue, NetPeer peer, out string controllerId, out Hero ownerHero, out MobileParty ownerParty)
     {
+        controllerId = null;
         ownerHero = null;
         ownerParty = null;
 
         if (!playerManager.TryGetPlayer(peer, out var player) ||
             !TryGetOwnerControllerId(issue, out var ownerId) || ownerId != player.ControllerId) return false;
 
-        return objectManager.TryGetObjectWithLogging(player.HeroId, out ownerHero) &&
-            objectManager.TryGetObjectWithLogging(player.MobilePartyId, out ownerParty);
+        if (!objectManager.TryGetObjectWithLogging(player.HeroId, out ownerHero) ||
+            !objectManager.TryGetObjectWithLogging(player.MobilePartyId, out ownerParty)) return false;
+
+        controllerId = ownerId;
+        return true;
     }
 
     private bool TryResolveOwnerPlayer(IssueBase issue, out Player player)

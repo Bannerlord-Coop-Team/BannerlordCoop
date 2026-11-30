@@ -1,8 +1,10 @@
-﻿using Common.Util;
+﻿using Common.Messaging;
+using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Participation;
 using HarmonyLib;
 using Helpers;
@@ -128,18 +130,17 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     [InlineData(false)]
     public void WinningTheFightAtTheHideoutGivesTheOwnerTheGoods(bool ownerStarts)
     {
-        MapEvent battle;
         if (ownerStarts)
         {
-            battle = StartHideoutBattle(scenario.OwnerHeroId, scenario.OwnerPartyId);
+            var battle = StartHideoutBattle(scenario.OwnerHeroId, scenario.OwnerPartyId);
+            FinalizeVictoriousHideout(battle);
         }
         else
         {
-            battle = StartHideoutBattle(scenario.OtherHeroId, scenario.OtherPartyId);
+            var battle = StartHideoutBattle(scenario.OtherHeroId, scenario.OtherPartyId);
             JoinHideoutBattle(battle, scenario.OwnerPartyId);
+            CompleteHideoutBattle(battle, BattleSideEnum.Attacker);
         }
-
-        CompleteHideoutBattle(battle, BattleSideEnum.Attacker);
 
         Server.Call(() =>
         {
@@ -282,6 +283,19 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
     {
         Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
         party.Party.MapEventSide = battle.AttackerSide;
+    });
+
+    private void FinalizeVictoriousHideout(MapEvent battle) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetId(battle, out var battleId));
+        battle._battleState = BattleState.AttackerVictory;
+        battle._mapEventResultsApplied = true;
+
+        var broker = Server.Resolve<IMessageBroker>();
+        broker.Publish(this, new CommitMapEventResults(battle));
+        broker.Publish(this, new MapEventFinalizeAttempted(battle));
+
+        Assert.False(Server.ObjectManager.TryGetObject<MapEvent>(battleId, out _));
     });
 
     private void CompleteHideoutBattle(MapEvent battle, BattleSideEnum winner) => Server.Call(() =>
