@@ -34,6 +34,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     private const string LighterControllerId = "lighter";
     private const int SentrySeed = 7;
     private const int SignalFireUsePointId = 7;
+    private const int InitialHideoutPopulation = 25;
 
     public HideoutMissionRuntimeTests(ITestOutputHelper output) : base(output) { }
 
@@ -345,8 +346,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
         mock.PlayerTeam = mock.AttackerTeam;
         var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
-        var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-        var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+        var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+        var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
         var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
             missionContext ?? Mock.Of<IMissionContext>(), defender, attacker, direct);
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
@@ -358,7 +359,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         logic.Native = (ICoopHideoutNativeController)native;
         mock.Shell.MissionBehaviors.Add(logic);
         mock.Shell.MissionBehaviors.Add(native);
-        logic.Native.Apply(HideoutPhase.Camp, null, 25);
+        logic.Native.Apply(HideoutPhase.Camp, null, InitialHideoutPopulation);
         return (logic, native, attackerTeam, defenderTeam);
     }
 
@@ -647,19 +648,21 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         {
             RunWithSceneShims(() =>
             {
-                CoopHideoutAmbushController hostNative = null, lighterNative = null;
+                CoopHideoutAmbushController hostNative = null;
                 StealthAreaUsePoint lighterFire = null;
                 Agent lighterHero = null;
                 host.Call(() =>
                 {
-                    (hostLogic, hostNative, _, var sentry) = CreateSignalFireRaid(fixture, host, Mock.Of<IMissionContext>(
-                        context => context.ControllersInMission == new[] { LighterControllerId }), isLocalHost: true, connectToMesh: true);
+                    var hostMissionContext = Mock.Of<IMissionContext>(
+                        context => context.ControllersInMission == new[] { LighterControllerId });
+                    (hostLogic, hostNative, _, var sentry) = CreateSignalFireRaid(fixture, host, hostMissionContext,
+                        isLocalHost: true, connectToMesh: true);
                     // A sentry away from the fire has spotted someone, which native counts as combat.
                     alarmedAgents.Add(sentry);
                 });
                 lighter.Call(() =>
                 {
-                    (lighterLogic, lighterNative, lighterHero, _) = CreateSignalFireRaid(fixture, lighter,
+                    (lighterLogic, var lighterNative, lighterHero, _) = CreateSignalFireRaid(fixture, lighter,
                         Mock.Of<IMissionContext>(), isLocalHost: false, connectToMesh: true);
                     lighterFire = lighterNative._stealthAreaData.Single().StealthAreaUsePoint;
                     // What the fire's own OnUse does before native passes the use on to the mission behaviors.
@@ -695,14 +698,18 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             .Controller(isLocalHost ? AgentControllerType.AI : AgentControllerType.None)
             .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == SentrySeed)));
         mission.MainAgent = hero;
-        AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(session => session.IsLocalHost == isLocalHost &&
-            session.InstanceId == RaidInstanceId && session.HostControllerId == HostControllerId &&
-            session.OwnControllerId == (isLocalHost ? HostControllerId : LighterControllerId)));
+        var ownControllerId = isLocalHost ? HostControllerId : LighterControllerId;
+        var session = Mock.Of<IBattleSession>(value =>
+            value.IsLocalHost == isLocalHost &&
+            value.InstanceId == RaidInstanceId &&
+            value.HostControllerId == HostControllerId &&
+            value.OwnControllerId == ownControllerId);
+        AttachHideoutLogic(logic, mission, session);
         var areaLogic = new CoopHideoutStealthAreaLogic();
         areaLogic.Mission = mission.Shell;
         mission.Shell.MissionBehaviors.Add(areaLogic);
         mission.Shell._missionMode = MissionMode.Stealth;
-        native.Apply(HideoutPhase.Stealth, null, 25);
+        native.Apply(HideoutPhase.Stealth, null, InitialHideoutPopulation);
 
         // Each machine has its own copy of the scene's fire, matched by mission object id, and native's ambush
         // controller and area logic each keep their own copy of the area's sentries.
@@ -716,12 +723,12 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         return (logic, native, hero, sentry);
     }
 
-    // native StealthAreaMissionLogic.OnObjectUsed refuses the fire while any active agent reads as alarmed
+    // Supply alarm flags for headless agents so StealthAreaMissionLogic can read the arranged combat state.
     private static void PatchAlarmFlags(Harmony harmony) => harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
-        prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(AlarmFlags)));
+        prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadTestAlarmFlags)));
 
     private static readonly HashSet<Agent> alarmedAgents = new();
-    private static bool AlarmFlags(Agent __instance, ref Agent.AIStateFlag __result)
+    private static bool ReadTestAlarmFlags(Agent __instance, ref Agent.AIStateFlag __result)
     {
         if (!AgentMirror.TryGet(__instance, out _)) return true;
         __result = alarmedAgents.Contains(__instance) ? Agent.AIStateFlag.Alarmed : default;

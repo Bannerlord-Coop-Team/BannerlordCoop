@@ -331,8 +331,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     // Escorts only spawn after stealth ends, and sentries are puppets on the lighter, so StealthAreaUsePoint.OnUse pauses no local AI.
     internal void ReopenSignalFire(int usePointId)
     {
-        var fire = FindStealthArea(usePointId)?.StealthAreaUsePoint;
-        if (fire == null) return;
+        var fire = FindStealthArea(usePointId).StealthAreaUsePoint;
         fire._isAlreadyUsed = false;
         fire.EnableStealthAreaUsePoint();
         // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
