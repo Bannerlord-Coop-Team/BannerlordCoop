@@ -17,6 +17,11 @@ internal class SimulatedTroopHitDifficultyPatch
 {
     private const string Target = nameof(MapEvent) + "." + nameof(MapEvent.SimulateSingleTroopHit);
 
+    private static readonly MethodInfo IsPlayerSimulationGetter =
+        AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
+    private static readonly MethodInfo MainPartyGetter =
+        AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
+
     // Expected IL: if (IsPlayerSimulation && struckParty == PartyBase.MainParty) as
     // ldarg.0, call IsPlayerSimulation, brfalse skip, ldloc struckParty, call MainParty, bne.un skip.
     private const int DifficultyCheckLength = 6;
@@ -45,14 +50,11 @@ internal class SimulatedTroopHitDifficultyPatch
 
     private static DifficultyCheck FindDifficultyCheck(List<CodeInstruction> codes)
     {
-        var isPlayerSimulation = AccessTools.PropertyGetter(typeof(MapEvent), nameof(MapEvent.IsPlayerSimulation));
-        var mainParty = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
-
         int struckPartyLocal = FindStruckPartyLocal(codes);
         var matches = new List<DifficultyCheck>();
         for (int start = 0; start + DifficultyCheckLength <= codes.Count; start++)
         {
-            if (TryMatchDifficultyCheck(codes, start, struckPartyLocal, isPlayerSimulation, mainParty, out var check))
+            if (TryMatchDifficultyCheck(codes, start, struckPartyLocal, out var check))
                 matches.Add(check);
         }
         if (matches.Count != 1)
@@ -66,13 +68,13 @@ internal class SimulatedTroopHitDifficultyPatch
     }
 
     private static bool TryMatchDifficultyCheck(List<CodeInstruction> codes, int start, int struckPartyLocal,
-        MethodInfo isPlayerSimulation, MethodInfo mainParty, out DifficultyCheck check)
+        out DifficultyCheck check)
     {
         check = default;
         if (!codes[start].IsLdarg(0)) return false;
 
         var simulationCall = codes[start + 1];
-        if (!simulationCall.Calls(isPlayerSimulation)) return false;
+        if (!simulationCall.Calls(IsPlayerSimulationGetter)) return false;
 
         var simulationSkip = codes[start + 2];
         if (simulationSkip.opcode != OpCodes.Brfalse && simulationSkip.opcode != OpCodes.Brfalse_S)
@@ -83,7 +85,7 @@ internal class SimulatedTroopHitDifficultyPatch
             return false;
 
         var mainPartyCall = codes[start + 4];
-        if (!mainPartyCall.Calls(mainParty)) return false;
+        if (!mainPartyCall.Calls(MainPartyGetter)) return false;
 
         var mainPartySkip = codes[start + 5];
         if (mainPartySkip.opcode != OpCodes.Bne_Un && mainPartySkip.opcode != OpCodes.Bne_Un_S)
