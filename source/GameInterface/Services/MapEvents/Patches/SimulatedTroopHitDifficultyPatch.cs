@@ -102,7 +102,8 @@ internal class SimulatedTroopHitDifficultyPatch
         return true;
     }
 
-    // Vanilla resolves striker party then struck party via MapEventSide.GetAllocatedTroopParty.
+    // Vanilla repeats the check on the striker for OnPlayerPartyKnockedOrKilledTroop. Match the struck party's local,
+    // which comes from the second GetAllocatedTroopParty call.
     private static int FindStruckPartyLocal(List<CodeInstruction> codes)
     {
         var getAllocatedTroopParty = AccessTools.Method(typeof(MapEventSide), nameof(MapEventSide.GetAllocatedTroopParty));
