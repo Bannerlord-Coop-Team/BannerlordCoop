@@ -2016,6 +2016,7 @@ public class SiegeDebugCommand
             CompleteSiegePreparations(siegeEvent);
 
             // 2 built engines and a half-built one give vanilla's penalty 0.5 + 0.25 * 3 = 1.25, which the cap holds at 1
+            // The onager and trebuchet share the ranged slots, so the trebuchet takes slot 1.
             var machines = new (SiegeEngineType Type, int Index, float Progress)[]
             {
                 (DefaultSiegeEngineTypes.Ram, 0, 1f),
