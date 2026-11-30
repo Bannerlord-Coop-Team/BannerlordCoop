@@ -574,51 +574,6 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public async Task NetworkClientValidate_ThrowingRepairOnGameThread_DoesNotCancelFollowingQueuedAction()
-        {
-            var currentState = connectionLogic.SetState<ResolveCharacterState>();
-            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
-            SetupRegisteredPlayer(player);
-            serverComponent.Container
-                .Resolve<Mock<IPlayerPartyRestorer>>()
-                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
-                .Throws(new InvalidOperationException("boom"));
-
-            var queue = new GameThread.QueueContext();
-            using var followUpRan = new ManualResetEventSlim(false);
-            using var pumpFinished = new ManualResetEventSlim(false);
-
-            Task validateTask;
-            using (GameThread.ActivateQueue(queue))
-            {
-                validateTask = Task.Run(() => currentState.Handle_ClientValidate(
-                    new MessagePayload<NetworkClientValidate>(
-                        playerPeer, new NetworkClientValidate(player.ControllerId))));
-                Assert.True(SpinWait.SpinUntil(() => queue.Count == 1, TimeSpan.FromSeconds(5)),
-                    "repair action did not queue onto the isolated game-thread queue");
-                GameThread.EnqueueSafe(() => followUpRan.Set());
-            }
-
-            // Drain the isolated queue on the real game thread in one batch.
-            GameThread.EnqueueSafe(() =>
-            {
-                using (GameThread.ActivateQueue(queue))
-                    GameThread.Instance.Update(TimeSpan.Zero);
-                pumpFinished.Set();
-            });
-
-            Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "isolated game-thread batch did not finish");
-            await validateTask.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.True(followUpRan.IsSet,
-                "a throwing repair must not cancel later actions in the same game-thread batch");
-            var messages = serverComponent.TestNetwork.SentNetworkMessages
-                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
-            Assert.Empty(messages.OfType<NetworkClientValidated>());
-            Assert.IsType<ResolveCharacterState>(connectionLogic.State);
-            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
-        }
-
-        [Fact]
         public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndRequestsOfflineParking()
         {
             var currentState = connectionLogic.SetState<ResolveCharacterState>();

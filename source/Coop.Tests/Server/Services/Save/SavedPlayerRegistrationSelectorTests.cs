@@ -148,7 +148,7 @@ public class SavedPlayerRegistrationSelectorTests
         var deadClaim = new Player(ControllerId, DeadHeroId, LivePartyId, "Clan_One", "Character_Dead");
         var recoverable = new Player(ControllerId, StaleHeroId, StalePartyId, "Clan_One", "Character_Stale");
         deadHero._heroState = Hero.CharacterStates.Dead;
-        // The owner's saved row protects its party even if the owner never reaches restoration.
+        // The dead hero keeps the party only when its living owner isn't among the saved heroes.
         playerPartyRestorer
             .Setup(restorer => restorer.KeepsParty(
                 deadHero, liveParty, It.Is<IReadOnlyCollection<Hero>>(heroes => !heroes.Contains(liveHero))))
@@ -158,6 +158,19 @@ public class SavedPlayerRegistrationSelectorTests
         var rows = Select(deadClaim, recoverable, owner);
 
         Assert.Equal(new[] { recoverable, owner }, rows);
+    }
+
+    [Fact]
+    public void Select_DeadHeroKeepsParty_PicksItsRowOverRecoverableRow()
+    {
+        var recoverable = new Player(ControllerId, StaleHeroId, StalePartyId, "Clan_One", "Character_Stale");
+        var deadClaim = new Player(ControllerId, DeadHeroId, LivePartyId, "Clan_One", "Character_Dead");
+        deadHero._heroState = Hero.CharacterStates.Dead;
+        Keeps(deadHero, liveParty);
+
+        var rows = Select(recoverable, deadClaim);
+
+        Assert.Equal(new[] { deadClaim }, rows);
     }
 
     [Theory]

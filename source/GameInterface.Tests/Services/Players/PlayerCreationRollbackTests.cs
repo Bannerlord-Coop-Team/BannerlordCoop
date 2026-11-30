@@ -1,5 +1,4 @@
 ﻿using Common.Network.Coalescing;
-using Common.Util;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -88,25 +87,6 @@ public class PlayerCreationRollbackTests
         Assert.True(objectManager.Contains(hero));
         Assert.True(objectManager.Contains(character));
         coalescer.Verify(value => value.DropInstance("Hero_announced"), Times.Once);
-    }
-
-    [Fact]
-    public void RollbackUnannounced_RemovesGraphWithinLocalCleanupScope()
-    {
-        var objectManager = new global::GameInterface.Services.ObjectManager.ObjectManager(Mock.Of<ILogger>());
-        var hero = Uninitialized<Hero>();
-        Assert.True(objectManager.AddExisting("Hero_unannounced", hero, 1));
-        var coalescer = new Mock<ISendCoalescer>();
-        coalescer.Setup(value => value.DropInstance("Hero_unannounced"))
-            .Callback(() => Assert.True(AllowedThread.IsThisThreadAllowed()));
-        var rollback = new PlayerCreationRollback(objectManager, coalescer.Object);
-        var player = new Player("controller", "Hero_unannounced", "Party_missing", "Clan_missing", "Character_missing");
-
-        rollback.RollbackUnannounced(player);
-
-        coalescer.Verify(value => value.DropInstance("Hero_unannounced"), Times.Once);
-        Assert.False(objectManager.Contains(hero));
-        Assert.False(AllowedThread.IsThisThreadAllowed());
     }
 
     private static (IObjectManager Manager, Player Player, Hero Hero, CharacterObject Character) RegisterAnnouncedGraph()

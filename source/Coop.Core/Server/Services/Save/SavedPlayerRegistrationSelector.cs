@@ -15,7 +15,8 @@ namespace Coop.Core.Server.Services.Save;
 /// </summary>
 public interface ISavedPlayerRegistrationSelector
 {
-    /// <summary>Selects one valid row per controller, dropping rows with blank controller ids or hero/party claims shared across controllers.</summary>
+    /// <summary>Selects one valid row per controller. Drops blank controller IDs, shared hero or party claims,
+    /// and dead heroes' rows when they cannot keep their parties.</summary>
     IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers);
 }
 
@@ -65,31 +66,31 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
 
         // A pre-#2400 save can give one hero or party to two controllers, so restore neither; remove once those saves
         // are unsupported. Checked over every row first, so the row order can't decide which controller keeps it.
-        var shared = new HashSet<Player>();
+        var skipped = new HashSet<Player>();
         foreach (var player in SharedClaims(heroClaims).Concat(SharedClaims(partyClaims)))
         {
-            if (shared.Add(player))
+            if (skipped.Add(player))
                 Logger.Error(
                     "Skipped saved registration for hero {HeroId}: another saved controller names the same hero or party. " +
                     CopySessionFileHint,
                     player.HeroId);
         }
 
-        var valid = claims.Where(claim => !shared.Contains(claim.Player)).Where(CanRestoreClaim);
-        return SelectOneRowPerController(valid).ToArray();
+        foreach (var claim in claims.Where(IsDeadWithoutItsParty))
+        {
+            if (skipped.Add(claim.Player))
+                Logger.Error(
+                    "Skipped saved registration for dead hero {HeroId}: it cannot keep its saved party {PartyId}. " +
+                    CopySessionFileHint,
+                    claim.Player.HeroId,
+                    claim.Player.MobilePartyId);
+        }
+
+        return SelectOneRowPerController(claims.Where(claim => !skipped.Contains(claim.Player))).ToArray();
     }
 
-    private static bool CanRestoreClaim(SavedRowClaim claim)
-    {
-        if (claim.Hero?.IsDead != true || claim.KeepsParty) return true;
-
-        Logger.Error(
-            "Skipped saved registration for dead hero {HeroId}: it cannot keep its saved party {PartyId}. " +
-            CopySessionFileHint,
-            claim.Player.HeroId,
-            claim.Player.MobilePartyId);
-        return false;
-    }
+    private static bool IsDeadWithoutItsParty(SavedRowClaim claim) =>
+        claim.Hero is { IsDead: true } && !claim.KeepsParty;
 
     private IEnumerable<(Player Player, Hero Hero)> ResolveSavedHeroes(IEnumerable<Player> validRows)
     {
