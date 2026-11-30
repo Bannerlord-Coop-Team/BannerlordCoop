@@ -1904,15 +1904,10 @@ public class SiegeDebugCommand
                 return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
             }
 
-            var preparations = attackerEngines.SiegePreparations;
-            if (!preparations.IsConstructed)
-            {
-                preparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(preparations, siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker));
-            }
+            CompleteSiegePreparations(siegeEvent);
 
             return Succeeded($"Prepared a ladder-only assault at {settlement.Name} ({settlement.StringId}): " +
-                $"preparation={preparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
+                $"preparation={attackerEngines.SiegePreparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
 
         }
     }
@@ -1957,6 +1952,17 @@ public class SiegeDebugCommand
         var slots = type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
         var engine = index < slots.Length ? slots[index] : null;
         return engine?.SiegeEngine == type ? engine : null;
+    }
+
+    // Builds the attacker's siege preparations when a fixture needs them finished.
+    private static void CompleteSiegePreparations(SiegeEvent siegeEvent)
+    {
+        var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
+        var preparations = attacker.SiegeEngines.SiegePreparations;
+        if (preparations.IsConstructed) return;
+
+        preparations.SetProgress(1f);
+        siegeEvent.CreateSiegeObject(preparations, attacker);
     }
 
 #if DEBUG
@@ -2006,12 +2012,7 @@ public class SiegeDebugCommand
             if (!ClearSiegeEngines(engines))
                 return Failed($"Failed to clear the attacker siege engines at {settlement.Name}.");
 
-            var preparations = engines.SiegePreparations;
-            if (!preparations.IsConstructed)
-            {
-                preparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(preparations, camp);
-            }
+            CompleteSiegePreparations(siegeEvent);
 
             // 2 built engines and a half-built one give vanilla's penalty 0.5 + 0.25 * 3 = 1.25, which the cap holds at 1
             var machines = new (SiegeEngineType Type, int Index, float Progress)[]
@@ -2034,6 +2035,7 @@ public class SiegeDebugCommand
                 staged.Add($"{engine.SiegeEngine.StringId}={engine.Progress:P0}");
             }
 
+            // well past the 4-day grace, so the settlement advantage can't keep the strength ratio under 1
             const int siegeAgeDays = 21;
             siegeEvent.SiegeStartTime = CampaignTime.DaysFromNow(-siegeAgeDays);
             return Succeeded($"Staged a {siegeAgeDays}-day AI siege at {settlement.Name}: {string.Join(", ", staged)}");
@@ -2095,12 +2097,7 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
-            if (!attacker.SiegeEngines.SiegePreparations.IsConstructed)
-            {
-                attacker.SiegeEngines.SiegePreparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(attacker.SiegeEngines.SiegePreparations, attacker);
-            }
+            CompleteSiegePreparations(siegeEvent);
 
             var machines = new List<(BattleSideEnum Side, SiegeEngineType Type, int Index)>
             {
