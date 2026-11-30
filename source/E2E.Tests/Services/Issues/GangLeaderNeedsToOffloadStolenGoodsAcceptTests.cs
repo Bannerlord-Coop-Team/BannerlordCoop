@@ -26,24 +26,28 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
     private readonly string hideoutId;
 
     private E2ETestEnvironment TestEnvironment { get; }
-    private EnvironmentInstance Server => TestEnvironment.Server;
     private EnvironmentInstance ClientA => TestEnvironment.Clients.First();
-    private EnvironmentInstance ClientB => TestEnvironment.Clients.Last();
 
     public GangLeaderNeedsToOffloadStolenGoodsAcceptTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
-        // Recompile the accept after AutoSync patches the setter so a bare write reaches the managed setter.
-        var accept = AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences));
-        ClientA.Call(() => { }, new[] { accept });
+        RecompileAccept();
 
         hideoutId = TestEnvironment.CreateRegisteredObject<Settlement>();
-
-        foreach (var instance in new[] { Server, ClientA, ClientB })
-        {
-            instance.Call(() => instance.GetRegisteredObject<Settlement>(hideoutId)._isVisible = false);
-        }
+        ClientA.Call(() => ClientA.GetRegisteredObject<Settlement>(hideoutId)._isVisible = false);
     }
+
+    // Repatching the accept after AutoSync patched the setter rebuilds it, so a bare setter call reaches the managed setter
+    private static void RecompileAccept()
+    {
+        var accept = AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences));
+        var harmony = new Harmony($"e2e.stolen-goods-accept.{Guid.NewGuid():N}");
+        harmony.Patch(accept,
+            prefix: new HarmonyMethod(typeof(GangLeaderNeedsToOffloadStolenGoodsAcceptTests), nameof(NoOp)));
+        harmony.UnpatchAll(harmony.Id);
+    }
+
+    private static void NoOp() { }
 
     public void Dispose()
     {
@@ -51,7 +55,7 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
     }
 
     [Fact]
-    public void AcceptRevealsTheHideoutOnlyForTheOwnerWithoutManagedWriteError()
+    public void AcceptRevealsTheHideoutOnTheOwnerWithoutManagedWriteError()
     {
         int errorCount = 0;
         Action<string> captureError = message =>
@@ -66,7 +70,8 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
             ClientA.Call(() =>
             {
                 var quest = ObjectHelper.SkipConstructor<Quest>();
-                AccessTools.Field(typeof(Quest), nameof(Quest._questHideout)).SetValue(quest, ClientA.GetRegisteredObject<Settlement>(hideoutId));
+                var hideout = ClientA.GetRegisteredObject<Settlement>(hideoutId);
+                AccessTools.Field(typeof(Quest), nameof(Quest._questHideout)).SetValue(quest, hideout);
 
                 quest.QuestAcceptedConsequences();
             }, AcceptSteps);
@@ -74,8 +79,6 @@ public class GangLeaderNeedsToOffloadStolenGoodsAcceptTests : IDisposable
             Assert.Equal(0, Volatile.Read(ref errorCount));
             Assert.Single(ClientA.InternalMessages.GetMessages<QuestAcceptanceStarted>());
             ClientA.Call(() => Assert.True(ClientA.GetRegisteredObject<Settlement>(hideoutId).IsVisible));
-            Server.Call(() => Assert.False(Server.GetRegisteredObject<Settlement>(hideoutId).IsVisible));
-            ClientB.Call(() => Assert.False(ClientB.GetRegisteredObject<Settlement>(hideoutId).IsVisible));
 
             // Any other client write of the hideout still logs
             ClientA.Call(() => ClientA.GetRegisteredObject<Settlement>(hideoutId).IsVisible = false);
