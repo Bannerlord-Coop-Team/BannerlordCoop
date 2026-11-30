@@ -13,8 +13,8 @@ public interface IMainMenuNoticeManifestParser
 {
     /// <summary>
     /// Returns false when the manifest itself is unusable, including one whose notices are all invalid. Otherwise
-    /// returns its valid notices in display order, skipping single notices with a bad field or a link outside our
-    /// own sites. An empty notices list is valid and means there is nothing to show.
+    /// returns its valid notices in display order, skipping single notices with a bad field or a link that isn't a
+    /// plain https web link. An empty notices list is valid and means there is nothing to show.
     /// </summary>
     bool TryParse(string json, Uri manifestUrl, out IReadOnlyList<MainMenuNotice> notices);
 }
@@ -25,10 +25,7 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
     public const int SupportedVersion = 1;
     public const int MaxNotices = 10;
     public const int MaxCaptionLength = 80;
-
-    private const string ModDbModPath = "/mods/bannerlord-coop";
-    private const string CompetitionHost = "competition.taleworlds.com";
-    private const string CompetitionVotePath = "/vote";
+    public const int MaxLinkLength = 2048;
 
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeManifestParser>();
     private static readonly Regex IdPattern = new Regex("^[a-z0-9-]{1,64}$");
@@ -119,6 +116,7 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
             !imageUrl.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
 
         if (!TryGetString(element, "linkUrl", out var link) ||
+            link.Length > MaxLinkLength ||
             !Uri.TryCreate(link, UriKind.Absolute, out var linkUrl) ||
             !IsAllowedLink(linkUrl)) return false;
 
@@ -145,33 +143,12 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
                url.Port == manifestUrl.Port;
     }
 
-    // Only our own site, the ModDB mod page and TaleWorlds' War Sails Modding Competition vote page are opened in the
-    // browser. The vote page refuses a query, because its ?vote=<id> casts a vote right after the Steam login.
+    // The website decides where notices link, so a new link needs no mod release. The manifest comes over https from
+    // our own site, so only a plain https web link is required here; the site's manifest test keeps the curated list.
     private static bool IsAllowedLink(Uri link)
     {
-        if (link.Scheme != Uri.UriSchemeHttps || !link.IsDefaultPort || link.UserInfo.Length != 0) return false;
-
-        var host = link.Host;
-        if (string.Equals(host, "bannerlordcoop.com", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(host, "www.bannerlordcoop.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (string.Equals(host, CompetitionHost, StringComparison.OrdinalIgnoreCase))
-        {
-            return string.Equals(link.AbsolutePath, CompetitionVotePath, StringComparison.OrdinalIgnoreCase) &&
-                   link.Query.Length == 0;
-        }
-
-        if (!string.Equals(host, "moddb.com", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(host, "www.moddb.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var path = link.AbsolutePath.TrimEnd('/');
-        return string.Equals(path, ModDbModPath, StringComparison.OrdinalIgnoreCase) ||
-               path.StartsWith(ModDbModPath + "/", StringComparison.OrdinalIgnoreCase);
+        return link.Scheme == Uri.UriSchemeHttps &&
+               link.UserInfo.Length == 0 &&
+               link.HostNameType == UriHostNameType.Dns;
     }
 }

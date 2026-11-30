@@ -44,24 +44,16 @@ public class MainMenuNoticeManifestParserTests
 
     [Theory]
     [InlineData("https://bannerlordcoop.com/hosting", true)]
-    [InlineData("https://www.bannerlordcoop.com/", true)]
-    [InlineData("https://www.moddb.com/mods/bannerlord-coop", true)]
-    [InlineData("https://moddb.com/mods/bannerlord-coop/news", true)]
-    [InlineData("https://competition.taleworlds.com/vote#community-vote", true)]
-    [InlineData("https://competition.taleworlds.com/vote", true)]
-    [InlineData("https://competition.taleworlds.com/vote?vote=28", false)]
-    [InlineData("https://competition.taleworlds.com/", false)]
-    [InlineData("https://taleworlds.com/vote", false)]
+    [InlineData("https://competition.taleworlds.com/auth/steam?vote=28", true)]
+    [InlineData("https://www.moddb.com/mods/bannerlord-coop#comments", true)]
+    [InlineData("https://example.com:8443/any/path?any=query", true)]
     [InlineData("http://bannerlordcoop.com/hosting", false)]
-    [InlineData("https://bannerlordcoop.com:8443/hosting", false)]
-    [InlineData("https://user@bannerlordcoop.com/hosting", false)]
-    [InlineData("https://bannerlordcoop.com.example.com/", false)]
-    [InlineData("https://www.moddb.com/mods/other-mod", false)]
-    [InlineData("https://www.moddb.com/mods/bannerlord-coop-copy", false)]
-    [InlineData("https://www.moddb.com/mods/bannerlord-coop/../other-mod", false)]
+    [InlineData("javascript:alert(1)", false)]
     [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("https://user@bannerlordcoop.com/hosting", false)]
+    [InlineData("https://user:password@bannerlordcoop.com/hosting", false)]
     [InlineData("/hosting", false)]
-    public void TryParse_OnlyKeepsLinksToOurSiteTheModDbPageAndTheCompetitionVotePage(string link, bool kept)
+    public void TryParse_KeepsAnyHttpsLinkWithoutCredentials(string link, bool kept)
     {
         var json = Manifest(
             Notice("notice", 1, "/notices/notice.png", "Caption", link),
