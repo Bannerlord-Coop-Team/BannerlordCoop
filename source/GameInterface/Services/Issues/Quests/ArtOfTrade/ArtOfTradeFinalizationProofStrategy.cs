@@ -118,8 +118,11 @@ internal class ArtOfTradeFinalizationProofStrategy : IFinalizationProofStrategy,
     private bool TryBindMirroredJournal(Quest trade)
     {
         // The task keys distinguish the progress rows even when their ranges match or the journal order changes.
-        var sold = trade.JournalEntries.FirstOrDefault(log => log.TaskName?.Value?.StartsWith(SoldAmountTaskKey, StringComparison.Ordinal) == true);
-        var gathered = trade.JournalEntries.FirstOrDefault(log => log.TaskName?.Value?.StartsWith(GatheredDenarsTaskKey, StringComparison.Ordinal) == true);
+        JournalLog FindTaskRow(string key) =>
+            trade.JournalEntries.FirstOrDefault(log => log.TaskName?.Value?.StartsWith(key, StringComparison.Ordinal) == true);
+
+        var sold = FindTaskRow(SoldAmountTaskKey);
+        var gathered = FindTaskRow(GatheredDenarsTaskKey);
         if (sold == null || gathered == null) return false;
 
         trade._soldItemAmountLog = sold;

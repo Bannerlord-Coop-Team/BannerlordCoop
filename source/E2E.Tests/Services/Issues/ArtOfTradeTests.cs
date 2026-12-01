@@ -111,18 +111,6 @@ public class ArtOfTradeTests : IDisposable
         var ownerQuest = QuestOf(Owner);
         var amount = ownerQuest._selectedItemObjectCount;
         WithPlayer(Server, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Server))));
-        // The loan is still on its way to the owner, so the hourly check must not read it as lost
-        WithPlayer(Owner, () =>
-        {
-            Assert.True(ownerQuest.IsOngoing);
-            Assert.Equal(0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner)));
-            Assert.True(ownerQuest.CheckIfPlayerLostItem());
-            ownerQuest.HourlyTick();
-        });
-        Assert.False(ownerQuest._underSoldLogAdded);
-        Assert.Equal(0, ownerQuest._daysPassed);
-        environment.FlushCoalescer();
-        WithPlayer(Owner, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Equal(1, start.CountFor(Owner));
         Assert.Equal(0, start.CountFor(Server));
         var serverQuest = QuestOf(Server);
@@ -130,6 +118,27 @@ public class ArtOfTradeTests : IDisposable
             serverQuest.JournalEntries.Select(log => log.LogText.Value));
         Assert.Contains(serverQuest._soldItemAmountLog, serverQuest.JournalEntries);
         Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
+    }
+
+    [Fact]
+    public void LostGoodsCheckWaitsUntilTheServersLoanReachesTheOwner()
+    {
+        Accept();
+        Commission();
+        var quest = QuestOf(Owner);
+        WithPlayer(Owner, () =>
+        {
+            Assert.True(quest.IsOngoing);
+            Assert.Equal(0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner)));
+            Assert.True(quest.CheckIfPlayerLostItem());
+            quest.HourlyTick();
+        });
+        Assert.False(quest._underSoldLogAdded);
+        Assert.Equal(0, quest._daysPassed);
+
+        environment.FlushCoalescer();
+        WithPlayer(Owner, () => Assert.Equal(quest._selectedItemObjectCount,
+            MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
     }
 
     [Fact]

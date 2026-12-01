@@ -7,15 +7,11 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBeha
 
 namespace GameInterface.Services.Issues.Quests.ArtOfTrade.Patches;
 
-/// <summary>Restricts sales to commissions and defers lost goods checks until the server's loan arrives.</summary>
+/// <summary>Defers lost goods checks until the server's loan arrives.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
-internal class ArtOfTradeSalePatches
+internal class ArtOfTradeLoanPatches
 {
-    // Bought goods start the quest before the server ends it, sales count only after a commission
-    internal static bool Sale(Quest __instance) =>
-        !ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans) || loans.IsCommissioned(__instance);
-
     // Bought goods or a loan the server hasn't delivered yet would read as lost
     [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
     [HarmonyPrefix]

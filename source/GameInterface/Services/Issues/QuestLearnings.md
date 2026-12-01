@@ -96,11 +96,8 @@ it once the user agrees:
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
-- **Test a client gate by what only it stops.** The owner applies the server's war under `AllowedThread`, where
-  `IsClientEndingOutsideReplay` already drops the quest's ending, so asserting no ending request passes without the
-  gate. Assert a side effect only the gate blocks, like the `RequestCrimeRatingChange` vanilla `OnTimedOut` sends
-  during the owner's replay. (#3948)
-- **Pin each ending log with `Assert.Single` on its key.** Comparing only the last journal entry misses an ending log
-  the owner's replay adds twice. (#3948)
+- **World-event replay already suppresses local quest endings.** `IsClientEndingOutsideReplay` drops endings
+  when a client applies a world event under `AllowedThread`. To test a quest listener's own gate, check a side
+  effect it blocks, such as the crime request that vanilla `OnTimedOut` would send during ending replay. (#3948)
 - **Build a test giver's issue through `QuestScenario`'s issue factory.** Writing a quest issue over the scenario's
   own issue runs `OnIssueCreatedForHero` twice with two issues. Pass a factory like `HeadmanNeedsGrainTests` does. (#3948)
