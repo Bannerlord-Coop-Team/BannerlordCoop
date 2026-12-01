@@ -20,7 +20,6 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
-using static TaleWorlds.CampaignSystem.Actions.ChangeBloodFeudStateAction;
 
 namespace GameInterface.Services.BloodFeuds.Interfaces;
 
@@ -127,11 +126,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
             if (store.HasBloodFeud(playerClan.ClanId, effectiveClan))
             {
-                ChangeBloodFeudState(playerClan, effectiveClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRelationIncrease);
+                ChangeBloodFeudState(playerClan, effectiveClan, executedHero: null, BloodFeudChangeDetail.SettledByRelationIncrease);
             }
             else if (store.HasBloodFeud(playerClan.ClanId, gainedRelationWithClan))
             {
-                ChangeBloodFeudState(playerClan, gainedRelationWithClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRelationIncrease);
+                ChangeBloodFeudState(playerClan, gainedRelationWithClan, executedHero: null, BloodFeudChangeDetail.SettledByRelationIncrease);
             }
         }
     }
@@ -303,7 +302,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         }
 
         GiveGoldAction.ApplyBetweenCharacters(playerHero, null, bloodMoney);
-        ChangeBloodFeudState(playerClan, clan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRansomPayment);
+        ChangeBloodFeudState(playerClan, clan, executedHero: null, BloodFeudChangeDetail.SettledByRansomPayment);
         ChangeRelationAction.SetRelationBetweenHeroes(playerClan.Clan.Leader, clan.Leader, RelationAfterRansom);
     }
 
@@ -316,8 +315,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     {
         if (!CanSettleBloodFeudByAgreement(playerClan, otherPlayerClan) || !store.TryGetPlayerClan(playerClan, out var feudingPlayerClan)) return;
 
-        // Vanilla has no agreement detail, and the ransom one also clears the execution counts
-        ChangeBloodFeudState(feudingPlayerClan, otherPlayerClan, executedHero: null, ChangeBloodFeudActionDetail.SettledByRansomPayment, settledByAgreement: true);
+        ChangeBloodFeudState(feudingPlayerClan, otherPlayerClan, executedHero: null, BloodFeudChangeDetail.SettledByAgreement);
     }
 
     private void StartFeudsFromExecution(List<BloodFeudPlayerClan> playerClans, Hero victim, Hero killer)
@@ -361,7 +359,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         // KillCharacterActionPatches charges the trait penalty, before DestroyClanAction can unregister the victim's clan
         if (!store.HasBloodFeud(playerClan.ClanId, victim.Clan))
         {
-            ChangeBloodFeudState(playerClan, victim.Clan, victim, ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero);
+            ChangeBloodFeudState(playerClan, victim.Clan, victim, BloodFeudChangeDetail.StartedByPlayerExecuteAHero);
         }
     }
 
@@ -369,7 +367,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     {
         if (!store.HasBloodFeud(playerClan.ClanId, executor.Clan))
         {
-            ChangeBloodFeudState(playerClan, executor.Clan, executedHero, ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative);
+            ChangeBloodFeudState(playerClan, executor.Clan, executedHero, BloodFeudChangeDetail.StartedByAIExecutePlayerRelative);
         }
 
         if (executedHero.IsPlayerHero()) return;
@@ -388,21 +386,21 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     }
 
     // ChangeBloodFeudStateAction.ApplyInternal for one player clan
-    private void ChangeBloodFeudState(BloodFeudPlayerClan playerClan, Clan clanWithFeud, Hero executedHero, ChangeBloodFeudActionDetail detail, bool settledByAgreement = false)
+    private void ChangeBloodFeudState(BloodFeudPlayerClan playerClan, Clan clanWithFeud, Hero executedHero, BloodFeudChangeDetail detail)
     {
         if (!objectManager.TryGetIdWithLogging(clanWithFeud, out var clanWithFeudId)) return;
 
         bool hasBloodFeud = IsBloodFeudStart(detail);
         int penalizedClanCount = hasBloodFeud ? ApplyBloodFeudStartRelationPenalties(playerClan, clanWithFeud, executedHero) : 0;
 
-        ApplyBloodFeudState(playerClan, clanWithFeudId, detail, penalizedClanCount, settledByAgreement);
+        ApplyBloodFeudState(playerClan, clanWithFeudId, detail, penalizedClanCount);
 
         // A feud between two player clans is one feud, so the other clan starts or ends it too
         if (!store.TryGetPlayerClan(clanWithFeud, out var otherPlayerClan)) return;
         bool otherClanAlreadyInState = store.HasBloodFeud(otherPlayerClan.ClanId, playerClan.Clan) == hasBloodFeud;
         if (otherClanAlreadyInState) return;
 
-        ApplyBloodFeudState(otherPlayerClan, playerClan.ClanId, GetOtherSideDetail(detail), penalizedClanCount: 0, settledByAgreement);
+        ApplyBloodFeudState(otherPlayerClan, playerClan.ClanId, GetOtherSideDetail(detail), penalizedClanCount: 0);
     }
 
     private static int ApplyBloodFeudStartRelationPenalties(BloodFeudPlayerClan playerClan, Clan clanWithFeud, Hero executedHero)
@@ -425,26 +423,28 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     }
 
     // ChangeBloodFeudStateAction's clan fields and OnBloodFeudStateChanged for one player clan
-    private void ApplyBloodFeudState(BloodFeudPlayerClan playerClan, string clanId, ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
+    private void ApplyBloodFeudState(BloodFeudPlayerClan playerClan, string clanId, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
         bool hasBloodFeud = IsBloodFeudStart(detail);
-        store.SetBloodFeud(playerClan.ClanId, clanId, hasBloodFeud, clearExecutionCounts: detail == ChangeBloodFeudActionDetail.SettledByRansomPayment);
+        // Paying or agreeing starts over, while a relation increase keeps the counts like vanilla
+        bool clearExecutionCounts = detail == BloodFeudChangeDetail.SettledByRansomPayment || detail == BloodFeudChangeDetail.SettledByAgreement;
+        store.SetBloodFeud(playerClan.ClanId, clanId, hasBloodFeud, clearExecutionCounts);
         SendBloodFeuds(playerClan);
-        SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, hasBloodFeud, detail, penalizedClanCount, settledByAgreement));
+        SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, hasBloodFeud, detail, penalizedClanCount));
         UpdateAllPlayerClanMemberExecutionStates(playerClan);
     }
 
-    private static bool IsBloodFeudStart(ChangeBloodFeudActionDetail detail)
+    private static bool IsBloodFeudStart(BloodFeudChangeDetail detail)
     {
-        return detail == ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero || detail == ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative;
+        return detail == BloodFeudChangeDetail.StartedByPlayerExecuteAHero || detail == BloodFeudChangeDetail.StartedByAIExecutePlayerRelative;
     }
 
-    private static ChangeBloodFeudActionDetail GetOtherSideDetail(ChangeBloodFeudActionDetail detail)
+    private static BloodFeudChangeDetail GetOtherSideDetail(BloodFeudChangeDetail detail)
     {
         return detail switch
         {
-            ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero => ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative,
-            ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative => ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero,
+            BloodFeudChangeDetail.StartedByPlayerExecuteAHero => BloodFeudChangeDetail.StartedByAIExecutePlayerRelative,
+            BloodFeudChangeDetail.StartedByAIExecutePlayerRelative => BloodFeudChangeDetail.StartedByPlayerExecuteAHero,
             _ => detail,
         };
     }

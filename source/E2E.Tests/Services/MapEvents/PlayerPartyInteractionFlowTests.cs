@@ -1720,7 +1720,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         foreach (var client in new[] { client1, client2 })
         {
             var notice = Assert.Single(client.InternalMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
-            Assert.True(notice.SettledByAgreement);
+            Assert.Equal(BloodFeudChangeDetail.SettledByAgreement, notice.Detail);
         }
     }
 

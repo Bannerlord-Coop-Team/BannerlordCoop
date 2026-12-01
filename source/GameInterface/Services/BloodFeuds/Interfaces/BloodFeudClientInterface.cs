@@ -5,6 +5,7 @@ using GameInterface.Services.ObjectManager;
 using Helpers;
 using SandBox.GauntletUI.Map;
 using SandBox.View.Map;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -25,7 +26,7 @@ namespace GameInterface.Services.BloodFeuds.Interfaces;
 public interface IBloodFeudClientInterface : IGameAbstraction
 {
     void ApplyBloodFeuds(Dictionary<string, BloodFeudData> feuds, Dictionary<string, PendingSettlementExecution> pendingExecutions);
-    void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement);
+    void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount);
     void ShowClanMemberExecutedNotice(Hero executedHero, Hero executor);
     void ShowLordExecutedNotice(Hero executedLord, Hero clanMember);
     void ShowClanMemberCapturedNotice(Hero clanMember, Clan feudedClan);
@@ -73,7 +74,7 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         }
     }
 
-    public void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
+    public void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
         if (hasBloodFeud)
         {
@@ -81,11 +82,11 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         }
         else
         {
-            ShowFeudEndedNotice(clanWithFeud, detail, settledByAgreement);
+            ShowFeudEndedNotice(clanWithFeud, detail);
         }
 
         // Refreshes the feud icons, the server already applied the feud and no listener reads the executed hero
-        CampaignEventDispatcher.Instance.OnBloodFeudStateChanged(clanWithFeud, null, detail);
+        CampaignEventDispatcher.Instance.OnBloodFeudStateChanged(clanWithFeud, null, ToVanillaDetail(detail));
     }
 
     public void ShowClanMemberExecutedNotice(Hero executedHero, Hero executor)
@@ -142,10 +143,10 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         network.SendAll(new NetworkSettleBloodFeudByRansomPayment(clanId, bloodMoney));
     }
 
-    private static void ShowFeudStartedNotice(Clan clanWithFeud, ChangeBloodFeudActionDetail detail, int penalizedClanCount)
+    private static void ShowFeudStartedNotice(Clan clanWithFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
         TextObject textObject;
-        if (detail == ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero)
+        if (detail == BloodFeudChangeDetail.StartedByPlayerExecuteAHero)
         {
             textObject = new TextObject("{=3RvhG1HN}You have started a blood feud with the {CLAN}.");
         }
@@ -166,16 +167,29 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         }
     }
 
-    private static void ShowFeudEndedNotice(Clan clanWithFeud, ChangeBloodFeudActionDetail detail, bool settledByAgreement)
+    private static void ShowFeudEndedNotice(Clan clanWithFeud, BloodFeudChangeDetail detail)
     {
         TextObject textObject = detail switch
         {
-            ChangeBloodFeudActionDetail.SettledByRansomPayment when settledByAgreement => GameTexts.FindText("str_coop_blood_feud_ended_by_agreement"),
-            ChangeBloodFeudActionDetail.SettledByRansomPayment => new TextObject("{=fsfeamMz}Your blood feud with the {CLAN} has ended, as you paid them money to settle it."),
-            ChangeBloodFeudActionDetail.SettledByRelationIncrease => new TextObject("{=iNPcIqUj}Your blood feud with the {CLAN} has ended after relations between your clans improved."),
+            BloodFeudChangeDetail.SettledByAgreement => GameTexts.FindText("str_coop_blood_feud_ended_by_agreement"),
+            BloodFeudChangeDetail.SettledByRansomPayment => new TextObject("{=fsfeamMz}Your blood feud with the {CLAN} has ended, as you paid them money to settle it."),
+            BloodFeudChangeDetail.SettledByRelationIncrease => new TextObject("{=iNPcIqUj}Your blood feud with the {CLAN} has ended after relations between your clans improved."),
             _ => new TextObject("{=Px3DDMvV}You have decided not to pursue your blood feud with the {CLAN}, and it has ended."),
         };
         textObject.SetTextVariable("CLAN", clanWithFeud.Name);
         Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudEndedMapNotification(textObject));
+    }
+
+    // Vanilla has no agreement detail, and an agreement clears the execution counts like a ransom payment
+    private static ChangeBloodFeudActionDetail ToVanillaDetail(BloodFeudChangeDetail detail)
+    {
+        return detail switch
+        {
+            BloodFeudChangeDetail.SettledByRelationIncrease => ChangeBloodFeudActionDetail.SettledByRelationIncrease,
+            BloodFeudChangeDetail.StartedByPlayerExecuteAHero => ChangeBloodFeudActionDetail.StartedByPlayerExecuteAHero,
+            BloodFeudChangeDetail.StartedByAIExecutePlayerRelative => ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative,
+            BloodFeudChangeDetail.SettledByRansomPayment or BloodFeudChangeDetail.SettledByAgreement => ChangeBloodFeudActionDetail.SettledByRansomPayment,
+            _ => throw new ArgumentOutOfRangeException(nameof(detail), detail, null),
+        };
     }
 }

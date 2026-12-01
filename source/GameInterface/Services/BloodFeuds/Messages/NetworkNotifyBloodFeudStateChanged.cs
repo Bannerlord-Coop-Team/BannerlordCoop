@@ -1,6 +1,6 @@
 ﻿using Common.Messaging;
+using GameInterface.Services.BloodFeuds.Data;
 using ProtoBuf;
-using TaleWorlds.CampaignSystem.Actions;
 
 namespace GameInterface.Services.BloodFeuds.Messages;
 
@@ -14,21 +14,16 @@ internal readonly struct NetworkNotifyBloodFeudStateChanged : ICommand
     public readonly bool HasBloodFeud;
 
     [ProtoMember(3)]
-    public readonly ChangeBloodFeudStateAction.ChangeBloodFeudActionDetail Detail;
+    public readonly BloodFeudChangeDetail Detail;
 
     [ProtoMember(4)]
     public readonly int PenalizedClanCount;
 
-    // Player clans settle a feud with each other in a trade, which vanilla's details have no text for
-    [ProtoMember(5)]
-    public readonly bool SettledByAgreement;
-
-    public NetworkNotifyBloodFeudStateChanged(string clanId, bool hasBloodFeud, ChangeBloodFeudStateAction.ChangeBloodFeudActionDetail detail, int penalizedClanCount, bool settledByAgreement)
+    public NetworkNotifyBloodFeudStateChanged(string clanId, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
         ClanId = clanId;
         HasBloodFeud = hasBloodFeud;
         Detail = detail;
         PenalizedClanCount = penalizedClanCount;
-        SettledByAgreement = settledByAgreement;
     }
 }

@@ -22,7 +22,6 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using Xunit.Abstractions;
-using static TaleWorlds.CampaignSystem.Actions.ChangeBloodFeudStateAction;
 
 namespace E2E.Tests.Services.BloodFeuds;
 
@@ -73,7 +72,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         var feud = ServerFeudData.PlayerClanBloodFeuds[playerClanId][lordClanId];
         Assert.Equal((true, 1, 0), (feud.HasBloodFeud, feud.ExecutionsDoneCount, feud.ExecutionsReceivedCount));
         var notice = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
-        Assert.Equal((true, ChangeBloodFeudActionDetail.StartedByAIExecutePlayerRelative), (notice.HasBloodFeud, notice.Detail));
+        Assert.Equal((true, BloodFeudChangeDetail.StartedByAIExecutePlayerRelative), (notice.HasBloodFeud, notice.Detail));
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudClanMemberExecuted>());
     }
 
@@ -160,7 +159,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         Server.Call(() => Assert.Equal(100000 - 55000, Get<Hero>(playerId).Gold));
         Assert.Equal((false, 0, 0), (feud.HasBloodFeud, feud.ExecutionsDoneCount, feud.ExecutionsReceivedCount));
         var notice = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
-        Assert.Equal((ChangeBloodFeudActionDetail.SettledByRansomPayment, false), (notice.Detail, notice.SettledByAgreement));
+        Assert.Equal(BloodFeudChangeDetail.SettledByRansomPayment, notice.Detail);
     }
 
     [Theory]
@@ -194,7 +193,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
 
         Assert.False(feud.HasBloodFeud);
         var notice = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
-        Assert.Equal(ChangeBloodFeudActionDetail.SettledByRelationIncrease, notice.Detail);
+        Assert.Equal(BloodFeudChangeDetail.SettledByRelationIncrease, notice.Detail);
     }
 
     [Fact]
