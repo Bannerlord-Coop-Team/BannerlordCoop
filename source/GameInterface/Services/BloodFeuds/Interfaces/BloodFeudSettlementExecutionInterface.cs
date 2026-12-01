@@ -85,7 +85,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
             if (carriesOver)
             {
                 // A joining player is still in the old clan while their companions move, so they keep this countdown without a cancel
-                StartExecution(newPlayerClan, hero, capturerClan, pendingExecution.ExecutionDateTicks);
+                WriteExecution(newPlayerClan, hero, capturerClan, pendingExecution.ExecutionDateTicks);
                 return;
             }
 
@@ -100,7 +100,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     {
         if (!objectManager.TryGetIdWithLogging(clanMember, out var clanMemberId) || store.TryGetPendingSettlementExecution(clanMemberId, out _)) return;
 
-        StartExecution(playerClan, clanMember, capturerClan, CampaignTime.DaysFromNow(ExecutionCampaignBehavior.DaysTillBloodFeudExecutionInSettlement).NumTicks);
+        WriteExecution(playerClan, clanMember, capturerClan, CampaignTime.DaysFromNow(ExecutionCampaignBehavior.DaysTillBloodFeudExecutionInSettlement).NumTicks);
     }
 
     // Returns whether a countdown is pending, which replaces the daily roll like vanilla's else
@@ -136,7 +136,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
         if (executorClan != null) StartExecution(playerClan, clanMember, executorClan);
     }
 
-    private void StartExecution(BloodFeudPlayerClan playerClan, Hero clanMember, Clan capturerClan, long executionDateTicks)
+    private void WriteExecution(BloodFeudPlayerClan playerClan, Hero clanMember, Clan capturerClan, long executionDateTicks)
     {
         Settlement settlement = clanMember.PartyBelongedToAsPrisoner.Settlement;
         if (!objectManager.TryGetIdWithLogging(clanMember, out var clanMemberId)) return;

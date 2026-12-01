@@ -11,18 +11,14 @@ internal readonly struct NetworkNotifyBloodFeudStateChanged : ICommand
     public readonly string ClanId;
 
     [ProtoMember(2)]
-    public readonly bool HasBloodFeud;
-
-    [ProtoMember(3)]
     public readonly BloodFeudChangeDetail Detail;
 
-    [ProtoMember(4)]
+    [ProtoMember(3)]
     public readonly int PenalizedClanCount;
 
-    public NetworkNotifyBloodFeudStateChanged(string clanId, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
+    public NetworkNotifyBloodFeudStateChanged(string clanId, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
         ClanId = clanId;
-        HasBloodFeud = hasBloodFeud;
         Detail = detail;
         PenalizedClanCount = penalizedClanCount;
     }

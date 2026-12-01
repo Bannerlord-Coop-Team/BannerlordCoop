@@ -27,18 +27,18 @@ public class ClanJoinRules : IClanJoinRules
     private readonly IPlayerManager playerManager;
     private readonly IMessageBroker messageBroker;
     private readonly ISessionWorkshopPlayerDataInterface workshopPlayerData;
-    private readonly IExecutionCampaignBehaviorInterface executionInterface;
+    private readonly IBloodFeudSettlementExecutionInterface settlementExecutionInterface;
 
     public ClanJoinRules(
         IPlayerManager playerManager,
         IMessageBroker messageBroker,
         ISessionWorkshopPlayerDataInterface workshopPlayerData,
-        IExecutionCampaignBehaviorInterface executionInterface)
+        IBloodFeudSettlementExecutionInterface settlementExecutionInterface)
     {
         this.playerManager = playerManager;
         this.messageBroker = messageBroker;
         this.workshopPlayerData = workshopPlayerData;
-        this.executionInterface = executionInterface;
+        this.settlementExecutionInterface = settlementExecutionInterface;
     }
 
     public ClanJoinUnavailableReason GetUnavailableReason(Hero joiningHero, Hero targetHero)
@@ -134,7 +134,7 @@ public class ClanJoinRules : IClanJoinRules
         {
             companion.CompanionOf = targetClan;
             // Vanilla only fires OnHeroChangedClan from the Clan setter, so an imprisoned companion's pending execution has to move here
-            executionInterface.OnHeroChangedClan(companion, sourceClan);
+            settlementExecutionInterface.MoveExecution(companion, sourceClan);
         }
     }
 

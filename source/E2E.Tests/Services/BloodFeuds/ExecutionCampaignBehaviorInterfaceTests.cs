@@ -73,7 +73,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         var feud = ServerFeudData.PlayerClanBloodFeuds[playerClanId][lordClanId];
         Assert.Equal((true, 1, 0), (feud.HasBloodFeud, feud.ExecutionsDoneCount, feud.ExecutionsReceivedCount));
         var notice = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
-        Assert.Equal((true, BloodFeudChangeDetail.StartedByAIExecutePlayerRelative), (notice.HasBloodFeud, notice.Detail));
+        Assert.Equal(BloodFeudChangeDetail.StartedByAIExecutePlayerRelative, notice.Detail);
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudClanMemberExecuted>());
     }
 

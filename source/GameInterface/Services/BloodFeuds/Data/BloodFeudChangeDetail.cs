@@ -13,3 +13,11 @@ public enum BloodFeudChangeDetail
     StartedByAIExecutePlayerRelative,
     SettledByAgreement,
 }
+
+public static class BloodFeudChangeDetailExtensions
+{
+    public static bool IsStart(this BloodFeudChangeDetail detail)
+    {
+        return detail == BloodFeudChangeDetail.StartedByPlayerExecuteAHero || detail == BloodFeudChangeDetail.StartedByAIExecutePlayerRelative;
+    }
+}

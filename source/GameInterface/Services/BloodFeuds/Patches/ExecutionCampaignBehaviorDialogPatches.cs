@@ -20,7 +20,7 @@ internal class ExecutionCampaignBehaviorDialogPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ExecutionCampaignBehaviorDialogPatches>();
 
-    // Adds the ransom broker feud and lord_executes_player dialog lines
+    // Only clients get vanilla's ransom broker feud and lord_executes_player dialog lines
     [HarmonyPatch(nameof(ExecutionCampaignBehavior.OnSessionLaunched))]
     [HarmonyPrefix]
     private static bool OnSessionLaunchedPrefix() => ModInformation.IsClient;
@@ -32,6 +32,9 @@ internal class ExecutionCampaignBehaviorDialogPatches
     [HarmonyPostfix]
     private static void OnSessionLaunchedPostfix()
     {
+        // Harmony still runs this after the prefix skips vanilla on the server, where the lines were never added
+        if (ModInformation.IsServer) return;
+
         var sentences = Campaign.Current.ConversationManager._sentences;
 
         var endFeudSentence = sentences.FirstOrDefault(sentence => sentence.Id == RansomBrokerEndFeudLineId);

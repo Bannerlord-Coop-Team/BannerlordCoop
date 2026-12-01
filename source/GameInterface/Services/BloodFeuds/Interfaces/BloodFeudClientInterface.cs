@@ -26,7 +26,7 @@ namespace GameInterface.Services.BloodFeuds.Interfaces;
 public interface IBloodFeudClientInterface : IGameAbstraction
 {
     void ApplyBloodFeuds(Dictionary<string, BloodFeudData> feuds, Dictionary<string, PendingSettlementExecution> pendingExecutions);
-    void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount);
+    void OnBloodFeudStateChanged(Clan clanWithFeud, BloodFeudChangeDetail detail, int penalizedClanCount);
     void ShowClanMemberExecutedNotice(Hero executedHero, Hero executor);
     void ShowLordExecutedNotice(Hero executedLord, Hero clanMember);
     void ShowClanMemberCapturedNotice(Hero clanMember, Clan feudedClan);
@@ -74,9 +74,9 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         }
     }
 
-    public void OnBloodFeudStateChanged(Clan clanWithFeud, bool hasBloodFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
+    public void OnBloodFeudStateChanged(Clan clanWithFeud, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
-        if (hasBloodFeud)
+        if (detail.IsStart())
         {
             ShowFeudStartedNotice(clanWithFeud, detail, penalizedClanCount);
         }

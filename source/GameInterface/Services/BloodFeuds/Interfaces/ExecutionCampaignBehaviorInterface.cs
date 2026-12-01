@@ -367,8 +367,10 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     {
         if (!objectManager.TryGetIdWithLogging(clanWithFeud, out var clanWithFeudId)) return;
 
-        bool hasBloodFeud = IsBloodFeudStart(detail);
-        int penalizedClanCount = hasBloodFeud ? ApplyBloodFeudStartRelationPenalties(playerClan, clanWithFeud, executedHero) : 0;
+        bool hasBloodFeud = detail.IsStart();
+        int penalizedClanCount = 0;
+        if (hasBloodFeud)
+            penalizedClanCount = ApplyBloodFeudStartRelationPenalties(playerClan, clanWithFeud, executedHero);
 
         ApplyBloodFeudState(playerClans, playerClan, clanWithFeudId, detail, penalizedClanCount);
 
@@ -402,18 +404,12 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     // ChangeBloodFeudStateAction's clan fields and OnBloodFeudStateChanged for one player clan
     private void ApplyBloodFeudState(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan, string clanId, BloodFeudChangeDetail detail, int penalizedClanCount)
     {
-        bool hasBloodFeud = IsBloodFeudStart(detail);
         // Paying or agreeing starts over, while a relation increase keeps the counts like vanilla
         bool clearExecutionCounts = detail == BloodFeudChangeDetail.SettledByRansomPayment || detail == BloodFeudChangeDetail.SettledByAgreement;
-        store.SetBloodFeud(playerClan.ClanId, clanId, hasBloodFeud, clearExecutionCounts);
+        store.SetBloodFeud(playerClan.ClanId, clanId, detail.IsStart(), clearExecutionCounts);
         SendBloodFeuds(playerClan);
-        playerClanInterface.SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, hasBloodFeud, detail, penalizedClanCount));
+        playerClanInterface.SendToClan(playerClan, new NetworkNotifyBloodFeudStateChanged(clanId, detail, penalizedClanCount));
         settlementExecutionInterface.UpdateExecutions(playerClans, playerClan);
-    }
-
-    private static bool IsBloodFeudStart(BloodFeudChangeDetail detail)
-    {
-        return detail == BloodFeudChangeDetail.StartedByPlayerExecuteAHero || detail == BloodFeudChangeDetail.StartedByAIExecutePlayerRelative;
     }
 
     private static BloodFeudChangeDetail GetOtherSideDetail(BloodFeudChangeDetail detail)

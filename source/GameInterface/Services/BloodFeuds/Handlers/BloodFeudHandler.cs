@@ -73,7 +73,7 @@ internal class BloodFeudHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<Clan>(data.ClanId, out var clanWithFeud)) return;
 
-            clientInterface.OnBloodFeudStateChanged(clanWithFeud, data.HasBloodFeud, data.Detail, data.PenalizedClanCount);
+            clientInterface.OnBloodFeudStateChanged(clanWithFeud, data.Detail, data.PenalizedClanCount);
         });
     }
 
