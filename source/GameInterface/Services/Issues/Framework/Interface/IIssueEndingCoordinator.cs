@@ -14,7 +14,7 @@ public enum TroopReturnDecision
     NoDestination,
 }
 
-/// <summary>Tracks server troop returns and endings, and finishes issues whose normal outcome cannot complete.</summary>
+/// <summary>Server: tracks troop returns and endings, and finishes issues whose normal outcome cannot complete.</summary>
 public interface IIssueEndingCoordinator
 {
     // Ends the issue of a player who is gone without any vanilla outcome and drops its unfinished journal rows.

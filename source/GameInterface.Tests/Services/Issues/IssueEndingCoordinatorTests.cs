@@ -110,12 +110,22 @@ public class IssueEndingCoordinatorTests
     {
         issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
         issue.IssueOwner = ObjectHelper.SkipConstructor<Hero>();
-        issues.Setup(value => value.IsInManager(issue)).Returns(false);
-        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Throws(new InvalidOperationException("journal write failed"));
+        var isInManager = true;
+        issues.Setup(value => value.IsInManager(issue)).Returns(() => isInManager);
+        issueDismisser.Setup(value => value.Dismiss(issue)).Callback(() =>
+        {
+            steps.Add("dismiss");
+            isInManager = false;
+        });
+        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Callback(() =>
+        {
+            steps.Add("cancel journal");
+            throw new InvalidOperationException("journal write failed");
+        });
 
         coordinator.EndWithoutOwner(issue, IssueOutcome.QuestCancel);
 
-        Assert.Equal(new[] { "dismiss", "drop owner", "drop journal", "announce" }, steps);
+        Assert.Equal(new[] { "cancel journal", "dismiss", "drop owner", "drop journal", "announce" }, steps);
     }
 
     [Fact]

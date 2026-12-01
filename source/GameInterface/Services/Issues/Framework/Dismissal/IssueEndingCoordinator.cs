@@ -15,7 +15,7 @@ using TaleWorlds.CampaignSystem.Roster;
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
 /// <summary>
-/// Tracks server troop returns and endings, and finishes issues whose normal outcome cannot complete.
+/// Server: tracks troop returns and endings, and finishes issues whose normal outcome cannot complete.
 /// </summary>
 internal class IssueEndingCoordinator : IIssueEndingCoordinator
 {
