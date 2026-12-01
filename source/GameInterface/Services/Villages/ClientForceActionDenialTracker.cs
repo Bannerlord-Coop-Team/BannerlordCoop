@@ -13,7 +13,7 @@ namespace GameInterface.Services.Villages;
 public interface IClientForceActionDenialTracker
 {
     /// <summary>[Client, game thread] Whether encounter init should suppress reopening the force-action menu during a denied Continue return.</summary>
-    bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent);
+    bool IsSuppressingEncounterReopen(MapEvent mapEvent);
     /// <summary>[Client, game thread] Return to the encounter menu if still on a force-action menu for the open denied battle.</summary>
     void ReturnFromDeniedForceAction(MapEvent deniedMapEvent);
 }
@@ -25,10 +25,10 @@ internal sealed class ClientForceActionDenialTracker : IClientForceActionDenialT
     private const string ForceSuppliesMenuId = "force_supplies_village";
     private const string ForceVolunteersMenuId = "force_volunteers_village";
 
-    private MapEvent deniedForceActionEncounterReturn;
+    private MapEvent suppressedReopenMapEvent;
 
-    public bool ShouldSuppressDeniedForceActionEncounterReturn(MapEvent mapEvent) =>
-        mapEvent != null && ReferenceEquals(deniedForceActionEncounterReturn, mapEvent);
+    public bool IsSuppressingEncounterReopen(MapEvent mapEvent) =>
+        mapEvent != null && ReferenceEquals(suppressedReopenMapEvent, mapEvent);
 
     public void ReturnFromDeniedForceAction(MapEvent deniedMapEvent)
     {
@@ -61,10 +61,10 @@ internal sealed class ClientForceActionDenialTracker : IClientForceActionDenialT
         public SuppressEncounterReopen(ClientForceActionDenialTracker tracker, MapEvent mapEvent)
         {
             this.tracker = tracker;
-            previous = tracker.deniedForceActionEncounterReturn;
-            tracker.deniedForceActionEncounterReturn = mapEvent;
+            previous = tracker.suppressedReopenMapEvent;
+            tracker.suppressedReopenMapEvent = mapEvent;
         }
 
-        public void Dispose() => tracker.deniedForceActionEncounterReturn = previous;
+        public void Dispose() => tracker.suppressedReopenMapEvent = previous;
     }
 }

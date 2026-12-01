@@ -28,7 +28,7 @@ internal class EncounterGameMenuBehaviorPatches
 
         // When the client's roster still looks undefended, vanilla would reopen the force-action menu the server just denied.
         if (ContainerProvider.TryResolve<IClientForceActionDenialTracker>(out var tracker) &&
-            tracker.ShouldSuppressDeniedForceActionEncounterReturn(battle))
+            tracker.IsSuppressingEncounterReopen(battle))
             return false;
 
         return true;
