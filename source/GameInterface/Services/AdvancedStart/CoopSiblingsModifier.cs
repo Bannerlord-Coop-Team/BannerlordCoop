@@ -17,6 +17,7 @@ namespace GameInterface.Services.AdvancedStart;
 internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
 {
     internal const int DefaultMaxSiblings = 3;
+    internal const int SiblingsCap = 10;
 
     // Both ids name this option's text in global_strings.xml.
     private const string SiblingsOptionId = "CoopSiblings";
@@ -30,7 +31,8 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
 
     public string OptionId => SiblingsOptionId;
 
-    public int GetLimit(AdvancedStartConfigData config) => Math.Max(0, config?.MaxSiblings ?? DefaultMaxSiblings);
+    public int GetLimit(AdvancedStartConfigData config) =>
+        Math.Min(SiblingsCap, Math.Max(0, config?.MaxSiblings ?? DefaultMaxSiblings));
 
     public AdvancedStartOption CreateOption(int limit) =>
         new IntAdvancedStartOption(SiblingsOptionId, CategoryId, minValue: 0, maxValue: limit, onCondition: null);
@@ -70,6 +72,12 @@ internal sealed class CoopSiblingsModifier : IAdvancedStartModifier
                 .Where(character => character.IsTemplate && character.IsFemale &&
                                     character.Occupation == Occupation.Wanderer && character.Culture == culture)
                 .ToList();
+
+            // Preferably ones with no living wanderer, since making a lord from one drops it from the server's live
+            // wanderer templates and lets a second wanderer spawn from it. Reused once all are taken, as co-op's
+            // wanderer spawning does.
+            var free = templates.Where(template => !Hero.AllAliveHeroes.Any(hero => hero.IsWanderer && hero.Template == template)).ToList();
+            if (free.Count > 0) templates = free;
         }
         else
         {
