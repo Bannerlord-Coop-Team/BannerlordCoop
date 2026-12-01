@@ -236,7 +236,7 @@ public class ResolveCharacterState : ConnectionStateBase
                         "dropping the stale registration and creating a new character",
                         controllerId, player.HeroId);
 
-                    // PlayerRemoved ends stale issues inline before this controller can create a new character.
+                    // The new character reuses this controller ID, so remove the stale entry and let PlayerRemoved end its issues first.
                     playerManager.RemoveAndAnnounce(player);
                     return;
                 }

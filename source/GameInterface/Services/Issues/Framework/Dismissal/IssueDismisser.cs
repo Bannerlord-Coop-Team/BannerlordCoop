@@ -2,6 +2,7 @@
 using GameInterface.Services.Issues.Framework.Interface;
 using Serilog;
 using System;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
@@ -59,6 +60,12 @@ internal class IssueDismisser : IIssueDismisser
             troops.AddToCounts(hero.CharacterObject, -element.Number, woundedCount: -element.WoundedNumber);
         }
     }
+
+    public Hero[] SentCompanions(IssueBase issue) =>
+        issue.AlternativeSolutionSentTroops.GetTroopRoster()
+            .Where(troop => troop.Character.IsHero)
+            .Select(troop => troop.Character.HeroObject)
+            .ToArray();
 
     public void ForceRemove(IssueBase issue)
     {

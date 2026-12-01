@@ -1,4 +1,5 @@
-﻿using TaleWorlds.CampaignSystem.Issues;
+﻿using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Issues.Framework.Interface;
@@ -11,6 +12,9 @@ public interface IIssueDismisser
 
     // Drops sent companions whose death already ran without making them Dead, the way vanilla's return drops dead ones
     void LeaveBehindDeadCompanions(IssueBase issue);
+
+    // Snapshots the companions still in the sent roster.
+    Hero[] SentCompanions(IssueBase issue);
 
     // Dismiss, and when finalizing throws deactivates the issue, which leaves a companion the issue sent disabled
     void ForceRemove(IssueBase issue);

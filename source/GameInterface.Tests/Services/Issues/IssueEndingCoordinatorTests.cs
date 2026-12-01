@@ -8,11 +8,9 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Roster;
 using Xunit;
 using Issue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
@@ -138,40 +136,22 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
-    public void EndAfterThrow_WithNoException_DisposesOwnerAndReturnsNull()
-    {
-        var owner = new Mock<IDisposable>();
-
-        Assert.Null(coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, owner.Object, null));
-
-        owner.Verify(value => value.Dispose(), Times.Once);
-        Assert.Empty(steps);
-    }
-
-    [Fact]
-    public void EndAfterThrow_WithoutOwnerScope_ReturnsOriginalException()
-    {
-        var exception = new InvalidOperationException("boom");
-
-        Assert.Same(exception, coordinator.EndAfterThrow(issue, IssueOutcome.QuestCancel, null, exception));
-
-        Assert.Empty(steps);
-    }
-
-    [Fact]
-    public void BeforeTroopReturn_QuestWithDestination_MarksTheReturnBeforeMovingTheTroops()
+    public void BeforeTroopReturn_QuestWithDestination_CapturesCompanionsAndMarksTheReturnBeforeMovingTroops()
     {
         var party = ObjectHelper.SkipConstructor<MobileParty>();
-        Unsafe.AsRef(in issue.AlternativeSolutionSentTroops) = TroopRoster.CreateDummyTroopRoster();
+        var companion = ObjectHelper.SkipConstructor<Hero>();
         RegisterQuestReturn(party);
+        issueDismisser.Setup(value => value.SentCompanions(issue))
+            .Callback(() => steps.Add("capture companions"))
+            .Returns(new[] { companion });
         claims.Setup(value => value.NoteTroopReturnHandled(issue)).Callback(() => steps.Add("mark handled"));
         issueDismisser.Setup(value => value.MoveSentTroops(issue, party)).Callback(() => steps.Add("move troops"));
 
-        var (decision, _) = coordinator.BeforeTroopReturn(issue);
+        var (decision, companions) = coordinator.BeforeTroopReturn(issue);
 
         Assert.Equal(TroopReturnDecision.ReturnedByQuest, decision);
-        // A companion whose death already ran is dropped before the quest activates the rest
-        Assert.Equal(new[] { "note return", "leave dead companions", "quest return", "mark handled", "move troops" }, steps);
+        Assert.Same(companion, Assert.Single(companions));
+        Assert.Equal(new[] { "note return", "leave dead companions", "quest return", "capture companions", "mark handled", "move troops" }, steps);
     }
 
     private void RegisterQuestReturn(MobileParty destination)

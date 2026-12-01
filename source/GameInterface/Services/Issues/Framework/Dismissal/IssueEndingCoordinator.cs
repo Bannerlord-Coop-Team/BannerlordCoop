@@ -127,7 +127,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         claims.NoteTroopReturn(issue);
         issueDismisser.LeaveBehindDeadCompanions(issue);
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest)
-            return (TroopReturnDecision.RunVanilla, CaptureCompanions(issue));
+            return (TroopReturnDecision.RunVanilla, issueDismisser.SentCompanions(issue));
 
         var party = quest.TroopReturnStrategy.PrepareTroopReturn(issue);
         if (party == null)
@@ -136,18 +136,12 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
             return (TroopReturnDecision.NoDestination, Array.Empty<Hero>());
         }
 
-        var companions = CaptureCompanions(issue);
+        // The quest transfer clears the sent roster, so snapshot the pruned roster first.
+        var companions = issueDismisser.SentCompanions(issue);
         claims.NoteTroopReturnHandled(issue);
         issueDismisser.MoveSentTroops(issue, party);
         return (TroopReturnDecision.ReturnedByQuest, companions);
     }
-
-    // Both return paths capture after pruning and before transfer, since a quest can clear the sent roster.
-    private static Hero[] CaptureCompanions(IssueBase issue) =>
-        issue.AlternativeSolutionSentTroops.GetTroopRoster()
-            .Where(troop => troop.Character.IsHero)
-            .Select(troop => troop.Character.HeroObject)
-            .ToArray();
 
     public void BeforeTroopTransfer(TroopRoster troops) => claims.NoteTroopTransferStarted(troops);
 
@@ -220,6 +214,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     private bool TryHandleTroopReturn(IssueBase issue)
     {
         var completedWithoutThrow = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        // The troop return patches can mark the claim handled inside vanilla's ReturnTroops call.
         if (claims.GetReturnState(issue) != TroopReturnState.Handled) return false;
 
         if (completedWithoutThrow) AddTroopsReturnedLogUnlessEndingSent(issue);
