@@ -143,8 +143,8 @@ public class ActiveIssueDismisserTests : IDisposable
 
         Assert.False(HasIssue(Server, notableId));
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        // Startup does not restore issue ownership, so dismissal cannot attribute this archive to a player.
-        Server.Call(() => Assert.False(archive.IsEnded()));
+        // Startup does not restore issue ownership, so dismissal drops the unowned open journal row.
+        Server.Call(() => Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs));
     }
 
     [Theory]

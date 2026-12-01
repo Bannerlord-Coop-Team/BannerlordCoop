@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Issues.Framework.Finalization;
 using System;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Roster;
 
@@ -31,14 +32,14 @@ public interface IIssueEndingCoordinator
     // Retries previously failed endings before vanilla processes today's issues.
     void RetryFailedEndings();
 
-    // Tracks the return, drops companions whose death already ran and lets a quest replace the native return.
-    TroopReturnDecision BeforeTroopReturn(IssueBase issue);
+    // Tracks the return, captures surviving companions and lets a quest replace the native return.
+    TroopReturnDecision BeforeTroopReturn(IssueBase issue, out Hero[] companions);
 
     // Marks the native roster transfer before any troop can move.
     void BeforeTroopTransfer(TroopRoster troops);
 
     // Marks a completed return and notifies quest handlers.
-    void AfterTroopReturn(IssueBase issue);
+    void AfterTroopReturn(IssueBase issue, Hero[] companions);
 
     // Records the first troop ending on the issue's claim and publishes AlternativeSolutionEndingObserved for registered alternative issues
     void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details);

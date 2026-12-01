@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -7,9 +8,11 @@ namespace GameInterface.Services.Issues.Framework.Dismissal;
 public readonly struct AlternativeTroopsReturned : IEvent
 {
     public readonly IssueBase Issue;
+    public readonly Hero[] Companions;
 
-    public AlternativeTroopsReturned(IssueBase issue)
+    public AlternativeTroopsReturned(IssueBase issue, Hero[] companions)
     {
         Issue = issue;
+        Companions = companions;
     }
 }

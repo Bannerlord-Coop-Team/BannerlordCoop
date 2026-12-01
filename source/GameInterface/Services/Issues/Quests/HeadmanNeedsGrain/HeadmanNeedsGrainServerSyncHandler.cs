@@ -2,7 +2,7 @@
 using Common.Network;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Issues.Framework.Dismissal;
-using GameInterface.Services.Issues.Framework.Visibility;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.ObjectManager;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -45,14 +45,11 @@ internal class HeadmanNeedsGrainServerSyncHandler : IHandler
 
     private void SendReturnedCompanionStates(MessagePayload<AlternativeTroopsReturned> payload)
     {
-        if (payload.What.Issue is not Issue issue) return;
-        foreach (var troop in issue.AlternativeSolutionSentTroops.GetTroopRoster())
+        if (payload.What.Issue is not Issue) return;
+        foreach (var hero in payload.What.Companions)
         {
-            if (troop.Character.IsHero && troop.Character.HeroObject.HeroState == Hero.CharacterStates.Active)
-            {
-                var hero = troop.Character.HeroObject;
+            if (hero.HeroState == Hero.CharacterStates.Active)
                 broker.Publish(hero, new HeroStateChanged((int)hero.HeroState, hero));
-            }
         }
     }
 }

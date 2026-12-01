@@ -4,7 +4,7 @@ using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Visibility;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Linq;

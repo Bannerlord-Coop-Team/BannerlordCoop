@@ -865,7 +865,7 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     [Fact]
     public void ReturningAlternativeTroopsTwice_EmptiesTheSentRosterAtOnceAndAddsThemOnlyOnce()
     {
-        var (_, troopId) = StartCompanions();
+        var (companionId, troopId) = StartCompanions();
         Server.Call(() =>
         {
             using var scope = OwnerScope(Server, QuestScenario.ControllerA);
@@ -875,7 +875,9 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
             Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
             Assert.Empty(issue.AlternativeSolutionSentTroops.GetTroopRoster());
             Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
-            Assert.Same(issue, Assert.Single(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>()).Issue);
+            var returned = Assert.Single(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
+            Assert.Same(issue, returned.Issue);
+            Assert.Same(Object<Hero>(Server, companionId), Assert.Single(returned.Companions));
             Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
             Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
         });

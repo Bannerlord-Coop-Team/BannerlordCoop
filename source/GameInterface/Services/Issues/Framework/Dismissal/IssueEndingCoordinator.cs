@@ -8,6 +8,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Roster;
 
@@ -87,7 +88,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
                     CancelOpenJournal(issue);
                 }
                 var issueOwnerId = RunEnding(issue, ending);
-                // Read after the ending, because the troop ending notes the ending it sends while it runs
+                // Vanilla calls NoteSentEnding during RunEnding to record the journal update it sent.
                 var closeWith = claims.GetSentEnding(issue) ?? IssueBase.IssueUpdateDetails.IssueCancel;
                 Step(issue, "Closing the journal of {issue} failed", () => journalCloser.CloseJournal(issue, closeWith));
                 AnnounceOrRetry(issue, outcome, issueOwnerId);
@@ -121,10 +122,15 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
     }
 
-    public TroopReturnDecision BeforeTroopReturn(IssueBase issue)
+    public TroopReturnDecision BeforeTroopReturn(IssueBase issue, out Hero[] companions)
     {
         claims.NoteTroopReturn(issue);
         issueDismisser.LeaveBehindDeadCompanions(issue);
+        // A quest return can clear the sent roster before the postfix publishes.
+        companions = issue.AlternativeSolutionSentTroops.GetTroopRoster()
+            .Where(troop => troop.Character.IsHero)
+            .Select(troop => troop.Character.HeroObject)
+            .ToArray();
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest)
             return TroopReturnDecision.RunVanilla;
 
@@ -142,10 +148,10 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
 
     public void BeforeTroopTransfer(TroopRoster troops) => claims.NoteTroopTransferStarted(troops);
 
-    public void AfterTroopReturn(IssueBase issue)
+    public void AfterTroopReturn(IssueBase issue, Hero[] companions)
     {
         claims.NoteTroopReturnHandled(issue);
-        messageBroker.Publish(issue, new AlternativeTroopsReturned(issue));
+        messageBroker.Publish(issue, new AlternativeTroopsReturned(issue, companions));
     }
 
     public void NoteSentEnding(IssueBase issue, IssueBase.IssueUpdateDetails details)
@@ -195,7 +201,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var state = claims.GetReturnState(issue);
         if (state == TroopReturnState.Handled) return;
 
-        if (state == TroopReturnState.NotStarted && TryVanillaReturn(issue)) return;
+        if (state == TroopReturnState.NotStarted && TryHandleTroopReturn(issue)) return;
 
         // Companion activation or the return threw before the transfer started, so the survivors are recovered
         claims.NoteTroopReturnHandled(issue);
@@ -203,10 +209,10 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         if (recovered) AddTroopsReturnedLogUnlessEndingSent(issue);
     }
 
-    private bool TryVanillaReturn(IssueBase issue)
+    // The transfer can be marked handled even if a later step throws, so recovery must not run it twice.
+    private bool TryHandleTroopReturn(IssueBase issue)
     {
         var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
-        // AlternativeTroopTransferPatch and the return postfix mark the claim handled while ReturnTroops runs, so it is read again here
         if (claims.GetReturnState(issue) != TroopReturnState.Handled) return false;
 
         if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);

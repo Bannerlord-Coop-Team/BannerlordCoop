@@ -1,6 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dismissal;
@@ -11,20 +12,20 @@ namespace GameInterface.Services.Issues.Framework.Dismissal;
 internal class AlternativeTroopsReturnPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(IssueBase issue, out IIssueEndingCoordinator __state)
+    private static bool Prefix(IssueBase issue, out (IIssueEndingCoordinator Endings, Hero[] Companions) __state)
     {
-        __state = null;
+        __state = default;
         if (!ModInformation.IsServer || !ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings)) return true;
 
-        var decision = endings.BeforeTroopReturn(issue);
+        var decision = endings.BeforeTroopReturn(issue, out var companions);
         if (decision == TroopReturnDecision.NoDestination) return false;
 
         // Harmony also runs the postfix when the quest returned the troops and vanilla is skipped.
-        __state = endings;
+        __state = (endings, companions);
         return decision == TroopReturnDecision.RunVanilla;
     }
 
     [HarmonyPostfix]
-    private static void Postfix(IssueBase issue, IIssueEndingCoordinator __state) =>
-        __state?.AfterTroopReturn(issue);
+    private static void Postfix(IssueBase issue, (IIssueEndingCoordinator Endings, Hero[] Companions) __state) =>
+        __state.Endings?.AfterTroopReturn(issue, __state.Companions);
 }

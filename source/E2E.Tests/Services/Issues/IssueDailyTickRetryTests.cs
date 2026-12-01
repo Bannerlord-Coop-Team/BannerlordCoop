@@ -2,7 +2,7 @@
 using Common.Util;
 using GameInterface.Services.Issues.Framework.Finalization;
 using E2E.Tests.Util;
-using GameInterface.Services.Issues.Framework.Visibility;
+using GameInterface.Services.Issues.Framework.Dispatch;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using Xunit.Abstractions;

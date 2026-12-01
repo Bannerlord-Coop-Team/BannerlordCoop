@@ -32,6 +32,7 @@ public interface IOutcomeDispatcher
     void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner);
 
     // Publishes an issue outcome once it has left the manager.
+    // Pass the giver ID captured before the ending cleared it, or leave it null to resolve it from the issue.
     void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null);
 
     // Server: runs a vanilla quest listener on every running quest of that type, as its owning player

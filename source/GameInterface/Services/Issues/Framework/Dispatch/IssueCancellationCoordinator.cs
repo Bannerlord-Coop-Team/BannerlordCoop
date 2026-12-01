@@ -23,15 +23,17 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     private static readonly TextObject HeirCancelLog = new TextObject(
         "{=bYdhYidf}The quest was canceled because your clan leader, who made the original agreement, is no longer head of the clan.");
     private readonly IQuestTypeRegistry registry;
+    private readonly IIssueResolver issues;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly IIssueEndingCoordinator endings;
     private readonly IOutcomeDispatcher outcomes;
     private readonly Dictionary<IssueBase, TextObject> pending = new Dictionary<IssueBase, TextObject>();
 
-    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver,
+    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
         IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes)
     {
         this.registry = registry;
+        this.issues = issues;
         this.ownerResolver = ownerResolver;
         this.endings = endings;
         this.outcomes = outcomes;
@@ -79,10 +81,10 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     {
         if (ModInformation.IsClient) return;
 
-        foreach (var issue in Campaign.Current.IssueManager.Issues.Values.ToList())
+        foreach (var issue in issues.RegisteredIssues())
         {
             var quest = issue.IssueQuest;
-            if (!registry.IsRegistered(issue.GetType()) || quest == null || !quest.IsOngoing || quest.IsSpecialQuest ||
+            if (quest == null || !quest.IsOngoing || quest.IsSpecialQuest ||
                 !ownerResolver.TryGetOwnerControllerId(issue, out var owner) || owner != controllerId) continue;
 
             // The controller is still here, so the quest's journal row ends as a cancel instead of being dropped.

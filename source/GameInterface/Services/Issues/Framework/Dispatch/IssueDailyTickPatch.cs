@@ -7,7 +7,7 @@ using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 
-namespace GameInterface.Services.Issues.Framework.Visibility;
+namespace GameInterface.Services.Issues.Framework.Dispatch;
 
 /// <summary>
 /// Quests that need the daily tick subscribe to IssueManagerDailyTicked instead of patching it. Clients advance their own issues, the server retries failed endings before vanilla runs.
