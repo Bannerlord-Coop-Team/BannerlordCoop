@@ -63,6 +63,7 @@ internal class SavedPlayerRegistrationSelector : ISavedPlayerRegistrationSelecto
     private static IReadOnlyList<Player> SelectRestorableRows(SavedRowClaim[] claims)
     {
         var heroClaims = claims.Where(claim => claim.Hero != null).Select(claim => (claim.Player, Claimed: claim.Hero));
+        // Only claim parties the campaign still gives this row, since a living hero can recover with another party.
         var partyClaims = claims.Where(claim => claim.KeepsParty).Select(claim => (claim.Player, Claimed: claim.Party));
 
         // A pre-#2400 save can give one hero or party to two controllers, so restore neither; remove once those saves

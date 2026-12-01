@@ -107,18 +107,14 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         foreach (var player in playerManager.Players)
         {
-            if (playerManager.IsConnected(player)) continue;
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-                continue;
-
             // One party's broken siege, army or town state must not stop the rest being parked
             try
             {
-                ParkParty(player, party, "its saved player is offline", queueArmyLeave: false);
+                ParkIfOffline(player, "its saved player is offline");
             }
             catch (Exception e)
             {
-                Logger.Error(e, "Could not park offline party {PartyId} after its save loaded", party.StringId);
+                Logger.Error(e, "Could not park offline party {PartyId} after its save loaded", player.MobilePartyId);
             }
         }
     }
@@ -141,8 +137,9 @@ internal class PlayerPartyVisibilityHandler : IHandler
     {
         // A reconnect may have bound a live peer to a replacement registration for this controller.
         if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
-        if (objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-            ParkParty(player, party, reason, queueArmyLeave: false);
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
+
+        ParkParty(player, party, reason, queueArmyLeave: false);
     }
 
     private void ParkParty(Player player, MobileParty party, string reason, bool queueArmyLeave)
@@ -150,6 +147,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
         {
+            // An old peer disconnect and a rejoin's offline parking request can both park this party in the same battle.
             bool alreadyDeferredToThisBattle = deferredMapEventParking.TryGetValue(party, out var deferred) &&
                 ReferenceEquals(deferred.MapEvent, mapEvent) && deferred.ControllerId == player.ControllerId;
             if (alreadyDeferredToThisBattle) return;

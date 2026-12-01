@@ -89,7 +89,8 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var party = CreateParty();
         var playerManager = new Mock<IPlayerManager>();
         playerManager.SetupGet(manager => manager.Players).Returns(new[] { player });
-        playerManager.Setup(manager => manager.IsConnected(player)).Returns(true);
+        var peer = new TestNetwork().CreatePeer();
+        playerManager.Setup(manager => manager.TryGetCurrentConnectedPeer(player.ControllerId, out peer)).Returns(true);
 
         var objectManager = new Mock<IObjectManager>();
         var broker = new TestMessageBroker();
