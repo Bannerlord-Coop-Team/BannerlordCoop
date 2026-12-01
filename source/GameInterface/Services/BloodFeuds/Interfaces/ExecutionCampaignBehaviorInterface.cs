@@ -91,8 +91,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             {
                 Hero prisoner = troop.HeroObject;
                 if (!troop.IsHero || prisoner.IsPlayerHero() || prisoner.Clan != playerClan.Clan) continue;
-                if (!HeroExecutionRules.IsExecutable(prisoner, out _)) continue;
-                if (store.IsHeldByPlayers(prisoner.PartyBelongedToAsPrisoner, prisoner)) continue;
+                if (!store.CanBeExecutedAutomatically(prisoner.PartyBelongedToAsPrisoner, prisoner)) continue;
                 if (TryGetPendingSettlementExecution(playerClan.ClanId, prisoner, out _)) continue;
 
                 StartClanMemberExecutionAtSettlement(playerClan, prisoner, feudedClan);
@@ -140,11 +139,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     public void OnHeroTakenPrisoner(PartyBase capturer, Hero prisoner)
     {
         Hero capturerLeader = capturer?.LeaderHero;
-        if (capturerLeader == null || store.IsHeldByPlayers(capturer, prisoner)) return;
+        if (capturerLeader == null) return;
 
         // PlayerCaptivityServerHandler rolls a captured player's execution
         if (prisoner.IsPlayerHero()) return;
-        if (!HeroExecutionRules.IsExecutable(prisoner, out _)) return;
+        if (!store.CanBeExecutedAutomatically(capturer, prisoner)) return;
 
         foreach (var playerClan in store.GroupPlayersByCurrentClan())
         {
@@ -190,7 +189,8 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
     public void DailyTickHero(Hero hero)
     {
-        if (!HeroExecutionRules.IsExecutable(hero, out _)) return;
+        PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
+        if (!store.CanBeExecutedAutomatically(captorParty, hero)) return;
         if (!objectManager.TryGetId(hero, out var heroId)) return;
 
         // A pending settlement execution replaces the daily roll, like vanilla's else
@@ -208,12 +208,9 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
             return;
         }
 
-        if (hero.IsPlayerHero() || hero.PartyBelongedToAsPrisoner == null) return;
+        if (hero.IsPlayerHero() || captorParty == null) return;
 
         if (!store.TryGetPlayerClan(hero.Clan, out var playerClan)) return;
-
-        PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
-        if (store.IsHeldByPlayers(captorParty, hero)) return;
 
         Hero executor = captorParty.IsMobile ? captorParty.LeaderHero : captorParty.Settlement.OwnerClan.Leader;
         if (executor == null) return;
@@ -238,12 +235,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
                     store.RemovePendingMapEventEndExecution(playerClan.ClanId, heroId);
                     continue;
                 }
-                if (!HeroExecutionRules.IsExecutable(hero, out _)) continue;
 
                 PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
                 Hero captor = captorParty?.LeaderHero;
-                if (!hero.IsPrisoner || captor == null || captor.Clan != playerClan.Clan) continue;
-                if (store.IsHeldByPlayers(captorParty, hero) || captorParty.MapEvent != null) continue;
+                if (!hero.IsPrisoner || captor == null || captor.Clan != playerClan.Clan || captorParty.MapEvent != null) continue;
+                if (!store.CanBeExecutedAutomatically(captorParty, hero)) continue;
                 if (MBRandom.RandomFloat > MapEventEndExecutionChance) continue;
 
                 KillCharacterAction.ApplyByExecution(hero, captor);
@@ -255,12 +251,10 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
     public void CanHeroBeReleased(Hero hero, ref bool result)
     {
-        // A captive the host's config never lets anyone execute stays releasable, otherwise they'd be held for good
-        if (!HeroExecutionRules.IsExecutable(hero, out _)) return;
-        if (!objectManager.TryGetId(hero, out var heroId)) return;
-
         PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
-        if (store.IsHeldByPlayers(captorParty, hero)) return;
+        // A captive nothing executes automatically, by the host's config or because players hold them, stays releasable, otherwise they'd be held for good
+        if (!store.CanBeExecutedAutomatically(captorParty, hero)) return;
+        if (!objectManager.TryGetId(hero, out var heroId)) return;
 
         if (store.IsPendingExecution(heroId))
         {
@@ -551,7 +545,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
                 CancelClanMemberExecutionAtSettlement(playerClan, clanMember, pendingExecution.CapturerClanId);
         }
 
-        if (HeroExecutionRules.IsExecutable(clanMember, out _) &&
+        if (store.CanBeExecutedAutomatically(clanMember.PartyBelongedToAsPrisoner, clanMember) &&
             GetClanMemberCurrentExecutionData(playerClan, clanMember, pendingClan, out var currentExecutorClan))
         {
             if (pendingClan == null)
@@ -573,8 +567,6 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     private bool GetClanMemberCurrentExecutionData(BloodFeudPlayerClan playerClan, Hero hero, Clan pendingClan, out Clan currentExecutorClan)
     {
         currentExecutorClan = null;
-        if (store.IsHeldByPlayers(hero.PartyBelongedToAsPrisoner, hero)) return false;
-
         Settlement prison = hero.PartyBelongedToAsPrisoner?.Settlement;
 
         bool pendingClanCanStillExecute = pendingClan != null && store.HasBloodFeud(playerClan.ClanId, pendingClan) &&

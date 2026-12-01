@@ -189,8 +189,7 @@ internal class PlayerCaptivityServerHandler : IHandler
     private void RollPlayerExecution(Hero hero, PartyBase captor)
     {
         var executer = captor?.LeaderHero;
-        if (executer == null || bloodFeuds.IsHeldByPlayers(captor, hero)) return;
-        if (!HeroExecutionRules.IsExecutable(hero, out _)) return;
+        if (executer == null || !bloodFeuds.CanBeExecutedAutomatically(captor, hero)) return;
 
         int mercy = executer.GetTraitLevel(DefaultTraits.Mercy);
         // Against the captured player's clan instead of vanilla's Clan.PlayerClan

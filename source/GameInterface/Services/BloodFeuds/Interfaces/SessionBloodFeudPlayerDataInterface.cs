@@ -1,5 +1,6 @@
 ﻿using GameInterface.CoopSessionData;
 using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -18,7 +19,7 @@ public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
 {
     List<BloodFeudPlayerClan> GroupPlayersByCurrentClan();
     bool TryGetPlayerClan(Clan clan, out BloodFeudPlayerClan playerClan);
-    bool IsHeldByPlayers(PartyBase captorParty, Hero prisoner);
+    bool CanBeExecutedAutomatically(PartyBase captorParty, Hero prisoner);
     bool HasBloodFeud(Clan playerClan, Clan clan);
     bool HasBloodFeud(string playerClanId, Clan clan);
     bool HasBloodFeudWithAnyPlayer(Clan clan);
@@ -79,14 +80,9 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
         return playerClan != null;
     }
 
-    // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically
-    public bool IsHeldByPlayers(PartyBase captorParty, Hero prisoner)
+    public bool CanBeExecutedAutomatically(PartyBase captorParty, Hero prisoner)
     {
-        if (captorParty == null) return false;
-        if (captorParty.LeaderHero?.IsPlayerHero() == true) return true;
-        if (TryGetPlayerClan(captorParty.Settlement?.OwnerClan, out _)) return true;
-
-        return TryGetPlayerClan(captorParty.MobileParty?.ActualClan, out _) && TryGetPlayerClan(prisoner.Clan, out _);
+        return HeroExecutionRules.IsExecutable(prisoner, out _) && !IsHeldByPlayers(captorParty, prisoner);
     }
 
     public bool HasBloodFeud(Clan playerClan, Clan clan)
@@ -218,6 +214,16 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
         foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions.Values)
             pendingExecutions.Remove(heroId);
+    }
+
+    // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically
+    private bool IsHeldByPlayers(PartyBase captorParty, Hero prisoner)
+    {
+        if (captorParty == null) return false;
+        if (captorParty.LeaderHero?.IsPlayerHero() == true) return true;
+        if (TryGetPlayerClan(captorParty.Settlement?.OwnerClan, out _)) return true;
+
+        return TryGetPlayerClan(captorParty.MobileParty?.ActualClan, out _) && TryGetPlayerClan(prisoner.Clan, out _);
     }
 
     private static TValue GetOrAdd<TValue>(Dictionary<string, TValue> dictionary, string key) where TValue : new()
