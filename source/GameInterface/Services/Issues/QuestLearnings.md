@@ -33,10 +33,6 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
-- **A patched listener can skip the journal mirror.** Patching a quest listener that updates a progress log can
-  inline the `JournalLog` progress setter, so `QuestJournalProgressPatch` never sees the change and the server's
-  mirror and the ending journal keep the old progress. Publish `QuestJournalChanged` from a postfix on that
-  listener, like `ArtOfTradeSalePatches.SaleJournal`. (#3948)
 
 ### Server authority
 

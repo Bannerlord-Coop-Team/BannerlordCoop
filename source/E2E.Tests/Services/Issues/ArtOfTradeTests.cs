@@ -41,6 +41,9 @@ public class ArtOfTradeTests : IDisposable
     // The setup's goods are 5 loads worth 100, so the giver asks 275 for them
     private const int GoodsCount = 5;
     private const int GoodsPrice = 275;
+    private const int LowSaleProceeds = GoodsPrice / 2;
+    // Vanilla applies a base -10 relation and another point per 10 denars still owed.
+    private const int BrokenAgreementRelation = -10 - ((GoodsPrice - LowSaleProceeds) / 10);
     private const string UnderSoldLog = "{=IfPnl0B6}";
     private const string SoldAmountTask = "{=GaXEmoFy}";
 
@@ -105,17 +108,25 @@ public class ArtOfTradeTests : IDisposable
         Accept();
         using var start = new MethodCallRecorder(Priority.Last, AccessTools.Method(typeof(QuestBase), nameof(QuestBase.StartQuest)));
         Commission();
-        var amount = QuestOf(Owner)._selectedItemObjectCount;
+        var ownerQuest = QuestOf(Owner);
+        var amount = ownerQuest._selectedItemObjectCount;
         WithPlayer(Server, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Server))));
         // The loan is still on its way to the owner, so the hourly check must not read it as lost
-        WithPlayer(Owner, () => QuestOf(Owner).HourlyTick());
-        Assert.False(QuestOf(Owner)._underSoldLogAdded);
+        WithPlayer(Owner, () =>
+        {
+            Assert.True(ownerQuest.IsOngoing);
+            Assert.Equal(0, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner)));
+            Assert.True(ownerQuest.CheckIfPlayerLostItem());
+            ownerQuest.HourlyTick();
+        });
+        Assert.False(ownerQuest._underSoldLogAdded);
+        Assert.Equal(0, ownerQuest._daysPassed);
         environment.FlushCoalescer();
         WithPlayer(Owner, () => Assert.Equal(amount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
         Assert.Equal(1, start.CountFor(Owner));
         Assert.Equal(0, start.CountFor(Server));
         var serverQuest = QuestOf(Server);
-        Assert.Equal(QuestOf(Owner).JournalEntries.Select(log => log.LogText.Value),
+        Assert.Equal(ownerQuest.JournalEntries.Select(log => log.LogText.Value),
             serverQuest.JournalEntries.Select(log => log.LogText.Value));
         Assert.Contains(serverQuest._soldItemAmountLog, serverQuest.JournalEntries);
         Other.Call(() => Assert.Null(IssueOf(Other).IssueQuest));
@@ -155,40 +166,43 @@ public class ArtOfTradeTests : IDisposable
     [Fact]
     public void ProfitableReturnKeepsVanillasCappedPaymentAfterTheOwnerSpendsProceeds()
     {
+        const int remainingGold = 10;
         Accept();
         Commission();
         var quest = QuestOf(Owner);
+        var initialGiverGold = Giver(Server).Gold;
         Sell(1, GoodsPrice);
         Assert.True(quest.ItemCountLeftToSell > 0);
-        SetGold(10);
+        SetGold(remainingGold);
         WithPlayer(Owner, () => quest.QuestSuccessPlayerSoldTheProducts());
         AssertFinished(IssueOutcome.QuestSuccess);
         WithPlayer(Server, () => Assert.Equal(0, Hero.MainHero.Gold));
+        Assert.Equal(initialGiverGold + remainingGold, Giver(Server).Gold);
     }
 
     [Theory]
-    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=EsNDadiR}")]
-    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, GoodsPrice / 2, IssueOutcome.QuestSuccess, GoodsPrice, 5, "{=4bDHBIr1}")]
-    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, GoodsPrice / 2, IssueOutcome.QuestFail, GoodsPrice / 2, -23, "{=1q2dxlol}")]
+    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, "{=EsNDadiR}")]
+    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, LowSaleProceeds, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, "{=4bDHBIr1}")]
+    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, LowSaleProceeds, IssueOutcome.QuestFail, LowSaleProceeds, BrokenAgreementRelation, -5f, 0f, "{=1q2dxlol}")]
     public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, int proceeds, IssueOutcome expected,
-        int payment, int relation, string endingLog)
+        int payment, int relation, float giverPower, float renown, string endingLog)
     {
+        const int goldBeforeSettlement = 1000;
         Accept();
         Commission();
         Assert.Equal(GoodsPrice, QuestOf(Owner)._targetDenarsToAchieve);
-        SetGold(1000);
+        SetGold(goldBeforeSettlement);
         Sell(GoodsCount, proceeds);
         var ownerQuest = QuestOf(Owner);
         var serverQuest = QuestOf(Server);
         WithPlayer(Owner, () => RunChoice(ownerQuest, (ArtOfTradeBranch)branch));
 
         AssertFinished(expected);
-        WithPlayer(Server, () => Assert.Equal(1000 - payment, Hero.MainHero.Gold));
+        WithPlayer(Server, () => Assert.Equal(goldBeforeSettlement - payment, Hero.MainHero.Gold));
         Assert.Single(ownerQuest.JournalEntries, log => log.LogText?.Value?.StartsWith(endingLog) == true);
         Assert.Equal(relation, serverQuest.RelationshipChangeWithQuestGiver);
         Other.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests.OfType<Quest>()));
-        AssertGiverPower(expected == IssueOutcome.QuestFail ? -5f : 0f);
-        var renown = expected == IssueOutcome.QuestSuccess ? 1f : 0f;
+        AssertGiverPower(giverPower);
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, renown);
     }
 
@@ -204,6 +218,7 @@ public class ArtOfTradeTests : IDisposable
         Assert.Equal(10, quest._gatheredDenarsLog.CurrentProgress);
         environment.FlushCoalescer();
         Assert.Equal(1, serverQuest._soldItemAmountLog.CurrentProgress);
+        Assert.Equal(10, serverQuest._gatheredDenarsLog.CurrentProgress);
         WithPlayer(Server, () =>
         {
             using var allowed = new AllowedThread();
@@ -234,6 +249,9 @@ public class ArtOfTradeTests : IDisposable
         AssertFinished(IssueOutcome.QuestTimeOut);
         Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=PQt8lfTX}") == true);
         // The server applies the timeout's crime as the owner, the owner's replay must not ask for it again
+        var crime = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCrimeRatingChanged>());
+        Assert.Equal(QuestScenario.ControllerA, crime.ControllerId);
+        Assert.Equal(5f, crime.Rating);
         Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestCrimeRatingChange>());
     }
 
@@ -308,7 +326,10 @@ public class ArtOfTradeTests : IDisposable
 
     private void Sell(int count, int proceeds)
     {
-        WithPlayer(Owner, () => QuestOf(Owner).OnPlayerInventoryExchange(new(), new()
+        environment.FlushCoalescer();
+        WithPlayer(Server, () => MobileParty.MainParty.ItemRoster.AddToCounts(Item(Server), -count));
+        environment.FlushCoalescer();
+        WithPlayer(Owner, () => CampaignEventDispatcher.Instance.OnPlayerInventoryExchange(new(), new()
         {
             (new ItemRosterElement(Item(Owner), count), proceeds),
         }, isTrading: true));
@@ -354,7 +375,7 @@ public class ArtOfTradeTests : IDisposable
         var town = Get<Town>(instance, boundTownId);
         bound.SetSettlementComponent(town);
         village.Bound = bound;
-        var production = (VillageType)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VillageType));
+        var production = ObjectHelper.SkipConstructor<VillageType>();
         production._productions = new() { (Item(instance), 1f) };
         village.VillageType = production;
         Item(instance).Value = 100;
@@ -392,13 +413,9 @@ public class ArtOfTradeTests : IDisposable
 
     private Hero Giver(EnvironmentInstance instance) => Get<Hero>(instance, scenario.NotableId);
     private Issue IssueOf(EnvironmentInstance instance) => Assert.IsType<Issue>(Giver(instance).Issue);
-    private Quest QuestOf(EnvironmentInstance instance) => Assert.IsType<Quest>(IssueOf(instance).IssueQuest);
+    private Quest QuestOf(EnvironmentInstance instance) => Assert.IsType<Quest>(scenario.QuestOf(instance));
     private ItemObject Item(EnvironmentInstance instance) => Get<ItemObject>(instance, itemId);
-    private static T Get<T>(EnvironmentInstance instance, string id) where T : class
-    {
-        Assert.True(instance.ObjectManager.TryGetObject<T>(id, out var value));
-        return value;
-    }
+    private static T Get<T>(EnvironmentInstance instance, string id) where T : class => instance.GetRegisteredObject<T>(id);
 
     private static IQuestTypeDescriptor Descriptor(EnvironmentInstance instance)
     {

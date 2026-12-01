@@ -1,6 +1,4 @@
 ﻿using Common;
-using Common.Messaging;
-using GameInterface.Services.Issues.Framework.Finalization;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -9,31 +7,14 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LandLordTheArtOfTheTradeIssueBeha
 
 namespace GameInterface.Services.Issues.Quests.ArtOfTrade.Patches;
 
-/// <summary>The owner's sales, their journal mirror and the lost goods check, which wait for the server's loan.</summary>
+/// <summary>Restricts sales to commissions and defers lost goods checks until the server's loan arrives.</summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class ArtOfTradeSalePatches
 {
     // Bought goods start the quest before the server ends it, sales count only after a commission
-    [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
-    [HarmonyPrefix]
-    private static bool Sale(Quest __instance, out int __state)
-    {
-        __state = __instance._soldCount;
-        if (!ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans)) return true;
-        return loans.IsCommissioned(__instance);
-    }
-
-    // This patched listener can inline the progress setter QuestJournalProgressPatch watches, so a sale mirrors its journal itself
-    [HarmonyPatch(typeof(Quest), nameof(Quest.OnPlayerInventoryExchange))]
-    [HarmonyPostfix]
-    private static void SaleJournal(Quest __instance, int __state)
-    {
-        if (ModInformation.IsServer || QuestJournalReplay.IsActive) return;
-        if (__instance._soldCount == __state) return;
-
-        MessageBroker.Instance.Publish(__instance, new QuestJournalChanged(__instance));
-    }
+    internal static bool Sale(Quest __instance) =>
+        !ContainerProvider.TryResolve<IArtOfTradeLoanTracker>(out var loans) || loans.IsCommissioned(__instance);
 
     // Bought goods or a loan the server hasn't delivered yet would read as lost
     [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
