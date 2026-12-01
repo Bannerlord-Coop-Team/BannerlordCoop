@@ -63,7 +63,7 @@ internal class PlayerCaptivityServerHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly IPartyVisualInterface partyVisuals;
-    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
+    private readonly IBloodFeudPlayerClanInterface bloodFeuds;
     private readonly IBloodFeudRules bloodFeudRules;
     private readonly Dictionary<Hero, Hero> pendingExecutions = new();
 
@@ -74,7 +74,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         IPlayerManager playerManager,
         ConversationPartyTracker conversationPartyTracker,
         IPartyVisualInterface partyVisuals,
-        ISessionBloodFeudPlayerDataInterface bloodFeuds,
+        IBloodFeudPlayerClanInterface bloodFeuds,
         IBloodFeudRules bloodFeudRules)
     {
         this.objectManager = objectManager;
@@ -189,12 +189,14 @@ internal class PlayerCaptivityServerHandler : IHandler
     private void RollPlayerExecution(Hero hero, PartyBase captor)
     {
         var executer = captor?.LeaderHero;
-        if (executer == null || !bloodFeuds.CanBeExecutedAutomatically(captor, hero)) return;
+        if (executer == null) return;
+        var playerClans = bloodFeuds.GroupPlayersByCurrentClan();
+        if (!bloodFeuds.CanBeExecutedAutomatically(playerClans, captor, hero)) return;
 
         int mercy = executer.GetTraitLevel(DefaultTraits.Mercy);
         // Against the captured player's clan instead of vanilla's Clan.PlayerClan
         int relation = executer.Clan.GetRelationWithClan(hero.Clan);
-        bool hasBloodFeud = bloodFeuds.HasBloodFeud(hero.Clan, executer.Clan);
+        bool hasBloodFeud = bloodFeuds.HasBloodFeud(playerClans, hero.Clan, executer.Clan);
         if (MBRandom.RandomFloat <= bloodFeudRules.PlayerExecutionChance(hasBloodFeud, relation, mercy))
             pendingExecutions[hero] = executer;
     }

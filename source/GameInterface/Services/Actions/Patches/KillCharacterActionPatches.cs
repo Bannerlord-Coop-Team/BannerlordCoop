@@ -174,8 +174,8 @@ internal class KillCharacterActionPatches
         if (actionDetail != KillCharacterAction.KillCharacterActionDetail.Executed) return;
         if (victim.Clan == null || killer?.Clan == null) return;
         if (!killer.IsPlayerHero()) return;
-        if (!ContainerProvider.TryResolve<ISessionBloodFeudPlayerDataInterface>(out var store)) return;
-        if (store.HasBloodFeud(killer.Clan, victim.Clan)) return;
+        if (!ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface)) return;
+        if (playerClanInterface.HasBloodFeud(killer.Clan, victim.Clan)) return;
 
         using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
         {

@@ -1,28 +1,19 @@
 ﻿using GameInterface.CoopSessionData;
 using GameInterface.Services.BloodFeuds.Data;
-using GameInterface.Services.Heroes;
-using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.BloodFeuds.Interfaces;
 
 /// <summary>
-/// Owns <see cref="BloodFeudPlayerData"/>, the blood feuds kept per player clan and the pending executions kept per hero, and answers who counts as a player clan.
+/// Owns <see cref="BloodFeudPlayerData"/>, the blood feuds kept per player clan and the pending executions kept per hero.
 /// Feuds go out as copies, so they only change through <see cref="SetBloodFeud"/> and <see cref="CountExecution"/>.
 /// </summary>
 public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
 {
-    List<BloodFeudPlayerClan> GroupPlayersByCurrentClan();
-    bool TryGetPlayerClan(Clan clan, out BloodFeudPlayerClan playerClan);
-    bool CanBeExecutedAutomatically(PartyBase captorParty, Hero prisoner);
-    bool HasBloodFeud(Clan playerClan, Clan clan);
     bool HasBloodFeud(string playerClanId, Clan clan);
-    bool HasBloodFeudWithAnyPlayer(Clan clan);
     bool TryGetBloodFeud(string playerClanId, Clan clan, out BloodFeudData feud);
     Dictionary<string, BloodFeudData> GetBloodFeuds(string playerClanId);
     void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts);
@@ -41,61 +32,18 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 {
     private readonly ICoopSessionProvider coopSessionProvider;
     private readonly IObjectManager objectManager;
-    private readonly IPlayerManager playerManager;
 
     private BloodFeudPlayerData Data => coopSessionProvider.CoopSession.BloodFeudPlayerData;
 
-    public SessionBloodFeudPlayerDataInterface(ICoopSessionProvider coopSessionProvider, IObjectManager objectManager, IPlayerManager playerManager)
+    public SessionBloodFeudPlayerDataInterface(ICoopSessionProvider coopSessionProvider, IObjectManager objectManager)
     {
         this.coopSessionProvider = coopSessionProvider;
         this.objectManager = objectManager;
-        this.playerManager = playerManager;
-    }
-
-    public List<BloodFeudPlayerClan> GroupPlayersByCurrentClan()
-    {
-        var playerClans = new List<BloodFeudPlayerClan>();
-        foreach (var player in playerManager.Players)
-        {
-            if (!objectManager.TryGetObject<Hero>(player.HeroId, out var hero) || hero.Clan == null) continue;
-
-            var playerClan = playerClans.FirstOrDefault(candidate => candidate.Clan == hero.Clan);
-            if (playerClan == null)
-            {
-                if (!objectManager.TryGetId(hero.Clan, out var clanId)) continue;
-
-                playerClan = new BloodFeudPlayerClan(hero.Clan, clanId);
-                playerClans.Add(playerClan);
-            }
-            playerClan.Players.Add(player);
-        }
-        return playerClans;
-    }
-
-    public bool TryGetPlayerClan(Clan clan, out BloodFeudPlayerClan playerClan)
-    {
-        playerClan = clan == null ? null : GroupPlayersByCurrentClan().FirstOrDefault(candidate => candidate.Clan == clan);
-        return playerClan != null;
-    }
-
-    public bool CanBeExecutedAutomatically(PartyBase captorParty, Hero prisoner)
-    {
-        return HeroExecutionRules.IsExecutable(prisoner, out _) && !IsHeldByPlayers(captorParty, prisoner);
-    }
-
-    public bool HasBloodFeud(Clan playerClan, Clan clan)
-    {
-        return objectManager.TryGetId(playerClan, out var playerClanId) && HasBloodFeud(playerClanId, clan);
     }
 
     public bool HasBloodFeud(string playerClanId, Clan clan)
     {
         return TryGetStoredBloodFeud(playerClanId, clan, out var feud) && feud.HasBloodFeud;
-    }
-
-    public bool HasBloodFeudWithAnyPlayer(Clan clan)
-    {
-        return GroupPlayersByCurrentClan().Any(playerClan => HasBloodFeud(playerClan.ClanId, clan));
     }
 
     public bool TryGetBloodFeud(string playerClanId, Clan clan, out BloodFeudData feud)
@@ -187,16 +135,6 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
             objectManager.TryGetId(clan, out var clanId) &&
             Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds) &&
             feuds.TryGetValue(clanId, out feud);
-    }
-
-    // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically
-    private bool IsHeldByPlayers(PartyBase captorParty, Hero prisoner)
-    {
-        if (captorParty == null) return false;
-        if (captorParty.LeaderHero?.IsPlayerHero() == true) return true;
-        if (TryGetPlayerClan(captorParty.Settlement?.OwnerClan, out _)) return true;
-
-        return TryGetPlayerClan(captorParty.MobileParty?.ActualClan, out _) && TryGetPlayerClan(prisoner.Clan, out _);
     }
 
     private static TValue GetOrAdd<TValue>(Dictionary<string, TValue> dictionary, string key) where TValue : new()

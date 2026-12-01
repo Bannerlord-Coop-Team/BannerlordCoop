@@ -26,9 +26,9 @@ public class PartiesSellPrisonerCampaignBehaviorInterface : IPartiesSellPrisoner
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PartiesSellPrisonerCampaignBehaviorInterface>();
 
-    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
+    private readonly IBloodFeudPlayerClanInterface bloodFeuds;
 
-    public PartiesSellPrisonerCampaignBehaviorInterface(ISessionBloodFeudPlayerDataInterface bloodFeuds)
+    public PartiesSellPrisonerCampaignBehaviorInterface(IBloodFeudPlayerClanInterface bloodFeuds)
     {
         this.bloodFeuds = bloodFeuds;
     }

@@ -203,8 +203,8 @@ internal class ExecutionCampaignBehaviorPatches
     private static bool RansomBrokerFeudClanClickableCondition(out TextObject explanation)
     {
         if (ConversationSentence.CurrentProcessedRepeatObject is Clan clan &&
-            ContainerProvider.TryResolve<ISessionBloodFeudPlayerDataInterface>(out var store) &&
-            store.TryGetPlayerClan(clan, out _))
+            ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface) &&
+            playerClanInterface.TryGetPlayerClan(clan, out _))
         {
             explanation = GameTexts.FindText("str_coop_blood_feud_player_clan_agreement_only");
             return false;

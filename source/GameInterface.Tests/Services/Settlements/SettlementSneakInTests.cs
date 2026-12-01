@@ -133,7 +133,7 @@ public class SettlementSneakInTests
                 playerManager.Object,
                 conversationPartyTracker,
                 Mock.Of<IPartyVisualInterface>(),
-                Mock.Of<ISessionBloodFeudPlayerDataInterface>(),
+                Mock.Of<IBloodFeudPlayerClanInterface>(),
                 Mock.Of<IBloodFeudRules>());
 
             using (ContainerProvider.UseContainerThreadSafe(container))

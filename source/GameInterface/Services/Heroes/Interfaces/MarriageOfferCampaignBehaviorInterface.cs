@@ -48,7 +48,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
     private readonly ICoopSessionProvider coopSessionProvider;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
-    private readonly ISessionBloodFeudPlayerDataInterface bloodFeuds;
+    private readonly IBloodFeudPlayerClanInterface bloodFeuds;
 
     private Dictionary<string, MarriageOfferData> PlayerMarriageOffers => coopSessionProvider.CoopSession.AgingPlayerData.PlayerMarriageOffers;
 
@@ -58,7 +58,7 @@ public class MarriageOfferCampaignBehaviorInterface : IMarriageOfferCampaignBeha
         ICoopSessionProvider coopSessionProvider,
         IObjectManager objectManager,
         INetwork network,
-        ISessionBloodFeudPlayerDataInterface bloodFeuds)
+        IBloodFeudPlayerClanInterface bloodFeuds)
     {
         this.coopSessionProvider = coopSessionProvider;
         this.objectManager = objectManager;
