@@ -62,11 +62,10 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
         var (giver, pupil, how) = FindGiver(playerHero, playerClan, behavior);
         if (giver == null) return Failed(DescribeMissingGiver(playerHero));
 
-        var loweredFrom = PrepareFallbackPupil(pupil);
         RaiseClanTier(playerClan);
         if (giver.Issue == null && !TryGiveIssue(giver, pupil, out var error)) return Failed(error);
 
-        return BuildResult(giver, playerClan, how, loweredFrom);
+        return BuildResult(giver, playerClan, how);
     }
 
     private static (Hero Giver, Hero Pupil, string How) FindGiver(
@@ -118,15 +117,6 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => !hero.IsActive)} inactive";
     }
 
-    private static int? PrepareFallbackPupil(Hero pupil)
-    {
-        // Older saves can lack a pupil at the generation limit. The issue stays valid through level 20.
-        if (pupil == null || pupil.Level <= 20) return null;
-        var originalLevel = pupil.Level;
-        pupil.Level = 20;
-        return originalLevel;
-    }
-
     private static void RaiseClanTier(Clan playerClan)
     {
         if (playerClan.Tier >= 2) return;
@@ -164,7 +154,7 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
         }
     }
 
-    private CoopCommandResult BuildResult(Hero giver, Clan playerClan, string how, int? loweredFrom)
+    private CoopCommandResult BuildResult(Hero giver, Clan playerClan, string how)
     {
         if (giver.Issue is not Issue issue ||
             !objectManager.TryGetId(giver, out var giverId) ||
@@ -184,14 +174,13 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             settlementId = giver.CurrentSettlement.StringId,
             how,
             pupilLevel = issue._youngHero.Level,
-            loweredFrom,
             stayAlive = issue.IssueStayAliveConditions(),
         }));
     }
 
-    // The issue's own stay-alive rules without vanilla's level 15 generation limit
+    // Use the offer's level 20 stay-alive limit so older saves can use pupils above the level 15 generation cap.
     private static bool IsPupilCandidate(Hero hero, Clan playerClan) =>
-        !hero.IsFemale && hero.Age >= 18f && hero.Age < (float)(23 - 200 / CampaignTime.DaysInYear) &&
+        !hero.IsFemale && hero.Level <= 20 && hero.Age >= 18f && hero.Age < (float)(23 - 200 / CampaignTime.DaysInYear) &&
         hero.PartyBelongedTo == null && hero.PartyBelongedToAsPrisoner == null && hero.IsActive &&
         hero.CurrentSettlement != null && hero.Clan != playerClan && (hero.Spouse == null || hero.Children.Count == 0);
 
