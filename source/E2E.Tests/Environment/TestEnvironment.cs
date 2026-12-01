@@ -12,7 +12,6 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface;
 using GameInterface.Policies;
-using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Tests.Services.Issues;
 using Missions;
@@ -156,18 +155,6 @@ public class TestEnvironment
             .InstancePerDependency();
         builder.RegisterInstance(new FixedBattleSizeProvider(1000))
             .As<IBattleSizeProvider>();
-        // The wall-clock receiver-cap heartbeat sends from a timer thread into the single-threaded mesh scheduler, and
-        // deadlocks teardown: Dispose waits for that callback while holding the GameInstance lock it is blocked on.
-        builder.Register(context => new MovementRateController(
-                context.Resolve<IBattleNetwork>(),
-                context.Resolve<IMessageBroker>(),
-                context.Resolve<IControllerIdProvider>(),
-                context.Resolve<IMissionContext>(),
-                MovementRateController.ReadFrameLimitHz,
-                enableHeartbeat: false,
-                context.Resolve<IMovementNetworkSettings>()))
-            .As<IMovementRateController>()
-            .InstancePerDependency();
 
         builder.RegisterType<TestMessageBroker>().AsSelf().As<IMessageBroker>().SingleInstance();
         builder.RegisterType<TestPolicy>().As<ISyncPolicy>().SingleInstance();

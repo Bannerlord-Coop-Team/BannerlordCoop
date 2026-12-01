@@ -8,7 +8,6 @@ using Missions.Services.Network;
 using Moq;
 using System;
 using System.Linq;
-using System.Threading;
 using TaleWorlds.Engine;
 using Xunit;
 
@@ -131,112 +130,50 @@ public sealed class MovementRateControllerTests
     }
 
     [Fact]
-    public void BattleProfile_HeartbeatsWithoutAdvancingFrames()
+    public void BattleProfile_PeerWhoseUpdatesStopKeepsItsLastCapsInsteadOfTheMaximum()
     {
-        using var fixture = new RateControllerFixture();
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        fixture.Advertisements.Clear();
-
-        fixture.Controller.PublishReceiverCapHeartbeat();
-
-        NetworkMovementReceiverCap advertisement = Assert.Single(fixture.Advertisements);
-        Assert.Equal("local", advertisement.ControllerId);
-        Assert.Equal(40, advertisement.MaximumBulkHz);
-        Assert.Equal(2, advertisement.Sequence);
-    }
-
-    [Fact]
-    public void BattleProfile_HeartbeatSendsAfterReleasingControllerGate()
-    {
-        MovementRateController controller = null;
-        bool inspectHeartbeat = false;
-        using var fixture = new RateControllerFixture(
-            onSendAll: _ =>
-            {
-                if (!inspectHeartbeat) return;
-
-                var advanceThread = new Thread(() => controller.AdvanceFrame(0f))
-                {
-                    IsBackground = true,
-                };
-                advanceThread.Start();
-                Assert.True(advanceThread.Join(TimeSpan.FromSeconds(5)));
-            });
-        controller = fixture.Controller;
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        inspectHeartbeat = true;
-
-        fixture.Controller.PublishReceiverCapHeartbeat();
-    }
-
-    [Fact]
-    public void Dispose_WaitsForInFlightHeartbeat()
-    {
-        using var blockHeartbeat = new ManualResetEventSlim(false);
-        using var heartbeatStarted = new ManualResetEventSlim(false);
-        using var releaseHeartbeat = new ManualResetEventSlim(false);
-        using var disposeStarted = new ManualResetEventSlim(false);
-
-        using var fixture = new RateControllerFixture(
-            enableHeartbeat: true,
-            onSendAll: _ =>
-            {
-                if (!blockHeartbeat.IsSet) return;
-
-                heartbeatStarted.Set();
-                releaseHeartbeat.Wait();
-            });
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        blockHeartbeat.Set();
-        Assert.True(heartbeatStarted.Wait(TimeSpan.FromSeconds(5)));
-
-        Exception disposeException = null;
-        var disposeThread = new Thread(() =>
-        {
-            try
-            {
-                disposeStarted.Set();
-                fixture.Controller.Dispose();
-            }
-            catch (Exception ex)
-            {
-                disposeException = ex;
-            }
-        });
-        disposeThread.Start();
-
-        try
-        {
-            Assert.True(disposeStarted.Wait(TimeSpan.FromSeconds(5)));
-            Assert.False(disposeThread.Join(TimeSpan.FromMilliseconds(250)));
-        }
-        finally
-        {
-            releaseHeartbeat.Set();
-            Assert.True(disposeThread.Join(TimeSpan.FromSeconds(5)));
-        }
-
-        Assert.Null(disposeException);
-    }
-
-    [Fact]
-    public void BattleProfile_PeerWhoseHeartbeatsStopKeepsItsLastCapsInsteadOfTheMaximum()
-    {
+        const int capHz = 10;
+        const int incomingBytesPerSecond = 64 * 1024;
+        // Each window is one second, well past the 3.5 s after which caps used to expire.
+        const int silentSeconds = 10;
         using var fixture = new RateControllerFixture();
         fixture.Controller.Configure(MovementCadenceProfile.Battle);
         var focusAgentId = Guid.NewGuid();
         fixture.Broker.Publish(
             this,
-            new NetworkMovementReceiverCap("slow-peer", 10, 1, 64 * 1024, focusAgentId));
+            new NetworkMovementReceiverCap(
+                "slow-peer",
+                maximumBulkHz: capHz,
+                sequence: 1,
+                maximumIncomingMovementBytesPerSecondPerSender: incomingBytesPerSecond,
+                focusAgentId: focusAgentId));
 
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < silentSeconds; i++)
             fixture.AdvanceWindow(framesPerSecond: 60);
 
-        Assert.Equal(10, fixture.Controller.GetReceiverCapHz("slow-peer"));
-        Assert.Equal(64 * 1024, fixture.Controller.GetReceiverIncomingBytesPerSecond("slow-peer"));
+        Assert.Equal(capHz, fixture.Controller.GetReceiverCapHz("slow-peer"));
+        Assert.Equal(incomingBytesPerSecond, fixture.Controller.GetReceiverIncomingBytesPerSecond("slow-peer"));
         Assert.True(fixture.Controller.TryGetReceiverFocusAgentId("slow-peer", out Guid focus));
         Assert.Equal(focusAgentId, focus);
-        Assert.Equal(10, fixture.Controller.Snapshot.PeerReceiverCapHz);
+        Assert.Equal(capHz, fixture.Controller.Snapshot.PeerReceiverCapHz);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BattleProfile_PeerCapClearsWhenThePeerLeavesOrReenters(bool reenters)
+    {
+        using var fixture = new RateControllerFixture();
+        fixture.Controller.Configure(MovementCadenceProfile.Battle);
+        fixture.Broker.Publish(this, new NetworkMovementReceiverCap("slow-peer", 10, 1));
+
+        if (reenters)
+            fixture.Broker.Publish(this, new NetworkMissionPeerEntered("slow-peer", "battle"));
+        else
+            fixture.Broker.Publish(this, new MissionPeerLeft("slow-peer", "battle"));
+
+        Assert.Equal(60, fixture.Controller.GetReceiverCapHz("slow-peer"));
+        Assert.Null(fixture.Controller.Snapshot.PeerReceiverCapHz);
     }
 
     [Fact]
@@ -783,9 +720,7 @@ public sealed class MovementRateControllerTests
 
         public RateControllerFixture(
             int remoteControllers = 0,
-            bool enableHeartbeat = false,
             int frameLimitHz = 60,
-            Action<IMessage>? onSendAll = null,
             IMovementNetworkSettings? networkSettings = null)
         {
             var network = new Mock<IBattleNetwork>();
@@ -795,7 +730,6 @@ public sealed class MovementRateControllerTests
                 {
                     if (message is NetworkMovementReceiverCap advertisement)
                         Advertisements.Add(advertisement);
-                    onSendAll?.Invoke(message);
                 });
             network
                 .Setup(value => value.Send(It.IsAny<string>(), It.IsAny<IMessage>()))
@@ -819,7 +753,6 @@ public sealed class MovementRateControllerTests
                 controllerIdProvider.Object,
                 missionContext.Object,
                 () => frameLimitHz,
-                enableHeartbeat,
                 networkSettings);
         }
 

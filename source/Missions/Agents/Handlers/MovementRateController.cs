@@ -156,7 +156,6 @@ public sealed class MovementRateController : IMovementRateController
     private static readonly ILogger Logger = LogManager.GetLogger<MovementRateController>();
     private static readonly int[] RatesAscending = { 10, 15, 20, 30, 40, 60 };
     private const float ReportIntervalSeconds = 1f;
-    private const int ReceiverCapHeartbeatMilliseconds = 1000;
     private const int HealthyWindowsBeforeIncrease = 4;
     private const int MaximumAdaptiveHz = 60;
     private const double RejectedRateRetryCostRatio = 0.9d;
@@ -175,12 +174,11 @@ public sealed class MovementRateController : IMovementRateController
     private readonly IMovementNetworkSettings networkSettings;
     private readonly Func<int> frameLimitProvider;
     private readonly object gate = new object();
-    // Caps never expire: a late heartbeat signals a congested link, so falling back to the maximum rate would feed it.
+    // Caps last until the peer replaces them or leaves: a late update means congestion, which the maximum rate would feed.
     private readonly Dictionary<string, ReceiverCapEntry> receiverCaps =
         new Dictionary<string, ReceiverCapEntry>();
     private readonly Dictionary<int, RejectedRateState> rejectedRecoveryRates =
         new Dictionary<int, RejectedRateState>();
-    private readonly System.Threading.Timer receiverCapHeartbeatTimer;
 
     private MovementCadenceProfile profile = MovementCadenceProfile.Location;
     private bool configured;
@@ -264,7 +262,6 @@ public sealed class MovementRateController : IMovementRateController
             controllerIdProvider,
             missionContext,
             ReadFrameLimitHz,
-            enableHeartbeat: true,
             networkSettings: networkSettings)
     {
     }
@@ -280,7 +277,6 @@ public sealed class MovementRateController : IMovementRateController
             controllerIdProvider,
             missionContext,
             ReadFrameLimitHz,
-            enableHeartbeat: true,
             networkSettings: new MovementNetworkSettings(
                 MovementNetworkSettings.DefaultMiBPerSecond,
                 MovementNetworkSettings.DefaultMiBPerSecond))
@@ -293,7 +289,6 @@ public sealed class MovementRateController : IMovementRateController
         IControllerIdProvider controllerIdProvider,
         IMissionContext missionContext,
         Func<int> frameLimitProvider,
-        bool enableHeartbeat,
         IMovementNetworkSettings networkSettings = null)
     {
         if (network == null) throw new ArgumentNullException(nameof(network));
@@ -315,15 +310,6 @@ public sealed class MovementRateController : IMovementRateController
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_PeerEntered);
         messageBroker.Subscribe<MissionPeerLeft>(Handle_PeerLeft);
         messageBroker.Subscribe<MissionPeerDisconnected>(Handle_PeerDisconnected);
-
-        if (enableHeartbeat)
-        {
-            receiverCapHeartbeatTimer = new System.Threading.Timer(
-                _ => TryPublishReceiverCapHeartbeat(),
-                null,
-                ReceiverCapHeartbeatMilliseconds,
-                ReceiverCapHeartbeatMilliseconds);
-        }
     }
 
     public MovementRateSnapshot Snapshot
@@ -611,14 +597,6 @@ public sealed class MovementRateController : IMovementRateController
             receiverCaps.Clear();
         }
 
-        if (receiverCapHeartbeatTimer != null)
-        {
-            using (var callbackCompleted = new System.Threading.ManualResetEvent(false))
-            {
-                if (receiverCapHeartbeatTimer.Dispose(callbackCompleted))
-                    callbackCompleted.WaitOne();
-            }
-        }
         messageBroker.Unsubscribe<NetworkMovementReceiverCap>(Handle_ReceiverCap);
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_PeerEntered);
         messageBroker.Unsubscribe<MissionPeerLeft>(Handle_PeerLeft);
@@ -1031,31 +1009,6 @@ public sealed class MovementRateController : IMovementRateController
             receiverCapSequence,
             CalculateIncomingBytesPerSender(),
             focusAgentId);
-    }
-
-    internal void PublishReceiverCapHeartbeat()
-    {
-        NetworkMovementReceiverCap? advertisement;
-        lock (gate)
-        {
-            if (disposed) return;
-            advertisement = CreateReceiverCapAdvertisement();
-        }
-
-        if (advertisement.HasValue)
-            network.SendAll(advertisement.Value);
-    }
-
-    private void TryPublishReceiverCapHeartbeat()
-    {
-        try
-        {
-            PublishReceiverCapHeartbeat();
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to publish the movement receiver-cap heartbeat");
-        }
     }
 
     private void Handle_ReceiverCap(MessagePayload<NetworkMovementReceiverCap> payload)

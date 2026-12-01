@@ -200,8 +200,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                     peer.Resolve<IMessageBroker>(),
                     peer.Resolve<IControllerIdProvider>(),
                     peer.Resolve<IMissionContext>(),
-                    () => 60,
-                    enableHeartbeat: false),
+                    () => 60),
                 bulkSendMillisecondsPerPoll: 1d);
             using var handler = new AgentMovementHandler(
                 network,
