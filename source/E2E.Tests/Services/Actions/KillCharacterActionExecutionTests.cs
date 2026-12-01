@@ -27,8 +27,11 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
         AddServerExecutionCampaignBehavior();
     }
 
-    [Fact]
-    public void PlayerExecutingTwoLordsOfAClan_GetsTheTraitPenaltyOnlyForTheExecutionThatStartsTheFeud()
+    [Theory]
+    [InlineData(false)]
+    // Executing the clan's last lord runs DestroyClanAction, which unregisters the clan before OnHeroKilled
+    [InlineData(true)]
+    public void PlayerExecutingTwoLordsOfAClan_GetsTheTraitPenaltyOnlyForTheExecutionThatStartsTheFeud(bool secondExecutionDestroysTheClan)
     {
         var (killerId, _) = CreatePlayerHeroParty("Executioner");
         var victimId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -42,6 +45,7 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
             var killer = Server.GetRegisteredObject<Hero>(killerId);
             var victim = Server.GetRegisteredObject<Hero>(victimId);
             var secondVictim = Server.GetRegisteredObject<Hero>(secondVictimId);
+            var victimClan = Server.GetRegisteredObject<Clan>(victimClanId);
             var honorId = RegisterTrait(DefaultTraits.Honor);
             var mercyId = RegisterTrait(DefaultTraits.Mercy);
             var serverStore = new PropertyOwner<PropertyObject>();
@@ -49,13 +53,12 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
 
             using (new AllowedThread())
             {
-                var victimClan = Server.GetRegisteredObject<Clan>(victimClanId);
                 var killerClan = Server.GetRegisteredObject<Clan>(killerClanId);
                 victimClan.InitMembers();
                 killerClan.InitMembers();
                 victim.Clan = victimClan;
                 secondVictim.Clan = victimClan;
-                victimClan.SetLeader(Server.GetRegisteredObject<Hero>(victimLeaderId));
+                victimClan.SetLeader(secondExecutionDestroysTheClan ? secondVictim : Server.GetRegisteredObject<Hero>(victimLeaderId));
                 killer.Clan = killerClan;
                 killerClan.SetLeader(killer);
                 // An honorable victim makes vanilla charge both honor and mercy.
@@ -79,6 +82,7 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
             KillCharacterAction.ApplyInternal(secondVictim, killer, KillCharacterAction.KillCharacterActionDetail.Executed, false, true);
 
             Assert.False(secondVictim.IsAlive);
+            Assert.Equal(secondExecutionDestroysTheClan, victimClan.IsEliminated);
             var killerXpAfter = session.PlayerTraitData.PlayerTraitXp[killerId];
             Assert.Equal((honor, mercy), (killerXpAfter[honorId], killerXpAfter[mercyId]));
         }, WithoutObituary);

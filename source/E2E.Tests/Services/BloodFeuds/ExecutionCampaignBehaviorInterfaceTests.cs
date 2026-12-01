@@ -285,6 +285,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             behavior.DailyTickHero(member);
 
             Assert.Equal(survives, member.IsAlive);
+            Assert.Equal(survives, ServerFeudData.PendingSettlementExecutions.ContainsKey(memberId));
         }, ObituaryDisabled);
         Server.PumpGameThread();
     }
