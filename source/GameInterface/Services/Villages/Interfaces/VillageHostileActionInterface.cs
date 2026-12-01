@@ -97,7 +97,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     public void ResolveRaidDefenders(MapEvent mapEvent)
     {
         var settlement = mapEvent?.MapEventSettlement;
-        if (ModInformation.IsClient || !mapEvent.IsRaidHostileAction() || mapEvent.IsFinalized ||
+        if (ModInformation.IsClient || !mapEvent.IsLiveRaid() ||
             mapEvent.HasWinner || settlement?.IsVillage != true ||
             mapEvent.DefenderSide.LeaderParty != settlement.Party ||
             !mapEvent.AttackerSide.Parties.Any(party => party.Party.MobileParty?.IsPlayerParty() == true) ||

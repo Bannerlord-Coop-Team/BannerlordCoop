@@ -137,7 +137,8 @@ public class MissionTestEnvironment : E2ETestEnvironment
     /// ambush controller as its <see cref="CoopHideoutMissionLogic.Native"/>, starting in <paramref name="phase"/>.
     /// </summary>
     internal static (CoopHideoutMissionLogic logic, MissionLogic native, Team attackerTeam, Team defenderTeam) CreateHideout(
-        MockMission mock, IMessageBroker broker, bool direct, HideoutPhase phase, IBattleNetwork network = null)
+        MockMission mock, IMessageBroker broker, bool direct, HideoutPhase phase, IBattleNetwork network = null,
+        IMissionContext missionContext = null)
     {
         var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
         mock.PlayerTeam = mock.AttackerTeam;
@@ -145,7 +146,7 @@ public class MissionTestEnvironment : E2ETestEnvironment
         var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
         var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
         var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
-            Mock.Of<IMissionContext>(), defender, attacker, direct);
+            missionContext ?? Mock.Of<IMissionContext>(), defender, attacker, direct);
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "initialized").SetValue(logic, true);
         var suppliers = new IMissionTroopSupplier[] { logic.Defender, logic.Attacker };
