@@ -135,6 +135,9 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         });
     }
 
+    // Failed-finalization recovery clears entries left when OnMapEventEnded throws before the hideout callback.
+    private void Handle_MapEventFinalized(MessagePayload<MapEventFinalized> payload) => fighters.Remove(payload.What.MapEvent);
+
     // Vanilla's OnHideoutBattleCompleted: losing any hideout battle fails the quest, winning at its hideout gives the goods
     internal static GangLeaderHideoutBattleOutcome Classify(BattleSideEnum ownerSide, BattleSideEnum winnerSide,
         bool atQuestHideout, bool hasGoods)
@@ -150,8 +153,6 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         if (party?.MapEvent != mapEvent || retreatedPartyTracker.IsRetreated(mapEvent, party)) return BattleSideEnum.None;
         return party.Side;
     }
-
-    private void Handle_MapEventFinalized(MessagePayload<MapEventFinalized> payload) => fighters.Remove(payload.What.MapEvent);
 
     private void SendGoodsTaken(Quest quest)
     {
