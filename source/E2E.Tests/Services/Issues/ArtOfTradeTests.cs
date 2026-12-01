@@ -46,6 +46,11 @@ public class ArtOfTradeTests : IDisposable
     private const int BrokenAgreementRelation = -10 - ((GoodsPrice - LowSaleProceeds) / 10);
     private const string UnderSoldLog = "{=IfPnl0B6}";
     private const string SoldAmountTask = "{=GaXEmoFy}";
+    private const string BoughtGoodsLog = "{=rYt43AWk}";
+    private const string SoldProductsLog = "{=EsNDadiR}";
+    private const string PaidAgreedSumLog = "{=4bDHBIr1}";
+    private const string BrokeAgreementLog = "{=1q2dxlol}";
+    private const string TimedOutLog = "{=PQt8lfTX}";
 
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
@@ -155,7 +160,7 @@ public class ArtOfTradeTests : IDisposable
         Server.Call(() => Assert.Equal(initialGiverGold + GoodsPrice, Giver(Server).Gold));
         AssertEverywhere("owner renown", instance => Get<Clan>(instance, playerClanId).Renown, 1f);
         WithPlayer(Owner, () => Assert.Equal(GoodsCount, MobileParty.MainParty.ItemRoster.GetItemNumber(Item(Owner))));
-        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith("{=rYt43AWk}"));
+        Assert.Single(quest.JournalEntries, entry => entry.LogText.Value.StartsWith(BoughtGoodsLog));
     }
 
     [Fact]
@@ -173,26 +178,26 @@ public class ArtOfTradeTests : IDisposable
     }
 
     [Fact]
-    public void ProfitableReturnKeepsVanillasCappedPaymentAfterTheOwnerSpendsProceeds()
+    public void SaleProceedsSettleWithGoodsLeftOnceTheTargetIsMet()
     {
-        const int remainingGold = 10;
+        const int goldBeforeSettlement = 1000;
         Accept();
         Commission();
         var quest = QuestOf(Owner);
         var initialGiverGold = Giver(Server).Gold;
+        SetGold(goldBeforeSettlement);
         Sell(1, GoodsPrice);
         Assert.True(quest.ItemCountLeftToSell > 0);
-        SetGold(remainingGold);
         WithPlayer(Owner, () => quest.QuestSuccessPlayerSoldTheProducts());
         AssertFinished(IssueOutcome.QuestSuccess);
-        WithPlayer(Server, () => Assert.Equal(0, Hero.MainHero.Gold));
-        Assert.Equal(initialGiverGold + remainingGold, Giver(Server).Gold);
+        WithPlayer(Server, () => Assert.Equal(goldBeforeSettlement - GoodsPrice, Hero.MainHero.Gold));
+        Assert.Equal(initialGiverGold + GoodsPrice, Giver(Server).Gold);
     }
 
     [Theory]
-    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, "{=EsNDadiR}")]
-    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, LowSaleProceeds, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, "{=4bDHBIr1}")]
-    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, LowSaleProceeds, IssueOutcome.QuestFail, LowSaleProceeds, BrokenAgreementRelation, -5f, 0f, "{=1q2dxlol}")]
+    [InlineData((byte)ArtOfTradeBranch.PaySaleProceeds, GoodsPrice + 25, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, SoldProductsLog)]
+    [InlineData((byte)ArtOfTradeBranch.PayAgreedSum, LowSaleProceeds, IssueOutcome.QuestSuccess, GoodsPrice, 5, 0f, 1f, PaidAgreedSumLog)]
+    [InlineData((byte)ArtOfTradeBranch.BreakAgreement, LowSaleProceeds, IssueOutcome.QuestFail, LowSaleProceeds, BrokenAgreementRelation, -5f, 0f, BrokeAgreementLog)]
     public void SaleChoicesRunConsequencesOnTheServerAndReturnTheFinalJournal(byte branch, int proceeds, IssueOutcome expected,
         int payment, int relation, float giverPower, float renown, string endingLog)
     {
@@ -256,7 +261,7 @@ public class ArtOfTradeTests : IDisposable
         var quest = QuestOf(Owner);
         WithPlayer(Owner, () => quest.CompleteQuestWithTimeOut());
         AssertFinished(IssueOutcome.QuestTimeOut);
-        Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith("{=PQt8lfTX}") == true);
+        Assert.Single(quest.JournalEntries, log => log.LogText?.Value?.StartsWith(TimedOutLog) == true);
         // The server applies the timeout's crime as the owner, the owner's replay must not ask for it again
         var crime = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkCrimeRatingChanged>());
         Assert.Equal(QuestScenario.ControllerA, crime.ControllerId);
