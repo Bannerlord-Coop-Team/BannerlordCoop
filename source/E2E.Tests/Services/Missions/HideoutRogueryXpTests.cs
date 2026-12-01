@@ -10,6 +10,7 @@ using Missions;
 using Missions.Battles;
 using Missions.Hideouts;
 using Moq;
+using SandBox.Objects.Usables;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -118,31 +119,17 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
     public void BattleHostLightsTheSignalFireUnseen_EachRaidingPlayerHeroGetsTheGhostBonusOnceAndIsSentIt()
     {
         AssertEachRaiderGetsRogueryXpOnce(HideoutRogueryXpReward.ClearedAsGhost, GhostXp, (host, fixture) =>
-            RunWithTrackedAlarms(() => HideoutMissionRuntimeTests.RunWithSceneShims(() =>
+            RunWithTrackedAlarms(() =>
             {
-                var mock = fixture.CreateMission(host);
-                var (logic, nativeLogic, attackerTeam, defenderTeam) =
-                    CreateHideout(mock, host.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
-                var native = (CoopHideoutAmbushController)nativeLogic;
-                AttachBattle(logic, Mock.Of<IBattleSession>(value => value.IsLocalHost));
-                var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
-                var sentry = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
-                mock.MainAgent = hero;
-                var (areaLogic, fire, _) = HideoutMissionRuntimeTests.AttachSignalFire(mock, native, sentry);
-                // Native SpawnAllyAgent spawns each called troop alarmed, through SpawnTroop's SetWatchState.
-                areaLogic.SpawnReinforcementAllyTroopsEvent += (_, _) =>
-                {
-                    var troop = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
-                    troop.SetWatchState(Agent.WatchState.Alarmed);
-                    return new MBList<Agent> { troop };
-                };
+                var (logic, native, hero, fire) = StageSignalFireRaid(fixture.CreateMission(host), host,
+                    Mock.Of<IBattleSession>(value => value.IsLocalHost), SpawnAlarmedReinforcement);
                 try
                 {
                     native.OnObjectUsed(hero, fire);
                     Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
                 }
                 finally { logic.OnRemoveBehavior(); }
-            })));
+            }));
     }
 
     [Theory]
@@ -161,20 +148,16 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             network.Setup(value => value.Send("joiner", It.IsAny<IMessage>()))
                 .Callback<string, IMessage>((_, message) => caughtUp = (NetworkHideoutState)message);
             var mock = fixture.CreateMission(host);
-            var (logic, nativeLogic, attackerTeam, defenderTeam) =
-                CreateHideout(mock, host.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth, network.Object);
-            AttachBattle(logic, Mock.Of<IBattleSession>(value =>
-                value.IsLocalHost && value.InstanceId == RaidInstanceId && value.OwnControllerId == "host" && value.HostEpoch == 1));
-            var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
-            var sentry = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
-            mock.MainAgent = hero;
+            var session = Mock.Of<IBattleSession>(value =>
+                value.IsLocalHost && value.InstanceId == RaidInstanceId && value.OwnControllerId == "host" && value.HostEpoch == 1);
+            var (logic, native, hero, sentry, _) = StageStealthRaid(mock, host, session, network.Object);
             // The phase snapshot reads the defenders still standing.
             mock.DefenderTeam.Shell._activeAgents = new MBList<Agent>();
             try
             {
                 // A sentry falling while the raid is still sneaking natively costs the ghost bonus.
                 if (sentryKilled)
-                    nativeLogic.OnAgentRemoved(sentry, hero, AgentState.Killed, default);
+                    native.OnAgentRemoved(sentry, hero, AgentState.Killed, default);
                 logic.CatchUpJoiner("joiner");
             }
             finally { logic.OnRemoveBehavior(); }
@@ -182,7 +165,7 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
         var received = (NetworkHideoutState)serializer.Deserialize(serializer.Serialize(caughtUp));
 
-        joiner.Call(() => RunWithTrackedAlarms(() => HideoutMissionRuntimeTests.RunWithSceneShims(() =>
+        joiner.Call(() => RunWithTrackedAlarms(() =>
         {
             bool promoted = false;
             var session = new Mock<IBattleSession>();
@@ -190,32 +173,21 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             session.SetupGet(value => value.IsLocalHost).Returns(() => promoted);
             session.SetupGet(value => value.HostControllerId).Returns(() => promoted ? "joiner" : "host");
             session.SetupGet(value => value.HostEpoch).Returns(() => promoted ? 2 : 1);
-            var mock = fixture.CreateMission(joiner);
-            var (logic, nativeLogic, attackerTeam, defenderTeam) =
-                CreateHideout(mock, joiner.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
-            var native = (CoopHideoutAmbushController)nativeLogic;
-            AttachBattle(logic, session.Object);
-            var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
-            var sentry = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
-            mock.MainAgent = hero;
-            var (areaLogic, fire, _) = HideoutMissionRuntimeTests.AttachSignalFire(mock, native, sentry);
-            areaLogic.SpawnReinforcementAllyTroopsEvent += (_, _) => new MBList<Agent>();
-            var previousMainParty = Campaign.Current.MainParty;
-            Campaign.Current.MainParty = joiner.GetRegisteredObject<MobileParty>(partyIds[2]);
+            var (logic, native, hero, fire) = StageSignalFireRaid(fixture.CreateMission(joiner), joiner,
+                session.Object, (_, _) => new MBList<Agent>());
             try
             {
-                // The joiner only knows the raid through the battle host's snapshot, then takes over as host.
-                joiner.Resolve<IMessageBroker>().Publish(this, received);
-                promoted = true;
-                native.OnObjectUsed(hero, fire);
-                Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
+                RunWithRaidMainParty(joiner, partyIds[2], () =>
+                {
+                    // The joiner only knows the raid through the battle host's snapshot, then takes over as host.
+                    joiner.Resolve<IMessageBroker>().Publish(this, received);
+                    promoted = true;
+                    native.OnObjectUsed(hero, fire);
+                    Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
+                });
             }
-            finally
-            {
-                Campaign.Current.MainParty = previousMainParty;
-                logic.OnRemoveBehavior();
-            }
-        })));
+            finally { logic.OnRemoveBehavior(); }
+        }));
 
         var rewards = joiner.NetworkSentMessages.GetMessages<NetworkHideoutRogueryXpEarned>();
         if (sentryKilled)
@@ -224,13 +196,43 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             Assert.Equal(HideoutRogueryXpReward.ClearedAsGhost, Assert.Single(rewards).Reward);
     }
 
+    private static (CoopHideoutMissionLogic logic, CoopHideoutAmbushController native, Agent hero, Agent sentry, Team attackerTeam)
+        StageStealthRaid(MockMission mission, EnvironmentInstance client, IBattleSession session, IBattleNetwork network = null)
+    {
+        var (logic, nativeLogic, attackerTeam, defenderTeam) =
+            CreateHideout(mission, client.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth, network);
+        AttachBattle(logic, session);
+        var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+        var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
+        mission.MainAgent = hero;
+        return (logic, (CoopHideoutAmbushController)nativeLogic, hero, sentry, attackerTeam);
+    }
+
+    private static (CoopHideoutMissionLogic logic, CoopHideoutAmbushController native, Agent hero, StealthAreaUsePoint fire)
+        StageSignalFireRaid(MockMission mission, EnvironmentInstance client, IBattleSession session,
+            Func<MockMission, Team, MBList<Agent>> spawnReinforcements)
+    {
+        var (logic, native, hero, sentry, attackerTeam) = StageStealthRaid(mission, client, session);
+        var (areaLogic, fire, _) = HideoutMissionRuntimeTests.AttachSignalFire(mission, native, sentry);
+        areaLogic.SpawnReinforcementAllyTroopsEvent += (_, _) => spawnReinforcements(mission, attackerTeam);
+        return (logic, native, hero, fire);
+    }
+
+    private static MBList<Agent> SpawnAlarmedReinforcement(MockMission mission, Team attackerTeam)
+    {
+        // Native SpawnAllyAgent spawns each called troop alarmed, through SpawnTroop's SetWatchState.
+        var troop = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
+        troop.SetWatchState(Agent.WatchState.Alarmed);
+        return new MBList<Agent> { troop };
+    }
+
     private static void RunWithTrackedAlarms(Action action)
     {
         var harmony = new Harmony($"hideout-roguery-xp-alarms.{Guid.NewGuid()}");
         try
         {
             HideoutMissionRuntimeTests.PatchAlarmFlags(harmony);
-            action();
+            HideoutMissionRuntimeTests.RunWithSceneShims(action);
         }
         finally
         {
@@ -311,19 +313,21 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
         try
         {
             using var fixture = new MissionEngineFixture();
-            raid.Host.Call(() =>
+            raid.Host.Call(() => RunWithRaidMainParty(raid.Host, raid.HostPartyId, () =>
             {
-                var previousMainParty = Campaign.Current.MainParty;
-                Campaign.Current.MainParty = raid.Host.GetRegisteredObject<MobileParty>(raid.HostPartyId);
-                try
-                {
-                    Assert.NotNull(MapEvent.PlayerMapEvent);
-                    raidOnBattleHost(raid.Host, fixture);
-                }
-                finally { Campaign.Current.MainParty = previousMainParty; }
-            });
+                Assert.NotNull(MapEvent.PlayerMapEvent);
+                raidOnBattleHost(raid.Host, fixture);
+            }));
         }
         finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    private static void RunWithRaidMainParty(EnvironmentInstance client, string partyId, Action action)
+    {
+        var previousMainParty = Campaign.Current.MainParty;
+        Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
+        try { action(); }
+        finally { Campaign.Current.MainParty = previousMainParty; }
     }
 
     private void AssertOnlyTheRaidersGainedTheXp(Raid raid, Dictionary<string, float> after)
