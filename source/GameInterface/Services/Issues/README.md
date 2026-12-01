@@ -30,6 +30,8 @@ sending a companion. The owner's sales count on their client and the server sett
 
 Extortion by Deserters supports the owner's village ambush, battle, reward branches and companion solution. See [the verification recipe](../../../../doc/automated-testing/extortion-by-deserters.md).
 
+Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
+
 ## Trying it in game
 
 Use a server and a client. All commands are `coop.debug.issues.*`.
@@ -51,6 +53,9 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
 - `art_of_trade.sell <controller_id> <count> <denars>` (server) sells that many of the owner's loaned goods for
   that total, like a market trade, so a run can reach each way of settling. `art_of_trade.journal [close]` (the
   owner's client) opens or closes the journal on the quest and prints its stages.
+- `lords_needs_tutor.setup <controller_id>` (server) raises the player's clan to tier 2 and gives Lord Needs a Tutor
+  to the first lord at peace with them whose clan has a pupil, then prints both ids. `lords_needs_tutor.state <giver id>
+  <pupil id>` (both sides) prints the issue, the quest's progress and where the pupil is on that machine.
 
 Example on Danustica (`town_ES1`): stand in the town on a client and run
 `coop.debug.settlements.list_notables`. It prints each notable's id and what they offer. On the server run

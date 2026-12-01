@@ -19,6 +19,8 @@ using GameInterface.Services.MobileParties;
 using GameInterface.Services.NavalDLC;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Ships;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.ViewData;
@@ -50,6 +52,8 @@ public class TransferSaveState : ConnectionStateBase
     private readonly IAttachmentIdMapper attachmentIdMapper;
     private readonly IServerOptionsProvider serverOptionsProvider;
     private readonly ILootShipHold lootShipHold;
+    private readonly IPlayerManager playerManager;
+    private readonly Player acknowledgedPlayer;
 
     private readonly bool saveSent;
 
@@ -63,7 +67,9 @@ public class TransferSaveState : ConnectionStateBase
         ISendCoalescer coalescer,
         IAttachmentIdMapper attachmentIdMapper,
         IServerOptionsProvider serverOptionsProvider,
-        ILootShipHold lootShipHold)
+        ILootShipHold lootShipHold,
+        IPlayerManager playerManager,
+        Player acknowledgedPlayer)
         : base(connectionLogic)
     {
         this.messageBroker = messageBroker;
@@ -75,6 +81,8 @@ public class TransferSaveState : ConnectionStateBase
         this.attachmentIdMapper = attachmentIdMapper;
         this.serverOptionsProvider = serverOptionsProvider;
         this.lootShipHold = lootShipHold;
+        this.playerManager = playerManager;
+        this.acknowledgedPlayer = acknowledgedPlayer;
 
         saveSent = SendSaveOrDisconnect();
     }
@@ -86,7 +94,11 @@ public class TransferSaveState : ConnectionStateBase
         try
         {
             JoinSaveSnapshot? snapshot = null;
-            GameThread.RunSafe(() => snapshot = CaptureSnapshot(), blocking: true, context: "Capture join save snapshot");
+            // The registration check and the capture run in one game thread step, so nothing can swap the player between them.
+            GameThread.RunSafe(() =>
+            {
+                if (IsOwedJoinSave(peer)) snapshot = CaptureSnapshot(peer);
+            }, blocking: true, context: "Capture join save snapshot");
             if (snapshot == null) return false;
             if (peer.ConnectionState != ConnectionState.Connected)
             {
@@ -117,9 +129,29 @@ public class TransferSaveState : ConnectionStateBase
         }
     }
 
-    private JoinSaveSnapshot? CaptureSnapshot()
+    private bool IsOwedJoinSave(NetPeer peer)
     {
-        var peer = ConnectionLogic.Peer;
+        // A game over, deletion or heir swap can remove or replace the registration this peer was told it plays,
+        // and a replacement keeps the peer bound, so check the exact registration here on the game thread
+        var hasAcknowledgedRegistration = playerManager.TryGetCurrentPlayer(peer, out var current) &&
+            ReferenceEquals(current, acknowledgedPlayer);
+        if (!hasAcknowledgedRegistration)
+        {
+            Logger.Warning("Peer {PeerId} no longer has the acknowledged player registration; disconnecting before sending the join save", peer.Id);
+            return false;
+        }
+
+        if (peer.ConnectionState != ConnectionState.Connected)
+        {
+            Logger.Warning("Join save transfer to peer {PeerId} skipped before snapshot because the peer is no longer connected", peer.Id);
+            return false;
+        }
+
+        return true;
+    }
+
+    private JoinSaveSnapshot? CaptureSnapshot(NetPeer peer)
+    {
         string[] heldLootShipIds = Array.Empty<string>();
 
         try
@@ -305,7 +337,7 @@ public class TransferSaveState : ConnectionStateBase
         if (saveSent) ConnectionLogic.SetState<LoadingState>();
     }
 
-    public override void TransferSave()
+    public override void TransferSave(Player acknowledgedPlayer)
     {
     }
 

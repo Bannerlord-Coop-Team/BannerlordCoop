@@ -33,6 +33,10 @@ it once the user agrees:
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
+  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
+  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
 
 ### Server authority
 
@@ -88,6 +92,14 @@ it once the user agrees:
 - **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
   update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
   wrap the apply in `QuestJournalReplay` too. (#3953)
+- **Reach the owner's peer through the issue.** Use `IIssueOwnerResolver.TryGetOwnerControllerId` and
+  `IPlayerManager.TryGetPeer` while the issue is registered. Startup dismissal can recover the owner from saved
+  quest state when the registry is empty. For notices vanilla raises after the issue is finalized, look up the
+  player from the branch's owner scope, as `LordsNeedsTutorProgress.NotifyReward` does. (#3951)
+- **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
+  confirms it stays stuck when the server refuses, and the step is never offered again. Send the owner's
+  authoritative journal from that branch's server handler, even on refusal, like
+  `LordsNeedsTutorFinalizationProofStrategy.RunIntroduction`. (#3951)
 
 ## Review learnings
 
@@ -95,6 +107,9 @@ it once the user agrees:
   does, or the client keeps waiting. (#3795)
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
+- **Check a branch's rule once.** The finalization proof strategy is the only server caller of a branch method, so
+  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
+  server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
 - **World-event replay already suppresses local quest endings.** `IsClientEndingOutsideReplay` drops endings
   when a client applies a world event under `AllowedThread`. To test a quest listener's own gate, check a side

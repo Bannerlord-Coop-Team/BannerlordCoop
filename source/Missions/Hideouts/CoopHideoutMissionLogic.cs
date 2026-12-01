@@ -68,6 +68,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         Attacker = new HideoutTroopSupplier(attackerSource, ledger);
         broker.Subscribe<NetworkHideoutState>(HandleState);
         broker.Subscribe<NetworkHideoutCallTroops>(HandleCallTroops);
+        broker.Subscribe<NetworkHideoutCallTroopsRejected>(HandleCallTroopsRejected);
     }
 
     public override void AfterStart() => battle = Mission.GetMissionBehavior<CoopBattleController>();
@@ -344,6 +345,21 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
             if (!IsAuthority || message.InstanceId != battle.Session.InstanceId ||
                 !missionContext.ControllersInMission.Contains(message.ControllerId)) return;
             (Native as CoopHideoutAmbushController)?.CallTroops(message.UsePointId);
+            // The lighter's OnUse already spent its fire. A call native accepts leaves Stealth at once, so still being in Stealth means it was turned down.
+            bool turnedDown = Native.Phase == HideoutPhase.Stealth;
+            if (turnedDown)
+                network.Send(message.ControllerId, new NetworkHideoutCallTroopsRejected(message.InstanceId, message.UsePointId));
+        });
+    }
+
+    private void HandleCallTroopsRejected(MessagePayload<NetworkHideoutCallTroopsRejected> payload)
+    {
+        var message = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            // Another player may already have called the troops, so leave the fire spent once stealth ends.
+            if (battle == null || message.InstanceId != battle.Session.InstanceId || Native.Phase != HideoutPhase.Stealth) return;
+            (Native as CoopHideoutAmbushController)?.ReopenSignalFire(message.UsePointId);
         });
     }
 
@@ -481,6 +497,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     {
         broker.Unsubscribe<NetworkHideoutState>(HandleState);
         broker.Unsubscribe<NetworkHideoutCallTroops>(HandleCallTroops);
+        broker.Unsubscribe<NetworkHideoutCallTroopsRejected>(HandleCallTroopsRejected);
         base.OnRemoveBehavior();
     }
 }
