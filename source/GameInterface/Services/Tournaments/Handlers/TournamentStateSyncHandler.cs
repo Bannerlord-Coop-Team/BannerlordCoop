@@ -127,8 +127,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
 
     private void SendPendingDisconnectLoss(string controllerId)
     {
-        if (!playerManager.TryGetPeer(controllerId, out var peer) ||
-            peer.ConnectionState != ConnectionState.Connected ||
+        if (!playerManager.TryGetCurrentConnectedPeer(controllerId, out var peer) ||
             !campaignReadyPeers.Contains((peer, controllerId)))
             return;
 

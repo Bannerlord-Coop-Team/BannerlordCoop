@@ -53,8 +53,7 @@ public interface ITournamentGameInterface : IGameAbstraction
     bool TrySimulateCurrentMatchUnbiased(
         TournamentSessionSnapshot snapshot,
         TournamentSimulationInput input,
-        long sequence,
-        out TournamentMatchResultData result);
+        out string[] winnerTeamIds);
     bool TryGetBetQuote(TournamentSessionSnapshot snapshot, Hero hero, string slotId, out TournamentBetQuote quote);
     bool TryGetMainHeroCharacterId(out string characterId);
 }
@@ -63,16 +62,11 @@ public sealed partial class TournamentGameInterface : ITournamentGameInterface
 {
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
-    private readonly ITournamentMatchResultBuilder matchResultBuilder;
 
-    public TournamentGameInterface(
-        IObjectManager objectManager,
-        IPlayerManager playerManager,
-        ITournamentMatchResultBuilder matchResultBuilder)
+    public TournamentGameInterface(IObjectManager objectManager, IPlayerManager playerManager)
     {
         this.objectManager = objectManager;
         this.playerManager = playerManager;
-        this.matchResultBuilder = matchResultBuilder;
     }
 
     public bool TryGetMainHeroCharacterId(out string characterId)

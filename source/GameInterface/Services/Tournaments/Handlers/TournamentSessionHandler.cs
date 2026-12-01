@@ -38,9 +38,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ITournamentSessionRegistry sessionRegistry;
     private readonly ITournamentGameInterface tournamentGameInterface;
-#if DEBUG
     private readonly ITournamentMatchResultBuilder matchResultBuilder;
-#endif
     private readonly ITournamentNativeRemovalAuthorization nativeRemovalAuthorization;
     private readonly Dictionary<string, BetLedgerEntry> betLedger = new();
     private readonly Dictionary<string, TournamentCompletionTransaction> completionTransactions = new();
@@ -57,9 +55,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         IControllerIdProvider controllerIdProvider,
         ITournamentSessionRegistry sessionRegistry,
         ITournamentGameInterface tournamentGameInterface,
-#if DEBUG
         ITournamentMatchResultBuilder matchResultBuilder,
-#endif
         ITournamentNativeRemovalAuthorization nativeRemovalAuthorization)
     {
         this.messageBroker = messageBroker;
@@ -69,9 +65,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         this.controllerIdProvider = controllerIdProvider;
         this.sessionRegistry = sessionRegistry;
         this.tournamentGameInterface = tournamentGameInterface;
-#if DEBUG
         this.matchResultBuilder = matchResultBuilder;
-#endif
         this.nativeRemovalAuthorization = nativeRemovalAuthorization;
 
         messageBroker.Subscribe<NetworkRequestJoinTournament>(Handle_Join);
@@ -989,8 +983,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private bool TryAuthenticate(object source, out NetPeer peer, out Player player)
     {
         peer = source as NetPeer;
-        player = null;
-        if (peer == null || !playerManager.TryGetPlayer(peer, out player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out player))
         {
             Logger.Warning("Rejected tournament request without an authenticated player peer");
             return false;

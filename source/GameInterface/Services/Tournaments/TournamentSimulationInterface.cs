@@ -14,10 +14,9 @@ public sealed partial class TournamentGameInterface
     public bool TrySimulateCurrentMatchUnbiased(
         TournamentSessionSnapshot snapshot,
         TournamentSimulationInput input,
-        long sequence,
-        out TournamentMatchResultData result)
+        out string[] winnerTeamIds)
     {
-        result = null;
+        winnerTeamIds = null;
         if (Campaign.Current?.Models?.TournamentModel == null)
             return false;
 
@@ -41,12 +40,11 @@ public sealed partial class TournamentGameInterface
             rankedTeams.Add(new KeyValuePair<TournamentTeamData, float>(team, simulationScore));
         }
 
-        string[] winnerTeamIds = rankedTeams
+        winnerTeamIds = rankedTeams
             .OrderByDescending(team => team.Value)
             .Take(input.WinnerTeamCount)
             .Select(team => team.Key.TeamId)
             .ToArray();
-        result = matchResultBuilder.Build(snapshot, input, winnerTeamIds, sequence);
         return true;
     }
 

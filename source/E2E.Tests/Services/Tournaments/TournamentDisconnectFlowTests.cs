@@ -37,7 +37,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance other = Clients.Skip(1).First();
-        var (townId, heroCharacterId) = SetUpTournament(host, other, otherIsSpectator: false);
+        var (townId, heroCharacterId) = SetUpTournamentWithCompetitor(host, other);
 
         Disconnect(host);
         var reserved = GetSnapshot();
@@ -64,7 +64,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance returning = Clients.Skip(1).First();
-        var (townId, heroCharacterId) = SetUpTournament(host, null, otherIsSpectator: false);
+        var (townId, heroCharacterId) = SetUpSoloTournament(host);
 
         Disconnect(host);
         var reserved = GetSnapshot();
@@ -115,7 +115,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
 
     private TournamentSessionSnapshot ParkTournament(EnvironmentInstance host)
     {
-        SetUpTournament(host, null, otherIsSpectator: false);
+        SetUpSoloTournament(host);
         Disconnect(host);
         var parked = GetSnapshot();
         Assert.Equal(TournamentSessionPhase.AwaitingChoices, parked.Phase);
@@ -156,7 +156,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance other = Clients.Skip(1).First();
-        var (townId, heroCharacterId) = SetUpTournament(host, other, otherIsSpectator: true);
+        var (townId, heroCharacterId) = SetUpTournamentWithSpectator(host, other);
 
         // Mark this peer ready before reconnecting it to verify that disconnect clears readiness.
         Send(host, new NetworkRequestTournamentState());
@@ -189,7 +189,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance spectator = Clients.Skip(1).First();
-        var (townId, _) = SetUpTournament(host, spectator, otherIsSpectator: true);
+        var (townId, _) = SetUpTournamentWithSpectator(host, spectator);
 
         Disconnect(host);
         Reconnect(host, host);
@@ -214,7 +214,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance other = Clients.Skip(1).First();
-        var (townId, heroCharacterId) = SetUpTournament(host, other, otherIsSpectator: false);
+        var (townId, heroCharacterId) = SetUpTournamentWithCompetitor(host, other);
 
         var pending = GetSnapshot();
         var join = new NetworkRequestTournamentChoice(
@@ -243,8 +243,39 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         Assert.Equal(townId, notice.TownId);
     }
 
-    private (string TownId, string CharacterId) SetUpTournament(
-        EnvironmentInstance host, EnvironmentInstance? other, bool otherIsSpectator)
+    private (string TownId, string CharacterId) SetUpSoloTournament(EnvironmentInstance host)
+    {
+        var (townId, characterId, _) = StartTournament();
+        EnterTournament(host, HostControllerId);
+        Assert.Empty(GetSnapshot().SuccessorControllerIds);
+        return (townId, characterId);
+    }
+
+    private (string TownId, string CharacterId) SetUpTournamentWithCompetitor(
+        EnvironmentInstance host, EnvironmentInstance competitor)
+    {
+        var (townId, characterId, _) = StartTournament(OtherControllerId);
+        EnterTournament(host, HostControllerId);
+        EnterTournament(competitor, OtherControllerId);
+        Assert.Equal(new[] { OtherControllerId }, GetSnapshot().SuccessorControllerIds);
+        return (townId, characterId);
+    }
+
+    private (string TownId, string CharacterId) SetUpTournamentWithSpectator(
+        EnvironmentInstance host, EnvironmentInstance spectator)
+    {
+        var (townId, characterId, settlementId) = StartTournament();
+        RegisterPlayer(OtherControllerId, settlementId);
+        EnterTournament(host, HostControllerId);
+        TestEnvironment.ConnectRegisteredPlayer(spectator, OtherControllerId);
+        Send(spectator, new NetworkRequestSpectateTournament(SessionId, GetSnapshot().Revision));
+        ConfirmTournamentEntry(spectator);
+        Assert.Equal(new[] { OtherControllerId }, GetSnapshot().SuccessorControllerIds);
+        return (townId, characterId);
+    }
+
+    private (string TownId, string CharacterId, string SettlementId) StartTournament(
+        string? opponentControllerId = null)
     {
         string townId = TestEnvironment.CreateRegisteredObject<Town>();
         string settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
@@ -252,10 +283,9 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         string cultureId = TestEnvironment.CreateRegisteredObject<CultureObject>();
         string troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         string hostCharacterId = RegisterPlayer(HostControllerId, settlementId);
-        bool otherCompetes = other != null && !otherIsSpectator;
-        string otherCharacterId = troopId;
-        if (other != null)
-            otherCharacterId = RegisterPlayer(OtherControllerId, settlementId);
+        string opponentCharacterId = opponentControllerId == null
+            ? troopId
+            : RegisterPlayer(opponentControllerId, settlementId);
 
         Server.Call(() =>
         {
@@ -273,8 +303,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
             var contestants = new[]
             {
                 CreateContestant(HeroSlotId, hostCharacterId, 1, HostControllerId),
-                CreateContestant(OtherSlotId, otherCompetes ? otherCharacterId : troopId, 2,
-                    otherCompetes ? OtherControllerId : null)
+                CreateContestant(OtherSlotId, opponentCharacterId, 2, opponentControllerId)
             };
             var seed = new TournamentSessionSeed(SessionId, "disconnect-mission", townId, "arena",
                 null, troopId, contestants);
@@ -292,23 +321,20 @@ public class TournamentDisconnectFlowTests : SyncTestBase
                 match.MatchId, out _));
         });
 
-        TestEnvironment.ConnectRegisteredPlayer(host, HostControllerId);
-        Send(host, new NetworkTournamentMissionEntered(SessionId, GetSnapshot().Revision));
-        if (other != null)
-        {
-            TestEnvironment.ConnectRegisteredPlayer(other, OtherControllerId);
-            if (otherIsSpectator)
-                Send(other, new NetworkRequestSpectateTournament(SessionId, GetSnapshot().Revision));
+        return (townId, hostCharacterId, settlementId);
+    }
 
-            Send(other, new NetworkTournamentMissionEntered(SessionId, GetSnapshot().Revision));
-            other.InternalMessages.Clear();
-        }
+    private void EnterTournament(EnvironmentInstance client, string controllerId)
+    {
+        TestEnvironment.ConnectRegisteredPlayer(client, controllerId);
+        ConfirmTournamentEntry(client);
+        Assert.Equal(HostControllerId, GetSnapshot().HostControllerId);
+    }
 
-        var entered = GetSnapshot();
-        Assert.Equal(HostControllerId, entered.HostControllerId);
-        Assert.Equal(other != null ? new[] { OtherControllerId } : Array.Empty<string>(), entered.SuccessorControllerIds);
-        host.InternalMessages.Clear();
-        return (townId, hostCharacterId);
+    private void ConfirmTournamentEntry(EnvironmentInstance client)
+    {
+        Send(client, new NetworkTournamentMissionEntered(SessionId, GetSnapshot().Revision));
+        client.InternalMessages.Clear();
     }
 
     private string RegisterPlayer(string controller, string settlementId)

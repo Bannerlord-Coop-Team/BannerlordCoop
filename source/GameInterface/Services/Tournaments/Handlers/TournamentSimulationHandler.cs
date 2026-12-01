@@ -81,7 +81,7 @@ internal sealed partial class TournamentSessionHandler
         }
 
         if (!tournamentGameInterface.TrySimulateCurrentMatchUnbiased(
-                snapshot, input, ++simulationSequence, out var result))
+                snapshot, input, out var winnerTeamIds))
         {
             Logger.Warning(
                 "[Tournament] Failed to simulate match session={SessionId}, match={MatchId}, bracket={Bracket}",
@@ -91,6 +91,7 @@ internal sealed partial class TournamentSessionHandler
             return TournamentMutationStatus.Rejected;
         }
 
+        var result = matchResultBuilder.Build(snapshot, input, winnerTeamIds, ++simulationSequence);
         return TryAdvanceSimulatedMatch(snapshot, submittingControllerId, result, out advanced);
     }
 
