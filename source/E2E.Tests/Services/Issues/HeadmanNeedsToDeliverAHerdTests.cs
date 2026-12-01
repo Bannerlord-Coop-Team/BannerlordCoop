@@ -638,11 +638,25 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, Hero.CharacterStates.Active, 1)]
-    [InlineData(true, false, Hero.CharacterStates.Active, 1)]
-    [InlineData(true, true, Hero.CharacterStates.Disabled, 0)]
-    public void CompanionSolution_RunsOnServerAndReturnsOnlyTheOwnersTroops(bool fail, bool deathAlreadyRan,
-        Hero.CharacterStates expectedCompanionState, int expectedCompanionCount)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompanionSolution_RunsOnServerAndReturnsOnlyTheOwnersTroops(bool fail)
+    {
+        var (companionId, troopId) = StartCompanions();
+        Server.Call(() =>
+        {
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            // Force the inherited mutually exclusive endings without depending on the random draw.
+            issue._failureChance = fail ? 1f : -1f;
+            issue.CompleteIssueWithAlternativeSolution();
+            Assert.Equal(Hero.CharacterStates.Active, Object<Hero>(Server, companionId).HeroState);
+        });
+
+        AssertCompanionSolutionEnded(companionId, troopId, expectedCompanionCount: 1);
+    }
+
+    [Fact]
+    public void CompanionSolution_CompanionWhoseDeathAlreadyRanStaysBehind()
     {
         var (companionId, troopId) = StartCompanions();
         using var nativeState = new NativeHeroStateScope();
@@ -650,24 +664,26 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         Server.Call(() =>
         {
             var companion = Object<Hero>(Server, companionId);
-            if (deathAlreadyRan)
+            using (new AllowedThread())
             {
-                using (new AllowedThread())
-                {
-                    companion.SetBirthDay(CampaignTime.YearsFromNow(-30f));
-                    companion._defaultAge = 30f;
-                    // Vanilla death can clear the developer while the companion stays Disabled on the mission.
-                    companion.OnDeath();
-                }
-                new CharacterDevelopmentCampaignBehavior().RegisterEvents();
+                companion.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+                companion._defaultAge = 30f;
+                // Vanilla death can clear the developer while the companion stays Disabled on the mission.
+                companion.OnDeath();
             }
+            new CharacterDevelopmentCampaignBehavior().RegisterEvents();
 
             var issue = Object<Hero>(Server, scenario.NotableId).Issue;
-            // Force the inherited mutually exclusive endings without depending on the random draw.
-            issue._failureChance = fail ? 1f : -1f;
+            issue._failureChance = 1f;
             issue.CompleteIssueWithAlternativeSolution();
-            Assert.Equal(expectedCompanionState, companion.HeroState);
+            Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
         });
+
+        AssertCompanionSolutionEnded(companionId, troopId, expectedCompanionCount: 0);
+    }
+
+    private void AssertCompanionSolutionEnded(string companionId, string troopId, int expectedCompanionCount)
+    {
         environment.FlushCoalescer();
         Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         foreach (var instance in Instances)

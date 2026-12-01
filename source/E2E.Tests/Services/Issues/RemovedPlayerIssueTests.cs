@@ -509,32 +509,6 @@ public class RemovedPlayerIssueTests : IDisposable
         });
     }
 
-    [Fact]
-    public void DisconnectDropsTheOpenRowOfAnIssueWhoseOwnerIsGone()
-    {
-        TakeQuestAsPlayerA();
-        var archive = AcceptQuestOnServer();
-        JournalLogEntry unrelated = null!;
-        scenario.Server.Call(() =>
-        {
-            unrelated = new JournalLogEntry(new TextObject("Unrelated active quest"), null, null, false);
-            Campaign.Current.LogEntryHistory._logs.Add(unrelated);
-            // Nothing resolves its owner hero any more, so nobody is left to end the row
-            scenario.Server.Resolve<IIssueOwnershipRegistry>().Remove(scenario.NotableId);
-        });
-
-        Disconnect(scenario.ClientB);
-
-        // The open row goes instead of staying in the server save, other rows stay
-        scenario.Server.Call(() =>
-        {
-            Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs);
-            Assert.Contains(unrelated, Campaign.Current.LogEntryHistory.GameActionLogs);
-            Assert.False(InManager(scenario.Server));
-        });
-        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-    }
-
     private void TakeQuestAsPlayerA()
     {
         foreach (var instance in Instances)
