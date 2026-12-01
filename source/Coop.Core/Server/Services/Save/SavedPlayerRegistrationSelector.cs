@@ -15,7 +15,7 @@ namespace Coop.Core.Server.Services.Save;
 /// </summary>
 public interface ISavedPlayerRegistrationSelector
 {
-    /// <summary>Selects one valid row per controller. Drops blank controller IDs, shared hero or party claims,
+    /// <summary>Selects at most one saved row per controller for the restorer. Drops blank controller IDs, shared hero or party claims,
     /// and dead heroes' rows when they cannot keep their parties.</summary>
     IReadOnlyList<Player> Select(IEnumerable<Player> savedPlayers);
 }

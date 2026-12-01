@@ -133,11 +133,11 @@ public class TransferSaveState : ConnectionStateBase
     {
         // A game over, deletion or heir swap can remove or replace the registration this peer was told it plays,
         // and a replacement keeps the peer bound, so check the exact registration here on the game thread
-        var stillPlaysIt = playerManager.TryGetCurrentPlayer(peer, out var current) &&
+        var hasAcknowledgedRegistration = playerManager.TryGetCurrentPlayer(peer, out var current) &&
             ReferenceEquals(current, acknowledgedPlayer);
-        if (!stillPlaysIt)
+        if (!hasAcknowledgedRegistration)
         {
-            Logger.Warning("Peer {PeerId} no longer plays the player it was told; disconnecting it instead of sending the join save", peer.Id);
+            Logger.Warning("Peer {PeerId} no longer has the acknowledged player registration; disconnecting before sending the join save", peer.Id);
             return false;
         }
 

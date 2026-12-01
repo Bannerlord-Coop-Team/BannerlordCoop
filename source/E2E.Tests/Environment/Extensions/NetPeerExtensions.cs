@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Tests.Utils;
+using Common.Util;
 using LiteNetLib;
 using System;
 using System.Net;
@@ -15,8 +16,6 @@ internal static class NetPeerExtensions
     private static int endpointSequence;
     private static readonly IPAddress MockAddress = IPAddress.Parse("127.0.0.2");
     private static readonly FieldInfo Id = typeof(NetPeer).GetField(nameof(NetPeer.Id))!;
-    private static readonly FieldInfo ConnectionStateField =
-        typeof(NetPeer).GetField("_connectionState", BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static readonly ConstructorInfo Ctor = typeof(NetPeer).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, new Type[]
     {
         typeof(NetManager),
@@ -40,7 +39,7 @@ internal static class NetPeerExtensions
     public static NetPeer CreateConnectedPeer()
     {
         var peer = CreatePeer();
-        ConnectionStateField.SetValue(peer, ConnectionState.Connected);
+        TestNetPeer.MarkConnected(peer);
         return peer;
     }
 

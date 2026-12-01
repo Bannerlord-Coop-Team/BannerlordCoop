@@ -1,3 +1,4 @@
+using Common.Tests.Utils;
 using LiteNetLib;
 using System.Net;
 using System.Reflection;
@@ -11,8 +12,6 @@ namespace Coop.IntegrationTests.Environment.Extensions;
 internal static class NetPeerExtensions
 {
     private static readonly FieldInfo Id = typeof(NetPeer).GetField(nameof(NetPeer.Id))!;
-    private static readonly FieldInfo ConnectionStateField =
-        typeof(NetPeer).GetField("_connectionState", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private static int _portCounter;
 
@@ -32,7 +31,7 @@ internal static class NetPeerExtensions
         var endPoint = (IPEndPoint)peer;
         endPoint.Address = IPAddress.Loopback;
         endPoint.Port = 1 + Interlocked.Increment(ref _portCounter) % 60000;
-        ConnectionStateField.SetValue(peer, ConnectionState.Connected);
+        TestNetPeer.MarkConnected(peer);
 
         return peer;
     }
