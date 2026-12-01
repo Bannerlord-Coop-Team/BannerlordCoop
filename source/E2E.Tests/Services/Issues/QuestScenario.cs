@@ -81,9 +81,12 @@ internal sealed class QuestScenario
     }
 
     public void Accept(EnvironmentInstance client, IEnumerable<MethodBase>? disabledMethods = null) =>
+        AcceptIssue(client, NotableId, disabledMethods);
+
+    public static void AcceptIssue(EnvironmentInstance client, string notableId, IEnumerable<MethodBase>? disabledMethods = null) =>
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             notable.Issue.StartIssueWithQuest();
         }, disabledMethods);
 
@@ -94,13 +97,15 @@ internal sealed class QuestScenario
         return notableId;
     }
 
-    public QuestBase QuestOf(EnvironmentInstance instance)
+    public QuestBase QuestOf(EnvironmentInstance instance) => QuestOf(instance, NotableId);
+
+    public static QuestBase QuestOf(EnvironmentInstance instance, string notableId)
     {
         QuestBase quest = null!;
 
         instance.Call(() =>
         {
-            Assert.True(instance.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             quest = notable.Issue.IssueQuest;
         });
 

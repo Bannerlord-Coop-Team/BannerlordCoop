@@ -1,21 +1,20 @@
 ﻿using HarmonyLib;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 
 namespace E2E.Tests.Util;
 
-/// <summary>
-/// Lifts the bootstrap stub on <see cref="Hero.ChangeState"/> that skips HeroFieldPatches and events like OnHeroActivated.
-/// </summary>
+// The bootstrap only stores the state field. Use the native transition when its listeners or hero lists matter.
 internal sealed class NativeHeroStateScope : IDisposable
 {
-    private readonly System.Reflection.MethodInfo target = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
+    private readonly MethodInfo target = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
     private readonly Patch stub;
     private readonly Harmony harmony;
 
     public NativeHeroStateScope()
     {
         stub = Assert.Single(Harmony.GetPatchInfo(target).Prefixes,
-            patch => patch.PatchMethod.DeclaringType.FullName == "GameInterface.Tests.Bootstrap.Patches.HeroPatches");
+            patch => patch.PatchMethod.DeclaringType?.FullName == "GameInterface.Tests.Bootstrap.Patches.HeroPatches");
         harmony = new Harmony(stub.owner);
         harmony.Unpatch(target, stub.PatchMethod);
     }
@@ -25,5 +24,6 @@ internal sealed class NativeHeroStateScope : IDisposable
         priority = stub.priority,
         before = stub.before,
         after = stub.after,
+        debug = stub.debug,
     });
 }

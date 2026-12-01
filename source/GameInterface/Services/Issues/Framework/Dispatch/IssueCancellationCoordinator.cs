@@ -202,16 +202,17 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         }
     }
 
-    private static TextObject BuildGiverDeathLog(IssueBase issue)
+    public TextObject BuildGiverDeathLog(IssueBase issue)
     {
         var text = new TextObject("{=rTvWdMXF}{DIED_HERO.LINK} died and your agreement with {?DIED_HERO.GENDER}her{?}him{\\?} canceled.");
         try
         {
             StringHelpers.SetCharacterProperties("DIED_HERO", issue.IssueOwner.CharacterObject, text);
         }
-        catch (NullReferenceException)
+        catch (NullReferenceException e)
         {
-            // Synthetic issue fixtures can omit the encyclopedia link used by vanilla text expansion.
+            // Keep the cancellation moving if the giver's encyclopedia link cannot be built.
+            Logger.Warning(e, "Could not link the dead giver of {issue}", issue.StringId);
         }
         return text;
     }
