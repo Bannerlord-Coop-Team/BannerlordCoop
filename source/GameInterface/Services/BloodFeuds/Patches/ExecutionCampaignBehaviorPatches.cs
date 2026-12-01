@@ -156,7 +156,7 @@ internal class ExecutionCampaignBehaviorPatches
         if (ModInformation.IsClient) return false;
         if (!ContainerProvider.TryResolve<IExecutionCampaignBehaviorInterface>(out var executionInterface)) return true;
 
-        executionInterface.CanHeroBeReleased(hero, ref result);
+        if (executionInterface.IsHeldForExecution(hero)) result = false;
         return false;
     }
 

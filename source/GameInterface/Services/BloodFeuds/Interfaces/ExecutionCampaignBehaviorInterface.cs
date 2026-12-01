@@ -33,7 +33,7 @@ public interface IExecutionCampaignBehaviorInterface : IGameAbstraction
     void UpdateAllPlayerClanMemberExecutionStates();
     void DailyTickHero(Hero hero);
     void QuarterHourlyTick();
-    void CanHeroBeReleased(Hero hero, ref bool result);
+    bool IsHeldForExecution(Hero hero);
     void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney);
     bool CanSettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan);
     void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan);
@@ -227,32 +227,22 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         }
     }
 
-    public void CanHeroBeReleased(Hero hero, ref bool result)
+    public bool IsHeldForExecution(Hero hero)
     {
         PartyBase captorParty = hero.PartyBelongedToAsPrisoner;
         var playerClans = playerClanInterface.GroupPlayersByCurrentClan();
-        // A captive nothing executes automatically, by the host's config or because players hold them, stays releasable, otherwise they'd be held for good
-        if (!playerClanInterface.CanBeExecutedAutomatically(playerClans, captorParty, hero)) return;
-        if (!objectManager.TryGetId(hero, out var heroId)) return;
+        // Nothing executes this captive automatically, so holding them back would keep them for good
+        if (!playerClanInterface.CanBeExecutedAutomatically(playerClans, captorParty, hero)) return false;
+        if (!objectManager.TryGetId(hero, out var heroId)) return false;
 
-        if (store.TryGetPendingSettlementExecution(heroId, out _))
-        {
-            result = false;
-            return;
-        }
+        if (store.TryGetPendingSettlementExecution(heroId, out _)) return true;
 
-        if (!hero.IsPrisoner || captorParty?.IsMobile != true || captorParty.LeaderHero == null) return;
+        if (!hero.IsPrisoner || captorParty?.IsMobile != true || captorParty.LeaderHero == null) return false;
 
-        if (store.GetPendingMapEventEndExecutions().Contains(heroId) && playerClanInterface.HasBloodFeud(playerClans, captorParty.LeaderHero.Clan, hero.Clan))
-        {
-            result = false;
-            return;
-        }
-
-        if (playerClanInterface.HasBloodFeud(playerClans, hero.Clan, captorParty.MobileParty.ActualClan))
-        {
-            result = false;
-        }
+        bool pendingAfterBattle = store.GetPendingMapEventEndExecutions().Contains(heroId) &&
+            playerClanInterface.HasBloodFeud(playerClans, captorParty.LeaderHero.Clan, hero.Clan);
+        bool heldByFeudedClan = playerClanInterface.HasBloodFeud(playerClans, hero.Clan, captorParty.MobileParty.ActualClan);
+        return pendingAfterBattle || heldByFeudedClan;
     }
 
     public void SettleBloodFeudByRansomPayment(Hero playerHero, Clan clan, int bloodMoney)
@@ -269,7 +259,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (playerClanInterface.TryGetPlayerClan(playerClans, clan, out _)) return;
         if (!store.TryGetBloodFeud(playerClan.ClanId, clan, out var feud) || !feud.HasBloodFeud) return;
 
-        // The client priced it from its last counts, which an execution since can have changed, and vanilla's dialog has already said it's done
+        // The client's price can be stale after an execution, and vanilla's dialog already said the feud ended, so tell the player the new price
         int serverBloodMoney = rules.BloodMoney(feud);
         if (bloodMoney != serverBloodMoney)
         {
