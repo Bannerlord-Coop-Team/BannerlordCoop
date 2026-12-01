@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
+using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Serilog;
 using System;
@@ -16,6 +17,10 @@ public interface IConnectionLogic : IConnectionState
     NetPeer Peer { get; }
     IConnectionState State { get; }
     TState SetState<TState>() where TState : IConnectionState;
+
+    /// <summary>The only way into <see cref="TransferSaveState"/>.</summary>
+    /// <param name="acknowledgedPlayer">The join save is only sent while this is still the peer's registration</param>
+    TransferSaveState SetTransferSaveState(Player acknowledgedPlayer);
 }
 
 /// <inheritdoc cref="IConnectionLogic"/>
@@ -54,8 +59,17 @@ public class ConnectionLogic : IConnectionLogic
 
     public TState SetState<TState>() where TState : IConnectionState
     {
-        TState newState = (TState)stateFactories[typeof(TState)]();
+        if (typeof(TState) == typeof(TransferSaveState))
+            throw new InvalidOperationException($"Use {nameof(SetTransferSaveState)} to pass the acknowledged player.");
 
+        return ChangeState((TState)stateFactories[typeof(TState)]());
+    }
+
+    public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
+        ChangeState(CreateTransferSaveState(acknowledgedPlayer));
+
+    private TState ChangeState<TState>(TState newState) where TState : IConnectionState
+    {
         lock (stateGate)
         {
             if (disposed)
@@ -77,16 +91,23 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     // Explicit, container-free construction of each connection state from the shared context.
-    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories() =>
-        new Dictionary<Type, Func<IConnectionState>>
+    private IReadOnlyDictionary<Type, Func<IConnectionState>> CreateStateFactories()
+    {
+        return new Dictionary<Type, Func<IConnectionState>>
         {
             [typeof(ResolveCharacterState)] = () => new ResolveCharacterState(this, context.MessageBroker, context.Network, context.ModuleValidator, context.PlayerManager, context.PlayerPartyRestorer, context.ObjectManager, context.ModuleInfoProvider, context.ModuleNameProvider, context.ExistingPlayerSender, context.SteamBanList, context.JoinValidationDenialLog),
             [typeof(CreateCharacterState)] = () => new CreateCharacterState(this, context.ObjectManager, context.MessageBroker, context.Network, context.HeroInterface, context.PlayerManager, context.PlayerCreationRollback, context.ExistingPlayerSender),
-            [typeof(TransferSaveState)] = () => new TransferSaveState(this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface, context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider, context.LootShipHold),
             [typeof(LoadingState)] = () => new LoadingState(this, context.MessageBroker, context.Network, context.JoinCampaignBaselineSender, context.JoinCampaignKingdomBaseLineSender, context.ConnectionMessageQueue, context.Coalescer),
             [typeof(CampaignState)] = () => new CampaignState(this, context.MessageBroker),
             [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
         };
+    }
+
+    // Kept out of the table because it needs the acknowledged player; SetTransferSaveState is its only caller.
+    private TransferSaveState CreateTransferSaveState(Player acknowledgedPlayer) => new TransferSaveState(
+        this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
+        context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
+        context.LootShipHold, context.PlayerManager, acknowledgedPlayer);
 
     public void Dispose()
     {
@@ -106,7 +127,7 @@ public class ConnectionLogic : IConnectionLogic
 
     public void CreateCharacter() => State.CreateCharacter();
 
-    public void TransferSave() => State.TransferSave();
+    public void TransferSave(Player acknowledgedPlayer) => State.TransferSave(acknowledgedPlayer);
 
     public void Load() => State.Load();
 

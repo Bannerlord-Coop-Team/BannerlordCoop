@@ -60,7 +60,7 @@ namespace E2E.Tests.Util
                 });
             }
             if (client != null)
-                Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer));
+                Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
             return player;
         }
 
