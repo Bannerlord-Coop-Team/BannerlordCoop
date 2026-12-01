@@ -4,6 +4,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
+using GameInterface.Configuration;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.BloodFeuds.Messages;
@@ -361,7 +362,17 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
         leaderClient.InternalMessages.Clear();
         memberClient.InternalMessages.Clear();
 
-        Join();
+        // A countdown only carries over while the host allows executing player clan members
+        var previousOptions = ModConfigProvider.ModOptions;
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { EnableHeroExecutions = true, EnablePlayerClanMemberExecutions = true });
+        try
+        {
+            Join();
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
 
         // The joining player is still in their old clan when the companion moves, and keeps the countdown
         Assert.Empty(memberClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());

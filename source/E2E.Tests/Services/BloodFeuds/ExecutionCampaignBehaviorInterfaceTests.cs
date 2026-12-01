@@ -7,6 +7,7 @@ using GameInterface.Configuration;
 using GameInterface.CoopSessionData;
 using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Messages;
@@ -232,6 +233,53 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             Assert.Empty(ServerFeudData.PendingSettlementExecutions);
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
             Assert.True(CanBeReleased(member));
+        });
+    }
+
+    [Theory]
+    // Another clan of the prison owner's kingdom keeps its countdown
+    [InlineData(true, true, false, "pending")]
+    // A pending clan whose feud ended hands it to a feuded prison owner
+    [InlineData(true, false, true, "owner")]
+    // A pending clan of another faction can't carry it out, and a prison owner without a feud doesn't start one
+    [InlineData(false, true, false, null)]
+    public void ResolveExecutorClan_KeepsThePendingClanOnlyWhileItCanStillExecute(bool pendingClanInOwnersKingdom, bool feudWithPendingClan, bool feudWithOwner, string? expectedExecutor)
+    {
+        var (_, playerClanId) = CreatePlayerClan("ClanLeader");
+        var memberId = CreateClanHero(playerClanId);
+        var ownerClanId = CreateClan();
+        var pendingClanId = CreateClan();
+        var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        if (feudWithPendingClan) SetFeud(playerClanId, pendingClanId);
+        if (feudWithOwner) SetFeud(playerClanId, ownerClanId);
+
+        Server.Call(() =>
+        {
+            using var options = new ExecutionOptionsScope();
+            var member = Get<Hero>(memberId);
+            var ownerClan = Get<Clan>(ownerClanId);
+            var pendingClan = Get<Clan>(pendingClanId);
+            if (pendingClanInOwnersKingdom)
+            {
+                using (new AllowedThread())
+                {
+                    ownerClan._kingdom = Get<Kingdom>(kingdomId);
+                    pendingClan._kingdom = Get<Kingdom>(kingdomId);
+                }
+            }
+            ImprisonInTown(member, ownerClan);
+            var playerClans = Server.Resolve<IBloodFeudPlayerClanInterface>().GroupPlayersByCurrentClan();
+
+            var executorClan = Server.Resolve<IBloodFeudSettlementExecutionInterface>()
+                .ResolveExecutorClan(playerClans, playerClans[Get<Clan>(playerClanId)], member, pendingClan);
+
+            var expectedClan = expectedExecutor switch
+            {
+                "pending" => pendingClan,
+                "owner" => ownerClan,
+                _ => null,
+            };
+            Assert.Equal(expectedClan, executorClan);
         });
     }
 
