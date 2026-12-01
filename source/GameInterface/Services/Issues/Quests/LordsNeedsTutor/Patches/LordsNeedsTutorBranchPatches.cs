@@ -28,9 +28,16 @@ internal class LordsNeedsTutorBranchPatches
 [HarmonyPatch]
 internal class LordsNeedsTutorRejoinBranchPatch
 {
-    private static MethodBase TargetMethod() => typeof(Quest).GetMethods(AccessTools.all).Single(method =>
-        method.Name.StartsWith("<GetYoungHeroSecondDialogFlow>b__", StringComparison.Ordinal) &&
-        !method.IsStatic && method.GetParameters().Length == 0);
+    private static MethodBase TargetMethod()
+    {
+        const string dialog = nameof(Quest.GetYoungHeroSecondDialogFlow);
+        var matches = typeof(Quest).GetMethods(AccessTools.all).Where(method =>
+            method.Name.StartsWith($"<{dialog}>b__", StringComparison.Ordinal) &&
+            !method.IsStatic && method.GetParameters().Length == 0).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Expected one Tutor rejoin consequence in {dialog}, found {matches.Length}.");
+        return matches[0];
+    }
 
     private static bool Prefix(Quest __instance)
     {

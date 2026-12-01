@@ -109,6 +109,25 @@ public sealed partial class LordsNeedsTutorTests
     }
 
     [Fact]
+    public void FinalizationReleasesThePupilInsideAnotherPlayersScope()
+    {
+        Accept();
+
+        Server.Call(() =>
+        {
+            var observer = Get<Hero>(Server, heroIds[1]);
+            using var scope = new MainHeroSubstitutionScope(observer, Get<MobileParty>(Server, partyIds[1]));
+            QuestOf(Server).CompleteQuestWithCancel();
+            Assert.Same(observer, Hero.MainHero);
+        });
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        foreach (var instance in Instances)
+            instance.Call(() => AssertPupilReleased(instance));
+    }
+
+    [Fact]
     public void JoiningAHostileKingdomEndsOnlyTheJoiningOwnersQuest()
     {
         Accept();

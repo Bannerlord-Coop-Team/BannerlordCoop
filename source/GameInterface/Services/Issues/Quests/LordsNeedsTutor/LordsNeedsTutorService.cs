@@ -41,8 +41,9 @@ internal sealed class LordsNeedsTutorService : ILordsNeedsTutorService
 
     public IDisposable EnterFinalizeScope(Quest quest)
     {
-        // Succession finalizes as the outgoing player after their controller has been reassigned
-        if (ResolvedMainHeroContext.ResolvedMainHero != null) return null;
+        // The outgoing hero can still own the pupil after succession reassigns the controller.
+        var pupilClan = quest._youngHero.CompanionOf;
+        if (pupilClan != null && ResolvedMainHeroContext.ResolvedMainHero?.Clan == pupilClan) return null;
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !ownerResolver.TryResolveOwnerHero(issue, out var owner) ||
             !ownerResolver.TryResolveOwnerParty(issue, out var party))

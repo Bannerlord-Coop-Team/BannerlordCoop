@@ -284,7 +284,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 });
                 break;
             case "timeout":
-                TimeOutOnServer();
+                TimeOutFromOwnersHourlyTick();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(ending));
@@ -303,18 +303,29 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     {
         Accept();
 
-        TimeOutOnServer();
+        TimeOutFromOwnersHourlyTick();
         environment.FlushCoalescer();
 
         Assert.Equal(1, farewell.MapChecks);
         Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
     }
 
-    private void TimeOutOnServer() => Server.Call(() =>
+    private void TimeOutFromOwnersHourlyTick()
     {
-        QuestOf(Server).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
-        CampaignEventDispatcher.Instance.HourlyTick();
-    });
+        Server.Call(() =>
+        {
+            QuestOf(Server).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+            CampaignEventDispatcher.Instance.HourlyTick();
+        });
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+
+        Owner.Call(() =>
+        {
+            QuestOf(Owner).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+            Campaign.Current.QuestManager.HourlyTick();
+        });
+        Assert.Equal(IssueOutcome.QuestTimeOut, Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>()).Outcome);
+    }
 
     private sealed class FarewellConversationRecorder : ITutorFarewellConversation
     {
@@ -386,7 +397,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void PupilRestrictionsHoldOnTheServerAndObserver()
+    public void OnlyThePupilIsRestrictedOnTheServerAndObserver()
     {
         Accept();
         foreach (var instance in new[] { Server, Observer })
@@ -399,6 +410,14 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 var canMarry = true;
                 Campaign.Current.QuestManager.CanHeroMarry(pupil, ref canMarry);
                 Assert.False(canMarry);
+
+                var giver = Get<Hero>(instance, giverId);
+                canLeadParty = true;
+                Campaign.Current.QuestManager.CanHeroLeadParty(giver, ref canLeadParty);
+                Assert.True(canLeadParty);
+                canMarry = true;
+                Campaign.Current.QuestManager.CanHeroMarry(giver, ref canMarry);
+                Assert.True(canMarry);
             });
     }
 

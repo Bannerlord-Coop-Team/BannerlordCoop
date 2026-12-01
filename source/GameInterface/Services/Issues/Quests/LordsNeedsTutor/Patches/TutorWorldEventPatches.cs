@@ -20,35 +20,33 @@ internal class TutorWorldEventPatches
     // The shared relay looks for OnHeroPrisonerTaken, but Tutor registers OnPrisonerTaken.
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroPrisonerTaken))]
     [HarmonyPostfix]
-    private static void OnHeroPrisonerTakenPostfix(PartyBase capturer, Hero prisoner) => Run(quest => quest.OnPrisonerTaken(capturer, prisoner));
+    private static void OnHeroPrisonerTakenPostfix(PartyBase capturer, Hero prisoner) =>
+        Run(quest => quest.OnPrisonerTaken(capturer, prisoner));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroGainedSkill))]
     [HarmonyPostfix]
-    private static void OnHeroGainedSkillPostfix(Hero hero, SkillObject skill, int change, bool shouldNotify) => Run(quest => quest.OnHeroGainedSkill(hero, skill, change, shouldNotify));
+    private static void OnHeroGainedSkillPostfix(Hero hero, SkillObject skill, int change, bool shouldNotify) =>
+        Run(quest => quest.OnHeroGainedSkill(hero, skill, change, shouldNotify));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnClanLeaderChanged))]
     [HarmonyPostfix]
-    private static void OnClanLeaderChangedPostfix(Hero oldLeader, Hero newLeader) => Run(quest => quest.OnClanLeaderChanged(oldLeader, newLeader));
+    private static void OnClanLeaderChangedPostfix(Hero oldLeader, Hero newLeader) =>
+        Run(quest => quest.OnClanLeaderChanged(oldLeader, newLeader));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnCompanionRemoved))]
     [HarmonyPostfix]
-    private static void OnCompanionRemovedPostfix(Hero companion, RemoveCompanionAction.RemoveCompanionDetail detail) => Run(quest => quest.OnCompanionRemoved(companion, detail));
+    private static void OnCompanionRemovedPostfix(Hero companion, RemoveCompanionAction.RemoveCompanionDetail detail) =>
+        Run(quest => quest.OnCompanionRemoved(companion, detail));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPerkReset))]
     [HarmonyPostfix]
-    private static void OnPerkResetPostfix(Hero hero, PerkObject perk) => Run(quest => quest.OnPerkReset(hero, perk));
+    private static void OnPerkResetPostfix(Hero hero, PerkObject perk) =>
+        Run(quest => quest.OnPerkReset(hero, perk));
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnNewCompanionAdded))]
     [HarmonyPostfix]
-    private static void OnNewCompanionAddedPostfix(Hero newCompanion) => Run(quest => quest.OnNewCompanionAdded(newCompanion));
-
-    // The server's mirror is absent from QuestManager.Quests, so vanilla's hourly timeout never reaches it.
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.HourlyTick))]
-    [HarmonyPostfix]
-    private static void HourlyTickPostfix() => Run(quest =>
-    {
-        if (quest.QuestDueTime.IsPast) quest.CompleteQuestWithTimeOut();
-    });
+    private static void OnNewCompanionAddedPostfix(Hero newCompanion) =>
+        Run(quest => quest.OnNewCompanionAdded(newCompanion));
 
     private static void Run(Action<Quest> listener)
     {
