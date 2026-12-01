@@ -4,7 +4,9 @@ using GameInterface.Serialization;
 using GameInterface.Serialization.External;
 using GameInterface.Tests.Bootstrap.Modules;
 using System.Runtime.Serialization;
+using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Library;
 using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
@@ -45,6 +47,25 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
             Assert.Equal(testPartyObject.RemainingFoodPercentage, returnedPartyObject.RemainingFoodPercentage);
             Assert.Equal(testPartyObject.Index, returnedPartyObject.Index);
+        }
+
+        [Fact]
+        public void PartyBase_Unpack_KeepsAnEmptyShipList()
+        {
+            PartyBase testPartyObject = (PartyBase)FormatterServices.GetUninitializedObject(typeof(PartyBase));
+            // A new character's party has the empty list its constructor made.
+            testPartyObject._ships = new MBList<Ship>();
+
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            PartyBaseBinaryPackage package = new PartyBaseBinaryPackage(testPartyObject, factory);
+            package.Pack();
+            var returnedPackage = (PartyBaseBinaryPackage)BinaryPackageSerializer.Deserialize(BinaryPackageSerializer.Serialize(package));
+
+            PartyBase returnedPartyObject = returnedPackage.Unpack<PartyBase>(container.Resolve<IBinaryPackageFactory>());
+
+            // A joining player's start gives ships straight after the unpack.
+            Assert.NotNull(returnedPartyObject.Ships);
+            Assert.Empty(returnedPartyObject.Ships);
         }
     }
 }
