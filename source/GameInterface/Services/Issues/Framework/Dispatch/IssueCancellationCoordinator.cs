@@ -206,9 +206,10 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         {
             StringHelpers.SetCharacterProperties("DIED_HERO", issue.IssueOwner.CharacterObject, text);
         }
-        catch (NullReferenceException)
+        catch (NullReferenceException e)
         {
-            // Synthetic issue fixtures can omit the encyclopedia link used by vanilla text expansion.
+            // Keep the cancellation moving if the giver's encyclopedia link cannot be built.
+            Logger.Warning(e, "Could not link the dead giver of {issue}", issue.StringId);
         }
         return text;
     }

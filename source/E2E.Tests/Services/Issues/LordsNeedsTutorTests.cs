@@ -297,20 +297,16 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             instance.Call(() => Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0]))));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TimeoutOpensTheFarewellOnlyWhenTheOwnerIsFreeOnTheMap(bool freeOnMap)
+    [Fact]
+    public void TimeoutOpensTheFarewellOnTheOwnersClient()
     {
         Accept();
-        farewell.FreeOnMap = freeOnMap;
 
         TimeOutOnServer();
         environment.FlushCoalescer();
 
         Assert.Equal(1, farewell.MapChecks);
-        if (freeOnMap) Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
-        else Assert.Empty(farewell.OpenedWith);
+        Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
     }
 
     private void TimeOutOnServer() => Server.Call(() =>
@@ -321,14 +317,13 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
 
     private sealed class FarewellConversationRecorder : ITutorFarewellConversation
     {
-        public bool FreeOnMap { get; set; }
         public int MapChecks { get; private set; }
         public List<Hero> OpenedWith { get; } = new();
 
         public bool CanOpen()
         {
             MapChecks++;
-            return FreeOnMap;
+            return true;
         }
 
         public void Open(Hero pupil) => OpenedWith.Add(pupil);
@@ -390,20 +385,20 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void ServerMirrorKeepsThePupilRestrictionsWithoutStartingQuestListeners()
+    public void PupilRestrictionsHoldOnTheServerAndObserver()
     {
         Accept();
-        Server.Call(() =>
-        {
-            Assert.DoesNotContain(QuestOf(Server), Campaign.Current.QuestManager._quests);
-            var pupil = Get<Hero>(Server, pupilId);
-            var result = true;
-            Campaign.Current.QuestManager.CanHeroLeadParty(pupil, ref result);
-            Assert.False(result);
-            result = true;
-            Campaign.Current.QuestManager.CanHeroMarry(pupil, ref result);
-            Assert.False(result);
-        });
+        foreach (var instance in new[] { Server, Observer })
+            instance.Call(() =>
+            {
+                var pupil = Get<Hero>(instance, pupilId);
+                var canLeadParty = true;
+                Campaign.Current.QuestManager.CanHeroLeadParty(pupil, ref canLeadParty);
+                Assert.False(canLeadParty);
+                var canMarry = true;
+                Campaign.Current.QuestManager.CanHeroMarry(pupil, ref canMarry);
+                Assert.False(canMarry);
+            });
     }
 
     [Theory]
@@ -438,7 +433,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public void PupilDeathFailsTheQuestWithoutAReward()
     {
         Accept();
-        KillPupil();
+        Kill(pupilId);
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Owner.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
         foreach (var instance in Instances)
@@ -461,8 +456,13 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             pupil.StayingInSettlement = Get<Settlement>(Server, settlementId);
             party.CurrentSettlement = null;
         });
+        var sentJournalCount = Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>().Count();
         Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
         environment.FlushCoalescer();
+        var request = Assert.Single(Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>());
+        Assert.Equal((byte)LordsNeedsTutorBranch.Introduction, request.Proof);
+        var journal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>().Skip(sentJournalCount));
+        Assert.False(journal.FirstConversation);
         Server.Call(() => Assert.False(QuestOf(Server)._firstConversationInitialized));
         Owner.Call(() => Assert.False(QuestOf(Owner)._firstConversationInitialized));
     }

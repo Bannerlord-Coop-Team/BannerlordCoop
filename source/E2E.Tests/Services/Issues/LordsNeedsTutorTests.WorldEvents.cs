@@ -43,29 +43,17 @@ public sealed partial class LordsNeedsTutorTests
         return secondGiver;
     }
 
-    private void KillPupil() => Kill(pupilId);
-
     private void Kill(string heroId, int? killerPlayer = null)
     {
-        var method = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        var shim = Assert.Single(Harmony.GetPatchInfo(method).Prefixes, patch => patch.owner == "Coop.Testing");
-        var bootstrap = new Harmony(shim.owner);
-        bootstrap.Unpatch(method, shim.PatchMethod);
-        try
+        Server.Call(() =>
         {
-            Server.Call(() =>
-            {
-                // An execution from a party screen runs on the server as the executing player
-                using var scope = killerPlayer is int i
-                    ? new MainHeroSubstitutionScope(Get<Hero>(Server, heroIds[i]), Get<MobileParty>(Server, partyIds[i]))
-                    : null;
-                KillCharacterAction.ApplyByMurder(Get<Hero>(Server, heroId), showNotification: false);
-            });
-        }
-        finally
-        {
-            bootstrap.Patch(method, prefix: new HarmonyMethod(shim.PatchMethod));
-        }
+            using var nativeState = new NativeHeroStateScope();
+            // An execution from a party screen runs on the server as the executing player.
+            using var scope = killerPlayer is int i
+                ? new MainHeroSubstitutionScope(Get<Hero>(Server, heroIds[i]), Get<MobileParty>(Server, partyIds[i]))
+                : null;
+            KillCharacterAction.ApplyByMurder(Get<Hero>(Server, heroId), showNotification: false);
+        });
         Server.Call(() => Assert.False(Get<Hero>(Server, heroId).IsAlive));
     }
 
@@ -183,13 +171,46 @@ public sealed partial class LordsNeedsTutorTests
             });
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CoercionOfTheGiversVillageFailsOnlyTheActingOwnersQuest(bool ownerActs)
+    [Fact]
+    public void CoercionOfTheGiversVillageFailsTheActingQuestOwnersAgreement()
     {
         Accept();
         var secondGiverId = AcceptObserversQuest();
+        CoerceGiversVillage(partyIds[0], expectedGiverPowerChange: -10, expectedOwnerRelationChange: -5);
+
+        AssertOnlyOwnerQuestEnded(IssueOutcome.QuestFail, secondGiverId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkTutorReward>());
+    }
+
+    [Fact]
+    public void CoercionByAnotherPlayerLeavesTheGiversAgreementRunning()
+    {
+        Accept();
+        var secondGiverId = AcceptObserversQuest();
+        CoerceGiversVillage(partyIds[1], expectedGiverPowerChange: 0, expectedOwnerRelationChange: 0);
+        environment.FlushCoalescer();
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        foreach (var instance in Instances)
+            instance.Call(() =>
+            {
+                Assert.NotNull(Get<Hero>(instance, giverId).Issue);
+                var pupil = Get<Hero>(instance, pupilId);
+                var ownerParty = Get<MobileParty>(instance, partyIds[0]);
+                Assert.Same(ownerParty.ActualClan, pupil.CompanionOf);
+                Assert.Equal(1, ownerParty.MemberRoster.GetTroopCount(pupil.CharacterObject));
+            });
+        Owner.Call(() => Assert.True(QuestOf(Owner).IsOngoing));
+        Observer.Call(() => Assert.True(QuestOf(Observer, secondGiverId).IsOngoing));
+        Server.Call(() =>
+        {
+            Assert.True(QuestOf(Server).IsOngoing);
+            Assert.True(QuestOf(Server, secondGiverId).IsOngoing);
+        });
+    }
+
+    private void CoerceGiversVillage(string attackerPartyId, float expectedGiverPowerChange, int expectedOwnerRelationChange)
+    {
         var map = PrepareCoercionEncounter();
 
         Server.Call(() =>
@@ -201,25 +222,12 @@ public sealed partial class LordsNeedsTutorTests
             var power = giver.Power;
             var relation = owner.GetRelation(giver);
             var otherRelation = observer.GetRelation(giver);
-            var attacker = Get<MobileParty>(Server, partyIds[ownerActs ? 0 : 1]);
+            var attacker = Get<MobileParty>(Server, attackerPartyId);
             CampaignEventDispatcher.Instance.OnMapEventStarted(map, attacker.Party, villageSettlement.Party);
-            Assert.Equal(ownerActs ? power - 10 : power, giver.Power);
-            Assert.Equal(ownerActs ? relation - 5 : relation, owner.GetRelation(giver));
+            Assert.Equal(power + expectedGiverPowerChange, giver.Power);
+            Assert.Equal(relation + expectedOwnerRelationChange, owner.GetRelation(giver));
             Assert.Equal(otherRelation, observer.GetRelation(giver));
         });
-        environment.FlushCoalescer();
-        if (ownerActs) Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        else Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-        foreach (var instance in Instances)
-            instance.Call(() =>
-            {
-                var pupil = Get<Hero>(instance, pupilId);
-                Assert.Equal(!ownerActs, Get<Hero>(instance, giverId).Issue != null);
-                Assert.Equal(ownerActs ? 0 : 1, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
-                Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0])));
-                if (ownerActs) Assert.Null(pupil.CompanionOf);
-                if (instance != Owner) Assert.True(Get<Hero>(instance, secondGiverId).Issue.IssueQuest.IsOngoing);
-            });
     }
 
     private MapEvent PrepareCoercionEncounter()

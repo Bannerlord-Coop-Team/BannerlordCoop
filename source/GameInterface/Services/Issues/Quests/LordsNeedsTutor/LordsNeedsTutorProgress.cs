@@ -17,6 +17,7 @@ internal interface ILordsNeedsTutorProgress
     // Sends the owner's client the server's journal and dialogue flags
     void SendJournal(Quest quest);
 
+    // Runs a relayed listener once training has started and sends the owner any journal changes.
     void RunAndSendJournalIfChanged(Quest quest, Action<Quest> listener);
 
     // Shows the gift message to the player the server is paying

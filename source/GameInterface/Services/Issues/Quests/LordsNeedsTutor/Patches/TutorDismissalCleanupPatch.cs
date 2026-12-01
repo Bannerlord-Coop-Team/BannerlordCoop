@@ -12,8 +12,9 @@ internal class TutorDismissalCleanupPatch
 {
     private static void Prefix(IssueBase __instance)
     {
-        if (ModInformation.IsClient || __instance is not Issue issue || issue.IssueQuest is not Quest quest ||
-            !quest.IsOngoing || quest._startQuestLog == null) return;
+        if (ModInformation.IsClient || __instance is not Issue issue || issue.IssueQuest is not Quest quest) return;
+        // Without a start log, the pupil was never handed over and there is no focus to remove.
+        if (!quest.IsOngoing || quest._startQuestLog == null) return;
         if (ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) tutor.FinalizeDismissedQuest(issue, quest);
     }
 }
