@@ -4,6 +4,7 @@ using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using GameInterface.Registry.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -401,41 +402,52 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DismissalCleansUpThePupilWhenOwnerOrServerLeaves(bool serverRestart)
+    [Fact]
+    public void OwnerDisconnectReleasesThePupilOnServerAndObserver()
     {
         Accept();
         Server.Call(() =>
         {
-            if (serverRestart)
-            {
-                Server.Resolve<IIssueOwnershipRegistry>().Remove(giverId);
-                Server.Resolve<IMessageBroker>().Publish(this, new GameInterface.Registry.Messages.AllGameObjectsRegistered());
-            }
-            else
-            {
-                Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
-                Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default));
-            }
+            Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
+            Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default));
         });
         environment.FlushCoalescer();
-        foreach (var instance in Instances.Where(instance => serverRestart || instance != Owner))
-            instance.Call(() =>
-            {
-                if (instance == Server) Assert.Null(Get<Hero>(instance, giverId).Issue);
-                AssertPupilReleased(instance);
-            });
+
+        Server.Call(() => Assert.Null(Get<Hero>(Server, giverId).Issue));
+        foreach (var instance in new[] { Server, Observer })
+            instance.Call(() => AssertPupilReleased(instance));
+    }
+
+    [Fact]
+    public void ServerStartupDismissalReleasesThePupilEverywhere()
+    {
+        Accept();
+        Server.Call(() =>
+        {
+            // Startup restores the quest from the save before the owner registry is populated.
+            Server.Resolve<IIssueOwnershipRegistry>().Remove(giverId);
+            Server.Resolve<IMessageBroker>().Publish(this, new AllGameObjectsRegistered());
+        });
+        environment.FlushCoalescer();
+
+        Server.Call(() => Assert.Null(Get<Hero>(Server, giverId).Issue));
+        foreach (var instance in Instances)
+            instance.Call(() => AssertPupilReleased(instance));
     }
 
     [Fact]
     public void PupilDeathFailsTheQuestWithoutAReward()
     {
         Accept();
+        var giverRelations = ReadGiverRelations();
+
         Kill(pupilId);
+        environment.FlushCoalescer();
+
         Assert.Equal(IssueOutcome.QuestFail, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         Owner.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
+        AssertEndingJournal("abmSQFR5");
+        Assert.Equal((giverRelations.Owner - 40, giverRelations.Observer), ReadGiverRelations());
         foreach (var instance in Instances)
             instance.Call(() => Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0]))));
     }
