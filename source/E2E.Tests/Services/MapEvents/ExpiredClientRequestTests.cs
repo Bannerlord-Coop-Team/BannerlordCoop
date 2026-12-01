@@ -119,22 +119,9 @@ public class ExpiredClientRequestTests : MapEventTestBase
         {
             using var shortTimeout = ServerPoller.LimitDeadline();
             var party = Server.GetRegisteredObject<MobileParty>(partyId).Party;
-            ServerPoller? poller = null;
-            var gaveUpDuringAttach = false;
-            var repliesWhileHeld = 0;
-
-            // Hold the setter until the poller times out, so the join that claimed the reply still sends it after attaching.
-            using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
-            {
-                gaveUpDuringAttach = poller!.TryJoin();
-                repliesWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count();
-            });
-            poller = ServerPoller.Receive(Server, client.NetPeer, request);
-            ServerPoller.DrainNext(Server);
-
-            poller.AssertTimedOut();
-            Assert.True(gaveUpDuringAttach);
-            Assert.Equal(0, repliesWhileHeld);
+            // The add comes after the join claims the reply. Hold it until the poller times out to check that the claim wins.
+            ServerPoller.ReceiveHeldOn<NetworkRequestJoinBattle, MapEventPartyBattlePartyAdded>(Server, client.NetPeer, request)
+                .AssertTimedOut();
             Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
 

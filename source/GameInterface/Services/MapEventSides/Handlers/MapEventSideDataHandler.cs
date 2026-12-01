@@ -200,7 +200,7 @@ internal class MapEventSideDataHandler : IHandler
         if (!mapEvent.IsRaidHostileAction() || mapEvent.IsActiveSlowVillageRaid())
             return;
 
-        // A client gets battle party adds before its main party is assigned.
+        // Every client gets every raid's adds, so only a raider attached to this battle switches menus.
         if (!PlayerEncounter.Current.HasAttachedMainParty(mapEvent))
             return;
 
