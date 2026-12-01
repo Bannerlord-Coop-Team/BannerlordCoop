@@ -215,6 +215,8 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
 
             var settlement = ImprisonInTown(member, captorClan);
             behavior.OnPrisonersChangedInSettlement(settlement, null, member, false);
+            // A later prisoner change keeps the running countdown instead of restarting it
+            behavior.OnPrisonersChangedInSettlement(settlement, null, member, false);
 
             var pending = ServerFeudData.PendingSettlementExecutions[memberId];
             long executionDateTicks = CampaignTime.DaysFromNow(ExecutionCampaignBehavior.DaysTillBloodFeudExecutionInSettlement).NumTicks;

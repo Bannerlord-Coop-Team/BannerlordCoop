@@ -168,19 +168,13 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
 
     private static void ShowFeudEndedNotice(Clan clanWithFeud, ChangeBloodFeudActionDetail detail, bool settledByAgreement)
     {
-        TextObject textObject = new TextObject("{=Px3DDMvV}You have decided not to pursue your blood feud with the {CLAN}, and it has ended.");
-        switch (detail)
+        TextObject textObject = detail switch
         {
-            case ChangeBloodFeudActionDetail.SettledByRansomPayment when settledByAgreement:
-                textObject = GameTexts.FindText("str_coop_blood_feud_ended_by_agreement");
-                break;
-            case ChangeBloodFeudActionDetail.SettledByRansomPayment:
-                textObject = new TextObject("{=fsfeamMz}Your blood feud with the {CLAN} has ended, as you paid them money to settle it.");
-                break;
-            case ChangeBloodFeudActionDetail.SettledByRelationIncrease:
-                textObject = new TextObject("{=iNPcIqUj}Your blood feud with the {CLAN} has ended after relations between your clans improved.");
-                break;
-        }
+            ChangeBloodFeudActionDetail.SettledByRansomPayment when settledByAgreement => GameTexts.FindText("str_coop_blood_feud_ended_by_agreement"),
+            ChangeBloodFeudActionDetail.SettledByRansomPayment => new TextObject("{=fsfeamMz}Your blood feud with the {CLAN} has ended, as you paid them money to settle it."),
+            ChangeBloodFeudActionDetail.SettledByRelationIncrease => new TextObject("{=iNPcIqUj}Your blood feud with the {CLAN} has ended after relations between your clans improved."),
+            _ => new TextObject("{=Px3DDMvV}You have decided not to pursue your blood feud with the {CLAN}, and it has ended."),
+        };
         textObject.SetTextVariable("CLAN", clanWithFeud.Name);
         Campaign.Current.CampaignInformationManager.NewMapNoticeAdded(new BloodFeudEndedMapNotification(textObject));
     }

@@ -393,23 +393,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (!objectManager.TryGetIdWithLogging(clanWithFeud, out var clanWithFeudId)) return;
 
         bool hasBloodFeud = IsBloodFeudStart(detail);
-
-        int penalizedClanCount = 0;
-        if (hasBloodFeud)
-        {
-            Hero playerClanLeader = playerClan.Clan.Leader;
-            ChangeRelationAction.SetRelationBetweenHeroes(playerClanLeader, clanWithFeud.Leader, Campaign.Current.Models.DiplomacyModel.MinRelationLimit);
-            foreach (Clan clan in Clan.All)
-            {
-                if (clan == playerClan.Clan) continue;
-
-                int relationPenalty = ExecutionCampaignBehavior.GetBloodFeudStartRelationPenaltyToOtherClan(executedHero, clan);
-                if (relationPenalty == 0) continue;
-
-                ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerClanLeader, clan.Leader, relationPenalty, showQuickNotification: false);
-                penalizedClanCount++;
-            }
-        }
+        int penalizedClanCount = hasBloodFeud ? ApplyBloodFeudStartRelationPenalties(playerClan, clanWithFeud, executedHero) : 0;
 
         ApplyBloodFeudState(playerClan, clanWithFeudId, detail, penalizedClanCount, settledByAgreement);
 
@@ -419,6 +403,25 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         if (otherClanAlreadyInState) return;
 
         ApplyBloodFeudState(otherPlayerClan, playerClan.ClanId, GetOtherSideDetail(detail), penalizedClanCount: 0, settledByAgreement);
+    }
+
+    private static int ApplyBloodFeudStartRelationPenalties(BloodFeudPlayerClan playerClan, Clan clanWithFeud, Hero executedHero)
+    {
+        Hero playerClanLeader = playerClan.Clan.Leader;
+        ChangeRelationAction.SetRelationBetweenHeroes(playerClanLeader, clanWithFeud.Leader, Campaign.Current.Models.DiplomacyModel.MinRelationLimit);
+
+        int penalizedClanCount = 0;
+        foreach (Clan clan in Clan.All)
+        {
+            if (clan == playerClan.Clan) continue;
+
+            int relationPenalty = ExecutionCampaignBehavior.GetBloodFeudStartRelationPenaltyToOtherClan(executedHero, clan);
+            if (relationPenalty == 0) continue;
+
+            ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerClanLeader, clan.Leader, relationPenalty, showQuickNotification: false);
+            penalizedClanCount++;
+        }
+        return penalizedClanCount;
     }
 
     // ChangeBloodFeudStateAction's clan fields and OnBloodFeudStateChanged for one player clan
@@ -510,23 +513,17 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
                 CancelClanMemberExecutionAtSettlement(playerClan, clanMemberId, pendingExecution.CapturerClanId);
         }
 
-        if (store.CanBeExecutedAutomatically(clanMember.PartyBelongedToAsPrisoner, clanMember) &&
-            GetClanMemberCurrentExecutionData(playerClan, clanMember, pendingClan, out var currentExecutorClan))
+        if (!store.CanBeExecutedAutomatically(clanMember.PartyBelongedToAsPrisoner, clanMember) ||
+            !GetClanMemberCurrentExecutionData(playerClan, clanMember, pendingClan, out var currentExecutorClan))
         {
-            if (pendingClan == null)
-            {
-                StartClanMemberExecutionAtSettlement(playerClan, clanMember, currentExecutorClan);
-            }
-            else if (pendingClan != currentExecutorClan)
-            {
-                CancelClanMemberExecutionAtSettlement(playerClan, clanMemberId, pendingExecution.CapturerClanId);
-                StartClanMemberExecutionAtSettlement(playerClan, clanMember, currentExecutorClan);
-            }
+            if (pendingClan != null) CancelClanMemberExecutionAtSettlement(playerClan, clanMemberId, pendingExecution.CapturerClanId);
+            return;
         }
-        else if (pendingClan != null)
-        {
-            CancelClanMemberExecutionAtSettlement(playerClan, clanMemberId, pendingExecution.CapturerClanId);
-        }
+
+        if (pendingClan == currentExecutorClan) return;
+
+        if (pendingClan != null) CancelClanMemberExecutionAtSettlement(playerClan, clanMemberId, pendingExecution.CapturerClanId);
+        StartClanMemberExecutionAtSettlement(playerClan, clanMember, currentExecutorClan);
     }
 
     private bool GetClanMemberCurrentExecutionData(BloodFeudPlayerClan playerClan, Hero hero, Clan pendingClan, out Clan currentExecutorClan)
