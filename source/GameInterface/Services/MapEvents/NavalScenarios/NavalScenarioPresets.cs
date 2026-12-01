@@ -242,7 +242,7 @@ public static class NavalScenarioPresets
             Name = "blockade",
             Description = "An AI lord at war with the players besieges a coastal town or castle with hulls ships, which blockades its port; " +
                 "the players are placed at the port and the first one attacks the blockade through the server's blockade battle " +
-                "path (town=id picks the town).",
+                "path (town=id picks the town or castle).",
             Entry = NavalScenarioEntry.Blockade,
         },
     };

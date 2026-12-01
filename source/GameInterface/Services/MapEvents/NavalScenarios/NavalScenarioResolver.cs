@@ -80,7 +80,7 @@ public class NavalScenarioResolver : INavalScenarioResolver
         AlliedShips = preset.AlliedShips,
         RetreatSecondPlayer = preset.RetreatSecondPlayer,
         RammedShipsPerParty = preset.RammedShipsPerParty,
-        BlockadeTownId = "",
+        BlockadeSettlementId = "",
         MapEventId = "",
     };
 
@@ -121,7 +121,7 @@ public class NavalScenarioResolver : INavalScenarioResolver
             case "town":
                 if (config.Entry != NavalScenarioEntry.Blockade) return $"{config.Preset} stages no blockade, so it takes no town knob.";
                 if (string.IsNullOrWhiteSpace(value)) return "town must name a coastal town or castle's settlement id.";
-                config.BlockadeTownId = value.Trim();
+                config.BlockadeSettlementId = value.Trim();
                 return null;
             case "weapons":
                 if (!TryParseInt(value, 0, NavalScenarioPresets.MaxShipsPerPlayer, out int weapons))

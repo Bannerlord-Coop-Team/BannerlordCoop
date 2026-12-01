@@ -72,7 +72,7 @@ public sealed class NavalScenarioConfig
 
     /// <summary>The coastal town or castle the blockade preset uses; empty to let the server pick one.</summary>
     [ProtoMember(22)]
-    public string BlockadeTownId { get; set; }
+    public string BlockadeSettlementId { get; set; }
 
     /// <summary>
     /// How many of each player's and the AI fleet's ships carry a fore ballista; 0 leaves the ships as they are. The blockade's
