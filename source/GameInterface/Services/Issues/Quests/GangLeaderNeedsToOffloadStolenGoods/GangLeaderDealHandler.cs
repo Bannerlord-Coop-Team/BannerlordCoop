@@ -93,7 +93,13 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
     private void RequestDeal(Quest quest, GangLeaderDeal deal)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
+        if (issue == null)
+        {
+            Logger.Warning("Found no issue for {quest}, the hideout leader deal was not sent", quest.StringId);
+            return;
+        }
+
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
 
         network.SendAll(new RequestGangLeaderDeal(issueOwnerId, issue.StringId, deal));
     }
@@ -144,8 +150,12 @@ internal class GangLeaderDealHandler : IGangLeaderDealHandler, IHandler
 
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
-                !(issue.IssueQuest is Quest quest)) return;
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
+            if (!(issue.IssueQuest is Quest quest))
+            {
+                Logger.Warning("Found no stolen goods quest for {issue}, skipping the accepted hideout deal", data.IssueId);
+                return;
+            }
 
             ApplyDeal(quest, data.Deal);
 

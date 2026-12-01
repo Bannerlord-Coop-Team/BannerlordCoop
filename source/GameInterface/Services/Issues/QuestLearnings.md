@@ -109,6 +109,5 @@ it once the user agrees:
 - **Test a finalization proof with the real quest type.** `QuestScenario`'s `UnstartedQuest` fails the proof's quest
   type check, so the checks after it never run. Attach an uninitialized real quest with the fields its constructor
   sets, like `GangLeaderNeedsToOffloadStolenGoodsTests`. (#4025)
-- **Rewiring a dialog line keeps vanilla's when it can't.** Resolve the service before replacing a line's consequence,
-  and log when the expected lines aren't found, otherwise a game update that changes a text id quietly brings back
-  the client-only consequence. See `GangLeaderDealPatches`. (#4025)
+- **Log missing dialog lines when rewiring consequences.** A game update that changes a text id leaves the
+  original client-side consequence in place. See `GangLeaderDealHandler.RewireDealLines`. (#4025)

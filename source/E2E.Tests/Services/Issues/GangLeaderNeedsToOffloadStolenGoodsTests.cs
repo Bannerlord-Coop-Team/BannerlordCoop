@@ -330,7 +330,7 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
         instance.Call(() =>
         {
             Assert.True(instance.ObjectManager.TryGetObject<Hero>(scenario.NotableId, out var giver));
-            instance.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout);
+            Assert.True(instance.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout), $"Missing test hideout {hideoutId}");
             var goods = new ItemObject("test_stolen_goods") { Name = new TextObject("stolen goods") };
 
             quest.QuestGiver = giver;

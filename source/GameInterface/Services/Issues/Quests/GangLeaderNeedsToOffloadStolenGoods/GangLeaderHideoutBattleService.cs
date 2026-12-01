@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -7,6 +8,7 @@ using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Participation;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using Serilog;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -30,6 +32,8 @@ internal interface IGangLeaderHideoutBattleService
 /// <inheritdoc/>
 internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService, IHandler
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<GangLeaderHideoutBattleService>();
+
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
@@ -152,9 +156,14 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
     private void SendGoodsTaken(Quest quest)
     {
         var issue = quest.QuestGiver.Issue;
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId) ||
-            !ownerResolver.TryGetOwnerControllerId(issue, out var controllerId) ||
-            !playerManager.TryGetPeer(controllerId, out var peer)) return;
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId)) return;
+        if (!ownerResolver.TryGetOwnerControllerId(issue, out var controllerId))
+        {
+            Logger.Warning("Found no owner for {issue}, the stolen goods update was not sent", issue.StringId);
+            return;
+        }
+
+        if (!playerManager.TryGetPeer(controllerId, out var peer)) return;
 
         network.Send(peer, new NetworkGangLeaderGoodsTaken(issueOwnerId, issue.StringId));
     }
@@ -165,8 +174,12 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
 
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
-                !(issue.IssueQuest is Quest quest)) return;
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _)) return;
+            if (!(issue.IssueQuest is Quest quest))
+            {
+                Logger.Warning("Found no stolen goods quest for {issue}, skipping the stolen goods update", data.IssueId);
+                return;
+            }
 
             quest._playerHasTheGoods = true;
         }, data.IssueOwnerId), context: nameof(GangLeaderHideoutBattleService));
