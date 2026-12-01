@@ -15,10 +15,10 @@ internal class TutorFinalizePatches
     {
         __state = null;
         if (ModInformation.IsClient) return false;
-        // Nothing was given to the pupil before the quest was accepted
-        if (__instance._startQuestLog == null) return false;
-        // Send the final journal and dialog flags while the owner can still apply them to the running quest.
+        // Send the journal and dialog flags before the issue detaches, even if training never started.
         if (ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.SendJournal(__instance);
+        // There are no pupil or focus changes to undo before the start log is written.
+        if (__instance._startQuestLog == null) return false;
         if (ContainerProvider.TryResolve<ILordsNeedsTutorService>(out var tutor)) __state = tutor.EnterFinalizeScope(__instance);
         return true;
     }

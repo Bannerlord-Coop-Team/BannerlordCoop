@@ -21,15 +21,6 @@ internal class LordsNeedsTutorBranchPatches
         __instance._firstConversationInitialized = true;
         return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Introduction);
     }
-
-    [HarmonyPatch(nameof(Quest.QuestCompletedWithSuccessAfterConversation))]
-    [HarmonyPrefix]
-    private static bool QuestCompletedWithSuccessAfterConversationPrefix(Quest __instance)
-    {
-        // The finalization proof strategy checks the training on the server before it calls this
-        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
-        return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Success);
-    }
 }
 
 // The rejoin consequence is a lambda inside GetYoungHeroSecondDialogFlow

@@ -1,5 +1,4 @@
-﻿using Common.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
@@ -29,18 +28,10 @@ public sealed partial class LordsNeedsTutorTests
         foreach (var instance in Instances)
             instance.Call(() =>
             {
-                using (new AllowedThread())
-                {
-                    var giver = Get<Hero>(instance, secondGiver);
-                    var pupil = Get<Hero>(instance, secondPupil);
-                    giver.Clan.SetLeader(giver);
-                    pupil.Clan = giver.Clan;
-                    pupil.SetBirthDay(CampaignTime.YearsFromNow(-18));
-                    pupil.StayingInSettlement = Get<Settlement>(instance, settlementId);
-                    giver.StayingInSettlement = pupil.StayingInSettlement;
-                }
+                using var allowed = new AllowedThread();
+                SetUpTutorHeroes(Get<Hero>(instance, secondGiver), Get<Hero>(instance, secondPupil), Get<Settlement>(instance, settlementId));
             });
-        CreateIssue(secondGiver, secondPupil);
+        Server.Call(() => CreateIssue(Get<Hero>(Server, secondGiver), Get<Hero>(Server, secondPupil)));
         return secondGiver;
     }
 
@@ -266,7 +257,7 @@ public sealed partial class LordsNeedsTutorTests
     }
 
     [Fact]
-    public void RejoinRequestsAddOnlyTheOwnersPupilOnce()
+    public void RejoinDialogueAddsOnlyTheOwnersPupilOnce()
     {
         Accept();
         var secondGiverId = AcceptObserversQuest();
@@ -281,10 +272,19 @@ public sealed partial class LordsNeedsTutorTests
         Owner.Call(() =>
         {
             var quest = QuestOf(Owner);
-            for (var i = 0; i < 2; i++)
-                Owner.Resolve<IMessageBroker>().Publish(this, new QuestBranchRequested(quest, (byte)LordsNeedsTutorBranch.Rejoin));
+            var rejoin = Assert.Single(quest.GetYoungHeroSecondDialogFlow().Lines, line => line.Text.GetID() == "0coOJAvg");
+            Assert.NotNull(rejoin.ConsequenceDelegate);
+            var roster = Get<MobileParty>(Owner, partyIds[0]).MemberRoster;
+            Assert.Equal(0, roster.GetTroopCount(quest._youngHero.CharacterObject));
+            rejoin.ConsequenceDelegate();
+            rejoin.ConsequenceDelegate();
+            Assert.Equal(0, roster.GetTroopCount(quest._youngHero.CharacterObject));
         });
         environment.FlushCoalescer();
+        Assert.Equal(2, Owner.NetworkSentMessages.GetMessages<RequestQuestBranch>()
+            .Count(request => request.Proof == (byte)LordsNeedsTutorBranch.Rejoin));
+        Owner.Call(() => Assert.Equal(1, Get<MobileParty>(Owner, partyIds[0]).MemberRoster
+            .GetTroopCount(Get<Hero>(Owner, pupilId).CharacterObject)));
         Server.Call(() =>
         {
             var pupil = Get<Hero>(Server, pupilId);

@@ -1,6 +1,5 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
-using System;
 using System.IO;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -20,10 +19,11 @@ internal sealed class LordsNeedsTutorCreationCaptureStrategy : ICreationCaptureS
 
     internal byte[] CapturePupil(Hero pupil)
     {
-        objectManager.TryGetIdWithLogging(pupil, out var pupilId);
+        if (!objectManager.TryGetIdWithLogging(pupil, out var pupilId))
+            throw new InvalidDataException("Tutor quest pupil is not registered.");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(pupilId ?? string.Empty);
+        writer.Write(pupilId);
         return stream.ToArray();
     }
 

@@ -38,12 +38,4 @@ internal class TutorJournalPatches
         }
         return false;
     }
-
-    [HarmonyPatch(nameof(Quest.OnCompleteWithSuccess))]
-    [HarmonyPrefix]
-    private static void SuccessLogPrefix(Quest __instance)
-    {
-        // Write the success line before FinalizeQuest so the OnFinalize journal send includes it.
-        if (ModInformation.IsServer) __instance.AddLog(__instance.SuccessQuestLogText);
-    }
 }

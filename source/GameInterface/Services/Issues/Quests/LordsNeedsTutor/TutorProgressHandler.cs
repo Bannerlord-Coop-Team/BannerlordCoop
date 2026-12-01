@@ -54,7 +54,7 @@ internal sealed class TutorProgressHandler : IHandler
             quest._journalEntries.Clear();
             foreach (var entry in data.Entries ?? Array.Empty<IssueJournalEntry>())
                 quest._journalEntries.Add(entry.ToJournalLog());
-            quest._startQuestLog = quest._journalEntries.FirstOrDefault();
+            quest._startQuestLog = quest._journalEntries.FirstOrDefault(entry => entry.Type == LogType.Discreate);
             CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
         }, data.GiverId), context: nameof(TutorProgressHandler));
     }

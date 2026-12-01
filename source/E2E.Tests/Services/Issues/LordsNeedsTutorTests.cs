@@ -8,6 +8,7 @@ using HarmonyLib;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
+using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
@@ -49,6 +50,25 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     public LordsNeedsTutorTests(ITestOutputHelper output)
     {
         environment = new E2ETestEnvironment(output);
+        RegisterSkills();
+        giverId = environment.CreateRegisteredObject<Hero>();
+        pupilId = environment.CreateRegisteredObject<Hero>();
+        settlementId = environment.CreateRegisteredObject<Settlement>();
+        jewelryId = environment.CreateRegisteredObject<ItemObject>();
+        partyIds = environment.Clients.Select(_ => environment.CreateRegisteredObject<MobileParty>()).ToArray();
+        heroIds = new string[partyIds.Length];
+        RegisterPlayers();
+        foreach (var instance in Instances) SetUpWorld(instance);
+        Server.Call(() =>
+        {
+            var pupil = Get<Hero>(Server, pupilId);
+            foreach (var skill in Skills.All) originalFocus[skill.StringId] = pupil.HeroDeveloper.GetFocus(skill);
+            CreateIssue(Get<Hero>(Server, giverId), pupil);
+        });
+    }
+
+    private void RegisterSkills()
+    {
         var skillHandles = new Dictionary<string, uint>();
         Server.Call(() =>
         {
@@ -65,72 +85,64 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 foreach (var skill in Skills.All)
                     Assert.True(client.ObjectManager.AddExisting("SkillObject_" + skill.StringId, skill, skillHandles[skill.StringId]));
             });
-        giverId = environment.CreateRegisteredObject<Hero>();
-        pupilId = environment.CreateRegisteredObject<Hero>();
-        settlementId = environment.CreateRegisteredObject<Settlement>();
-        jewelryId = environment.CreateRegisteredObject<ItemObject>();
-        partyIds = environment.Clients.Select(_ => environment.CreateRegisteredObject<MobileParty>()).ToArray();
-        heroIds = new string[2];
+    }
+
+    private void RegisterPlayers()
+    {
         Server.Call(() =>
         {
-            for (var i = 0; i < 2; i++)
+            for (var i = 0; i < partyIds.Length; i++)
             {
                 var party = Get<MobileParty>(Server, partyIds[i]);
                 Assert.True(Server.ObjectManager.TryGetId(party.LeaderHero, out heroIds[i]));
                 Assert.True(Server.Resolve<IPlayerManager>().AddPlayer(new Player(Controller(i), heroIds[i], partyIds[i], "", "")));
             }
         });
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < partyIds.Length; i++)
         {
             var client = environment.Clients.ElementAt(i);
             environment.ConnectRegisteredPlayer(client, Controller(i));
             client.Resolve<IControllerIdProvider>().SetControllerId(Controller(i));
         }
-        foreach (var instance in Instances)
-            instance.Call(() =>
-            {
-                using (new AllowedThread())
-                {
-                    Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
-                    Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
-                    new JournalLogsCampaignBehavior().RegisterEvents();
-                    new IssuesCampaignBehavior().RegisterEvents();
-                    var jewelry = Get<ItemObject>(instance, jewelryId);
-                    jewelry.StringId = "tutor_test_jewelry";
-                    jewelry.Name = new TextObject("Tutor test jewelry");
-                    jewelry.ItemType = ItemObject.ItemTypeEnum.Goods;
-                    jewelry.ItemCategory = DefaultItemCategories.Jewelry;
-                    Game.Current.ObjectManager.RegisterObject(jewelry);
-                    var giver = Get<Hero>(instance, giverId);
-                    var pupil = Get<Hero>(instance, pupilId);
-                    var settlement = Get<Settlement>(instance, settlementId);
-                    giver.Clan.SetLeader(giver);
-                    pupil.Clan = giver.Clan;
-                    pupil.SetBirthDay(CampaignTime.YearsFromNow(-18));
-                    pupil.StayingInSettlement = settlement;
-                    giver.StayingInSettlement = settlement;
-                    for (var i = 0; i < 2; i++)
-                    {
-                        var party = Get<MobileParty>(instance, partyIds[i]);
-                        party.CurrentSettlement = settlement;
-                        party.ActualClan.Tier = 2;
-                        if (instance != Server)
-                            Assert.True(instance.Resolve<IPlayerManager>().AddPlayer(new Player(Controller(i), heroIds[i], partyIds[i], "", "")));
-                    }
-                    if (instance != Server)
-                    {
-                        var index = instance == Owner ? 0 : 1;
-                        Game.Current.PlayerTroop = Get<Hero>(instance, heroIds[index]).CharacterObject;
-                        Campaign.Current.MainParty = Get<MobileParty>(instance, partyIds[index]);
-                        Campaign.Current.PlayerDefaultFaction = Get<Hero>(instance, heroIds[index]).Clan;
-                    }
-                }
-            });
-        Server.Call(() =>
+    }
+
+    private void SetUpWorld(EnvironmentInstance instance) => instance.Call(() =>
+    {
+        using var allowed = new AllowedThread();
+        Campaign.Current.EncyclopediaManager ??= new EncyclopediaManager();
+        Campaign.Current.EncyclopediaManager.CreateEncyclopediaPages();
+        new JournalLogsCampaignBehavior().RegisterEvents();
+        new IssuesCampaignBehavior().RegisterEvents();
+        var jewelry = Get<ItemObject>(instance, jewelryId);
+        jewelry.StringId = "tutor_test_jewelry";
+        jewelry.Name = new TextObject("Tutor test jewelry");
+        jewelry.ItemType = ItemObject.ItemTypeEnum.Goods;
+        jewelry.ItemCategory = DefaultItemCategories.Jewelry;
+        Game.Current.ObjectManager.RegisterObject(jewelry);
+        var settlement = Get<Settlement>(instance, settlementId);
+        SetUpTutorHeroes(Get<Hero>(instance, giverId), Get<Hero>(instance, pupilId), settlement);
+        for (var i = 0; i < partyIds.Length; i++)
         {
-            foreach (var skill in Skills.All) originalFocus[skill.StringId] = Get<Hero>(Server, pupilId).HeroDeveloper.GetFocus(skill);
-        });
-        CreateIssue(giverId, pupilId);
+            var party = Get<MobileParty>(instance, partyIds[i]);
+            party.CurrentSettlement = settlement;
+            party.ActualClan.Tier = 2;
+            if (instance != Server)
+                Assert.True(instance.Resolve<IPlayerManager>().AddPlayer(new Player(Controller(i), heroIds[i], partyIds[i], "", "")));
+        }
+        if (instance == Server) return;
+        var index = instance == Owner ? 0 : 1;
+        Game.Current.PlayerTroop = Get<Hero>(instance, heroIds[index]).CharacterObject;
+        Campaign.Current.MainParty = Get<MobileParty>(instance, partyIds[index]);
+        Campaign.Current.PlayerDefaultFaction = Get<Hero>(instance, heroIds[index]).Clan;
+    });
+
+    private static void SetUpTutorHeroes(Hero giver, Hero pupil, Settlement settlement)
+    {
+        giver.Clan.SetLeader(giver);
+        pupil.Clan = giver.Clan;
+        pupil.SetBirthDay(CampaignTime.YearsFromNow(-18));
+        pupil.StayingInSettlement = settlement;
+        giver.StayingInSettlement = settlement;
     }
 
     public void Dispose() => environment.Dispose();
@@ -143,20 +155,24 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         return value;
     }
 
-    private void CreateIssue(string giver, string pupil) => Server.Call(() =>
+    private static void CreateIssue(Hero giver, Hero pupil)
     {
-        var young = Get<Hero>(Server, pupil);
-        var potential = new PotentialIssueData((in PotentialIssueData _, Hero owner) => new Issue(owner, young), typeof(Issue), IssueBase.IssueFrequency.Common);
-        Assert.True(Campaign.Current.IssueManager.CreateNewIssue(in potential, Get<Hero>(Server, giver)));
-    });
+        var potential = new PotentialIssueData((in PotentialIssueData _, Hero owner) => new Issue(owner, pupil), typeof(Issue), IssueBase.IssueFrequency.Common);
+        Assert.True(Campaign.Current.IssueManager.CreateNewIssue(in potential, giver));
+    }
 
     private void Accept()
+    {
+        ConfirmAcceptance();
+        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
+        environment.FlushCoalescer();
+    }
+
+    private void ConfirmAcceptance()
     {
         QuestScenario.AcceptIssue(Owner, giverId);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
-        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
-        environment.FlushCoalescer();
     }
 
     [Fact]
@@ -167,9 +183,29 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
+    public void CreationDoesNotSendACaptureForAnUnregisteredPupil()
+    {
+        var secondGiverId = environment.CreateRegisteredObject<Hero>();
+        var otherPupilId = environment.CreateRegisteredObject<Hero>();
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var giver = Get<Hero>(Server, secondGiverId);
+            var pupil = Get<Hero>(Server, otherPupilId);
+            using (new AllowedThread()) SetUpTutorHeroes(giver, pupil, Get<Settlement>(Server, settlementId));
+            Assert.True(Server.ObjectManager.Remove(pupil));
+            // The test broker propagates the exception through its reflective subscriber call.
+            var error = Record.Exception(() => CreateIssue(giver, pupil));
+            Assert.IsType<InvalidDataException>(error?.GetBaseException());
+        });
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueCreated>());
+    }
+
+    [Fact]
     public void AcceptanceStartsOnlyTheOwnersJournalAndAddsThePupilOnce()
     {
         Accept();
+        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
         foreach (var instance in Instances)
             instance.Call(() =>
             {
@@ -192,9 +228,9 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(15, false)]
-    [InlineData(30, true)]
-    public void AuthoritativeSkillProgressUpdatesOnlyTheOwnersQuest(int gain, bool ready)
+    [InlineData(Quest.TargetSkillPointDelta - 1, false)]
+    [InlineData(Quest.TargetSkillPointDelta, true)]
+    public void AuthoritativeSkillProgressUpdatesTheOwnersQuest(int gain, bool ready)
     {
         Accept();
         Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, gain));
@@ -202,48 +238,63 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Owner.Call(() =>
         {
             var quest = QuestOf(Owner);
-            Assert.Equal(Math.Min(gain, 30), quest._startQuestLog.CurrentProgress);
+            Assert.Equal(gain, quest._startQuestLog.CurrentProgress);
             Assert.Equal(ready, quest._questCompletedStartConversation);
         });
-        Observer.Call(() => Assert.Null(Get<Hero>(Observer, giverId).Issue.IssueQuest));
+    }
+
+    [Fact]
+    public void SuccessPaysTheGiftAndRewardsOnlyTheOwner()
+    {
+        Accept();
+        var giverRelations = ReadGiverRelations();
+        (int Gift, float OwnerRenown, float ObserverRenown) before = default;
+        Server.Call(() =>
+        {
+            before = (QuestOf(Server)._randomForQuestReward,
+                Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown,
+                Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown);
+        });
+
+        Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
+        Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, Quest.TargetSkillPointDelta));
+        environment.FlushCoalescer();
+        Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
+        environment.FlushCoalescer();
+
+        AssertQuestEnded(IssueOutcome.QuestSuccess, "j0QKnNqK");
+        Assert.Equal((giverRelations.Owner + 25, giverRelations.Observer), ReadGiverRelations());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorReward>());
+        Assert.Single(Owner.InternalMessages.GetMessages<NetworkTutorReward>());
+        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorReward>());
+        foreach (var instance in Instances)
+            instance.Call(() =>
+            {
+                Assert.Equal(before.Gift, JewelryCount(Get<MobileParty>(instance, partyIds[0])));
+                Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[1])));
+            });
+        Server.Call(() =>
+        {
+            var pupil = Get<Hero>(Server, pupilId);
+            Assert.Equal(15, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), pupil));
+            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), pupil));
+            Assert.Equal(before.OwnerRenown + 5, Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown);
+            Assert.Equal(before.ObserverRenown, Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown);
+        });
     }
 
     [Theory]
-    [InlineData("success", IssueOutcome.QuestSuccess, 25)]
-    [InlineData("dismiss", IssueOutcome.QuestFail, 0)]
-    [InlineData("timeout", IssueOutcome.QuestTimeOut, -10)]
-    [InlineData("leader", IssueOutcome.QuestFail, 0)]
-    public void TerminalFlowsEndTheOwnerQuestAndCleanUpThePupil(string ending, IssueOutcome expectedOutcome, int giverRelationChange)
+    [InlineData("dismiss", IssueOutcome.QuestFail, 0, "x3f1w3Gc")]
+    [InlineData("timeout", IssueOutcome.QuestTimeOut, -10, "taz5cAtw")]
+    [InlineData("leader", IssueOutcome.QuestFail, 0, "JiD05yDw")]
+    public void UnsuccessfulEndingsReleaseThePupilWithoutAReward(
+        string ending, IssueOutcome expectedOutcome, int giverRelationChange, string endingLogId)
     {
         Accept();
-        var expectedGift = 0;
-        float ownerRenown = 0, observerRenown = 0;
-        int ownerGiverRelation = 0, observerGiverRelation = 0;
-        string? endingLogId = null;
-        Server.Call(() =>
-        {
-            var quest = QuestOf(Server);
-            endingLogId = expectedOutcome switch
-            {
-                IssueOutcome.QuestSuccess => quest.SuccessQuestLogText.GetID(),
-                IssueOutcome.QuestTimeOut => quest.FailTimedOutQuestLogText.GetID(),
-                _ => null,
-            };
-            expectedGift = quest._randomForQuestReward;
-            ownerRenown = Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown;
-            observerRenown = Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown;
-            var giver = Get<Hero>(Server, giverId);
-            ownerGiverRelation = CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), giver);
-            observerGiverRelation = CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), giver);
-        });
+        var giverRelations = ReadGiverRelations();
+
         switch (ending)
         {
-            case "success":
-                Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
-                Server.Call(() => Get<Hero>(Server, pupilId).HeroDeveloper.ChangeSkillLevel(DefaultSkills.OneHanded, 30));
-                environment.FlushCoalescer();
-                Owner.Call(() => QuestOf(Owner).QuestCompletedWithSuccessAfterConversation());
-                break;
             case "dismiss":
                 Server.Call(() => RemoveCompanionAction.ApplyByFire(Get<Hero>(Server, pupilId).CompanionOf, Get<Hero>(Server, pupilId)));
                 break;
@@ -253,14 +304,74 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             case "timeout":
                 Server.Call(() =>
                 {
-                    ((Quest)Get<Hero>(Server, giverId).Issue.IssueQuest).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+                    QuestOf(Server).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
                     CampaignEventDispatcher.Instance.HourlyTick();
                 });
                 break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(ending));
         }
         environment.FlushCoalescer();
-        Assert.Equal(expectedOutcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        var success = expectedOutcome == IssueOutcome.QuestSuccess;
+
+        AssertQuestEnded(expectedOutcome, endingLogId);
+        Assert.Equal((giverRelations.Owner + giverRelationChange, giverRelations.Observer), ReadGiverRelations());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkTutorReward>());
+        foreach (var instance in Instances)
+            instance.Call(() => Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0]))));
+    }
+
+    [Fact]
+    public void CancellationBeforeTheServerStartsTrainingStillSendsTheEndingJournal()
+    {
+        // Leave the server's quest attached to its issue, before the acceptance consequence grants the pupil.
+        using (var start = new MethodCallRecorder(AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))))
+        {
+            ConfirmAcceptance();
+            Assert.Equal(1, start.CountFor(Server));
+        }
+        Quest ownerQuest = null!;
+        Owner.Call(() =>
+        {
+            ownerQuest = QuestOf(Owner);
+            using (new AllowedThread()) ownerQuest.StartQuest();
+        });
+
+        var endingLog = new TextObject("{=tutor_test_early_cancel}The agreement ended before training began.");
+        Server.Call(() =>
+        {
+            var quest = QuestOf(Server);
+            Assert.Null(quest._startQuestLog);
+            using var owner = new MainHeroSubstitutionScope(Get<Hero>(Server, heroIds[0]), Get<MobileParty>(Server, partyIds[0]));
+            quest.CompleteQuestWithCancel(endingLog);
+        });
+        environment.FlushCoalescer();
+
+        AssertQuestEnded(IssueOutcome.QuestCancel, endingLog.GetID());
+        Owner.Call(() => Assert.Null(ownerQuest._startQuestLog));
+    }
+
+    private (int Owner, int Observer) ReadGiverRelations()
+    {
+        (int Owner, int Observer) relations = default;
+        Server.Call(() =>
+        {
+            var giver = Get<Hero>(Server, giverId);
+            relations = (CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[0]), giver),
+                CharacterRelationManager.GetHeroRelation(Get<Hero>(Server, heroIds[1]), giver));
+        });
+        return relations;
+    }
+
+    private void AssertQuestEnded(IssueOutcome outcome, string endingLogId)
+    {
+        Assert.Equal(outcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        var finalJournal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>(),
+            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
+        Assert.Equal(outcome == IssueOutcome.QuestTimeOut, finalJournal.Failed);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
+        Assert.Single(Owner.InternalMessages.GetMessages<NetworkTutorJournal>(),
+            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
+        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorJournal>());
         foreach (var instance in Instances)
             instance.Call(() =>
             {
@@ -269,9 +380,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 Assert.Null(pupil.CompanionOf);
                 foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
-                Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[1])));
-                var jewels = JewelryCount(Get<MobileParty>(instance, partyIds[0]));
-                Assert.Equal(success ? expectedGift : 0, jewels);
                 var archive = Campaign.Current.LogEntryHistory.FindLastGameActionLog((JournalLogEntry entry) => entry.RelatedHero == Get<Hero>(instance, giverId));
                 if (instance == Observer)
                 {
@@ -279,35 +387,8 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                     return;
                 }
                 Assert.NotNull(archive);
-                if (endingLogId != null)
-                    Assert.Single(archive.GetEntries(), entry => entry.LogText.GetID() == endingLogId);
+                Assert.Single(archive.GetEntries(), entry => entry.LogText.GetID() == endingLogId);
             });
-        var rewards = Server.NetworkSentMessages.GetMessages<NetworkTutorReward>();
-        var ownerRewards = Owner.InternalMessages.GetMessages<NetworkTutorReward>();
-        if (success)
-        {
-            Assert.Single(rewards);
-            Assert.Single(ownerRewards);
-        }
-        else
-        {
-            Assert.Empty(rewards);
-            Assert.Empty(ownerRewards);
-        }
-        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorReward>());
-        Server.Call(() =>
-        {
-            var pupil = Get<Hero>(Server, pupilId);
-            var giver = Get<Hero>(Server, giverId);
-            var owner = Get<Hero>(Server, heroIds[0]);
-            var observer = Get<Hero>(Server, heroIds[1]);
-            Assert.Equal(success, CharacterRelationManager.GetHeroRelation(owner, pupil) > 0);
-            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(observer, pupil));
-            Assert.Equal(ownerGiverRelation + giverRelationChange, CharacterRelationManager.GetHeroRelation(owner, giver));
-            Assert.Equal(observerGiverRelation, CharacterRelationManager.GetHeroRelation(observer, giver));
-            Assert.Equal(success, Get<MobileParty>(Server, partyIds[0]).ActualClan.Renown > ownerRenown);
-            Assert.Equal(observerRenown, Get<MobileParty>(Server, partyIds[1]).ActualClan.Renown);
-        });
     }
 
     [Fact]

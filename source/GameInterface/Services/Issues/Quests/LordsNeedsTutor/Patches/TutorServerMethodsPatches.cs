@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -17,10 +18,26 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 internal class TutorServerMethodsPatches
 {
     [HarmonyPatch(nameof(Quest.QuestCompletedWithSuccessAfterConversation))]
+    [HarmonyPrefix]
+    private static bool SuccessBranchPrefix(Quest __instance)
+    {
+        // The server's finalization proof checks the training before calling the consequence.
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
+        return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Success);
+    }
+
+    // Move vanilla's success line ahead of FinalizeQuest so the owner receives it in the ending journal.
+    [HarmonyPatch(nameof(Quest.OnCompleteWithSuccess))]
+    [HarmonyPrefix]
+    private static void SuccessLogPrefix(Quest __instance)
+    {
+        if (ModInformation.IsServer) __instance.AddLog(__instance.SuccessQuestLogText);
+    }
+
+    [HarmonyPatch(nameof(Quest.QuestCompletedWithSuccessAfterConversation))]
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> SuccessTranspiler(IEnumerable<CodeInstruction> instructions)
     {
-        // SuccessLogPrefix writes the line before finalization, so skip vanilla's later copy on the server.
         var code = ReplaceSingleCall(instructions,
             AccessTools.Method(typeof(QuestBase), nameof(QuestBase.AddLog)),
             AccessTools.Method(typeof(TutorServerMethodsPatches), nameof(AddLateSuccessLog)));

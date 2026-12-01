@@ -15,6 +15,7 @@ internal class TutorAcceptPatches
     [HarmonyPrefix]
     private static bool AcceptPrefix(Quest __instance)
     {
+        // A repeated offer consequence would start the quest again and grant the pupil and focus twice on the server.
         if (__instance._startQuestLog != null) return false;
         if (ModInformation.IsServer) return true;
         // The server adds the pupil to the clan and party and grants the focus, so the owner only starts the quest and its log

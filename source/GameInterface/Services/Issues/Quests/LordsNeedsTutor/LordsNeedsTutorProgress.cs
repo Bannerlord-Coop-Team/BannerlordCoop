@@ -46,6 +46,7 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
         var progressBefore = quest._startQuestLog.CurrentProgress;
         var ready = quest._questCompletedStartConversation;
         listener(quest);
+        if (!quest.IsOngoing) return; // OnFinalize already sent the ending journal.
         var journalChanged = count != quest.JournalEntries.Count || progressBefore != quest._startQuestLog.CurrentProgress ||
             ready != quest._questCompletedStartConversation;
         if (journalChanged) SendJournal(quest);
@@ -53,7 +54,7 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
 
     public void SendJournal(Quest quest)
     {
-        if (ModInformation.IsClient || quest._startQuestLog == null) return;
+        if (ModInformation.IsClient) return;
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !objects.TryGetIdWithLogging(quest.QuestGiver, out var giverId) ||
             !owners.TryGetOwnerControllerId(issue, out var controllerId) || !players.TryGetPeer(controllerId, out var peer)) return;
