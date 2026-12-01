@@ -6,7 +6,6 @@ using Missions.Services.Network;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.Engine;
 using TaleWorlds.Engine.Options;
@@ -157,7 +156,6 @@ public sealed class MovementRateController : IMovementRateController
     private static readonly ILogger Logger = LogManager.GetLogger<MovementRateController>();
     private static readonly int[] RatesAscending = { 10, 15, 20, 30, 40, 60 };
     private const float ReportIntervalSeconds = 1f;
-    private const float PeerCapLifetimeSeconds = 3.5f;
     private const int ReceiverCapHeartbeatMilliseconds = 1000;
     private const int HealthyWindowsBeforeIncrease = 4;
     private const int MaximumAdaptiveHz = 60;
@@ -175,10 +173,9 @@ public sealed class MovementRateController : IMovementRateController
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IMissionContext missionContext;
     private readonly IMovementNetworkSettings networkSettings;
-    private readonly Func<long> timestampProvider;
-    private readonly long timestampFrequency;
     private readonly Func<int> frameLimitProvider;
     private readonly object gate = new object();
+    // Caps never expire: a late heartbeat signals a congested link, so falling back to the maximum rate would feed it.
     private readonly Dictionary<string, ReceiverCapEntry> receiverCaps =
         new Dictionary<string, ReceiverCapEntry>();
     private readonly Dictionary<int, RejectedRateState> rejectedRecoveryRates =
@@ -245,7 +242,6 @@ public sealed class MovementRateController : IMovementRateController
         public double MaximumIncomingBytesPerSecond;
         public Guid FocusAgentId;
         public long Sequence;
-        public long ReceivedTimestamp;
     }
 
     private sealed class RejectedRateState
@@ -267,8 +263,6 @@ public sealed class MovementRateController : IMovementRateController
             messageBroker,
             controllerIdProvider,
             missionContext,
-            Stopwatch.GetTimestamp,
-            Stopwatch.Frequency,
             ReadFrameLimitHz,
             enableHeartbeat: true,
             networkSettings: networkSettings)
@@ -285,8 +279,6 @@ public sealed class MovementRateController : IMovementRateController
             messageBroker,
             controllerIdProvider,
             missionContext,
-            Stopwatch.GetTimestamp,
-            Stopwatch.Frequency,
             ReadFrameLimitHz,
             enableHeartbeat: true,
             networkSettings: new MovementNetworkSettings(
@@ -300,8 +292,6 @@ public sealed class MovementRateController : IMovementRateController
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider,
         IMissionContext missionContext,
-        Func<long> timestampProvider,
-        long timestampFrequency,
         Func<int> frameLimitProvider,
         bool enableHeartbeat,
         IMovementNetworkSettings networkSettings = null)
@@ -309,9 +299,7 @@ public sealed class MovementRateController : IMovementRateController
         if (network == null) throw new ArgumentNullException(nameof(network));
         if (messageBroker == null) throw new ArgumentNullException(nameof(messageBroker));
         if (controllerIdProvider == null) throw new ArgumentNullException(nameof(controllerIdProvider));
-        if (timestampProvider == null) throw new ArgumentNullException(nameof(timestampProvider));
         if (frameLimitProvider == null) throw new ArgumentNullException(nameof(frameLimitProvider));
-        if (timestampFrequency <= 0) throw new ArgumentOutOfRangeException(nameof(timestampFrequency));
 
         this.network = network;
         this.messageBroker = messageBroker;
@@ -320,8 +308,6 @@ public sealed class MovementRateController : IMovementRateController
         this.networkSettings = networkSettings ?? new MovementNetworkSettings(
             MovementNetworkSettings.DefaultMiBPerSecond,
             MovementNetworkSettings.DefaultMiBPerSecond);
-        this.timestampProvider = timestampProvider;
-        this.timestampFrequency = timestampFrequency;
         this.frameLimitProvider = frameLimitProvider;
         UpdateFrameLimit();
 
@@ -496,7 +482,6 @@ public sealed class MovementRateController : IMovementRateController
             if (disposed || profile != MovementCadenceProfile.Battle)
                 return RatesAscending[RatesAscending.Length - 1];
 
-            PruneExpiredReceiverCaps();
             return receiverCaps.TryGetValue(controllerId, out ReceiverCapEntry receiverCap)
                 ? receiverCap.MaximumBulkHz
                 : RatesAscending[RatesAscending.Length - 1];
@@ -512,7 +497,6 @@ public sealed class MovementRateController : IMovementRateController
         {
             if (disposed) return MovementNetworkSettings.DefaultBytesPerSecond;
 
-            PruneExpiredReceiverCaps();
             return receiverCaps.TryGetValue(controllerId, out ReceiverCapEntry receiverCap)
                 ? NormalizeIncomingByteRate(receiverCap.MaximumIncomingBytesPerSecond)
                 : MovementNetworkSettings.DefaultBytesPerSecond;
@@ -525,7 +509,6 @@ public sealed class MovementRateController : IMovementRateController
         {
             if (!disposed)
             {
-                PruneExpiredReceiverCaps();
                 if (receiverCaps.TryGetValue(controllerId, out ReceiverCapEntry receiverCap) &&
                     receiverCap.FocusAgentId != Guid.Empty)
                 {
@@ -832,7 +815,6 @@ public sealed class MovementRateController : IMovementRateController
 
     private void RecomputeEffectiveRate()
     {
-        PruneExpiredReceiverCaps();
         FindPeerReceiverCap(out peerReceiverCapHz, out peerReceiverCapSource);
 
         switch (profile)
@@ -865,24 +847,6 @@ public sealed class MovementRateController : IMovementRateController
         }
 
         priorityHz = Math.Max(40, bulkHz);
-    }
-
-    private void PruneExpiredReceiverCaps()
-    {
-        long now = timestampProvider();
-        long lifetimeTicks = (long)(PeerCapLifetimeSeconds * timestampFrequency);
-        List<string> expired = null;
-        foreach (var pair in receiverCaps)
-        {
-            if (now - pair.Value.ReceivedTimestamp <= lifetimeTicks) continue;
-
-            expired ??= new List<string>();
-            expired.Add(pair.Key);
-        }
-        if (expired == null) return;
-
-        foreach (string controllerId in expired)
-            receiverCaps.Remove(controllerId);
     }
 
     private void FindPeerReceiverCap(out int? cap, out string source)
@@ -1115,7 +1079,6 @@ public sealed class MovementRateController : IMovementRateController
                     message.MaximumIncomingMovementBytesPerSecondPerSender),
                 FocusAgentId = message.FocusAgentId,
                 Sequence = message.Sequence,
-                ReceivedTimestamp = timestampProvider(),
             };
             RecomputeEffectiveRate();
         }

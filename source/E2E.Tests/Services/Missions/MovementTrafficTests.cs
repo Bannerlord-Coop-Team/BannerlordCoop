@@ -200,8 +200,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                     peer.Resolve<IMessageBroker>(),
                     peer.Resolve<IControllerIdProvider>(),
                     peer.Resolve<IMissionContext>(),
-                    () => 0L,
-                    1L,
                     () => 60,
                     enableHeartbeat: false),
                 bulkSendMillisecondsPerPoll: 1d);
@@ -303,7 +301,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 new MovementBatchSender(
                     network,
                     new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
-                    () => new MovementTrafficBudget()),
+                    CreateTestTrafficBudget),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
@@ -980,7 +978,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 new MovementBatchSender(
                     network,
                     compressor,
-                    () => new MovementTrafficBudget()),
+                    CreateTestTrafficBudget),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 peer.Resolve<IMovementRateController>(),
@@ -1376,6 +1374,10 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             packetManager.RemovePacketHandler(restoredHandler);
         }
     }
+
+    /// <summary>A 1 MiB/s budget with a 128 KiB burst, the fixed route these traffic tests were sized for.</summary>
+    private static IMovementTrafficBudget CreateTestTrafficBudget() =>
+        new MovementTrafficBudget(1024 * 1024, 128 * 1024);
 
     private static Agent SpawnRider(MockMission mock)
     {

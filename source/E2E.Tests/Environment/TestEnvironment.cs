@@ -19,7 +19,6 @@ using Missions;
 using Missions.Agents.Handlers;
 using Missions.Battles;
 using Missions.Services.Network;
-using System.Diagnostics;
 using Xunit.Abstractions;
 using MockServerTelemetryUploader = Coop.IntegrationTests.Environment.Mock.MockServerTelemetryUploader;
 
@@ -164,8 +163,6 @@ public class TestEnvironment
                 context.Resolve<IMessageBroker>(),
                 context.Resolve<IControllerIdProvider>(),
                 context.Resolve<IMissionContext>(),
-                Stopwatch.GetTimestamp,
-                Stopwatch.Frequency,
                 MovementRateController.ReadFrameLimitHz,
                 enableHeartbeat: false,
                 context.Resolve<IMovementNetworkSettings>()))

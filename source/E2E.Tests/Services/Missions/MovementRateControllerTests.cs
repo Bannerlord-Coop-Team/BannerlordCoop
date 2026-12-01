@@ -220,22 +220,23 @@ public sealed class MovementRateControllerTests
     }
 
     [Fact]
-    public void BattleProfile_ExpiresStalePeerCap()
+    public void BattleProfile_PeerWhoseHeartbeatsStopKeepsItsLastCapsInsteadOfTheMaximum()
     {
         using var fixture = new RateControllerFixture();
         fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        fixture.Controller.ReportPopulation(10, 5);
+        var focusAgentId = Guid.NewGuid();
         fixture.Broker.Publish(
             this,
-            new NetworkMovementReceiverCap("slow-peer", 10, 1));
-        Assert.Equal(40, fixture.Controller.Snapshot.BulkHz);
+            new NetworkMovementReceiverCap("slow-peer", 10, 1, 64 * 1024, focusAgentId));
+
+        for (int i = 0; i < 10; i++)
+            fixture.AdvanceWindow(framesPerSecond: 60);
+
         Assert.Equal(10, fixture.Controller.GetReceiverCapHz("slow-peer"));
-
-        fixture.AdvanceClock(4f);
-
-        Assert.Equal(40, fixture.Controller.Snapshot.BulkHz);
-        Assert.Null(fixture.Controller.Snapshot.PeerReceiverCapHz);
-        Assert.Equal(60, fixture.Controller.GetReceiverCapHz("slow-peer"));
+        Assert.Equal(64 * 1024, fixture.Controller.GetReceiverIncomingBytesPerSecond("slow-peer"));
+        Assert.True(fixture.Controller.TryGetReceiverFocusAgentId("slow-peer", out Guid focus));
+        Assert.Equal(focusAgentId, focus);
+        Assert.Equal(10, fixture.Controller.Snapshot.PeerReceiverCapHz);
     }
 
     [Fact]
@@ -770,9 +771,6 @@ public sealed class MovementRateControllerTests
 
     private sealed class RateControllerFixture : IDisposable
     {
-        private long timestamp;
-        private const long TimestampFrequency = 1000;
-
         public MessageBroker Broker { get; } = new MessageBroker();
         public System.Collections.Generic.List<NetworkMovementReceiverCap> Advertisements { get; } =
             new System.Collections.Generic.List<NetworkMovementReceiverCap>();
@@ -820,16 +818,9 @@ public sealed class MovementRateControllerTests
                 Broker,
                 controllerIdProvider.Object,
                 missionContext.Object,
-                () => timestamp,
-                TimestampFrequency,
                 () => frameLimitHz,
                 enableHeartbeat,
                 networkSettings);
-        }
-
-        public void AdvanceClock(float seconds)
-        {
-            timestamp += (long)(seconds * TimestampFrequency);
         }
 
         public void AdvanceWindow(
@@ -870,10 +861,7 @@ public sealed class MovementRateControllerTests
 
             float dt = 1f / framesPerSecond;
             for (int i = 0; i <= framesPerSecond; i++)
-            {
                 Controller.AdvanceFrame(dt);
-                AdvanceClock(dt);
-            }
         }
 
         public void Dispose()
