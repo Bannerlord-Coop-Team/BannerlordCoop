@@ -219,9 +219,9 @@ public class NavalScenarioResolverTests
 
         var blockade = Resolve("blockade", "town=town_EN1", "hulls=4");
         Assert.Equal(NavalScenarioEntry.Blockade, blockade.Entry);
-        Assert.Equal("town_EN1", blockade.BlockadeTownId);
+        Assert.Equal("town_EN1", blockade.BlockadeSettlementId);
         Assert.Equal(4, blockade.EnemyHulls);
-        Assert.Equal("", Resolve("blockade").BlockadeTownId);
+        Assert.Equal("", Resolve("blockade").BlockadeSettlementId);
     }
 
     [Fact]
