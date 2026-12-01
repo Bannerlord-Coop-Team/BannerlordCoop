@@ -45,6 +45,9 @@ namespace E2E.Tests.Services.Missions;
 /// </summary>
 public class MissionTestEnvironment : E2ETestEnvironment
 {
+    protected const string RaidInstanceId = "raid";
+    protected const int InitialHideoutPopulation = 25;
+
     /// <summary>Methods to suppress when constructing a <see cref="MapEvent"/> headlessly.</summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
@@ -143,8 +146,8 @@ public class MissionTestEnvironment : E2ETestEnvironment
         var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
         mock.PlayerTeam = mock.AttackerTeam;
         var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
-        var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-        var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+        var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+        var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
         var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
             missionContext ?? Mock.Of<IMissionContext>(), defender, attacker, direct);
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
@@ -156,7 +159,7 @@ public class MissionTestEnvironment : E2ETestEnvironment
         logic.Native = (ICoopHideoutNativeController)native;
         mock.Shell.MissionBehaviors.Add(logic);
         mock.Shell.MissionBehaviors.Add(native);
-        logic.Native.Apply(phase, null, 25);
+        logic.Native.Apply(phase, null, InitialHideoutPopulation);
         return (logic, native, attackerTeam, defenderTeam);
     }
 

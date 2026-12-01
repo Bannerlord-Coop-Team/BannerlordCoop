@@ -175,6 +175,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
 
     internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
 
+    internal bool ClearedAsGhost => _isClearedAsGhost;
+
+    // A lost ghost bonus carries over to the next battle host.
+    internal void MergeClearedAsGhost(bool reported) => _isClearedAsGhost &= reported;
+
     private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
         => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
 

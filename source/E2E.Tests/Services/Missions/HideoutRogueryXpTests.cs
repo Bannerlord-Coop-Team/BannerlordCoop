@@ -99,7 +99,7 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             var mock = fixture.CreateMission(host);
             var (logic, _, _, _) = CreateHideout(mock, host.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
             var battle = AttachBattle(logic,
-                Mock.Of<IBattleSession>(value => value.HasInstance && value.IsLocalHost && value.HostEpoch == 1 && value.InstanceId == "raid"));
+                Mock.Of<IBattleSession>(value => value.HasInstance && value.IsLocalHost && value.HostEpoch == 1 && value.InstanceId == RaidInstanceId));
             AttachBattleEndLogic(mock, battle);
             // The resolved phase snapshot reads the defenders still standing.
             mock.DefenderTeam.Shell._activeAgents = new MBList<Agent>();
@@ -164,7 +164,7 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             var (logic, nativeLogic, attackerTeam, defenderTeam) =
                 CreateHideout(mock, host.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth, network.Object);
             AttachBattle(logic, Mock.Of<IBattleSession>(value =>
-                value.IsLocalHost && value.InstanceId == "raid" && value.OwnControllerId == "host" && value.HostEpoch == 1));
+                value.IsLocalHost && value.InstanceId == RaidInstanceId && value.OwnControllerId == "host" && value.HostEpoch == 1));
             var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
             var sentry = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
             mock.MainAgent = hero;
@@ -186,7 +186,7 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
         {
             bool promoted = false;
             var session = new Mock<IBattleSession>();
-            session.SetupGet(value => value.InstanceId).Returns("raid");
+            session.SetupGet(value => value.InstanceId).Returns(RaidInstanceId);
             session.SetupGet(value => value.IsLocalHost).Returns(() => promoted);
             session.SetupGet(value => value.HostControllerId).Returns(() => promoted ? "joiner" : "host");
             session.SetupGet(value => value.HostEpoch).Returns(() => promoted ? 2 : 1);
@@ -224,42 +224,18 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
             Assert.Equal(HideoutRogueryXpReward.ClearedAsGhost, Assert.Single(rewards).Reward);
     }
 
-    // The engine reports each alarm change back through OnAgentAlarmedStateChanged, which the mock engine doesnt.
     private static void RunWithTrackedAlarms(Action action)
     {
         var harmony = new Harmony($"hideout-roguery-xp-alarms.{Guid.NewGuid()}");
         try
         {
-            harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.SetAlarmState)),
-                postfix: new HarmonyMethod(typeof(HideoutRogueryXpTests), nameof(ReportAlarmChange)));
-            harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
-                prefix: new HarmonyMethod(typeof(HideoutRogueryXpTests), nameof(TrackedAlarmState)) { priority = Priority.First });
+            HideoutMissionRuntimeTests.PatchAlarmFlags(harmony);
             action();
         }
         finally
         {
             harmony.UnpatchAll(harmony.Id);
-            alarmedAgents.Clear();
         }
-    }
-
-    private static readonly HashSet<Agent> alarmedAgents = new();
-
-    private static void ReportAlarmChange(Agent __instance, Agent.AIStateFlag alarmStateFlag)
-    {
-        if (!AgentMirror.TryGet(__instance, out _)) return;
-        bool changed;
-        if (alarmStateFlag == Agent.AIStateFlag.Alarmed) changed = alarmedAgents.Add(__instance);
-        else changed = alarmedAgents.Remove(__instance);
-        if (changed)
-            __instance.OnAgentAlarmedStateChanged(alarmStateFlag);
-    }
-
-    private static bool TrackedAlarmState(Agent __instance, ref Agent.AIStateFlag __result)
-    {
-        if (!AgentMirror.TryGet(__instance, out _)) return true;
-        __result = alarmedAgents.Contains(__instance) ? Agent.AIStateFlag.Alarmed : default;
-        return false;
     }
 
     private void AssertEachRaiderGetsRogueryXpOnce(
