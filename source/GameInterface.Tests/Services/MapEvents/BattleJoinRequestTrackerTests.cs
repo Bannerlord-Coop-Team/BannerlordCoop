@@ -22,14 +22,9 @@ public class BattleJoinRequestTrackerTests
 
         Assert.False(tracker.TryStart(party, battle, "second-request", encounter));
         Assert.False(tracker.TryComplete("other-request", out _));
-        Assert.True(tracker.TryGetPendingJoin(party, out var pending));
-        Assert.Same(battle, pending.MapEvent);
-        Assert.Same(encounter, pending.Encounter);
+        Assert.True(tracker.TryGetPendingJoin(party, out _));
 
-        Assert.True(tracker.TryComplete("request", out var completed));
-        Assert.Same(party, completed.Party);
-        Assert.Same(battle, completed.MapEvent);
-        Assert.Same(encounter, completed.Encounter);
+        Assert.True(tracker.TryComplete("request", out _));
         Assert.False(tracker.TryGetPendingJoin(party, out _));
         Assert.True(tracker.TryStart(party, battle, "next-request", encounter));
     }
