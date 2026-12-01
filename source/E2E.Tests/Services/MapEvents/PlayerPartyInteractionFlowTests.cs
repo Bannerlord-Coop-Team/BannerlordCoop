@@ -17,6 +17,7 @@ using GameInterface.Services.Bandits.Messages;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Inventory.Data;
@@ -1743,6 +1744,37 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeDeclined, ended.OutcomeType);
         Server.Call(() => Assert.Equal(initiatorGold, Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BloodFeudTrade_ClientOffersTheBarterableForBothLeadersOnlyWhileTheirClansFeud(bool hasBloodFeud)
+    {
+        var (client1, _, initiatorHeroId, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
+        var (initiatorClanId, responderClanId) = MakePartiesHostile(initiatorPartyId, responderPartyId);
+        Server.Call(() =>
+        {
+            var initiatorHero = Server.GetRegisteredObject<Hero>(initiatorHeroId);
+            using (new AllowedThread())
+            {
+                initiatorHero.Clan = Server.GetRegisteredObject<Clan>(initiatorClanId);
+            }
+
+            var feuds = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData.PlayerClanBloodFeuds;
+            feuds[initiatorClanId] = new() { [responderClanId] = new BloodFeudData { HasBloodFeud = hasBloodFeud } };
+            // Sends the player their clan's feuds, which the client mirrors onto vanilla's flags
+            Server.Resolve<IExecutionCampaignBehaviorInterface>().OnHeroChangedClan(initiatorHero, oldClan: null);
+        });
+        client1.PumpGameThread();
+
+        client1.Call(() =>
+        {
+            var offeringPartyIds = GetPartyBarterables<PlayerPartyBloodFeudBarterable>(client1, initiatorPartyId, responderPartyId)
+                .Select(barterable => client1.ObjectManager.TryGetId(barterable.OriginalParty, out var partyId) ? partyId : null);
+
+            Assert.Equal(hasBloodFeud ? new[] { initiatorPartyId, responderPartyId } : Array.Empty<string>(), offeringPartyIds);
+        });
     }
 
     [Fact]
@@ -6289,7 +6321,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     {
         Server.Call(() =>
         {
-            var peaceBarterables = GetPeaceBarterables(initiatorPartyId, responderPartyId);
+            var peaceBarterables = GetPartyBarterables<PlayerPartyPeaceBarterable>(Server, initiatorPartyId, responderPartyId);
 
             Assert.Equal(2, peaceBarterables.Length);
             Assert.Contains(peaceBarterables, barterable =>
@@ -6304,13 +6336,13 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
     private void AssertPeaceBarterablesUnavailable(string initiatorPartyId, string responderPartyId)
     {
-        Server.Call(() => Assert.Empty(GetPeaceBarterables(initiatorPartyId, responderPartyId)));
+        Server.Call(() => Assert.Empty(GetPartyBarterables<PlayerPartyPeaceBarterable>(Server, initiatorPartyId, responderPartyId)));
     }
 
-    private PlayerPartyPeaceBarterable[] GetPeaceBarterables(string initiatorPartyId, string responderPartyId)
+    private static T[] GetPartyBarterables<T>(EnvironmentInstance instance, string initiatorPartyId, string responderPartyId)
     {
-        Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
-        Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+        Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+        Assert.True(instance.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
 
         var barterData = new BarterData(
             initiatorParty.LeaderHero,
@@ -6325,7 +6357,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         InvokeAddPartyBarterables(barterData, initiatorParty.LeaderHero, responderParty.LeaderHero, initiatorParty, responderParty);
         InvokeAddPartyBarterables(barterData, responderParty.LeaderHero, initiatorParty.LeaderHero, responderParty, initiatorParty);
 
-        return barterData.GetBarterables().OfType<PlayerPartyPeaceBarterable>().ToArray();
+        return barterData.GetBarterables().OfType<T>().ToArray();
     }
 
     private void ReplaceResponderClanLeader(string responderPartyId)

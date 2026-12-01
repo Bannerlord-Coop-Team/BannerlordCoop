@@ -285,11 +285,11 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
         return playerClanInterface.HasBloodFeud(playerClan, otherPlayerClan);
     }
 
-    // The trade checks CanSettleBloodFeudByAgreement before it applies anything
     public void SettleBloodFeudByAgreement(Clan playerClan, Clan otherPlayerClan)
     {
         var playerClans = playerClanInterface.GroupPlayersByCurrentClan();
         if (!playerClans.TryGet(playerClan, out var feudingPlayerClan)) return;
+        if (!store.HasBloodFeud(feudingPlayerClan.ClanId, otherPlayerClan)) return;
 
         ChangeBloodFeudState(playerClans, feudingPlayerClan, otherPlayerClan, executedHero: null, BloodFeudChangeDetail.SettledByAgreement);
     }
@@ -318,14 +318,13 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     {
         foreach (var playerClan in playerClans.All)
         {
-            if (killer.Clan == playerClan.Clan && store.CountExecution(playerClan.ClanId, victim.Clan, executedByPlayerClan: true))
-            {
-                SendBloodFeuds(playerClan);
-            }
-            else if (victim.Clan == playerClan.Clan && store.CountExecution(playerClan.ClanId, killer.Clan, executedByPlayerClan: false))
-            {
-                SendBloodFeuds(playerClan);
-            }
+            bool counted = false;
+            if (killer.Clan == playerClan.Clan)
+                counted = store.CountExecution(playerClan.ClanId, victim.Clan, executedByPlayerClan: true);
+            else if (victim.Clan == playerClan.Clan)
+                counted = store.CountExecution(playerClan.ClanId, killer.Clan, executedByPlayerClan: false);
+
+            if (counted) SendBloodFeuds(playerClan);
         }
     }
 

@@ -30,6 +30,15 @@ public class BloodFeudPlayerDataSerializationTests
     }
 
     [Fact]
+    public void NetworkUpdateCoopSession_WithNoFeuds_HandsOutNoFeuds()
+    {
+        // SkipConstructor leaves the collections null, so the store's getters have to handle that for a joining client
+        var received = RoundTrip(new NetworkUpdateCoopSession(CoopSession.Empty)).UpdatedSession.BloodFeudPlayerData;
+
+        Assert.Empty(received.GetBloodFeuds("Clan_Player1"));
+    }
+
+    [Fact]
     public void JsonSessionFile_KeepsFeudsAndPendingExecutions()
     {
         var options = new JsonFileIO().JsonOptions;
