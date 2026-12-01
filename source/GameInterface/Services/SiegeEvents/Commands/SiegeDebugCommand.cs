@@ -1899,30 +1899,22 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            ClearSiegeEngines(attackerEngines);
-            ClearSiegeEngines(defenderEngines);
-            if (attackerEngines.DeployedSiegeEngines.Count > 0
-                || attackerEngines.ReservedSiegeEngines.Count > 0
-                || defenderEngines.DeployedSiegeEngines.Count > 0
-                || defenderEngines.ReservedSiegeEngines.Count > 0)
+            bool attackerCleared = TryClearSiegeEngines(attackerEngines);
+            bool defenderCleared = TryClearSiegeEngines(defenderEngines);
+            if (!attackerCleared || !defenderCleared)
             {
                 return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
             }
 
-            var preparations = attackerEngines.SiegePreparations;
-            if (!preparations.IsConstructed)
-            {
-                preparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(preparations, siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker));
-            }
+            CompleteSiegePreparations(siegeEvent);
 
             return Succeeded($"Prepared a ladder-only assault at {settlement.Name} ({settlement.StringId}): " +
-                $"preparation={preparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
+                $"preparation={attackerEngines.SiegePreparations.Progress:0.00} attackerEngines=0 defenderEngines=0");
 
         }
     }
 
-    private static void ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
+    private static bool TryClearSiegeEngines(SiegeEnginesContainer siegeEngines)
     {
         for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
         {
@@ -1948,7 +1940,110 @@ public class SiegeDebugCommand
                 break;
             }
         }
+
+        return siegeEngines.DeployedSiegeEngines.Count == 0 && siegeEngines.ReservedSiegeEngines.Count == 0;
     }
+
+    // Returns null when the requested slot is missing, empty, or holds a different engine after deployment.
+    private static SiegeEngineConstructionProgress DeployAndFindEngine(ISiegeEventInterface siegeEventInterface, SiegeEvent siegeEvent,
+        BattleSideEnum side, SiegeEngineType type, int index)
+    {
+        siegeEventInterface.DeploySiegeEngine(siegeEvent, side, type, index);
+        var engines = siegeEvent.GetSiegeEventSide(side).SiegeEngines;
+        var slots = type.IsRanged ? engines.DeployedRangedSiegeEngines : engines.DeployedMeleeSiegeEngines;
+        var engine = index < slots.Length ? slots[index] : null;
+        return engine?.SiegeEngine == type ? engine : null;
+    }
+
+    private static void CompleteSiegePreparations(SiegeEvent siegeEvent)
+    {
+        var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
+        var preparations = attacker.SiegeEngines.SiegePreparations;
+        if (preparations.IsConstructed) return;
+
+        preparations.SetProgress(1f);
+        siegeEvent.CreateSiegeObject(preparations, attacker);
+    }
+
+#if DEBUG
+    /// <summary>Stages the unfinished-equipment case for the AI siege assault roll.</summary>
+    public sealed class StageAiReadinessCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+        private readonly ISiegeEventInterface siegeEventInterface;
+
+        // Uses the settlement resolver to find the siege and the siege interface to deploy the fixture engines.
+        public StageAiReadinessCoopCommand(ICommandObjectResolver resolver, ISiegeEventInterface siegeEventInterface)
+        {
+            this.resolver = resolver;
+            this.siegeEventInterface = siegeEventInterface;
+        }
+
+        public string Prefix => "coop.debug.siege";
+
+        public string Name => "stage_ai_readiness";
+
+        public string Description => "Stages a prepared AI siege with an unfinished engine.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("settlementId", "Settlement name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveSettlement(args[0], out var settlement, out var settlementError))
+                return Failed(settlementError);
+
+            var siegeEvent = settlement.SiegeEvent;
+            var camp = siegeEvent?.BesiegerCamp;
+            if (camp == null)
+                return Failed($"{settlement.Name} is not under siege");
+
+            var leader = camp.LeaderParty;
+            if (leader == null || leader.IsPlayerParty())
+                return Failed("The assault readiness fixture needs an AI siege leader.");
+
+            if (leader.MapEvent != null || settlement.Party.MapEvent != null)
+                return Failed($"{settlement.Name} already has an active map event.");
+
+            bool attackerCleared = TryClearSiegeEngines(camp.SiegeEngines);
+            if (!attackerCleared)
+                return Failed($"Failed to clear the attacker siege engines at {settlement.Name}.");
+
+            CompleteSiegePreparations(siegeEvent);
+
+            // 2 built engines and a half-built one give vanilla's penalty 0.5 + 0.25 * 3 = 1.25, which the cap holds at 1
+            // The onager and trebuchet share the ranged slots, so the trebuchet takes slot 1.
+            var machines = new (SiegeEngineType Type, int Index, float Progress)[]
+            {
+                (DefaultSiegeEngineTypes.Ram, 0, 1f),
+                (DefaultSiegeEngineTypes.Onager, 0, 1f),
+                (DefaultSiegeEngineTypes.Trebuchet, 1, 0.5f),
+            };
+            var staged = new List<string>();
+            foreach (var machine in machines)
+            {
+                var engine = DeployAndFindEngine(siegeEventInterface, siegeEvent, BattleSideEnum.Attacker, machine.Type, machine.Index);
+                if (engine == null)
+                    return Failed($"Failed to stage {machine.Type.StringId} at {settlement.Name}.");
+
+                engine.SetProgress(machine.Progress);
+                if (engine.IsConstructed)
+                    siegeEvent.CreateSiegeObject(engine, camp);
+
+                staged.Add($"{engine.SiegeEngine.StringId}={engine.Progress:P0}");
+            }
+
+            // Age the siege past the 4-day grace so settlement advantage does not mask the equipment penalty.
+            const int siegeAgeDays = 21;
+            siegeEvent.SiegeStartTime = CampaignTime.DaysFromNow(-siegeAgeDays);
+            return Succeeded($"Staged a {siegeAgeDays}-day AI siege at {settlement.Name}: {string.Join(", ", staged)}");
+        }
+    }
+#endif
 
     public sealed class StageMachinesCoopCommand : ICoopCommand
     {
@@ -2004,12 +2099,7 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            var attacker = siegeEvent.GetSiegeEventSide(BattleSideEnum.Attacker);
-            if (!attacker.SiegeEngines.SiegePreparations.IsConstructed)
-            {
-                attacker.SiegeEngines.SiegePreparations.SetProgress(1f);
-                siegeEvent.CreateSiegeObject(attacker.SiegeEngines.SiegePreparations, attacker);
-            }
+            CompleteSiegePreparations(siegeEvent);
 
             var machines = new List<(BattleSideEnum Side, SiegeEngineType Type, int Index)>
             {
@@ -2024,13 +2114,8 @@ public class SiegeDebugCommand
             var staged = new List<string>();
             foreach (var machine in machines)
             {
-                siegeEventInterface.DeploySiegeEngine(siegeEvent, machine.Side, machine.Type, machine.Index);
-                var side = siegeEvent.GetSiegeEventSide(machine.Side);
-                var slots = machine.Type.IsRanged
-                    ? side.SiegeEngines.DeployedRangedSiegeEngines
-                    : side.SiegeEngines.DeployedMeleeSiegeEngines;
-                var progress = machine.Index < slots.Length ? slots[machine.Index] : null;
-                if (progress?.SiegeEngine != machine.Type)
+                var progress = DeployAndFindEngine(siegeEventInterface, siegeEvent, machine.Side, machine.Type, machine.Index);
+                if (progress == null)
                 {
                     return Failed($"Failed to stage {machine.Type.StringId} for {machine.Side}");
                 }
@@ -2047,7 +2132,7 @@ public class SiegeDebugCommand
                 }
                 if (needsSiegeObject)
                 {
-                    siegeEvent.CreateSiegeObject(progress, side);
+                    siegeEvent.CreateSiegeObject(progress, siegeEvent.GetSiegeEventSide(machine.Side));
                 }
                 if (!progress.IsActive)
                 {
