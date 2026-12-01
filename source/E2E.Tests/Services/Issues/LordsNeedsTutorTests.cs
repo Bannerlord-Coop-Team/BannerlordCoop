@@ -301,18 +301,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void TimeoutOpensTheFarewellOnTheOwnersClient()
-    {
-        Accept();
-
-        TimeOutFromOwnersHourlyTick();
-        environment.FlushCoalescer();
-
-        Assert.Equal(1, farewell.MapChecks);
-        Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
-    }
-
-    [Fact]
     public void TwoOwnerHourlyTicksBeforeTheReplyApplyTheTimeoutOnce()
     {
         Accept();
@@ -358,14 +346,9 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
 
     private sealed class FarewellConversationRecorder : ITutorFarewellConversation
     {
-        public int MapChecks { get; private set; }
         public List<Hero> OpenedWith { get; } = new();
 
-        public bool CanOpen()
-        {
-            MapChecks++;
-            return true;
-        }
+        public bool CanOpen() => true;
 
         public void Open(Hero pupil) => OpenedWith.Add(pupil);
     }

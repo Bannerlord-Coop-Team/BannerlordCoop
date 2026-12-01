@@ -62,18 +62,21 @@ internal class TutorWorldListenerPatches
 {
     private static IEnumerable<MethodBase> TargetMethods()
     {
+        // QuestWorldEventRelayPatches relays these listeners.
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroKilled));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnWarDeclared));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnMapEventStarted));
+
+        // TutorWorldEventPatches relays these listeners.
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnPrisonerTaken));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroGainedSkill));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnWarDeclared));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanLeaderChanged));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnCompanionRemoved));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnMapEventStarted));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnPerkReset));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnNewCompanionAdded));
     }
 
-    // The server runs world events as the owner and sends the resulting journal and state.
+    // The server runs both groups as the owner so clients apply the resulting effects only once.
     private static bool Prefix() => ModInformation.IsServer;
 }
