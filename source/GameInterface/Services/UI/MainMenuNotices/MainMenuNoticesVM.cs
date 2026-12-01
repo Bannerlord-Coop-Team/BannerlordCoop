@@ -14,7 +14,7 @@ public class MainMenuNoticesVM : ViewModel
 
     private readonly Func<MainMenuNotice, PlatformFilePath> getImagePath;
     private readonly Action<Uri> openLink;
-    private MBBindingList<MainMenuNoticeVM> notices = new MBBindingList<MainMenuNoticeVM>();
+    private MBBindingList<MainMenuNoticeItemVM> notices = new MBBindingList<MainMenuNoticeItemVM>();
     private int selectedIndex;
     private float secondsShown;
     private bool isVisible;
@@ -28,7 +28,7 @@ public class MainMenuNoticesVM : ViewModel
     }
 
     [DataSourceProperty]
-    public MBBindingList<MainMenuNoticeVM> Notices
+    public MBBindingList<MainMenuNoticeItemVM> Notices
     {
         get => notices;
         set
@@ -90,10 +90,10 @@ public class MainMenuNoticesVM : ViewModel
 
     public void SetNotices(IReadOnlyList<MainMenuNotice> loaded)
     {
-        var items = new MBBindingList<MainMenuNoticeVM>();
+        var items = new MBBindingList<MainMenuNoticeItemVM>();
         foreach (var notice in loaded)
         {
-            items.Add(new MainMenuNoticeVM(notice, getImagePath(notice), Select));
+            items.Add(new MainMenuNoticeItemVM(notice, getImagePath(notice), Select));
         }
 
         Notices = items;
@@ -104,7 +104,7 @@ public class MainMenuNoticesVM : ViewModel
 
     public void Tick(float dt)
     {
-        if (notices.Count < 2) return;
+        if (!HasMultipleNotices) return;
 
         secondsShown += dt;
         if (secondsShown >= AdvanceSeconds) ExecuteNext();
@@ -128,7 +128,7 @@ public class MainMenuNoticesVM : ViewModel
         openLink(notices[selectedIndex].Notice.LinkUrl);
     }
 
-    private void Select(MainMenuNoticeVM notice)
+    private void Select(MainMenuNoticeItemVM notice)
     {
         var index = notices.IndexOf(notice);
         if (index >= 0) Select(index);

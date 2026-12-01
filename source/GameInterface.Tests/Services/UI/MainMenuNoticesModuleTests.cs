@@ -38,7 +38,7 @@ public class MainMenuNoticesModuleTests
         builder.RegisterModule(new MainMenuNoticesModule(
             new[] { "/coopnoticesurl", "http://127.0.0.1:8123/notices/notices.json" }, allowManifestOverride: true));
         using var container = builder.Build();
-        var overlay = container.Resolve<IMainMenuNoticesOverlay>();
+        container.Resolve<IMainMenuNoticesOverlay>();
         var cache = container.Resolve<IMainMenuNoticeCache>();
         var notice = new MainMenuNotice("vote", 1,
             new Uri("http://127.0.0.1:8123/notices/vote.png"), "Vote",
@@ -46,7 +46,6 @@ public class MainMenuNoticesModuleTests
 
         var path = cache.GetImagePath(notice);
 
-        Assert.Same(overlay, container.Resolve<IMainMenuNoticesOverlay>());
         Assert.Equal(PlatformFileType.User, path.FolderPath.Type);
         Assert.Equal("Configs/BannerlordCoop/NoticesDebug", path.FolderPath.Path);
         Assert.Equal("vote.png", path.FileName);

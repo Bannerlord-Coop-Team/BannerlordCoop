@@ -9,9 +9,9 @@ using TaleWorlds.TwoDimension;
 namespace Coop.UI.MainMenuNotices
 {
     /// <summary>
-    /// Loads a cached main menu notice image, the way vanilla's OnlineImageTextureProvider loads its downloaded
-    /// images. Lives in Coop.dll because Gauntlet only finds texture providers in assemblies that are already
-    /// loaded when GauntletUISubModule starts.
+    /// Renders the notices cache so the card can refresh images at stable URLs and omit notices with no image file.
+    /// Vanilla's online widget binds only a URL and its provider stops at a usable cache hit.
+    /// Lives in Coop.dll because Gauntlet discovers texture providers in assemblies loaded at startup.
     /// </summary>
     public class CoopMainMenuNoticeTextureProvider : TextureProvider
     {

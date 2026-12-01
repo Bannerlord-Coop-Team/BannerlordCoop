@@ -64,9 +64,7 @@
                   </Children>
                 </ButtonWidget>
 
-                <!-- Previous / next sit centred on the card edges (the row is half an arrow wider than the card on each
-                     side), so they don't cover the image's text: a light ring,
-                     dark backing and cream chevron (deploy/GUI/Brushes/CoopMainMenuNotices.xml) that read on any image. -->
+                <!-- Center the arrows on the card edges to keep the image text visible. -->
                 <ButtonWidget Id="PreviousNotice" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="60"
                               HorizontalAlignment="Left" VerticalAlignment="Center"
                               DoNotPassEventsToChildren="true" UpdateChildrenStates="true"

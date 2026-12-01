@@ -154,7 +154,8 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource
                                           or InvalidDataException or IOException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Logger.Information("Could not download main menu notice file {Url}: {Reason}", url, exception.Message);
+            Logger.Information("Could not download main menu notice file {Url}: {Reason}",
+                url, exception.GetBaseException().Message);
             return null;
         }
     }

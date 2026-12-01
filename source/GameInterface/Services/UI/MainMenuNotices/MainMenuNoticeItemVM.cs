@@ -6,12 +6,12 @@ namespace GameInterface.Services.UI.MainMenuNotices;
 /// <summary>
 /// Backs both the notice image in the sliding row and its selection dot below the card.
 /// </summary>
-public class MainMenuNoticeVM : ViewModel
+public class MainMenuNoticeItemVM : ViewModel
 {
-    private readonly Action<MainMenuNoticeVM> select;
+    private readonly Action<MainMenuNoticeItemVM> select;
     private bool isSelected;
 
-    public MainMenuNoticeVM(MainMenuNotice notice, PlatformFilePath imagePath, Action<MainMenuNoticeVM> select)
+    public MainMenuNoticeItemVM(MainMenuNotice notice, PlatformFilePath imagePath, Action<MainMenuNoticeItemVM> select)
     {
         Notice = notice;
         ImagePath = imagePath;
