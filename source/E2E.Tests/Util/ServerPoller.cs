@@ -2,7 +2,6 @@
 using Common.Messaging;
 using E2E.Tests.Environment.Instance;
 using LiteNetLib;
-using System.Runtime.ExceptionServices;
 
 namespace E2E.Tests.Util;
 
@@ -29,31 +28,15 @@ internal sealed class ServerPoller
         return new ServerPoller(() => broker.Publish(peer, message));
     }
 
-    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits, then runs whileHeld before the action returns.</summary>
-    public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request,
-        Action? whileHeld = null)
+    /// <summary>Drains the request and holds its game-thread action on THold until the poller exits.</summary>
+    public static ServerPoller ReceiveHeldOn<TRequest, THold>(EnvironmentInstance server, NetPeer peer, TRequest request)
         where TRequest : IMessage
         where THold : IMessage
     {
         ServerPoller? poller = null;
         var exitedWhileHeld = false;
-        ExceptionDispatchInfo? observationFailure = null;
         // Hold runs inside DrainNext, after Receive has assigned poller.
-        void Hold(MessagePayload<THold> _)
-        {
-            exitedWhileHeld = poller!.TryJoin();
-            if (!exitedWhileHeld) return;
-
-            try
-            {
-                whileHeld?.Invoke();
-            }
-            catch (Exception exception)
-            {
-                // GameThread.RunSafe catches callback failures, so report the first after draining.
-                observationFailure ??= ExceptionDispatchInfo.Capture(exception);
-            }
-        }
+        void Hold(MessagePayload<THold> _) => exitedWhileHeld = poller!.TryJoin();
 
         var broker = server.Resolve<IMessageBroker>();
         broker.Subscribe<THold>(Hold);
@@ -62,18 +45,12 @@ internal sealed class ServerPoller
             poller = Receive(server, peer, request);
             DrainNext(server);
         }
-        // A later queued action can fail in the same drain after Hold has captured an assertion failure.
-        catch (Exception drainFailure) when (observationFailure != null)
-        {
-            throw new AggregateException(observationFailure.SourceException, drainFailure);
-        }
         finally
         {
             broker.Unsubscribe<THold>(Hold);
         }
 
         Assert.True(exitedWhileHeld, "the poller did not exit while the game-thread action was held");
-        observationFailure?.Throw();
         return poller;
     }
 

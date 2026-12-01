@@ -290,7 +290,7 @@ internal class BattleJoinLeaveHandler : IHandler
             bool joined = false;
             try
             {
-                // A deadline rejection must win before the join can exit a settlement or set the party side.
+                // Claim the reply before the settlement exit or side set so neither can race a deadline rejection.
                 committed = TryClaimReply();
                 if (!committed) return;
 

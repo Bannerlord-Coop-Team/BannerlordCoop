@@ -84,7 +84,8 @@ internal class VillageHostileActionJoinEncounterPatch
             if (mapEvent.IsActiveSlowVillageRaid())
                 return JoinEncounterAction.ShowRaidOccupied;
 
-            // Defended raid encounter init skips the side read while waiting for the server's surrender.
+            // UpdateVillageHostileActionEncounterPrefix skips the side read for defended raids while surrender is pending.
+            // That lets the attacker open encounter before the server add arrives.
             return mapEvent.DefenderSide.TroopCount > 0
                 ? JoinEncounterAction.JoinAndSwitchToEncounter
                 : JoinEncounterAction.JoinAndSwitchToRaidingVillage;
