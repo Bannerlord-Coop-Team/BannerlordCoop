@@ -23,6 +23,14 @@ internal class PlayerPartyBloodFeudBarterable : PlayerPartyAgreementBarterable
     {
     }
 
+    // A client only has its own clan's feud flags, and a feud between player clans is on both of them
+    public static bool CanOffer(PartyBase ownerParty, PartyBase otherParty)
+    {
+        if (!TryGetLeaderClans(ownerParty, otherParty, out var ownerClan, out var otherClan)) return false;
+
+        return ownerClan.HasBloodFeudWithPlayer || otherClan.HasBloodFeudWithPlayer;
+    }
+
     // Ending a feud is each clan's decision, so both players must lead the clans in it
     public static bool TryGetLeaderClans(PartyBase ownerParty, PartyBase otherParty, out Clan ownerClan, out Clan otherClan)
     {

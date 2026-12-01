@@ -65,16 +65,13 @@ internal class ExecutionCampaignBehaviorDialogPatches
     // Player clans end their feuds with each other by agreement in a trade
     private static bool RansomBrokerFeudClanClickableCondition(out TextObject explanation)
     {
-        if (ConversationSentence.CurrentProcessedRepeatObject is Clan clan &&
-            ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface) &&
-            playerClanInterface.TryGetPlayerClan(clan, out _))
-        {
-            explanation = GameTexts.FindText("str_coop_blood_feud_player_clan_agreement_only");
-            return false;
-        }
-
         explanation = null;
-        return true;
+        if (ConversationSentence.CurrentProcessedRepeatObject is not Clan clan) return true;
+        if (!ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface)) return true;
+        if (!playerClanInterface.TryGetPlayerClan(clan, out _)) return true;
+
+        explanation = GameTexts.FindText("str_coop_blood_feud_player_clan_agreement_only");
+        return false;
     }
 
     [HarmonyPatch(nameof(ExecutionCampaignBehavior.conversation_ransom_broker_end_feud_on_consequence))]

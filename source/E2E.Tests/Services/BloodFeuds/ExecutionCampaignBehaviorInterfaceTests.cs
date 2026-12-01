@@ -56,6 +56,41 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
     }
 
     [Fact]
+    public void PlayerExecutingAnotherPlayerClansMember_PenalizesOnlyTheExecutingLeader()
+    {
+        var (playerAId, _) = CreatePlayerClan("PlayerA", connect: true);
+        var (playerBId, clanBId) = CreatePlayerClan("PlayerB");
+        var victimId = CreateClanHero(clanBId);
+        var allyClanId = CreateClan();
+        var allyLeaderId = CreateClanHero(allyClanId, leads: true);
+        var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        Server.Call(() =>
+        {
+            // Vanilla penalizes the executing leader with every campaign clan in the victim's kingdom
+            using (new AllowedThread())
+            {
+                foreach (var clanId in new[] { clanBId, allyClanId })
+                {
+                    Get<Clan>(clanId)._kingdom = Get<Kingdom>(kingdomId);
+                    Campaign.Current.CampaignObjectManager.AddClan(Get<Clan>(clanId));
+                }
+            }
+        });
+        Server.NetworkSentMessages.Clear();
+
+        Server.Call(() =>
+        {
+            behavior.OnHeroKilled(Get<Hero>(victimId), Get<Hero>(playerAId), KillCharacterAction.KillCharacterActionDetail.Executed);
+
+            Assert.True(CharacterRelationManager.GetHeroRelation(Get<Hero>(playerAId), Get<Hero>(allyLeaderId)) < 0);
+            Assert.Equal(0, CharacterRelationManager.GetHeroRelation(Get<Hero>(playerBId), Get<Hero>(allyLeaderId)));
+        });
+
+        var notice = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudStateChanged>());
+        Assert.Equal((BloodFeudChangeDetail.StartedByPlayerExecuteAHero, 2), (notice.Detail, notice.PenalizedClanCount));
+    }
+
+    [Fact]
     public void LordExecutingAPlayerClanMember_StartsAFeudWithThatClan()
     {
         var (playerId, playerClanId) = CreatePlayerClan("ClanLeader", connect: true);

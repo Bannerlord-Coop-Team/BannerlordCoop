@@ -63,7 +63,7 @@ internal class PlayerCaptivityServerHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly IPartyVisualInterface partyVisuals;
-    private readonly IBloodFeudPlayerClanInterface bloodFeuds;
+    private readonly IBloodFeudPlayerClanInterface playerClanInterface;
     private readonly IBloodFeudRules bloodFeudRules;
     private readonly Dictionary<Hero, Hero> pendingExecutions = new();
 
@@ -74,7 +74,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         IPlayerManager playerManager,
         ConversationPartyTracker conversationPartyTracker,
         IPartyVisualInterface partyVisuals,
-        IBloodFeudPlayerClanInterface bloodFeuds,
+        IBloodFeudPlayerClanInterface playerClanInterface,
         IBloodFeudRules bloodFeudRules)
     {
         this.objectManager = objectManager;
@@ -83,7 +83,7 @@ internal class PlayerCaptivityServerHandler : IHandler
         this.playerManager = playerManager;
         this.conversationPartyTracker = conversationPartyTracker;
         this.partyVisuals = partyVisuals;
-        this.bloodFeuds = bloodFeuds;
+        this.playerClanInterface = playerClanInterface;
         this.bloodFeudRules = bloodFeudRules;
 
         // ModInformation is evaluated per call (tests flip it per instance), so each handler
@@ -190,13 +190,13 @@ internal class PlayerCaptivityServerHandler : IHandler
     {
         var executer = captor?.LeaderHero;
         if (executer == null) return;
-        var playerClans = bloodFeuds.GroupPlayersByCurrentClan();
-        if (!bloodFeuds.CanBeExecutedAutomatically(playerClans, captor, hero)) return;
+        var playerClans = playerClanInterface.GroupPlayersByCurrentClan();
+        if (!playerClanInterface.CanBeExecutedAutomatically(playerClans, captor, hero)) return;
 
         int mercy = executer.GetTraitLevel(DefaultTraits.Mercy);
         // Against the captured player's clan instead of vanilla's Clan.PlayerClan
         int relation = executer.Clan.GetRelationWithClan(hero.Clan);
-        bool hasBloodFeud = bloodFeuds.HasBloodFeud(playerClans, hero.Clan, executer.Clan);
+        bool hasBloodFeud = playerClanInterface.HasBloodFeud(playerClans, hero.Clan, executer.Clan);
         if (MBRandom.RandomFloat <= bloodFeudRules.PlayerExecutionChance(hasBloodFeud, relation, mercy))
             pendingExecutions[hero] = executer;
     }

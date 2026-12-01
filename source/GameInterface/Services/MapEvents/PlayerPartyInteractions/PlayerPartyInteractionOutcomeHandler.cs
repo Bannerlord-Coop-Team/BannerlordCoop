@@ -550,25 +550,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
 
-        bool settlesBloodFeud = outcome.InitiatorOfferedBloodFeudSettlement && outcome.ResponderOfferedBloodFeudSettlement;
-        Clan initiatorClan = null;
-        Clan responderClan = null;
         // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
-        if (settlesBloodFeud)
-        {
-            if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out initiatorClan, out responderClan))
-            {
-                Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
-                    outcome.InitiatorPartyId, outcome.ResponderPartyId);
-                return false;
-            }
-            if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
-            {
-                Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
-                    outcome.InitiatorPartyId, outcome.ResponderPartyId);
-                return false;
-            }
-        }
+        if (!TryGetBloodFeudSettlement(outcome, initiatorParty, responderParty, out var feudClans)) return false;
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
@@ -578,9 +561,9 @@ internal class PlayerPartyInteractionOutcomeHandler
             ApplyPeace(initiatorParty, responderParty);
         }
 
-        if (settlesBloodFeud)
+        if (feudClans.HasValue)
         {
-            executionInterface.SettleBloodFeudByAgreement(initiatorClan, responderClan);
+            executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
         }
 
         foreach (var (hero, spouse) in marriages)
@@ -591,6 +574,28 @@ internal class PlayerPartyInteractionOutcomeHandler
             else
                 MarriageAction.Apply(hero, spouse);
         }
+        return true;
+    }
+
+    private bool TryGetBloodFeudSettlement(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
+    {
+        feudClans = null;
+        if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return true;
+
+        if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return false;
+        }
+        if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return false;
+        }
+
+        feudClans = (initiatorClan, responderClan);
         return true;
     }
 

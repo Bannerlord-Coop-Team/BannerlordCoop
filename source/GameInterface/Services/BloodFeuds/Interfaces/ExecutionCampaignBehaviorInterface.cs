@@ -164,6 +164,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
 
         if (!playerManager.TryGetPlayer(hero, out var player)) return;
 
+        // A clanless player gets no feuds, which clears every feud flag on their client
         Dictionary<string, BloodFeudData> feuds = null;
         Dictionary<string, PendingSettlementExecution> pendingExecutions = null;
         if (hero.Clan != null && objectManager.TryGetIdWithLogging(hero.Clan, out var clanId))
@@ -297,7 +298,7 @@ internal class ExecutionCampaignBehaviorInterface : IExecutionCampaignBehaviorIn
     private void StartFeudsFromExecution(BloodFeudPlayerClans playerClans, Hero victim, Hero killer)
     {
         // The executing clan goes first, so a feud between two player clans starts from the executing side like vanilla
-        foreach (var playerClan in playerClans.All.OrderByDescending(playerClan => playerClan.Clan == killer.Clan))
+        foreach (var playerClan in playerClans.All.OrderBy(playerClan => playerClan.Clan == killer.Clan ? 0 : 1))
         {
             if (killer.Clan == playerClan.Clan && killer.IsPlayerHero())
             {

@@ -1921,9 +1921,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         PartyBase ownerParty,
         PartyBase otherParty)
     {
-        if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(ownerParty, otherParty, out var ownerClan, out var otherClan)) return;
-        // A client only has its own clan's feud flags, and a feud between player clans is on both of them
-        if (!ownerClan.HasBloodFeudWithPlayer && !otherClan.HasBloodFeudWithPlayer) return;
+        if (!PlayerPartyBloodFeudBarterable.CanOffer(ownerParty, otherParty)) return;
 
         barterData.AddBarterable<OtherBarterGroup>(
             new PlayerPartyBloodFeudBarterable(ownerHero, otherHero, ownerParty, otherParty),
