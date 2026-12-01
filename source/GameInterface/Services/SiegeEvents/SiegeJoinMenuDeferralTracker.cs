@@ -68,6 +68,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
             return false;
         }
 
+        // Another party's join can send this battle's snapshot before ours. A later snapshot opens the menu.
         if (!ReferenceEquals(mainParty.MapEvent, mapEvent))
             return false;
 

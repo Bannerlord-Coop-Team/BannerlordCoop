@@ -45,6 +45,19 @@ public class BattleJoinRequestTrackerTests
         Assert.False(tracker.IsPendingForBattleOf(party, unrelated));
     }
 
+    [Fact]
+    public void IsPendingForBattleOf_WhenEncounteredPartyLeft_MatchesTheEncountersBattle()
+    {
+        var tracker = new BattleJoinRequestTracker();
+        var party = ObjectHelper.SkipConstructor<PartyBase>();
+        var battle = ObjectHelper.SkipConstructor<MapEvent>();
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._mapEvent = battle;
+        Assert.True(tracker.TryStart(party, battle, "request", encounter));
+
+        Assert.True(tracker.IsPendingForBattleOf(party, encounter));
+    }
+
     private static PlayerEncounter EncounterFacingBattle(MapEvent battle)
     {
         var encounteredParty = ObjectHelper.SkipConstructor<PartyBase>();

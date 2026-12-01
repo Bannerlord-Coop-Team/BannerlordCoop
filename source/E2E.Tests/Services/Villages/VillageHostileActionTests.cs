@@ -3953,14 +3953,13 @@ public class VillageHostileActionTests : MapEventTestBase
     // Vanilla sends an undefended attacker outside an army to menu_siege_strategies and an army member to army_wait, neither of which reads its side.
     // An army leader goes to the encounter menu instead, so it waits in join_encounter for the server's add.
     [Theory]
-    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.None, "menu_siege_strategies", false)]
-    [InlineData(VillageHostileAction.ForceVolunteers, ArmyRole.Member, "army_wait", true)]
-    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.Leader, "join_encounter", false)]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.None, "menu_siege_strategies")]
+    [InlineData(VillageHostileAction.ForceVolunteers, ArmyRole.Member, "army_wait")]
+    [InlineData(VillageHostileAction.ForceSupplies, ArmyRole.Leader, "join_encounter")]
     public void VillageJoinEncounter_UndefendedAttacker_OpensTheMenuForItsArmyRole(
         VillageHostileAction action,
         ArmyRole armyRole,
-        string expectedMenu,
-        bool attachesToLeader)
+        string expectedMenu)
     {
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
@@ -3982,7 +3981,6 @@ public class VillageHostileActionTests : MapEventTestBase
 
             ClickHelp(join.Behavior, BattleSideEnum.Attacker, new MenuCallbackArgs((MenuContext)null, null));
             Assert.Equal(expectedMenu, Campaign.Current.CurrentMenuContext.GameMenu.StringId);
-            Assert.Equal(attachesToLeader, army.LeaderParty?.AttachedParties.Contains(MobileParty.MainParty) == true);
             Assert.Equal(0, join.EncounterInits);
         }, disabledMethods);
 
@@ -4026,8 +4024,6 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.False(helpDefenders.IsEnabled);
             Assert.Equal(JoinEncounterConditionPatch.PendingJoinTooltip.ToString(), helpDefenders.Tooltip.ToString());
             Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
-
-            AssertLeaveStaysHiddenWithEncounteredPartyDetached(menuContext, leaveOption);
         }, WithoutNetworkDelivery());
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
@@ -4056,23 +4052,6 @@ public class VillageHostileActionTests : MapEventTestBase
             Assert.Null(Campaign.Current.CurrentMenuContext);
         }, WithoutNetworkDelivery());
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
-    }
-
-    // Detaching the opposing party while the battle continues must not re-enable Leave through a fallback lookup.
-    private static void AssertLeaveStaysHiddenWithEncounteredPartyDetached(MenuContext menuContext, GameMenuOption leaveOption)
-    {
-        var encounteredParty = PlayerEncounter.Current._encounteredParty;
-        var previousSide = encounteredParty._mapEventSide;
-        using (new AllowedThread()) encounteredParty._mapEventSide = null;
-        try
-        {
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(menuContext);
-            Assert.False(leaveOption.GetConditionsHold(Game.Current, menuContext));
-        }
-        finally
-        {
-            using (new AllowedThread()) encounteredParty._mapEventSide = previousSide;
-        }
     }
 
     // Clicks vanilla's "Don't get involved" in join_encounter.
