@@ -38,13 +38,17 @@ it once the user agrees:
   in it is never charged because `GiveGoldAction` is blocked on clients. Send the choice as a request the server
   checks and applies as the owner, then reply to the owner, like `GangLeaderDealHandler`. Evidence the client sends
   right before its own branch request can't tell a stale request from a fresh one. (#4025)
-- **`RunAsOwners` keeps the caller's `MainParty` for an owner without a party.** `MainHeroSubstitutionScope` only
-  swaps it when the owner has one, so a captured owner reads the party of whoever started the battle. Compare with
-  the owner's `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
+- **Use the owner's current party to check battle participation.** A substituted `MainParty` can be a registered
+  party the owner has left or the caller's party if no owner party resolves. Compare with
+  `Hero.MainHero.PartyBelongedTo`, not `PartyBase.MainParty`. (#4025)
 - **Decide who fought a battle with the shared trackers.** A defeated party is gone before the battle completes, and a
   retreated one stays on its side until the map event is finalized. Record joins from `MapEventInvolvedPartiesAdded`,
   check `IRetreatedMapEventPartyTracker`, and keep the rule in a static classifier that a unit test can call, like
   `GangLeaderHideoutBattleService.Classify`. (#4025)
+- **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
+  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
+  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
 
 ### Server authority
 
@@ -98,6 +102,14 @@ it once the user agrees:
 - **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
   update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
   wrap the apply in `QuestJournalReplay` too. (#3953)
+- **Reach the owner's peer through the issue.** Use `IIssueOwnerResolver.TryGetOwnerControllerId` and
+  `IPlayerManager.TryGetPeer` while the issue is registered. Startup dismissal can recover the owner from saved
+  quest state when the registry is empty. For notices vanilla raises after the issue is finalized, look up the
+  player from the branch's owner scope, as `LordsNeedsTutorProgress.NotifyReward` does. (#3951)
+- **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
+  confirms it stays stuck when the server refuses, and the step is never offered again. Send the owner's
+  authoritative journal from that branch's server handler, even on refusal, like
+  `LordsNeedsTutorFinalizationProofStrategy.RunIntroduction`. (#3951)
 
 ## Review learnings
 
@@ -105,6 +117,9 @@ it once the user agrees:
   does, or the client keeps waiting. (#3795)
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
+- **Check a branch's rule once.** The finalization proof strategy is the only server caller of a branch method, so
+  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
+  server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
 - **Test a finalization proof with the real quest type.** `QuestScenario`'s `UnstartedQuest` fails the proof's quest
   type check, so the checks after it never run. Attach an uninitialized real quest with the fields its constructor
