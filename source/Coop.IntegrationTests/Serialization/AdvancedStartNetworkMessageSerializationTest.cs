@@ -43,7 +43,6 @@ namespace Coop.IntegrationTests.Serialization
                 worldStartTypes: new[] { "king" },
                 kingdomStartTypes: new[] { "king" },
                 modifierLimits: new Dictionary<string, int> { ["PersonalShip"] = 1, ["CoopSiblings"] = 3 },
-                defaultStartType: "king",
                 worldStarted: true,
                 playerRuledKingdomIds: Array.Empty<string>(),
                 joinableKingdomIds: new[] { "vlandia" });
@@ -54,7 +53,6 @@ namespace Coop.IntegrationTests.Serialization
             Assert.Equal(new[] { "king" }, copy.WorldStartTypes);
             Assert.Equal(new[] { "king" }, copy.KingdomStartTypes);
             Assert.Equal(new Dictionary<string, int> { ["PersonalShip"] = 1, ["CoopSiblings"] = 3 }, copy.ModifierLimits);
-            Assert.Equal("king", copy.DefaultStartType);
             Assert.True(copy.WorldStarted);
             // protobuf-net writes nothing for an empty array, so readers have to treat null as empty.
             Assert.Null(copy.PlayerRuledKingdomIds);

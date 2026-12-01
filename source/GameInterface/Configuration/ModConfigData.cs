@@ -54,9 +54,6 @@ public sealed class AdvancedStartConfigData
     /// <summary>false: joining players never see the starting options window. Defaults to true.</summary>
     public bool? Enabled { get; set; }
 
-    /// <summary>The start type selected when the window opens. Defaults to vanilla's "default".</summary>
-    public string DefaultStartType { get; set; }
-
     public AdvancedStartTypesConfigData StartTypes { get; set; }
 
     [JsonExtensionData]

@@ -52,13 +52,13 @@ internal class AdvancedStartPatches
         var declareWar = AccessTools.Method(typeof(FactionManager), nameof(FactionManager.DeclareWar));
         var declareWarAction = AccessTools.Method(typeof(DeclareWarAction), nameof(DeclareWarAction.ApplyByDefault));
 
-        foreach (var instruction in instructions)
-        {
-            if (instruction.Calls(declareWar))
-                instruction.operand = declareWarAction;
+        var codes = instructions.ToList();
+        var calls = codes.Where(instruction => instruction.Calls(declareWar)).ToList();
+        if (calls.Count != 1)
+            throw new InvalidOperationException($"Expected one {nameof(FactionManager.DeclareWar)} call to replicate, found {calls.Count}");
 
-            yield return instruction;
-        }
+        calls[0].operand = declareWarAction;
+        return codes;
     }
 }
 
@@ -89,20 +89,28 @@ public class AdvancedStartMethodPatches
         var applyByFree = AccessTools.Method(typeof(ChangeOwnerOfWorkshopAction), nameof(ChangeOwnerOfWorkshopAction.ApplyByFree));
         var giveStartWorkshop = AccessTools.Method(typeof(AdvancedStartMethodPatches), nameof(GiveStartWorkshop));
 
-        foreach (var instruction in instructions)
+        var codes = instructions.ToList();
+        int seedReads = 0;
+        foreach (var instruction in codes)
         {
             if (instruction.Calls(getSeed))
             {
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = getPlayerSeed;
+                seedReads++;
             }
             else if (instruction.Calls(applyByFree))
             {
                 instruction.operand = giveStartWorkshop;
             }
-
-            yield return instruction;
         }
+
+        // At least one, since start methods read the seed a different number of times. Without one, every player with
+        // this start would get the same town, castle or workshop.
+        if (seedReads == 0)
+            throw new InvalidOperationException($"Found no {nameof(CampaignOptions)}.{nameof(CampaignOptions.Seed)} read to rewrite");
+
+        return codes;
     }
 
     // Hero.MainHero is the joining hero while the server applies their start.

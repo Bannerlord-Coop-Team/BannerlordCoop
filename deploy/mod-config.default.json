@@ -89,10 +89,6 @@
     // false: The window never shows and everyone gets the default start.
     "enabled": true,
 
-    // The start type selected when the window opens:
-    // "default", "outlaw", "beggar", "trader", "mercenary", "vassal" or "king".
-    "defaultStartType": "default",
-
     // false hides a start type from the window.
     // When "default" is false it will only be unavailable if at least one other start type is available.
     // trader, mercenary, vassal and king change the world (workshops, fiefs, kingdom
