@@ -460,7 +460,13 @@ public class RemovedPlayerIssueTests : IDisposable
                     otherNotableId, otherIssueId, QuestScenario.ControllerB));
             });
         }
-        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IPlayerManager>().IsConnected(scenario.PlayerB)));
+        JournalLogEntry unrelated = null!;
+        scenario.Server.Call(() =>
+        {
+            Assert.True(scenario.Server.Resolve<IPlayerManager>().IsConnected(scenario.PlayerB));
+            unrelated = new JournalLogEntry(new TextObject("Unrelated active quest"), null, null, false);
+            Campaign.Current.LogEntryHistory._logs.Add(unrelated);
+        });
         StageGameOver();
 
         Remove(Removal.GameOver);
@@ -479,7 +485,12 @@ public class RemovedPlayerIssueTests : IDisposable
         }
         AssertEnded(IssueOutcome.QuestCancel);
         // Its registration is gone, so no owner hero can end the row and the server save would keep it open
-        scenario.Server.Call(() => Assert.DoesNotContain(archive, Campaign.Current.LogEntryHistory.GameActionLogs));
+        scenario.Server.Call(() =>
+        {
+            var rows = Campaign.Current.LogEntryHistory.GameActionLogs;
+            Assert.DoesNotContain(archive, rows);
+            Assert.Contains(unrelated, rows);
+        });
     }
 
     [Fact]
