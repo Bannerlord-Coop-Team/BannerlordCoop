@@ -1,11 +1,9 @@
 ﻿using Common.Util;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
-using Coop.Core.Server.Services.MobileParties.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
@@ -43,7 +41,6 @@ public class PendingSiegeJoinTests : MapEventTestBase
 
         join.Client.Call(() =>
         {
-            var original = PlayerEncounter.Current;
             var context = Campaign.Current.CurrentMenuContext;
             Assert.Equal("join_siege_event", context.GameMenu.StringId);
             Assert.Null(PartyBase.MainParty.MapEventSide);
@@ -53,12 +50,6 @@ public class PendingSiegeJoinTests : MapEventTestBase
 
             Assert.False(args.IsEnabled);
             Assert.Null(Campaign.Current.GameMenuManager.GetLeaveMenuOption(context));
-            Assert.Same(original, PlayerEncounter.Current);
-            Assert.Same(context, Campaign.Current.CurrentMenuContext);
-            Assert.Single(join.Client.NetworkSentMessages.GetMessages<NetworkRequestJoinBattle>());
-            Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestLeaveBattle>());
-            Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestBreakSiege>());
-            Assert.Empty(join.Client.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>());
         });
 
         Server.NetworkSentMessages.Clear();

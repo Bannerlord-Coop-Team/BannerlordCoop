@@ -203,6 +203,7 @@ internal class BattleJoinLeaveHandler : IHandler
 
         // On a client, SendAll targets the server.
         network.SendAll(new NetworkRequestJoinBattle(requestId, mapEventId, partyId, data.Side));
+        // Recheck the open menu inline so Help is disabled and Leave hidden while the join is pending.
         GameThread.RunSafe(RefreshOpenJoinMenu, context: nameof(RefreshOpenJoinMenu));
     }
 

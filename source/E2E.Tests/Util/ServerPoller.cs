@@ -62,6 +62,7 @@ internal sealed class ServerPoller
             poller = Receive(server, peer, request);
             DrainNext(server);
         }
+        // A later queued action can fail in the same drain after Hold has captured an assertion failure.
         catch (Exception drainFailure) when (observationFailure != null)
         {
             throw new AggregateException(observationFailure.SourceException, drainFailure);

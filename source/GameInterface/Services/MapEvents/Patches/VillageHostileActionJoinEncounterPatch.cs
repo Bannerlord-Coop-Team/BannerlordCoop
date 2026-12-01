@@ -64,7 +64,7 @@ internal class VillageHostileActionJoinEncounterPatch
                 return false;
 
             case JoinEncounterAction.JoinAndWait:
-                // Encounter menu init reads the joiner's side, so MapEventSideDataHandler opens it once the server's add lands.
+                // Encounter menu init reads the joiner's side, so the refresher opens it after the server's add.
                 PlayerEncounter.JoinBattle(side);
                 return false;
 
@@ -79,6 +79,7 @@ internal class VillageHostileActionJoinEncounterPatch
         if (!mapEvent.IsVillageHostileAction())
             return JoinEncounterAction.RunVanilla;
 
+        // The raid attacker can open early because the encounter already holds the battle and surrender waits for the server.
         if (side == BattleSideEnum.Attacker && mapEvent.IsRaidHostileAction())
         {
             if (mapEvent.IsActiveSlowVillageRaid())

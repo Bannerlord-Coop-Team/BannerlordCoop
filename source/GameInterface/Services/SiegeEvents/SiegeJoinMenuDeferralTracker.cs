@@ -42,7 +42,7 @@ internal sealed class SiegeJoinMenuDeferralTracker : ISiegeJoinMenuDeferralTrack
             return false;
 
         if (!joinRequests.TryGetPendingJoin(mainParty, out var request) ||
-            !request.IsPendingIn(currentEncounter))
+            !request.IsInOriginalEncounter(currentEncounter))
             return false;
 
         if (ReferenceEquals(mainParty.MapEvent, mapEvent))

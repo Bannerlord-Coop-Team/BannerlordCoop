@@ -191,13 +191,13 @@ internal class MapEventSideDataHandler : IHandler
         if (ModInformation.IsServer)
             return;
 
-        SwitchVillageMenuToEncounterIfNeeded(mapEvent);
+        SwitchRaiderToEncounterIfNeeded(mapEvent);
         encounterMenuConditionRefresher.RefreshForMapEvent(mapEvent);
     }
 
-    private static void SwitchVillageMenuToEncounterIfNeeded(MapEvent mapEvent)
+    private static void SwitchRaiderToEncounterIfNeeded(MapEvent mapEvent)
     {
-        if (!mapEvent.IsVillageHostileAction())
+        if (!mapEvent.IsRaidHostileAction() || mapEvent.IsActiveSlowVillageRaid())
             return;
 
         // A client gets battle party adds before its main party is assigned.
@@ -211,16 +211,8 @@ internal class MapEventSideDataHandler : IHandler
         if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
             return;
 
-        if (ShouldSwitchToEncounter(Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId, mapEvent))
-            GameMenu.SwitchToMenu("encounter");
-    }
-
-    private static bool ShouldSwitchToEncounter(string menuId, MapEvent mapEvent)
-    {
         // A defender's add interrupts the looting, so the raider faces it in the encounter menu.
-        var raiderFacesNewDefender = menuId == "raiding_village" && mapEvent.IsRaidHostileAction() && !mapEvent.IsActiveSlowVillageRaid();
-        // VillageHostileActionJoinEncounterPatch keeps a village joiner in join_encounter until this add gives it a side.
-        var villageJoinerHasAttached = menuId == "join_encounter";
-        return raiderFacesNewDefender || villageJoinerHasAttached;
+        if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId == "raiding_village")
+            GameMenu.SwitchToMenu("encounter");
     }
 }
