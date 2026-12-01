@@ -31,15 +31,11 @@ internal sealed class TutorProgressHandler : IHandler
         broker.Unsubscribe<NetworkTutorReward>(HandleReward);
     }
 
-    private void HandleReward(MessagePayload<NetworkTutorReward> payload)
-    {
-        if (ModInformation.IsClient)
-            GameThread.RunSafe(() => TaleWorlds.Core.MBInformationManager.AddQuickInformation(payload.What.Message), context: nameof(TutorProgressHandler));
-    }
+    private void HandleReward(MessagePayload<NetworkTutorReward> payload) =>
+        GameThread.RunSafe(() => TaleWorlds.Core.MBInformationManager.AddQuickInformation(payload.What.Message), context: nameof(TutorProgressHandler));
 
     private void Handle(MessagePayload<NetworkTutorJournal> payload)
     {
-        if (ModInformation.IsServer) return;
         var data = payload.What;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {

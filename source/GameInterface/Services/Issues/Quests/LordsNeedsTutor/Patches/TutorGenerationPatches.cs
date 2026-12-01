@@ -1,5 +1,5 @@
 ﻿using Common;
-using GameInterface.Services.Players;
+using GameInterface.Services.Clans.Extensions;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -15,28 +15,12 @@ internal class TutorIssueGenerationPatch
 }
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(LordsNeedsTutorIssueBehavior))]
-internal class TutorPlayerClanEligibilityPatch
-{
-    [HarmonyPatch(nameof(LordsNeedsTutorIssueBehavior.SuitableCondition))]
-    [HarmonyPostfix]
-    private static void SuitablePostfix(Hero hero, ref bool __result)
-    {
-        if (__result && ContainerProvider.TryResolve<IPlayerManager>(out var players) && players.Contains(hero.Clan)) __result = false;
-    }
-
-    [HarmonyPatch(nameof(LordsNeedsTutorIssueBehavior.ConditionsHold))]
-    [HarmonyPostfix]
-    private static void GiverPostfix(Hero issueGiver, ref bool __result) => SuitablePostfix(issueGiver, ref __result);
-}
-
-[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Issue), nameof(Issue.IssueStayAliveConditions))]
 internal class TutorPlayerClanStayAlivePatch
 {
     private static void Postfix(Issue __instance, ref bool __result)
     {
-        if (__result && ContainerProvider.TryResolve<IPlayerManager>(out var players) &&
-            (players.Contains(__instance.IssueOwner.Clan) || players.Contains(__instance._youngHero.Clan))) __result = false;
+        if (__result && (__instance.IssueOwner.Clan.IsPlayerClan() || __instance._youngHero.Clan.IsPlayerClan()))
+            __result = false;
     }
 }

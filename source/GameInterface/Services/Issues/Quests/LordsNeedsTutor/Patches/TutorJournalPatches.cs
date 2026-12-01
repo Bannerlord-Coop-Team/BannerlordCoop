@@ -1,13 +1,5 @@
 ﻿using Common;
 using HarmonyLib;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Conversation;
-using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameState;
-using TaleWorlds.CampaignSystem.MapEvents;
-using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
@@ -29,13 +21,8 @@ internal class TutorJournalPatches
             return false;
         }
 
-        var onOpenMap = Settlement.CurrentSettlement == null && PlayerEncounter.Current == null &&
-            MapEvent.PlayerMapEvent == null && GameStateManager.Current.ActiveState is MapState;
-        if (onOpenMap)
-        {
-            CampaignMapConversation.OpenConversation(new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty),
-                new ConversationCharacterData(__instance._youngHero.CharacterObject, PartyBase.MainParty));
-        }
+        if (ContainerProvider.TryResolve<ITutorFarewellConversation>(out var farewell) && farewell.CanOpen())
+            farewell.Open(__instance._youngHero);
         return false;
     }
 }

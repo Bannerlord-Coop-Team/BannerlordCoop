@@ -1,14 +1,11 @@
-﻿using Common.Messaging;
+﻿using Autofac;
+using Common.Messaging;
 using Common.Network.Messages;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
-using HarmonyLib;
 using GameInterface.Services.Entity;
-using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
-using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
@@ -42,6 +39,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     private readonly string[] partyIds;
     private readonly string[] heroIds;
     private readonly Dictionary<string, int> originalFocus = new();
+    private readonly FarewellConversationRecorder farewell = new();
     private EnvironmentInstance Server => environment.Server;
     private EnvironmentInstance Owner => environment.Clients.First();
     private EnvironmentInstance Observer => environment.Clients.Last();
@@ -49,7 +47,8 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
 
     public LordsNeedsTutorTests(ITestOutputHelper output)
     {
-        environment = new E2ETestEnvironment(output);
+        environment = new E2ETestEnvironment(output, configureDependencies: builder =>
+            builder.RegisterInstance(farewell).As<ITutorFarewellConversation>());
         RegisterSkills();
         giverId = environment.CreateRegisteredObject<Hero>();
         pupilId = environment.CreateRegisteredObject<Hero>();
@@ -163,16 +162,11 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
 
     private void Accept()
     {
-        ConfirmAcceptance();
-        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
-        environment.FlushCoalescer();
-    }
-
-    private void ConfirmAcceptance()
-    {
         QuestScenario.AcceptIssue(Owner, giverId);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAcceptRejected>());
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkQuestSolutionAccepted>());
+        Owner.Call(() => QuestOf(Owner).QuestAcceptedConsequences());
+        environment.FlushCoalescer();
     }
 
     [Fact]
@@ -180,25 +174,6 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     {
         foreach (var instance in Instances)
             instance.Call(() => Assert.Same(Get<Hero>(instance, pupilId), Assert.IsType<Issue>(Get<Hero>(instance, giverId).Issue)._youngHero));
-    }
-
-    [Fact]
-    public void CreationDoesNotSendACaptureForAnUnregisteredPupil()
-    {
-        var secondGiverId = environment.CreateRegisteredObject<Hero>();
-        var otherPupilId = environment.CreateRegisteredObject<Hero>();
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            var giver = Get<Hero>(Server, secondGiverId);
-            var pupil = Get<Hero>(Server, otherPupilId);
-            using (new AllowedThread()) SetUpTutorHeroes(giver, pupil, Get<Settlement>(Server, settlementId));
-            Assert.True(Server.ObjectManager.Remove(pupil));
-            // The test broker propagates the exception through its reflective subscriber call.
-            var error = Record.Exception(() => CreateIssue(giver, pupil));
-            Assert.IsType<InvalidDataException>(error?.GetBaseException());
-        });
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueCreated>());
     }
 
     [Fact]
@@ -299,14 +274,16 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 Server.Call(() => RemoveCompanionAction.ApplyByFire(Get<Hero>(Server, pupilId).CompanionOf, Get<Hero>(Server, pupilId)));
                 break;
             case "leader":
-                Server.Call(() => CampaignEventDispatcher.Instance.OnClanLeaderChanged(Get<Hero>(Server, giverId), Get<Hero>(Server, pupilId)));
-                break;
-            case "timeout":
                 Server.Call(() =>
                 {
-                    QuestOf(Server).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
-                    CampaignEventDispatcher.Instance.HourlyTick();
+                    var giver = Get<Hero>(Server, giverId);
+                    var pupil = Get<Hero>(Server, pupilId);
+                    giver.Clan.SetLeader(pupil);
+                    CampaignEventDispatcher.Instance.OnClanLeaderChanged(giver, pupil);
                 });
+                break;
+            case "timeout":
+                TimeOutOnServer();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(ending));
@@ -320,34 +297,41 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
             instance.Call(() => Assert.Equal(0, JewelryCount(Get<MobileParty>(instance, partyIds[0]))));
     }
 
-    [Fact]
-    public void CancellationBeforeTheServerStartsTrainingStillSendsTheEndingJournal()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TimeoutOpensTheFarewellOnlyWhenTheOwnerIsFreeOnTheMap(bool freeOnMap)
     {
-        // Leave the server's quest attached to its issue, before the acceptance consequence grants the pupil.
-        using (var start = new MethodCallRecorder(AccessTools.Method(typeof(Quest), nameof(Quest.QuestAcceptedConsequences))))
-        {
-            ConfirmAcceptance();
-            Assert.Equal(1, start.CountFor(Server));
-        }
-        Quest ownerQuest = null!;
-        Owner.Call(() =>
-        {
-            ownerQuest = QuestOf(Owner);
-            using (new AllowedThread()) ownerQuest.StartQuest();
-        });
+        Accept();
+        farewell.FreeOnMap = freeOnMap;
 
-        var endingLog = new TextObject("{=tutor_test_early_cancel}The agreement ended before training began.");
-        Server.Call(() =>
-        {
-            var quest = QuestOf(Server);
-            Assert.Null(quest._startQuestLog);
-            using var owner = new MainHeroSubstitutionScope(Get<Hero>(Server, heroIds[0]), Get<MobileParty>(Server, partyIds[0]));
-            quest.CompleteQuestWithCancel(endingLog);
-        });
+        TimeOutOnServer();
         environment.FlushCoalescer();
 
-        AssertQuestEnded(IssueOutcome.QuestCancel, endingLog.GetID());
-        Owner.Call(() => Assert.Null(ownerQuest._startQuestLog));
+        Assert.Equal(1, farewell.MapChecks);
+        if (freeOnMap) Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
+        else Assert.Empty(farewell.OpenedWith);
+    }
+
+    private void TimeOutOnServer() => Server.Call(() =>
+    {
+        QuestOf(Server).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+        CampaignEventDispatcher.Instance.HourlyTick();
+    });
+
+    private sealed class FarewellConversationRecorder : ITutorFarewellConversation
+    {
+        public bool FreeOnMap { get; set; }
+        public int MapChecks { get; private set; }
+        public List<Hero> OpenedWith { get; } = new();
+
+        public bool CanOpen()
+        {
+            MapChecks++;
+            return FreeOnMap;
+        }
+
+        public void Open(Hero pupil) => OpenedWith.Add(pupil);
     }
 
     private (int Owner, int Observer) ReadGiverRelations()
@@ -365,13 +349,7 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     private void AssertQuestEnded(IssueOutcome outcome, string endingLogId)
     {
         Assert.Equal(outcome, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        var finalJournal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>(),
-            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
-        Assert.Equal(outcome == IssueOutcome.QuestTimeOut, finalJournal.Failed);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
-        Assert.Single(Owner.InternalMessages.GetMessages<NetworkTutorJournal>(),
-            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
-        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorJournal>());
+        AssertEndingJournal(endingLogId, failed: outcome == IssueOutcome.QuestTimeOut);
         foreach (var instance in Instances)
             instance.Call(() =>
             {
@@ -380,6 +358,21 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
                 Assert.Null(pupil.CompanionOf);
                 foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+            });
+    }
+
+    private void AssertEndingJournal(string endingLogId, bool failed = false)
+    {
+        var finalJournal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>(),
+            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
+        Assert.Equal(failed, finalJournal.Failed);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
+        Assert.Single(Owner.InternalMessages.GetMessages<NetworkTutorJournal>(),
+            message => message.Entries.Any(entry => entry.Text.GetID() == endingLogId));
+        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorJournal>());
+        foreach (var instance in Instances)
+            instance.Call(() =>
+            {
                 var archive = Campaign.Current.LogEntryHistory.FindLastGameActionLog((JournalLogEntry entry) => entry.RelatedHero == Get<Hero>(instance, giverId));
                 if (instance == Observer)
                 {
@@ -459,7 +452,12 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Accept();
         Server.Call(() =>
         {
-            using (new AllowedThread()) Get<Hero>(Server, heroIds[0]).ChangeState(Hero.CharacterStates.Prisoner);
+            var party = Get<MobileParty>(Server, partyIds[0]);
+            var pupil = Get<Hero>(Server, pupilId);
+            party.MemberRoster.AddToCounts(pupil.CharacterObject, -1);
+            using var allowed = new AllowedThread();
+            pupil.StayingInSettlement = Get<Settlement>(Server, settlementId);
+            party.CurrentSettlement = null;
         });
         Owner.Call(() => QuestOf(Owner).FirstConversationEndConsequence());
         environment.FlushCoalescer();

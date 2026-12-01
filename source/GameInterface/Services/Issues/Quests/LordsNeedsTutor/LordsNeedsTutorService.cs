@@ -50,7 +50,6 @@ internal sealed class LordsNeedsTutorService : ILordsNeedsTutorService
             Logger.Warning("Tutor quest {QuestId} has no resolved owner at finalization, its pupil may not be released", quest.StringId);
             return null;
         }
-        if (owner == Hero.MainHero) return null;
         return new MainHeroSubstitutionScope(owner, party);
     }
 

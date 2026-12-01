@@ -34,7 +34,7 @@ internal class LordsNeedsTutorRejoinBranchPatch
 
     private static bool Prefix(Quest __instance)
     {
-        if (ModInformation.IsServer || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher)) return true;
-        return dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Rejoin);
+        return !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) ||
+            dispatcher.BeforeQuestBranch(__instance, (byte)LordsNeedsTutorBranch.Rejoin);
     }
 }

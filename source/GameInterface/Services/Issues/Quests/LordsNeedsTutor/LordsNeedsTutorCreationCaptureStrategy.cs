@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.ObjectManager;
 using System.IO;
 using TaleWorlds.CampaignSystem;
@@ -41,6 +42,7 @@ internal sealed class LordsNeedsTutorCreationCaptureStrategy : ICreationCaptureS
     public bool TryBuildDebugCapture(Hero issueOwner, out byte[] captured)
     {
         captured = null;
+        if (issueOwner.Clan.IsPlayerClan()) return false;
         var behavior = Campaign.Current.GetCampaignBehavior<LordsNeedsTutorIssueBehavior>();
         if (behavior == null || !behavior.ConditionsHold(issueOwner, out var pupil)) return false;
         captured = CapturePupil(pupil);

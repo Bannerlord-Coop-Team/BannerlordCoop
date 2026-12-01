@@ -34,10 +34,6 @@ internal class TutorWorldEventPatches
     [HarmonyPostfix]
     private static void OnCompanionRemovedPostfix(Hero companion, RemoveCompanionAction.RemoveCompanionDetail detail) => Run(quest => quest.OnCompanionRemoved(companion, detail));
 
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnBeforeHeroesMarried))]
-    [HarmonyPostfix]
-    private static void OnBeforeHeroesMarriedPostfix(Hero hero1, Hero hero2, bool showNotification) => Run(quest => quest.OnHeroesMarried(hero1, hero2, showNotification));
-
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPerkReset))]
     [HarmonyPostfix]
     private static void OnPerkResetPostfix(Hero hero, PerkObject perk) => Run(quest => quest.OnPerkReset(hero, perk));
@@ -75,7 +71,6 @@ internal class TutorWorldListenerPatches
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanLeaderChanged));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnCompanionRemoved));
-        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroesMarried));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnMapEventStarted));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnPerkReset));
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnNewCompanionAdded));

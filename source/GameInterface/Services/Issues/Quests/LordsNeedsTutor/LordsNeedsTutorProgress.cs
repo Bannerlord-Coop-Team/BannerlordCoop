@@ -1,5 +1,4 @@
-﻿using Common;
-using Common.Network;
+﻿using Common.Network;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
@@ -41,6 +40,7 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
 
     public void RunAndSendJournalIfChanged(Quest quest, Action<Quest> listener)
     {
+        // Accepting the quest raises OnNewCompanionAdded before it creates the training log.
         if (quest._startQuestLog == null) return;
         var count = quest.JournalEntries.Count;
         var progressBefore = quest._startQuestLog.CurrentProgress;
@@ -54,7 +54,6 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
 
     public void SendJournal(Quest quest)
     {
-        if (ModInformation.IsClient) return;
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !objects.TryGetIdWithLogging(quest.QuestGiver, out var giverId) ||
             !owners.TryGetOwnerControllerId(issue, out var controllerId) || !players.TryGetPeer(controllerId, out var peer)) return;
@@ -68,8 +67,7 @@ internal sealed class LordsNeedsTutorProgress : ILordsNeedsTutorProgress
     public void NotifyReward(TextObject message)
     {
         // Vanilla shows the gift after the quest has ended and its issue is gone, so the owner comes from the branch's scope
-        if (ModInformation.IsClient || !players.TryGetPlayer(Hero.MainHero, out var player) ||
-            !players.TryGetPeer(player.ControllerId, out var peer)) return;
+        if (!players.TryGetPlayer(Hero.MainHero, out var player) || !players.TryGetPeer(player.ControllerId, out var peer)) return;
         network.Send(peer, new NetworkTutorReward(message));
     }
 }

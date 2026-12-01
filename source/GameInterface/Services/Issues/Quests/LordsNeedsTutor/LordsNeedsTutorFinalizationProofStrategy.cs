@@ -27,13 +27,6 @@ internal sealed class LordsNeedsTutorFinalizationProofStrategy : IFinalizationPr
             _ => null,
         };
         if (runBranch == null) return false;
-        if (!tutorQuest.IsOngoing || tutorQuest._startQuestLog == null)
-        {
-            Logger.Warning("Tutor quest {QuestId} is not running, skipped branch {Branch} (ongoing: {IsOngoing}, accepted: {IsAccepted})",
-                tutorQuest.StringId, branch, tutorQuest.IsOngoing, tutorQuest._startQuestLog != null);
-            return true;
-        }
-
         runBranch(tutorQuest);
         return true;
     }

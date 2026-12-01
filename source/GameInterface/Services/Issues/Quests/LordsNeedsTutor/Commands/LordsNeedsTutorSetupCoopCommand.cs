@@ -1,4 +1,5 @@
 ﻿using Common.Commands;
+using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -59,7 +60,7 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
         }
 
         // The server only allows an issue talk with a giver the player is with, so the giver has to wait in a settlement
-        bool CanOffer(Hero hero) => hero.IsLord && !hero.IsPlayerHero() && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
+        bool CanOffer(Hero hero) => hero.IsLord && !hero.IsPlayerHero() && !hero.Clan.IsPlayerClan() && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
             hero.GetRelation(playerHero) >= -10 && hero.CurrentSettlement != null && !hero.CurrentSettlement.IsHideout;
 
         // Vanilla gives a lord one issue at a time, so an untaken Tutor offer already in the save is the usual giver

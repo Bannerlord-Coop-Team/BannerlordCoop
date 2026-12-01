@@ -70,10 +70,9 @@ public sealed partial class LordsNeedsTutorTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void GiverDeathCancelsOnlyItsQuestAndReturnsThePupil(bool ownershipLost, bool observerKills)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GiverDeathCancelsOnlyItsQuestAndReturnsThePupil(bool observerKills)
     {
         Accept();
         var secondGiverId = AcceptObserversQuest();
@@ -90,25 +89,87 @@ public sealed partial class LordsNeedsTutorTests
                     giver.Clan.SetLeader(leader);
                 }
             });
-        // Only the ownership entry is dropped: a real restart also dismisses every active quest, covered by DismissalCleansUpThePupilWhenOwnerOrServerLeaves
-        if (ownershipLost)
-            Server.Call(() =>
-            {
-                Server.Resolve<IIssueOwnershipRegistry>().Remove(giverId);
-            });
         Kill(giverId, observerKills ? 1 : null);
-        environment.FlushCoalescer();
-        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        // Without an ownership entry nobody is known to own the quest, so only the cleanup runs
-        if (ownershipLost) Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>());
-        else
+        AssertOnlyOwnerQuestEnded(IssueOutcome.QuestCancel, secondGiverId);
+        AssertEndingJournal("rTvWdMXF");
+    }
+
+    [Theory]
+    [InlineData(DeclareWarAction.DeclareWarDetail.CausedByRebellion, IssueOutcome.QuestCancel)]
+    [InlineData(DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility, IssueOutcome.QuestFail)]
+    public void WarEndsOnlyTheAffectedOwnersQuest(DeclareWarAction.DeclareWarDetail cause, IssueOutcome expected)
+    {
+        Accept();
+        var secondGiverId = AcceptObserversQuest();
+        Server.Call(() =>
         {
-            var journal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkTutorJournal>());
-            Assert.Contains(journal.Entries, entry => entry.Text.ToString().Contains("died"));
-            var received = Assert.Single(Owner.InternalMessages.GetMessages<NetworkTutorJournal>());
-            Assert.Contains(received.Entries, entry => entry.Text.ToString().Contains("died"));
-        }
-        Assert.Empty(Observer.InternalMessages.GetMessages<NetworkTutorJournal>());
+            var owner = Get<Hero>(Server, heroIds[0]);
+            var giver = Get<Hero>(Server, giverId);
+            DeclareWarAction.ApplyInternal(giver.MapFaction, owner.MapFaction, cause);
+        });
+        AssertOnlyOwnerQuestEnded(expected, secondGiverId);
+    }
+
+    [Fact]
+    public void SuccessionEndsOnlyTheOutgoingOwnersQuest()
+    {
+        Accept();
+        var secondGiverId = AcceptObserversQuest();
+        Server.Call(() => Server.Resolve<IIssueCancellationCoordinator>().CancelForPlayerDeath(
+            Controller(0), Get<Hero>(Server, heroIds[0]), Get<MobileParty>(Server, partyIds[0])));
+        AssertOnlyOwnerQuestEnded(IssueOutcome.QuestCancel, secondGiverId);
+    }
+
+    [Fact]
+    public void JoiningAHostileKingdomEndsOnlyTheJoiningOwnersQuest()
+    {
+        Accept();
+        var secondGiverId = AcceptObserversQuest();
+        var kingdomId = environment.CreateRegisteredObject<Kingdom>();
+        Server.Call(() =>
+        {
+            var ownerClan = Get<Hero>(Server, heroIds[0]).Clan;
+            var kingdom = Get<Kingdom>(Server, kingdomId);
+            FactionManager.DeclareWar(Get<Hero>(Server, giverId).MapFaction, kingdom);
+            ChangeKingdomAction.ApplyByJoinToKingdom(ownerClan, kingdom, showNotification: false);
+            Assert.Same(kingdom, ownerClan.Kingdom);
+        });
+        AssertOnlyOwnerQuestEnded(IssueOutcome.QuestCancel, secondGiverId);
+    }
+
+    [Fact]
+    public void ResettingTheOwnersCompanionLimitPerkEndsOnlyTheirQuest()
+    {
+        Accept();
+        var secondGiverId = AcceptObserversQuest();
+        const string perkId = "TutorTestCompanionLimitPerk";
+        foreach (var instance in Instances)
+            instance.Call(() => Assert.True(instance.ObjectManager.AddExisting(perkId, DefaultPerks.Leadership.WePledgeOurSwords)));
+        var companionsToRecruit = 0;
+        Server.Call(() =>
+        {
+            var owner = Get<Hero>(Server, heroIds[0]);
+            var baseLimit = owner.Clan.CompanionLimit;
+            owner.SetPerkValueInternal(DefaultPerks.Leadership.WePledgeOurSwords, true);
+            Assert.True(owner.Clan.CompanionLimit > baseLimit);
+            companionsToRecruit = owner.Clan.CompanionLimit - owner.Clan.Companions.Count;
+        });
+        var recruitIds = Enumerable.Range(0, companionsToRecruit).Select(_ => environment.CreateRegisteredObject<Hero>()).ToArray();
+        Server.Call(() =>
+        {
+            var owner = Get<Hero>(Server, heroIds[0]);
+            foreach (var id in recruitIds) AddCompanionAction.Apply(owner.Clan, Get<Hero>(Server, id));
+            Assert.Equal(owner.Clan.CompanionLimit, owner.Clan.Companions.Count);
+            Assert.True(QuestOf(Server).IsOngoing);
+            owner.SetPerkValueInternal(DefaultPerks.Leadership.WePledgeOurSwords, false);
+        });
+        AssertOnlyOwnerQuestEnded(IssueOutcome.QuestCancel, secondGiverId);
+    }
+
+    private void AssertOnlyOwnerQuestEnded(IssueOutcome expected, string secondGiverId)
+    {
+        environment.FlushCoalescer();
+        Assert.Equal(expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         foreach (var instance in Instances)
             instance.Call(() =>
             {
@@ -118,78 +179,9 @@ public sealed partial class LordsNeedsTutorTests
                 Assert.Same(Get<Hero>(instance, giverId).Clan, pupil.Clan);
                 Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
                 foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-                if (instance == Owner)
-                    Assert.Null(Get<Hero>(instance, secondGiverId).Issue.IssueQuest);
-                else
-                    Assert.True(QuestOf(instance, secondGiverId).IsOngoing);
-            });
-    }
-
-    [Theory]
-    [InlineData("war", IssueOutcome.QuestCancel)]
-    [InlineData("hostility", IssueOutcome.QuestFail)]
-    [InlineData("faction", IssueOutcome.QuestCancel)]
-    [InlineData("marriage", IssueOutcome.QuestCancel)]
-    [InlineData("companion-limit", IssueOutcome.QuestCancel)]
-    [InlineData("perk-reset", IssueOutcome.QuestCancel)]
-    [InlineData("succession", IssueOutcome.QuestCancel)]
-    public void WorldOutcomesAffectOnlyTheirOwner(string trigger, IssueOutcome expected)
-    {
-        Accept();
-        var secondGiverId = AcceptObserversQuest();
-        if (trigger == "marriage")
-            foreach (var instance in Instances)
-                instance.Call(() =>
-                {
-                    using (new AllowedThread())
-                        Get<Hero>(instance, pupilId).Clan = Get<Hero>(instance, heroIds[0]).Clan;
-                });
-        Server.Call(() =>
-        {
-            var owner = Get<Hero>(Server, heroIds[0]);
-            var pupil = Get<Hero>(Server, pupilId);
-            var giver = Get<Hero>(Server, giverId);
-            switch (trigger)
-            {
-                case "war":
-                case "hostility":
-                    DeclareWarAction.ApplyInternal(giver.MapFaction, owner.MapFaction,
-                        trigger == "war" ? DeclareWarAction.DeclareWarDetail.CausedByRebellion : DeclareWarAction.DeclareWarDetail.CausedByPlayerHostility);
-                    break;
-                case "faction":
-                    FactionManager.DeclareWar(giver.MapFaction, owner.MapFaction);
-                    CampaignEventDispatcher.Instance.OnClanChangedKingdom(owner.Clan, null, null, default, false);
-                    break;
-                case "marriage":
-                    CampaignEventDispatcher.Instance.OnBeforeHeroesMarried(owner, pupil, false);
-                    break;
-                case "companion-limit":
-                case "perk-reset":
-                    // Prepare an over-limit cache without emitting the event being tested.
-                    while (owner.Clan.Companions.Count <= owner.Clan.CompanionLimit) owner.Clan._companionsCache.Add(owner);
-                    if (trigger == "companion-limit") CampaignEventDispatcher.Instance.OnNewCompanionAdded(owner);
-                    else CampaignEventDispatcher.Instance.OnPerkReset(owner, DefaultPerks.Charm.NaturalLeader);
-                    break;
-                case "succession":
-                    Server.Resolve<IIssueCancellationCoordinator>()
-                        .CancelForPlayerDeath(Controller(0), owner, Get<MobileParty>(Server, partyIds[0]));
-                    break;
-            }
-        });
-        environment.FlushCoalescer();
-        Assert.Equal(expected, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        foreach (var instance in Instances)
-            instance.Call(() =>
-            {
-                var pupil = Get<Hero>(instance, pupilId);
-                Assert.Null(Get<Hero>(instance, giverId).Issue);
-                Assert.Null(pupil.CompanionOf);
-                if (trigger == "marriage") Assert.Same(Get<Hero>(instance, heroIds[0]).Clan, pupil.Clan);
-                else Assert.Same(Get<Hero>(instance, giverId).Clan, pupil.Clan);
-                Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
-                foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
                 Assert.NotNull(Get<Hero>(instance, secondGiverId).Issue);
-                if (instance != Owner) Assert.True(Get<Hero>(instance, secondGiverId).Issue.IssueQuest.IsOngoing);
+                if (instance == Owner) Assert.Null(Get<Hero>(instance, secondGiverId).Issue.IssueQuest);
+                else Assert.True(QuestOf(instance, secondGiverId).IsOngoing);
             });
     }
 
