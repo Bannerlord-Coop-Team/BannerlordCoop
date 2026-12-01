@@ -16,7 +16,8 @@ internal class HeadmanNeedsGrainProgressPatches
     [HarmonyPostfix]
     private static void AddPostfix(ItemRoster __instance, EquipmentElement rosterElement)
     {
-        if (rosterElement.Item == DefaultItems.Grain) UpdateProgress(__instance);
+        if (Campaign.Current?.DefaultItems != null && rosterElement.Item == DefaultItems.Grain)
+            UpdateProgress(__instance);
     }
 
     [HarmonyPatch(nameof(ItemRoster.Clear))]
