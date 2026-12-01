@@ -31,7 +31,7 @@ it once the user agrees:
   still needs a per-quest dispatch. (#3810)
 - **Check timeouts for a mirror quest.** `QuestManager.HourlyTick` only checks `QuestManager.Quests`. If the
   server keeps a mirror outside that list, check its deadline on the server and leave any farewell dialog to
-  the owner's client. See `TutorWorldEventPatches` and `TutorJournalPatches`. (#3951)
+  the owner's client. See `TutorWorldEventPatches` and `TutorTimeoutPatch`. (#3951)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`

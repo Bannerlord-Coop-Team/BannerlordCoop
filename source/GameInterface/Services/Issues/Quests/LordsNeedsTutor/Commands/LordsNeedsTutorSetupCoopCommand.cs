@@ -59,77 +59,114 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
             return Failed($"{nameof(LordsNeedsTutorIssueBehavior)} is not running");
         }
 
-        // The server only allows an issue talk with a giver the player is with, so the giver has to wait in a settlement
-        bool CanOffer(Hero hero) => hero.IsLord && !hero.IsPlayerHero() && !hero.Clan.IsPlayerClan() && !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) &&
-            hero.GetRelation(playerHero) >= -10 && hero.CurrentSettlement != null && !hero.CurrentSettlement.IsHideout;
+        var (giver, pupil, how) = FindGiver(playerHero, playerClan, behavior);
+        if (giver == null) return Failed(DescribeMissingGiver(playerHero));
 
-        // Vanilla gives a lord one issue at a time, so an untaken Tutor offer already in the save is the usual giver
-        var giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue is Issue offered && offered.IsOngoingWithoutQuest &&
-            offered.IssueStayAliveConditions() && CanOffer(hero));
-        Hero pupil = null;
-        var how = "offer";
-        int? loweredFrom = null;
-        if (giver == null)
+        var loweredFrom = PrepareFallbackPupil(pupil);
+        RaiseClanTier(playerClan);
+        if (giver.Issue == null && !TryGiveIssue(giver, pupil, out var error)) return Failed(error);
+
+        return BuildResult(giver, playerClan, how, loweredFrom);
+    }
+
+    private static (Hero Giver, Hero Pupil, string How) FindGiver(
+        Hero playerHero, Clan playerClan, LordsNeedsTutorIssueBehavior behavior)
+    {
+        var existing = FindExistingOffer(playerHero);
+        if (existing != null) return (existing, null, "offer");
+        var vanilla = FindVanillaGiver(playerHero, behavior);
+        if (vanilla != null) return (vanilla, null, "vanilla");
+
+        var (giver, pupil) = FindFallbackPair(playerHero, playerClan);
+        return (giver, pupil, "debug");
+    }
+
+    // A lord can hold one issue at a time, so reuse an untaken Tutor offer already in the save.
+    private static Hero FindExistingOffer(Hero playerHero) => Hero.AllAliveHeroes.FirstOrDefault(hero =>
+        hero.Issue is Issue offered && offered.IsOngoingWithoutQuest &&
+        offered.IssueStayAliveConditions() && CanOffer(hero, playerHero));
+
+    private static Hero FindVanillaGiver(Hero playerHero, LordsNeedsTutorIssueBehavior behavior) =>
+        Hero.AllAliveHeroes.FirstOrDefault(hero =>
+            hero.Issue == null && CanOffer(hero, playerHero) && behavior.ConditionsHold(hero, out _));
+
+    private static (Hero Giver, Hero Pupil) FindFallbackPair(Hero playerHero, Clan playerClan)
+    {
+        var pairs = from giver in Hero.AllAliveHeroes
+                    where giver.Issue == null && CanOffer(giver, playerHero) &&
+                          giver.Age > 30f && !giver.IsMinorFactionHero && giver.Clan != null
+                    from pupil in giver.Clan.AliveLords
+                    where pupil != giver && IsPupilCandidate(pupil, playerClan)
+                    orderby pupil.Level
+                    select (giver, pupil);
+        return pairs.FirstOrDefault();
+    }
+
+    // Pick a giver waiting in a settlement so the player can meet them to take the offer.
+    private static bool CanOffer(Hero hero, Hero playerHero) =>
+        hero.IsLord && !hero.IsPlayerHero() && !hero.Clan.IsPlayerClan() &&
+        !hero.MapFaction.IsAtWarWith(playerHero.MapFaction) && hero.GetRelation(playerHero) >= -10 &&
+        hero.CurrentSettlement != null && !hero.CurrentSettlement.IsHideout;
+
+    private static string DescribeMissingGiver(Hero playerHero)
+    {
+        var youngMen = Hero.AllAliveHeroes
+            .Where(hero => hero.IsLord && !hero.IsFemale && hero.Age >= 18f && hero.Age < 23f)
+            .ToList();
+        return $"No lord at peace with {playerHero.Name} can offer {nameof(Issue)}. " +
+            $"{youngMen.Count} male lords are 18 to 22: {youngMen.Count(hero => hero.PartyBelongedTo != null)} in a party, " +
+            $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => !hero.IsActive)} inactive";
+    }
+
+    private static int? PrepareFallbackPupil(Hero pupil)
+    {
+        // Older saves can lack a pupil at the generation limit. The issue stays valid through level 20.
+        if (pupil == null || pupil.Level <= 20) return null;
+        var originalLevel = pupil.Level;
+        pupil.Level = 20;
+        return originalLevel;
+    }
+
+    private static void RaiseClanTier(Clan playerClan)
+    {
+        if (playerClan.Tier >= 2) return;
+        var requiredRenown = Campaign.Current.Models.ClanTierModel.GetRequiredRenownForTier(2);
+        playerClan.AddRenown(requiredRenown - playerClan.Renown);
+    }
+
+    private bool TryGiveIssue(Hero giver, Hero pupil, out string error)
+    {
+        error = null;
+        byte[] captured;
+        if (pupil != null) captured = creationStrategy.CapturePupil(pupil);
+        else if (!creationStrategy.TryBuildDebugCapture(giver, out captured))
         {
-            giver = Hero.AllAliveHeroes.FirstOrDefault(hero => hero.Issue == null && CanOffer(hero) && behavior.ConditionsHold(hero, out _));
-            how = "vanilla";
+            error = $"No default values could be found for {nameof(Issue)}";
+            return false;
         }
-        if (giver == null)
+
+        var potentialIssue = new PotentialIssueData(
+            (in PotentialIssueData _, Hero owner) => creationStrategy.CreateIssue(owner, captured),
+            typeof(Issue),
+            IssueBase.IssueFrequency.Common);
+
+        try
         {
-            // Older saves have no pupil at vanilla's level 15 limit, so take one the issue still keeps alive (level 20)
-            var pairs = Hero.AllAliveHeroes
-                .Where(hero => hero.Issue == null && CanOffer(hero) && hero.Age > 30f && !hero.IsMinorFactionHero && hero.Clan != null)
-                .SelectMany(hero => hero.Clan.AliveLords.Where(young => young != hero && IsPupilCandidate(young, playerClan))
-                    .Select(young => (giver: hero, pupil: young)))
-                .OrderBy(pair => pair.pupil.Level)
-                .ToList();
-            if (pairs.Count == 0)
-            {
-                var youngMen = Hero.AllAliveHeroes.Where(hero => hero.IsLord && !hero.IsFemale && hero.Age >= 18f && hero.Age < 23f).ToList();
-                return Failed($"No lord at peace with {playerHero.Name} can offer {nameof(Issue)}. " +
-                    $"{youngMen.Count} male lords are 18 to 22: {youngMen.Count(hero => hero.PartyBelongedTo != null)} in a party, " +
-                    $"{youngMen.Count(hero => hero.CurrentSettlement == null)} outside a settlement, {youngMen.Count(hero => !hero.IsActive)} inactive");
-            }
-            (giver, pupil) = pairs[0];
-            how = "debug";
-            if (pupil.Level > 20)
-            {
-                loweredFrom = pupil.Level;
-                pupil.Level = 20;
-            }
+            if (Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver)) return true;
+            error = $"{giver.Name} was not given a registered {nameof(Issue)}";
+            return false;
         }
-
-        if (playerClan.Tier < 2)
+        catch (Exception e)
         {
-            playerClan.AddRenown(Campaign.Current.Models.ClanTierModel.GetRequiredRenownForTier(2) - playerClan.Renown);
+            giver.Issue?.IssueFinalized();
+            error = $"Creating {nameof(Issue)} failed: {e.Message}";
+            return false;
         }
+    }
 
-        if (giver.Issue == null)
-        {
-            byte[] captured;
-            if (pupil != null) captured = creationStrategy.CapturePupil(pupil);
-            else if (!creationStrategy.TryBuildDebugCapture(giver, out captured))
-            {
-                return Failed($"No default values could be found for {nameof(Issue)}");
-            }
-
-            var potentialIssue = new PotentialIssueData(
-                (in PotentialIssueData _, Hero owner) => creationStrategy.CreateIssue(owner, captured),
-                typeof(Issue),
-                IssueBase.IssueFrequency.Common);
-
-            try
-            {
-                Campaign.Current.IssueManager.CreateNewIssue(in potentialIssue, giver);
-            }
-            catch (Exception e)
-            {
-                giver.Issue?.IssueFinalized();
-                return Failed($"Creating {nameof(Issue)} failed: {e.Message}");
-            }
-        }
-
-        if (!(giver.Issue is Issue issue) ||
+    private CoopCommandResult BuildResult(Hero giver, Clan playerClan, string how, int? loweredFrom)
+    {
+        if (giver.Issue is not Issue issue ||
             !objectManager.TryGetId(giver, out var giverId) ||
             !objectManager.TryGetId(issue._youngHero, out var pupilId))
         {
@@ -154,8 +191,9 @@ internal sealed class LordsNeedsTutorSetupCoopCommand : ICoopCommand
 
     // The issue's own stay-alive rules without vanilla's level 15 generation limit
     private static bool IsPupilCandidate(Hero hero, Clan playerClan) =>
-        !hero.IsFemale && hero.Age >= 18f && hero.Age < (float)(23 - 200 / CampaignTime.DaysInYear) && hero.PartyBelongedTo == null && hero.PartyBelongedToAsPrisoner == null &&
-        hero.IsActive && hero.CurrentSettlement != null && hero.Clan != playerClan && (hero.Spouse == null || hero.Children.Count == 0);
+        !hero.IsFemale && hero.Age >= 18f && hero.Age < (float)(23 - 200 / CampaignTime.DaysInYear) &&
+        hero.PartyBelongedTo == null && hero.PartyBelongedToAsPrisoner == null && hero.IsActive &&
+        hero.CurrentSettlement != null && hero.Clan != playerClan && (hero.Spouse == null || hero.Children.Count == 0);
 
     private static CoopCommandResult Failed(string output) =>
         new CoopCommandResult(false, output, "command_failed");

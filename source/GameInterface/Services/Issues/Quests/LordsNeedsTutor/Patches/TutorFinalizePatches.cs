@@ -14,6 +14,7 @@ internal class TutorFinalizePatches
     private static bool FinalizePrefix(Quest __instance, out IDisposable __state)
     {
         __state = null;
+        // The server releases the pupil and removes the focus bonuses, then replicates both changes to clients.
         if (ModInformation.IsClient) return false;
         // Send the journal and dialog flags before the issue detaches, even if training never started.
         if (ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.SendJournal(__instance);

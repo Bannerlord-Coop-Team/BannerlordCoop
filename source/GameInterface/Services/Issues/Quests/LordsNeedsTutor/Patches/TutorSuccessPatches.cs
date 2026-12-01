@@ -1,10 +1,7 @@
 ﻿using Common;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
@@ -37,28 +34,24 @@ internal class TutorSuccessPatches
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> SuccessTranspiler(IEnumerable<CodeInstruction> instructions)
     {
-        var code = ReplaceSingleCall(instructions,
+        var code = TutorTranspilerHelpers.ReplaceSingleCall(instructions,
             AccessTools.Method(typeof(QuestBase), nameof(QuestBase.AddLog)),
             AccessTools.Method(typeof(TutorSuccessPatches), nameof(AddLateSuccessLog)));
         // The server pays the reward and sends the gift pop-up to the owner.
-        return ReplaceSingleCall(code,
+        return TutorTranspilerHelpers.ReplaceSingleCall(code,
             AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)),
             AccessTools.Method(typeof(TutorSuccessPatches), nameof(NotifyReward)));
     }
 
-    private static JournalLog AddLateSuccessLog(QuestBase quest, TextObject text, bool hideInformation) =>
-        ModInformation.IsServer ? null : quest.AddLog(text, hideInformation);
+    private static JournalLog AddLateSuccessLog(QuestBase quest, TextObject text, bool hideInformation)
+    {
+        // SuccessLogPrefix already wrote the server's line before the ending journal was sent.
+        if (ModInformation.IsServer) return null;
+        return quest.AddLog(text, hideInformation);
+    }
 
     private static void NotifyReward(TextObject message, int priority, BasicCharacterObject character, Equipment equipment, string sound)
     {
         if (ModInformation.IsServer && ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) progress.NotifyReward(message);
-    }
-
-    internal static IEnumerable<CodeInstruction> ReplaceSingleCall(IEnumerable<CodeInstruction> instructions, MethodInfo original, MethodInfo replacement)
-    {
-        var code = instructions.ToList();
-        var count = code.Count(instruction => instruction.Calls(original));
-        if (count != 1) throw new InvalidOperationException($"Expected one Tutor call to {original.Name}, found {count}.");
-        return code.MethodReplacer(original, replacement);
     }
 }

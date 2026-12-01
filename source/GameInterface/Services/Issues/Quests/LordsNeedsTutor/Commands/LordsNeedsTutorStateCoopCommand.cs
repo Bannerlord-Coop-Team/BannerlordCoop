@@ -40,15 +40,18 @@ internal sealed class LordsNeedsTutorStateCoopCommand : ICoopCommand
 
         var issue = giver.Issue as Issue;
         var quest = issue?.IssueQuest as Quest;
+        int? skillGain = null;
+        if (quest != null)
+            skillGain = pupil.HeroDeveloper.GetTotalSkillPoints() - quest._youngHeroBeginningSkillPoints;
 
         return new CoopCommandResult(true, "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
         {
             issueId = issue?.StringId,
             issueState = issue?._issueState.ToString(),
-            quest = quest == null ? "none" : quest.IsOngoing ? "ongoing" : "ended",
+            quest = quest switch { null => "none", { IsOngoing: true } => "ongoing", _ => "ended" },
             inQuestManager = quest != null && Campaign.Current.QuestManager._quests.Contains(quest),
             progress = quest?._startQuestLog?.CurrentProgress,
-            skillGain = quest == null ? (int?)null : pupil.HeroDeveloper.GetTotalSkillPoints() - quest._youngHeroBeginningSkillPoints,
+            skillGain,
             firstConversation = quest?._firstConversationInitialized,
             ready = quest?._questCompletedStartConversation,
             journal = quest?.JournalEntries.Select(entry => entry.LogText.ToString()).ToArray(),

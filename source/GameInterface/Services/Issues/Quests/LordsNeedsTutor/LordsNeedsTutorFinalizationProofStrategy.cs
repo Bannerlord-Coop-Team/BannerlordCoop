@@ -1,7 +1,6 @@
 ﻿using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
 using Serilog;
-using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
@@ -18,17 +17,20 @@ internal sealed class LordsNeedsTutorFinalizationProofStrategy : IFinalizationPr
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
         if (quest is not Quest tutorQuest) return false;
-        var branch = (LordsNeedsTutorBranch)proof;
-        Action<Quest> runBranch = branch switch
+        switch ((LordsNeedsTutorBranch)proof)
         {
-            LordsNeedsTutorBranch.Success => RunSuccess,
-            LordsNeedsTutorBranch.Introduction => RunIntroduction,
-            LordsNeedsTutorBranch.Rejoin => RunRejoin,
-            _ => null,
-        };
-        if (runBranch == null) return false;
-        runBranch(tutorQuest);
-        return true;
+            case LordsNeedsTutorBranch.Success:
+                RunSuccess(tutorQuest);
+                return true;
+            case LordsNeedsTutorBranch.Introduction:
+                RunIntroduction(tutorQuest);
+                return true;
+            case LordsNeedsTutorBranch.Rejoin:
+                RunRejoin(tutorQuest);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void RunSuccess(Quest quest)

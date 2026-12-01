@@ -12,7 +12,7 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 [HarmonyPatch(typeof(Quest), MethodType.Constructor, new[] { typeof(string), typeof(Hero), typeof(Hero) })]
 internal class TutorQuestConstructorPatch
 {
-    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => TutorSuccessPatches.ReplaceSingleCall(instructions,
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => TutorTranspilerHelpers.ReplaceSingleCall(instructions,
         AccessTools.Method(typeof(ChangeGovernorAction), nameof(ChangeGovernorAction.RemoveGovernorOf)),
         AccessTools.Method(typeof(TutorQuestConstructorPatch), nameof(RemoveGovernor)));
 

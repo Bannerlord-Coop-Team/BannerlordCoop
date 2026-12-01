@@ -11,9 +11,11 @@ namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 [HarmonyPatch(typeof(LordsNeedsTutorIssueBehavior), nameof(LordsNeedsTutorIssueBehavior.OnCheckForIssue))]
 internal class TutorIssueGenerationPatch
 {
+    // Only the server generates offers so every client receives the same pupil.
     private static bool Prefix() => ModInformation.IsServer;
 }
 
+// Extend vanilla's local-clan exclusion to every player's clan for both the giver and the pupil.
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch(typeof(Issue), nameof(Issue.IssueStayAliveConditions))]
 internal class TutorPlayerClanStayAlivePatch

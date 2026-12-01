@@ -173,15 +173,13 @@ public sealed partial class LordsNeedsTutorTests
         foreach (var instance in Instances)
             instance.Call(() =>
             {
-                var pupil = Get<Hero>(instance, pupilId);
                 Assert.Null(Get<Hero>(instance, giverId).Issue);
-                Assert.Null(pupil.CompanionOf);
-                Assert.Same(Get<Hero>(instance, giverId).Clan, pupil.Clan);
-                Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
-                foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-                Assert.NotNull(Get<Hero>(instance, secondGiverId).Issue);
-                if (instance == Owner) Assert.Null(Get<Hero>(instance, secondGiverId).Issue.IssueQuest);
-                else Assert.True(QuestOf(instance, secondGiverId).IsOngoing);
+                AssertPupilReleased(instance);
+                Assert.Same(Get<Hero>(instance, giverId).Clan, Get<Hero>(instance, pupilId).Clan);
+                var otherIssue = Get<Hero>(instance, secondGiverId).Issue;
+                Assert.NotNull(otherIssue);
+                if (instance == Owner) Assert.Null(otherIssue.IssueQuest);
+                else Assert.True(otherIssue.IssueQuest.IsOngoing);
             });
     }
 
@@ -192,41 +190,17 @@ public sealed partial class LordsNeedsTutorTests
     {
         Accept();
         var secondGiverId = AcceptObserversQuest();
-        var villageId = environment.CreateRegisteredObject<Village>();
-        var boundId = environment.CreateRegisteredObject<Settlement>();
-        var townId = environment.CreateRegisteredObject<Town>();
-        var power = 0f;
-        var relation = 0f;
-        var otherRelation = 0f;
+        var map = PrepareCoercionEncounter();
+
         Server.Call(() =>
         {
             var giver = Get<Hero>(Server, giverId);
             var owner = Get<Hero>(Server, heroIds[0]);
             var observer = Get<Hero>(Server, heroIds[1]);
             var villageSettlement = Get<Settlement>(Server, settlementId);
-            using (new AllowedThread())
-            {
-                var village = Get<Village>(Server, villageId);
-                var bound = Get<Settlement>(Server, boundId);
-                var town = Get<Town>(Server, townId);
-                bound.SetSettlementComponent(town);
-                town.OwnerClan = giver.Clan;
-                villageSettlement.SetSettlementComponent(village);
-                villageSettlement.Village = village;
-                village.Bound = bound;
-                if (!giver.Clan.AliveLords.Contains(giver)) giver.Clan._aliveLordsCache.Add(giver);
-                giver._power = 50f;
-            }
-            power = giver.Power;
-            relation = owner.GetRelation(giver);
-            otherRelation = observer.GetRelation(giver);
-            MapEvent map;
-            using (new AllowedThread())
-            {
-                map = new MapEvent();
-                map.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
-                map.SetMapEventSettlement(villageSettlement);
-            }
+            var power = giver.Power;
+            var relation = owner.GetRelation(giver);
+            var otherRelation = observer.GetRelation(giver);
             var attacker = Get<MobileParty>(Server, partyIds[ownerActs ? 0 : 1]);
             CampaignEventDispatcher.Instance.OnMapEventStarted(map, attacker.Party, villageSettlement.Party);
             Assert.Equal(ownerActs ? power - 10 : power, giver.Power);
@@ -246,6 +220,34 @@ public sealed partial class LordsNeedsTutorTests
                 if (ownerActs) Assert.Null(pupil.CompanionOf);
                 if (instance != Owner) Assert.True(Get<Hero>(instance, secondGiverId).Issue.IssueQuest.IsOngoing);
             });
+    }
+
+    private MapEvent PrepareCoercionEncounter()
+    {
+        var villageId = environment.CreateRegisteredObject<Village>();
+        var boundId = environment.CreateRegisteredObject<Settlement>();
+        var townId = environment.CreateRegisteredObject<Town>();
+        MapEvent map = null!;
+        Server.Call(() =>
+        {
+            using var setup = new AllowedThread();
+            var giver = Get<Hero>(Server, giverId);
+            var villageSettlement = Get<Settlement>(Server, settlementId);
+            var village = Get<Village>(Server, villageId);
+            var bound = Get<Settlement>(Server, boundId);
+            var town = Get<Town>(Server, townId);
+            bound.SetSettlementComponent(town);
+            town.OwnerClan = giver.Clan;
+            villageSettlement.SetSettlementComponent(village);
+            villageSettlement.Village = village;
+            village.Bound = bound;
+            if (!giver.Clan.AliveLords.Contains(giver)) giver.Clan._aliveLordsCache.Add(giver);
+            giver._power = 50f;
+            map = new MapEvent();
+            map.SetBattleType(MapEvent.BattleTypes.IsForcingSupplies);
+            map.SetMapEventSettlement(villageSettlement);
+        });
+        return map;
     }
 
     [Fact]
@@ -296,37 +298,39 @@ public sealed partial class LordsNeedsTutorTests
         using var escape = new MethodCallRecorder(AccessTools.Method(typeof(EndCaptivityAction), nameof(EndCaptivityAction.ApplyInternal)));
         Server.Call(() =>
         {
-            var ownerQuest = QuestOf(Server);
-            var observerQuest = QuestOf(Server, secondGiverId);
+            var quests = new[] { QuestOf(Server), QuestOf(Server, secondGiverId) };
             var capturedIndex = ownerCaptured ? 0 : 1;
+            var otherIndex = 1 - capturedIndex;
             var captured = Get<Hero>(Server, heroIds[capturedIndex]);
-            using (new AllowedThread())
-            {
-                var map = new MapEvent();
-                var quests = new[] { ownerQuest, observerQuest };
-                for (var i = 0; i < quests.Length; i++)
-                {
-                    var party = Get<MobileParty>(Server, partyIds[i]);
-                    var side = new MapEventSide(map, i == 0 ? BattleSideEnum.Defender : BattleSideEnum.Attacker, party.Party);
-                    side._battleParties.Add(new MapEventParty(party.Party));
-                    party.Party._mapEventSide = side;
-                    var pupil = quests[i]._youngHero;
-                    Assert.True(pupil.IsPlayerCompanion);
-                    Assert.True(side.Parties.Single().Troops.FindIndexOfCharacter(pupil.CharacterObject).IsValid);
-                }
-                // Native capture takes the hero out of their party before it raises the event
-                captured.PartyBelongedTo.MemberRoster.AddToCounts(captured.CharacterObject, -1);
-                Assert.Null(captured.PartyBelongedTo);
-            }
-            var capturedQuest = ownerCaptured ? ownerQuest : observerQuest;
-            var otherQuest = ownerCaptured ? observerQuest : ownerQuest;
+            PrepareBattleForCapture(quests, captured);
+            var capturedQuest = quests[capturedIndex];
+            var otherQuest = quests[otherIndex];
             var capturedJournalCount = capturedQuest.JournalEntries.Count;
             var otherJournalCount = otherQuest.JournalEntries.Count;
-            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[1 - capturedIndex]).Party, captured);
+            CampaignEventDispatcher.Instance.OnHeroPrisonerTaken(Get<MobileParty>(Server, partyIds[otherIndex]).Party, captured);
             Assert.Equal(capturedJournalCount + 1, capturedQuest.JournalEntries.Count);
             Assert.Equal(otherJournalCount, otherQuest.JournalEntries.Count);
         });
         Assert.Equal(1, escape.CountFor(Server));
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+    }
+
+    private void PrepareBattleForCapture(Quest[] quests, Hero captured)
+    {
+        using var setup = new AllowedThread();
+        var map = new MapEvent();
+        for (var i = 0; i < quests.Length; i++)
+        {
+            var party = Get<MobileParty>(Server, partyIds[i]);
+            var side = new MapEventSide(map, i == 0 ? BattleSideEnum.Defender : BattleSideEnum.Attacker, party.Party);
+            side._battleParties.Add(new MapEventParty(party.Party));
+            party.Party._mapEventSide = side;
+            var pupil = quests[i]._youngHero;
+            Assert.True(pupil.IsPlayerCompanion);
+            Assert.True(side.Parties.Single().Troops.FindIndexOfCharacter(pupil.CharacterObject).IsValid);
+        }
+        // Native capture removes the hero from their party before it raises the event.
+        captured.PartyBelongedTo.MemberRoster.AddToCounts(captured.CharacterObject, -1);
+        Assert.Null(captured.PartyBelongedTo);
     }
 }

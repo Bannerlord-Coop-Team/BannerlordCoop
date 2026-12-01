@@ -37,21 +37,24 @@ internal sealed class TutorProgressHandler : IHandler
     private void Handle(MessagePayload<NetworkTutorJournal> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
-        {
-            if (!issueResolver.TryResolve(data.GiverId, data.IssueId, out _, out var issue, out _) ||
-                issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
+        GameThread.RunSafe(() => conversationGuard.RunInOrder(() => Apply(data), data.GiverId),
+            context: nameof(TutorProgressHandler));
+    }
 
-            using var allowed = new AllowedThread();
-            using var replay = new QuestJournalReplay();
-            quest._firstConversationInitialized = data.FirstConversation;
-            quest._questCompletedStartConversation = data.Ready;
-            quest._showQuestFailedConversation = data.Failed;
-            quest._journalEntries.Clear();
-            foreach (var entry in data.Entries ?? Array.Empty<IssueJournalEntry>())
-                quest._journalEntries.Add(entry.ToJournalLog());
-            quest._startQuestLog = quest._journalEntries.FirstOrDefault(entry => entry.Type == LogType.Discreate);
-            CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-        }, data.GiverId), context: nameof(TutorProgressHandler));
+    private void Apply(NetworkTutorJournal data)
+    {
+        if (!issueResolver.TryResolve(data.GiverId, data.IssueId, out _, out var issue, out _) ||
+            issue.IssueQuest is not Quest quest || !quest.IsOngoing) return;
+
+        using var allowed = new AllowedThread();
+        using var replay = new QuestJournalReplay();
+        quest._firstConversationInitialized = data.FirstConversation;
+        quest._questCompletedStartConversation = data.Ready;
+        quest._showQuestFailedConversation = data.Failed;
+        quest._journalEntries.Clear();
+        foreach (var entry in data.Entries ?? Array.Empty<IssueJournalEntry>())
+            quest._journalEntries.Add(entry.ToJournalLog());
+        quest._startQuestLog = quest._journalEntries.FirstOrDefault(entry => entry.Type == LogType.Discreate);
+        CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
     }
 }

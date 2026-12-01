@@ -353,12 +353,17 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         foreach (var instance in Instances)
             instance.Call(() =>
             {
-                var pupil = Get<Hero>(instance, pupilId);
                 Assert.Null(Get<Hero>(instance, giverId).Issue);
-                Assert.Null(pupil.CompanionOf);
-                foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-                Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+                AssertPupilReleased(instance);
             });
+    }
+
+    private void AssertPupilReleased(EnvironmentInstance instance)
+    {
+        var pupil = Get<Hero>(instance, pupilId);
+        Assert.Null(pupil.CompanionOf);
+        Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+        foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
     }
 
     private void AssertEndingJournal(string endingLogId, bool failed = false)
@@ -424,11 +429,8 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         foreach (var instance in Instances.Where(instance => serverRestart || instance != Owner))
             instance.Call(() =>
             {
-                var pupil = Get<Hero>(instance, pupilId);
                 if (instance == Server) Assert.Null(Get<Hero>(instance, giverId).Issue);
-                Assert.Null(pupil.CompanionOf);
-                foreach (var skill in Skills.All) Assert.Equal(originalFocus[skill.StringId], pupil.HeroDeveloper.GetFocus(skill));
-                Assert.Equal(0, Get<MobileParty>(instance, partyIds[0]).MemberRoster.GetTroopCount(pupil.CharacterObject));
+                AssertPupilReleased(instance);
             });
     }
 

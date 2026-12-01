@@ -76,5 +76,6 @@ internal class TutorWorldListenerPatches
         yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnNewCompanionAdded));
     }
 
+    // The server runs world events as the owner and sends the resulting journal and state.
     private static bool Prefix() => ModInformation.IsServer;
 }

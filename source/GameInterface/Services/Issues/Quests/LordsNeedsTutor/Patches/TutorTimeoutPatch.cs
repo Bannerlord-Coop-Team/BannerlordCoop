@@ -5,12 +5,10 @@ using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.Lord
 namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
 
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
-[HarmonyPatch(typeof(Quest))]
-internal class TutorJournalPatches
+[HarmonyPatch(typeof(Quest), nameof(Quest.OnTimedOut))]
+internal class TutorTimeoutPatch
 {
-    [HarmonyPatch(nameof(Quest.OnTimedOut))]
-    [HarmonyPrefix]
-    private static bool TimeoutPrefix(Quest __instance)
+    private static bool Prefix(Quest __instance)
     {
         // The server writes the failure state and penalty. The owner's client opens the farewell conversation.
         if (ModInformation.IsServer)
