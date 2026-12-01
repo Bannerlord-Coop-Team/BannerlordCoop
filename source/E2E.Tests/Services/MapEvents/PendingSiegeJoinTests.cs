@@ -5,6 +5,7 @@ using E2E.Tests.Util;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEventSides.Messages;
 using HarmonyLib;
 using System.Reflection;
@@ -49,6 +50,7 @@ public class PendingSiegeJoinTests : MapEventTestBase
             siegeJoin.OnCondition(args);
 
             Assert.False(args.IsEnabled);
+            Assert.Equal(JoinEncounterConditionPatch.PendingJoinTooltip.ToString(), args.Tooltip?.ToString());
             Assert.Null(Campaign.Current.GameMenuManager.GetLeaveMenuOption(context));
         });
 

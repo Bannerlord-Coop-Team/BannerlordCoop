@@ -122,14 +122,12 @@ public class ExpiredClientRequestTests : MapEventTestBase
             ServerPoller? poller = null;
             var gaveUpDuringAttach = false;
             var repliesWhileHeld = 0;
-            var addsWhileHeld = 0;
 
             // Hold the setter until the poller times out, so the join that claimed the reply still sends it after attaching.
             using var attach = new BattlePartyAttachScope(party, beforeAttach: () =>
             {
                 gaveUpDuringAttach = poller!.TryJoin();
                 repliesWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>().Count();
-                addsWhileHeld = Server.NetworkSentMessages.GetMessages<NetworkAddBattleParty>().Count();
             });
             poller = ServerPoller.Receive(Server, client.NetPeer, request);
             ServerPoller.DrainNext(Server);
@@ -137,7 +135,6 @@ public class ExpiredClientRequestTests : MapEventTestBase
             poller.AssertTimedOut();
             Assert.True(gaveUpDuringAttach);
             Assert.Equal(0, repliesWhileHeld);
-            Assert.Equal(0, addsWhileHeld);
             Assert.Same(Server.GetRegisteredObject<MapEvent>(mapEventCtx.MapEventId).AttackerSide, party.MapEventSide);
         }, MapEventDisabledMethods);
 

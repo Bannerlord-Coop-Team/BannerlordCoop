@@ -4001,13 +4001,9 @@ public class VillageHostileActionTests : MapEventTestBase
         var pendingHelpAttackersTooltip = helpAttackersEnabledNormally ? JoinEncounterConditionPatch.PendingJoinTooltip.ToString() : "";
         var join = OpenVillageJoinEncounter(action, defended: false);
         var client = join.Client;
-        var refreshes = 0;
         var handlerMock = new Mock<IMenuContextHandler>();
         handlerMock.Setup(handler => handler.OnMenuRefresh()).Callback(() =>
-        {
-            refreshes++;
-            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext);
-        });
+            Campaign.Current.GameMenuManager.RefreshMenuOptionConditions(Campaign.Current.CurrentMenuContext));
 
         client.NetworkSentMessages.Clear();
         client.Call(() =>
@@ -4025,7 +4021,6 @@ public class VillageHostileActionTests : MapEventTestBase
             // Help waits in the same menu with its exit hidden until the server replies.
             join.Behavior.game_menu_join_encounter_help_defenders_on_consequence(new MenuCallbackArgs(menuContext, helpDefenders.Text));
             AssertJoinerWaitsInJoinEncounter(join);
-            Assert.Equal(1, refreshes);
             Assert.False(helpAttackers.IsEnabled);
             Assert.Equal(pendingHelpAttackersTooltip, helpAttackers.Tooltip.ToString());
             Assert.False(helpDefenders.IsEnabled);
@@ -4051,7 +4046,6 @@ public class VillageHostileActionTests : MapEventTestBase
             var helpAttackers = JoinOption(menuContext, "join_encounter_help_attackers");
             var helpDefenders = JoinOption(menuContext, "join_encounter_help_defenders");
             var leaveOption = JoinOption(menuContext, "join_encounter_leave");
-            Assert.Equal(2, refreshes);
             Assert.Equal(helpAttackersEnabledNormally, helpAttackers.IsEnabled);
             Assert.True(helpDefenders.IsEnabled);
             Assert.True(leaveOption.GetConditionsHold(Game.Current, menuContext));

@@ -66,7 +66,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     }
 
     [Fact]
-    public void Consume_SameEncounterAfterJoin_OpensEvenAfterReplyCompletedRequest()
+    public void TryConsume_SameEncounterAfterJoin_OpensEvenAfterReplyCompletedRequest()
     {
         var encounter = CreateEncounter(siege);
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
@@ -79,7 +79,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     }
 
     [Fact]
-    public void Consume_MainPartyNotJoinedYet_KeepsDeferral()
+    public void TryConsume_MainPartyNotJoinedYet_KeepsDeferral()
     {
         var encounter = CreateEncounter(siege);
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
@@ -107,7 +107,7 @@ public class SiegeJoinMenuDeferralTrackerTests
     }
 
     [Fact]
-    public void Consume_OtherMapEvent_KeepsDeferral()
+    public void TryConsume_OtherMapEvent_KeepsDeferral()
     {
         var encounter = CreateEncounter(siege);
         Assert.True(joinRequests.TryStart(mainParty, siege, "req-1", encounter));
