@@ -8,8 +8,8 @@
     <Constant Name="Panel.Width" Value="540"/>
   </Constants>
   <VisualDefinitions>
-    <!-- Slides the row of notice images to the selected one (state Notice{index}, one per notice up to the
-         manifest's limit of 10). Gauntlet only runs this while a transition plays. -->
+    <!-- Slides to Notice{index}, one state per notice up to the manifest's limit of 10.
+         Each offset is -index * Card.Width and must change with the card width. -->
     <VisualDefinition Name="NoticeSlide" EaseType="EaseOut" EaseFunction="Quint" TransitionDuration="0.35">
       <VisualState State="Notice0" PositionXOffset="0"/>
       <VisualState State="Notice1" PositionXOffset="-480"/>

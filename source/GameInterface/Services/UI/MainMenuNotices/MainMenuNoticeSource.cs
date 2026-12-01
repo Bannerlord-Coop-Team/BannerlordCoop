@@ -92,39 +92,51 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource
         foreach (var notice in notices)
         {
             if (budgetToken.IsCancellationRequested) break;
+            await TryCacheImageAsync(notice, budgetToken, cancellationToken).ConfigureAwait(false);
+        }
 
-            // A failed download or write keeps the cached image for that notice, if there is one.
-            var image = await TryDownloadAsync(notice.ImageUrl, MaxImageBytes, budgetToken, cancellationToken)
-                .ConfigureAwait(false);
-            if (image == null) continue;
-            if (!IsUsablePng(image))
-            {
-                Logger.Warning("Main menu notice image {Url} is not a png up to {Size}px", notice.ImageUrl, MaxImageDimension);
-                continue;
-            }
+        cancellationToken.ThrowIfCancellationRequested();
+        TrySaveManifestAndPrune(json, notices);
+        return notices;
+    }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                cache.SaveImage(notice, image);
-            }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            {
-                Logger.Warning(exception, "Could not cache main menu notice image {NoticeId}", notice.Id);
-            }
+    private async Task TryCacheImageAsync(
+        MainMenuNotice notice,
+        CancellationToken budgetToken,
+        CancellationToken cancellationToken)
+    {
+        // A failed download or write keeps the cached image for that notice, if there is one.
+        var image = await TryDownloadAsync(notice.ImageUrl, MaxImageBytes, budgetToken, cancellationToken)
+            .ConfigureAwait(false);
+        if (image == null) return;
+        if (!IsUsablePng(image))
+        {
+            Logger.Warning("Main menu notice image {Url} is not a png up to {Size}px", notice.ImageUrl, MaxImageDimension);
+            return;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            cache.SaveManifest(json);
-            cache.DeleteImagesExcept(notices);
-            return notices;
+            cache.SaveImage(notice, image);
         }
-        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warning(exception, "Could not cache main menu notice image {NoticeId}", notice.Id);
+        }
+    }
+
+    private void TrySaveManifestAndPrune(string json, IReadOnlyList<MainMenuNotice> notices)
+    {
+        try
+        {
+            cache.SaveManifest(json);
+            // The previous manifest still needs its images if the replacement fails.
+            cache.DeleteImagesExcept(notices);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Logger.Warning(exception, "Could not refresh the cached main menu notices");
-            return null;
         }
     }
 
@@ -154,7 +166,7 @@ public class MainMenuNoticeSource : IMainMenuNoticeSource
         {
             if (!cache.TryLoadManifest(out json)) return Array.Empty<MainMenuNotice>();
         }
-        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Logger.Warning(exception, "Could not read the cached main menu notices");
             return Array.Empty<MainMenuNotice>();

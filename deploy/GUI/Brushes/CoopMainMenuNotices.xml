@@ -52,20 +52,9 @@
     </Styles>
   </Brush>
 
-  <Brush Name="Coop.MainMenuNotices.ArrowChevronRight" TransitionDuration="0.12">
+  <Brush Name="Coop.MainMenuNotices.ArrowChevronRight" BaseBrush="Coop.MainMenuNotices.ArrowChevronLeft">
     <Layers>
-      <BrushLayer Name="Default" Sprite="StdAssets\arrow_pointing_left" Color="#F1ECE1FF" HorizontalFlip="true" />
+      <BrushLayer Name="Default" HorizontalFlip="true" />
     </Layers>
-    <Styles>
-      <Style Name="Default">
-        <BrushLayer Name="Default" Color="#F1ECE1FF" />
-      </Style>
-      <Style Name="Hovered">
-        <BrushLayer Name="Default" Color="#F3C697FF" />
-      </Style>
-      <Style Name="Pressed">
-        <BrushLayer Name="Default" Color="#D9B97AFF" />
-      </Style>
-    </Styles>
   </Brush>
 </Brushes>

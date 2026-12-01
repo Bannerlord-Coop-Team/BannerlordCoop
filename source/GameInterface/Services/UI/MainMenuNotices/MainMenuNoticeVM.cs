@@ -11,7 +11,7 @@ public class MainMenuNoticeVM : ViewModel
     private readonly Action<MainMenuNoticeVM> select;
     private bool isSelected;
 
-    public MainMenuNoticeVM(MainMenuNotice notice, string imagePath, Action<MainMenuNoticeVM> select)
+    public MainMenuNoticeVM(MainMenuNotice notice, PlatformFilePath imagePath, Action<MainMenuNoticeVM> select)
     {
         Notice = notice;
         ImagePath = imagePath;
@@ -22,7 +22,7 @@ public class MainMenuNoticeVM : ViewModel
 
     /// <summary>The cached image, relative to the game's user folder.</summary>
     [DataSourceProperty]
-    public string ImagePath { get; }
+    public PlatformFilePath ImagePath { get; }
 
     [DataSourceProperty]
     public bool IsSelected

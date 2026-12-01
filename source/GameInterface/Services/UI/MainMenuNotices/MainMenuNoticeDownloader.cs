@@ -6,11 +6,18 @@ using System.Threading.Tasks;
 
 namespace GameInterface.Services.UI.MainMenuNotices;
 
+/// <summary>Downloads bounded responses for the notices manifest and images.</summary>
 public interface IMainMenuNoticeDownloader
 {
+    /// <summary>Reads the complete response body up to <paramref name="maxBytes"/> within one request deadline.</summary>
+    /// <exception cref="InvalidDataException">The response exceeds <paramref name="maxBytes"/>.</exception>
+    /// <exception cref="OperationCanceledException">The deadline elapsed or the caller canceled.</exception>
+    /// <exception cref="HttpRequestException">The request failed or the server returned an error status.</exception>
+    /// <exception cref="IOException">The response body could not be read.</exception>
     Task<byte[]> DownloadAsync(Uri url, int maxBytes, CancellationToken cancellationToken);
 }
 
+/// <inheritdoc />
 public class MainMenuNoticeDownloader : IMainMenuNoticeDownloader, IDisposable
 {
     private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(5);

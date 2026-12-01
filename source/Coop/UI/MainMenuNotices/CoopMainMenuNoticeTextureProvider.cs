@@ -17,16 +17,16 @@ namespace Coop.UI.MainMenuNotices
     {
         private static readonly ILogger Logger = LogManager.GetLogger<CoopMainMenuNoticeTextureProvider>();
 
-        private string imagePath;
+        private PlatformFilePath imagePath;
         private Texture texture;
 
-        /// <summary>The image file relative to the game's user folder, like "Configs/BannerlordCoop/Notices/a.png".</summary>
-        public string ImagePath
+        /// <summary>The cached image path supplied by the notice view model.</summary>
+        public PlatformFilePath ImagePath
         {
             get => imagePath;
             set
             {
-                if (value == imagePath) return;
+                if (value.Equals(imagePath)) return;
                 imagePath = value;
                 texture = Load(value);
             }
@@ -37,18 +37,18 @@ namespace Coop.UI.MainMenuNotices
             return texture;
         }
 
-        // Runs inside the layer's Gauntlet update, so a failure is logged and leaves the card blank.
-        private static Texture Load(string path)
+        // Runs inside Gauntlet's update. An image failure leaves its slot blank.
+        private static Texture Load(PlatformFilePath path)
         {
-            var separator = path?.LastIndexOf('/') ?? -1;
-            if (separator <= 0 || separator == path.Length - 1) return null;
+            if (string.IsNullOrEmpty(path.FileName)) return null;
 
             try
             {
-                var folder = new PlatformDirectoryPath(PlatformFileType.User, path.Substring(0, separator));
-                var file = new PlatformFilePath(folder, path.Substring(separator + 1));
-                var engineTexture = TaleWorlds.Engine.Texture.CreateTextureFromPath(file);
-                return engineTexture == null ? null : new Texture(new EngineTexture(engineTexture));
+                var engineTexture = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
+                if (engineTexture != null) return new Texture(new EngineTexture(engineTexture));
+
+                Logger.Warning("Could not load main menu notice image {Path}", path);
+                return null;
             }
             catch (Exception exception)
             {

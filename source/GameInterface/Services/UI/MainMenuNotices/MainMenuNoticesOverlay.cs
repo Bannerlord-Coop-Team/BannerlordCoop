@@ -72,7 +72,8 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
         }
         catch (Exception exception)
         {
-            // The card is optional, so a broken prefab or texture turns it off instead of breaking the main menu.
+            // The card is optional, so a layer, prefab or view model failure turns it off.
+            // The texture provider logs image failures and leaves the slot blank.
             failed = true;
             Logger.Error(exception, "Main menu notices failed and were turned off");
             Release();

@@ -62,13 +62,19 @@ public class MainMenuNoticeManifestParser : IMainMenuNoticeManifestParser
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var element in noticesElement.EnumerateArray())
             {
-                if (TryReadNotice(element, manifestUrl, out var notice) && ids.Add(notice.Id))
+                if (!TryReadNotice(element, manifestUrl, out var notice))
                 {
-                    parsed.Add(notice);
+                    Logger.Warning("Skipped an invalid main menu notice: {Notice}", element.GetRawText());
                     continue;
                 }
 
-                Logger.Warning("Skipped an invalid main menu notice: {Notice}", element.GetRawText());
+                if (!ids.Add(notice.Id))
+                {
+                    Logger.Warning("Skipped a duplicate main menu notice id {Id}", notice.Id);
+                    continue;
+                }
+
+                parsed.Add(notice);
             }
 
             // Every notice failing (a renamed field, images on another host) is a broken manifest, so the last good

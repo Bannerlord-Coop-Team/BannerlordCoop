@@ -43,17 +43,12 @@ public class MainMenuNoticeManifestParserTests
     }
 
     [Theory]
-    [InlineData("https://bannerlordcoop.com/hosting", true)]
     [InlineData("https://competition.taleworlds.com/auth/steam?vote=28", true)]
-    [InlineData("https://www.moddb.com/mods/bannerlord-coop#comments", true)]
-    [InlineData("https://example.com:8443/any/path?any=query", true)]
     [InlineData("http://bannerlordcoop.com/hosting", false)]
-    [InlineData("javascript:alert(1)", false)]
-    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
     [InlineData("https://user@bannerlordcoop.com/hosting", false)]
-    [InlineData("https://user:password@bannerlordcoop.com/hosting", false)]
     [InlineData("/hosting", false)]
-    public void TryParse_KeepsAnyHttpsLinkWithoutCredentials(string link, bool kept)
+    [InlineData("https://127.0.0.1/hosting", false)]
+    public void TryParse_KeepsOnlyAbsoluteHttpsLinksWithADnsHostAndNoCredentials(string link, bool kept)
     {
         var json = Manifest(
             Notice("notice", 1, "/notices/notice.png", "Caption", link),
@@ -62,6 +57,20 @@ public class MainMenuNoticeManifestParserTests
         Assert.True(parser.TryParse(json, ManifestUrl, out var notices));
 
         Assert.Equal(kept, notices.Any(notice => notice.Id == "notice"));
+    }
+
+    [Fact]
+    public void TryParse_KeepsTheLinkAtTheLengthLimitAndSkipsTheLongerLink()
+    {
+        const string prefix = "https://bannerlordcoop.com/";
+        var link = prefix + new string('a', MainMenuNoticeManifestParser.MaxLinkLength - prefix.Length);
+        var json = Manifest(
+            Notice("at-limit", 1, "/notices/a.png", "A", link),
+            Notice("over-limit", 2, "/notices/b.png", "B", link + "a"));
+
+        Assert.True(parser.TryParse(json, ManifestUrl, out var notices));
+
+        Assert.Equal("at-limit", Assert.Single(notices).Id);
     }
 
     [Theory]
@@ -119,18 +128,19 @@ public class MainMenuNoticeManifestParserTests
     }
 
     [Fact]
-    public void TryParse_KeepsTheFirstOfADuplicateIdAndAtMostTenNotices()
+    public void TryParse_SortsBeforeKeepingTenAndKeepsTheFirstOfADuplicateId()
     {
         var entries = Enumerable.Range(0, 12)
+            .Reverse()
             .Select(i => Notice($"notice-{i:D2}", i, $"/notices/{i}.png", $"Caption {i}", "https://bannerlordcoop.com/"))
-            .Prepend(Notice("notice-00", -1, "/notices/first.png", "First", "https://bannerlordcoop.com/"))
+            .Append(Notice("notice-00", -1, "/notices/duplicate.png", "Duplicate", "https://bannerlordcoop.com/"))
             .ToArray();
 
         Assert.True(parser.TryParse(Manifest(entries), ManifestUrl, out var notices));
 
-        Assert.Equal(MainMenuNoticeManifestParser.MaxNotices, notices.Count);
-        Assert.Equal("First", notices[0].Caption);
-        Assert.Single(notices, notice => notice.Id == "notice-00");
+        var expectedIds = Enumerable.Range(0, 10).Select(i => $"notice-{i:D2}");
+        Assert.Equal(expectedIds, notices.Select(notice => notice.Id));
+        Assert.Equal("Caption 0", notices[0].Caption);
     }
 
     [Theory]

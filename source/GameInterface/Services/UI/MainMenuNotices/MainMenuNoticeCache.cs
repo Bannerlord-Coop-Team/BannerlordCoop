@@ -14,8 +14,8 @@ public interface IMainMenuNoticeCache
 {
     bool TryLoadManifest(out string json);
     void SaveManifest(string json);
-    /// <summary>The image path relative to the game's user folder, as required by the texture loader.</summary>
-    string GetImagePath(MainMenuNotice notice);
+    /// <summary>The cached image file as expected by the game's texture loader.</summary>
+    PlatformFilePath GetImagePath(MainMenuNotice notice);
     bool HasImage(MainMenuNotice notice);
     void SaveImage(MainMenuNotice notice, byte[] data);
     /// <summary>Deletes cached images that are no longer named in the manifest.</summary>
@@ -29,23 +29,23 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
 
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuNoticeCache>();
 
-    private readonly string folderPath;
-    private readonly string directory;
+    private readonly PlatformDirectoryPath folder;
+    private readonly Lazy<string> directory;
 
-    public MainMenuNoticeCache(string folderPath) : this(folderPath, GetDirectory(folderPath))
+    public MainMenuNoticeCache(string folderPath) : this(folderPath, null)
     {
     }
 
     internal MainMenuNoticeCache(string folderPath, string directory)
     {
-        this.folderPath = folderPath;
-        this.directory = directory;
+        folder = new PlatformDirectoryPath(PlatformFileType.User, folderPath);
+        this.directory = new Lazy<string>(() => directory ?? GetDirectory(folder));
     }
 
     public bool TryLoadManifest(out string json)
     {
         json = null;
-        var path = Path.Combine(directory, ManifestFileName);
+        var path = Path.Combine(directory.Value, ManifestFileName);
         if (!File.Exists(path)) return false;
 
         json = File.ReadAllText(path, Encoding.UTF8);
@@ -54,19 +54,22 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
 
     public void SaveManifest(string json) => WriteReplacing(ManifestFileName, Encoding.UTF8.GetBytes(json));
 
-    public string GetImagePath(MainMenuNotice notice) => folderPath + "/" + GetImageFileName(notice);
+    public PlatformFilePath GetImagePath(MainMenuNotice notice) => new PlatformFilePath(folder, GetImageFileName(notice));
 
-    public bool HasImage(MainMenuNotice notice) => File.Exists(Path.Combine(directory, GetImageFileName(notice)));
+    public bool HasImage(MainMenuNotice notice) => File.Exists(Path.Combine(directory.Value, GetImageFileName(notice)));
 
     public void SaveImage(MainMenuNotice notice, byte[] data) => WriteReplacing(GetImageFileName(notice), data);
 
     public void DeleteImagesExcept(IEnumerable<MainMenuNotice> notices)
     {
-        if (!Directory.Exists(directory)) return;
+        var cacheDirectory = directory.Value;
+        if (!Directory.Exists(cacheDirectory)) return;
 
         var keep = new HashSet<string>(notices.Select(GetImageFileName), StringComparer.OrdinalIgnoreCase);
-        foreach (var path in Directory.GetFiles(directory, "*.png").Where(path => !keep.Contains(Path.GetFileName(path))))
+        foreach (var path in Directory.GetFiles(cacheDirectory, "*.png"))
         {
+            if (keep.Contains(Path.GetFileName(path))) continue;
+
             try
             {
                 File.Delete(path);
@@ -86,8 +89,9 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
     // the same file never leaves a half written file under the real name.
     private void WriteReplacing(string fileName, byte[] data)
     {
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, fileName);
+        var cacheDirectory = directory.Value;
+        Directory.CreateDirectory(cacheDirectory);
+        var path = Path.Combine(cacheDirectory, fileName);
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -101,11 +105,10 @@ public class MainMenuNoticeCache : IMainMenuNoticeCache
         }
     }
 
-    // Resolved through the game's file helper so it matches the folder the texture loader reads.
-    private static string GetDirectory(string folderPath)
+    // GetFileFullPath only resolves files, so resolve the manifest and keep its folder.
+    private static string GetDirectory(PlatformDirectoryPath folder)
     {
-        var folder = new PlatformDirectoryPath(PlatformFileType.User, folderPath);
-        var probe = TaleWorlds.Library.Common.PlatformFileHelper.GetFileFullPath(new PlatformFilePath(folder, ManifestFileName));
-        return Path.GetDirectoryName(probe);
+        var manifestPath = new PlatformFilePath(folder, ManifestFileName);
+        return Path.GetDirectoryName(manifestPath.FileFullPath);
     }
 }

@@ -1,5 +1,7 @@
-﻿using GameInterface.Services.UI.MainMenuNotices;
+﻿using Autofac;
+using GameInterface.Services.UI.MainMenuNotices;
 using System;
+using TaleWorlds.Library;
 using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
@@ -29,14 +31,24 @@ public class MainMenuNoticesModuleTests
         Assert.Equal("Configs/BannerlordCoop/Notices", module.CacheFolderPath);
     }
 
-#if !DEBUG
     [Fact]
-    public void Constructor_ReleaseBuildIgnoresManifestOverrides()
+    public void Container_ResolvesTheOverlayBeforeTheEngineFileHelperIsAvailable()
     {
-        var module = new MainMenuNoticesModule(new[] { "/coopnoticesurl", "https://preview.example.com/notices/notices.json" });
+        var builder = new ContainerBuilder();
+        builder.RegisterModule(new MainMenuNoticesModule(
+            new[] { "/coopnoticesurl", "http://127.0.0.1:8123/notices/notices.json" }, allowManifestOverride: true));
+        using var container = builder.Build();
+        var overlay = container.Resolve<IMainMenuNoticesOverlay>();
+        var cache = container.Resolve<IMainMenuNoticeCache>();
+        var notice = new MainMenuNotice("vote", 1,
+            new Uri("http://127.0.0.1:8123/notices/vote.png"), "Vote",
+            new Uri("https://competition.taleworlds.com/auth/steam?vote=28"));
 
-        Assert.Equal(new Uri("https://bannerlordcoop.com/notices/notices.json"), module.ManifestUrl);
-        Assert.Equal("Configs/BannerlordCoop/Notices", module.CacheFolderPath);
+        var path = cache.GetImagePath(notice);
+
+        Assert.Same(overlay, container.Resolve<IMainMenuNoticesOverlay>());
+        Assert.Equal(PlatformFileType.User, path.FolderPath.Type);
+        Assert.Equal("Configs/BannerlordCoop/NoticesDebug", path.FolderPath.Path);
+        Assert.Equal("vote.png", path.FileName);
     }
-#endif
 }

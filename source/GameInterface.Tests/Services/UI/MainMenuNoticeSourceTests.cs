@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.UI.MainMenuNotices;
+using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -43,7 +44,6 @@ public class MainMenuNoticeSourceTests : IDisposable
         var online = await CreateSource().LoadAsync(CancellationToken.None);
 
         Assert.Equal(new[] { "vote-moddb", "rent-a-server" }, online.Select(notice => notice.Id));
-        Assert.Equal("Configs/BannerlordCoop/Notices/vote-moddb.png", cache.GetImagePath(online[0]));
         Assert.Equal(Png(960, 540), File.ReadAllBytes(Path.Combine(cacheDirectory, "vote-moddb.png")));
 
         website.IsDown = true;
@@ -91,14 +91,38 @@ public class MainMenuNoticeSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadAsync_UnexpectedDownloadFailure_FaultsEvenWithACache()
+    public async Task LoadAsync_ManifestWriteFails_ShowsFreshNoticesAndKeepsThePreviousOfflineCache()
     {
         await PrimeCacheWithTwoNotices();
-        var failure = new InvalidOperationException("unexpected failure");
-        website.Serve(ServerImageUrl, _ => Task.FromException<byte[]>(failure));
+        var latestImageUrl = new Uri("https://bannerlordcoop.com/notices/latest.png");
+        var latestImage = Png(480, 270);
+        website.Serve(ManifestUrl, Manifest(
+            Notice("latest", 1, "/notices/latest.png", "Latest notice", "https://bannerlordcoop.com/")));
+        website.Serve(latestImageUrl, latestImage);
 
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSource().LoadAsync(CancellationToken.None));
-        Assert.Same(failure, actual);
+        var failingCache = new Mock<IMainMenuNoticeCache>(MockBehavior.Strict);
+        failingCache.Setup(cache => cache.SaveImage(It.IsAny<MainMenuNotice>(), It.IsAny<byte[]>()))
+            .Callback<MainMenuNotice, byte[]>(cache.SaveImage);
+        failingCache.Setup(cache => cache.SaveManifest(It.IsAny<string>()))
+            .Throws(new IOException("Could not replace the manifest"));
+        failingCache.Setup(cache => cache.HasImage(It.IsAny<MainMenuNotice>())).Returns<MainMenuNotice>(cache.HasImage);
+        var source = new MainMenuNoticeSource(new MainMenuNoticeManifestParser(), failingCache.Object, website, ManifestUrl);
+
+        var fresh = Assert.Single(await source.LoadAsync(CancellationToken.None));
+
+        failingCache.Verify(cache => cache.SaveManifest(It.IsAny<string>()), Times.Once);
+        Assert.Equal("latest", fresh.Id);
+        Assert.Equal("Latest notice", fresh.Caption);
+        Assert.Equal(latestImage, File.ReadAllBytes(Path.Combine(cacheDirectory, "latest.png")));
+
+        website.IsDown = true;
+        var offline = await CreateSource().LoadAsync(CancellationToken.None);
+
+        Assert.True(cache.TryLoadManifest(out var savedManifest));
+        Assert.Equal(TwoNotices, savedManifest);
+        Assert.Equal(new[] { "vote-moddb", "rent-a-server" }, offline.Select(notice => notice.Id));
+        Assert.All(offline, notice => Assert.Equal(Png(960, 540),
+            File.ReadAllBytes(Path.Combine(cacheDirectory, cache.GetImagePath(notice).FileName))));
     }
 
     [Fact]
@@ -185,15 +209,13 @@ public class MainMenuNoticeSourceTests : IDisposable
         public bool IsDown { get; set; }
         public void Serve(Uri url, string body) => Serve(url, Encoding.UTF8.GetBytes(body));
 
-        public void Serve(Uri url, byte[] body) => Serve(url, _ => Task.FromResult(body));
+        public void Serve(Uri url, byte[] body) => files[url] = _ => Task.FromResult(body);
 
-        public void Serve(Uri url, Func<CancellationToken, Task<byte[]>> download) => files[url] = download;
-
-        public void Stall(Uri url) => Serve(url, async token =>
+        public void Stall(Uri url) => files[url] = async token =>
         {
             await Task.Delay(Timeout.Infinite, token);
             throw new InvalidOperationException("A stalled request can only be canceled.");
-        });
+        };
 
         public Task<byte[]> DownloadAsync(Uri url, int maxBytes, CancellationToken cancellationToken)
         {

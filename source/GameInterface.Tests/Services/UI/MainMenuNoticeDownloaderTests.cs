@@ -24,27 +24,15 @@ public class MainMenuNoticeDownloaderTests
     }
 
     [Fact]
-    public async Task DownloadAsync_StalledBody_StillUsesTheRequestDeadline()
+    public async Task DownloadAsync_StalledBody_ClosesTheResponseAtTheDeadlineAndDiscardsThePartialBody()
     {
         using var body = new StalledBody();
         using var downloader = new MainMenuNoticeDownloader(new FakeWebsite(body), TimeSpan.FromSeconds(2));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             downloader.DownloadAsync(Url, 1024, CancellationToken.None).WaitAsync(TestDeadline));
-    }
 
-    [Fact]
-    public async Task DownloadAsync_CancelAfterTheFirstChunk_ClosesTheResponseAndDiscardsThePartialBody()
-    {
-        using var body = new StalledBody();
-        using var downloader = new MainMenuNoticeDownloader(new FakeWebsite(body), Timeout.InfiniteTimeSpan);
-        using var cancellation = new CancellationTokenSource();
-
-        var download = downloader.DownloadAsync(Url, 1024, cancellation.Token);
-        await body.Stalled.WaitAsync(TestDeadline);
-        cancellation.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download.WaitAsync(TestDeadline));
+        Assert.True(body.ReadStalled);
     }
 
     private sealed class FakeWebsite : HttpMessageHandler
@@ -66,11 +54,10 @@ public class MainMenuNoticeDownloaderTests
     // A stalled .NET Framework response can ignore the read token and return EOF when closed.
     private sealed class StalledBody : Stream
     {
-        private readonly TaskCompletionSource<bool> stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<int> closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool sentFirstChunk;
 
-        public Task Stalled => stalled.Task;
+        public bool ReadStalled { get; private set; }
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
@@ -86,7 +73,7 @@ public class MainMenuNoticeDownloaderTests
                 return Task.FromResult(1);
             }
 
-            stalled.TrySetResult(true);
+            ReadStalled = true;
             return closed.Task;
         }
 

@@ -1,5 +1,6 @@
 ﻿using TaleWorlds.GauntletUI;
 using TaleWorlds.GauntletUI.BaseTypes;
+using TaleWorlds.Library;
 
 namespace Coop.UI.MainMenuNotices
 {
@@ -10,7 +11,7 @@ namespace Coop.UI.MainMenuNotices
     /// </summary>
     public class CoopMainMenuNoticeImageWidget : TextureWidget
     {
-        private string imagePath;
+        private PlatformFilePath imagePath;
 
         public CoopMainMenuNoticeImageWidget(UIContext context) : base(context)
         {
@@ -19,14 +20,14 @@ namespace Coop.UI.MainMenuNotices
 
         /// <summary>The image file relative to the game's user folder.</summary>
         [Editor(false)]
-        public string ImagePath
+        public PlatformFilePath ImagePath
         {
             get => imagePath;
             set
             {
-                if (value == imagePath) return;
+                if (value.Equals(imagePath)) return;
                 imagePath = value;
-                OnPropertyChanged(value, nameof(ImagePath));
+                OnPropertyChanged<object>(value, nameof(ImagePath));
                 SetTextureProviderProperty(nameof(CoopMainMenuNoticeTextureProvider.ImagePath), value);
             }
         }
