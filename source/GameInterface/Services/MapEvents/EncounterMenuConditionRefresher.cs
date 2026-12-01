@@ -28,15 +28,14 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         var encounter = PlayerEncounter.Current;
         var menuContext = Campaign.Current?.CurrentMenuContext;
         var menuId = menuContext?.GameMenu?.StringId;
+        if (menuId == "join_encounter" && mapEvent.IsVillageHostileAction() && encounter.HasAttachedMainParty(mapEvent))
+        {
+            GameMenu.SwitchToMenu("encounter");
+            return;
+        }
+
         if (menuId != "encounter")
         {
-            if (menuId == "join_encounter" && mapEvent.IsVillageHostileAction() &&
-                MobileParty.MainParty?.MapEvent == mapEvent && encounter?.GetBattleOrPlayerMapEvent() == mapEvent)
-            {
-                GameMenu.SwitchToMenu("encounter");
-                return;
-            }
-
             // The attach can land while the joiner is still in join_encounter, where the menu re-init below never runs.
             AdoptJoinedFieldBattleIfNeeded(mapEvent, encounter);
             return;

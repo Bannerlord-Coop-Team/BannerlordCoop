@@ -79,7 +79,7 @@ internal class VillageHostileActionJoinEncounterPatch
         if (!mapEvent.IsVillageHostileAction())
             return JoinEncounterAction.RunVanilla;
 
-        // The raid attacker can open early because the encounter already holds the battle and surrender waits for the server.
+        // Defended raids defer surrender to the server, and undefended raids open the raiding menu directly.
         if (side == BattleSideEnum.Attacker && mapEvent.IsRaidHostileAction())
         {
             if (mapEvent.IsActiveSlowVillageRaid())

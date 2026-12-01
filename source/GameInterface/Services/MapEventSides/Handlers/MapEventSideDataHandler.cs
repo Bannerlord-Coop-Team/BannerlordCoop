@@ -201,14 +201,7 @@ internal class MapEventSideDataHandler : IHandler
             return;
 
         // A client gets battle party adds before its main party is assigned.
-        if (MobileParty.MainParty?.MapEvent != mapEvent)
-            return;
-
-        var encounter = PlayerEncounter.Current;
-        if (encounter == null)
-            return;
-
-        if (encounter.GetBattleOrPlayerMapEvent() != mapEvent)
+        if (!PlayerEncounter.Current.HasAttachedMainParty(mapEvent))
             return;
 
         // A defender's add interrupts the looting, so the raider faces it in the encounter menu.
