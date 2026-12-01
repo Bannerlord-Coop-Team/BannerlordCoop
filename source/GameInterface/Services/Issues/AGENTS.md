@@ -104,6 +104,8 @@ Open framework gaps are tracked as `[QUESTS]` issues (#3981 to #3988).
    `GiveGoldAction.ApplyInternal` is already blocked on clients.
 7. `<QuestName>Descriptor` (`IQuestTypeDescriptor`) names the issue type and takes the strategies, `null` for ones
    the quest does not have. Nothing else needs registering.
+   For custom troop returns, implement `ITroopReturnDescriptor` with an `ITroopReturnStrategy`. For daily or
+   return-time sync, subscribe to `IssueManagerDailyTicked` or `AlternativeTroopsReturned` instead of patching `IssueManager`.
 
 Keep patches thin. Owner lookups, issue scans and main hero swaps belong in a DI'd framework service like
 `IOutcomeDispatcher`, so they can be tested without Harmony.
