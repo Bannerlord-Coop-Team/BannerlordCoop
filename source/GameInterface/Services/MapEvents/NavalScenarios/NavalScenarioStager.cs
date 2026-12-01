@@ -506,7 +506,9 @@ public class NavalScenarioStager : INavalScenarioStager
             .ToList();
         if (ports.Count == 0)
         {
-            error = string.IsNullOrEmpty(config.BlockadeSettlementId) ? "No town or castle has a port." : $"{config.BlockadeSettlementId} is not a town or castle with a port.";
+            error = string.IsNullOrEmpty(config.BlockadeSettlementId)
+                ? "No town or castle has a port."
+                : $"{config.BlockadeSettlementId} is not a town or castle with a port.";
             return false;
         }
 
