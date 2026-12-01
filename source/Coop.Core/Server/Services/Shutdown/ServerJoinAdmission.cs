@@ -25,8 +25,21 @@ public class ServerJoinAdmission : IServerJoinAdmission
     private readonly object admission = new object();
     // Volatile because the network poll thread reads it while the game thread changes it.
     private volatile bool isOpen = true;
+    private volatile bool emptyStopPending;
 
-    public bool IsOpen => isOpen;
+    public bool IsOpen => isOpen && !emptyStopPending;
+
+    internal bool TryCloseForEmptyStop()
+    {
+        lock (admission)
+        {
+            if (!IsOpen) return false;
+            emptyStopPending = true;
+            return true;
+        }
+    }
+
+    internal void ReleaseEmptyStop() => emptyStopPending = false;
 
     public void Open() => isOpen = true;
 
@@ -42,7 +55,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
     {
         lock (admission)
         {
-            if (!isOpen) return false;
+            if (!IsOpen) return false;
 
             register();
             return true;

@@ -36,6 +36,7 @@ using GameInterface.Services.Missions;
 using LiteNetLib;
 using Missions;
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Coop.Core.Server;
@@ -111,13 +112,16 @@ public class ServerModule : CommonModule
         builder.RegisterType<SiegeSacrifice>().As<ISiegeSacrifice>().InstancePerDependency();
 
         // Graceful restart, in Release too.
-        builder.RegisterType<ServerJoinAdmission>().As<IServerJoinAdmission>().InstancePerLifetimeScope();
+        builder.RegisterType<ServerJoinAdmission>().AsSelf().As<IServerJoinAdmission>().InstancePerLifetimeScope();
         // AutoActivate so it sees the GameLoaded save name.
         builder.RegisterType<ServerShutdownCoordinator>()
             .As<IServerShutdownCoordinator>()
             .InstancePerLifetimeScope()
             .AutoActivate();
         builder.RegisterType<ServerShutdownCommand.ShutdownCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        var dedicatedHost = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(assembly => assembly.GetName().Name == "DedicatedServer.Core")?.GetType("DedicatedServer.CoopServerHost");
+        StopIfEmptyCommand.Register(builder, dedicatedHost);
 
         // Pauses time while a peer's packet queue is overloaded (slow client catching up). Constructed
         // as a CoopServer dependency, so it registers its unpause policy when the server is built.
