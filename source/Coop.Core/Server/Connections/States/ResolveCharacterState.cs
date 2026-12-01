@@ -229,44 +229,46 @@ public class ResolveCharacterState : ConnectionStateBase
 
     private void ResolveCharacter(NetPeer peer, string controllerId)
     {
-        if (playerManager.TryGetPlayer(controllerId, out var player))
+        if (!playerManager.TryGetPlayer(controllerId, out var player))
         {
-            // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
-            // The outcome stays RepairFailed when RunSafe catches a throw from RepairAndBindPeer.
-            (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RepairFailed, player);
-            GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
-                blocking: true, context: "ResolveCharacterState.RejoinRepair");
-
-            var (repair, registration) = outcome;
-            switch (repair)
-            {
-                case RejoinRepair.HeroMissing:
-                    // Registered, but the hero it names is not in the campaign. RepairAndBindPeer already removed
-                    // the stale registration atomically before returning here, so character creation can register cleanly.
-                    Logger.Warning(
-                        "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
-                        "dropping the stale registration and creating a new character",
-                        controllerId, player.HeroId);
-                    // Leaves the switch; character creation runs below.
-                    break;
-
-                case RejoinRepair.Ready:
-                    network.SendImmediate(peer, new NetworkClientValidated(true, registration));
-                    ConnectionLogic.TransferSave(registration);
-
-                    existingPlayerSender.SendExistingPlayers(peer, controllerId);
-                    return;
-
-                default:
-                    Logger.Warning("Rejoin for hero {HeroId} ended with {Outcome} for peer {Peer}; disconnecting the joiner",
-                        registration.HeroId, repair, peer.Id);
-                    peer.Disconnect();
-                    return;
-            }
+            network.SendImmediate(peer, new NetworkClientValidated(false, null));
+            ConnectionLogic.CreateCharacter();
+            return;
         }
 
-        network.SendImmediate(peer, new NetworkClientValidated(false, null));
-        ConnectionLogic.CreateCharacter();
+        // A loaded party can be registered by an earlier queued apply even though this poll-thread validation arrived.
+        // The outcome stays RepairFailed when RunSafe catches a throw from RepairAndBindPeer.
+        (RejoinRepair Repair, Player Registration) outcome = (RejoinRepair.RepairFailed, player);
+        GameThread.RunSafe(() => outcome = RepairAndBindPeer(peer, player),
+            blocking: true, context: "ResolveCharacterState.RejoinRepair");
+
+        var (repair, registration) = outcome;
+        switch (repair)
+        {
+            case RejoinRepair.HeroMissing:
+                // Registered, but the hero it names is not in the campaign. RepairAndBindPeer already removed
+                // the stale registration atomically before returning here, so character creation can register cleanly.
+                Logger.Warning(
+                    "Controller {ControllerId} is registered to hero {HeroId}, which no longer exists; " +
+                    "dropping the stale registration and creating a new character",
+                    controllerId, player.HeroId);
+                network.SendImmediate(peer, new NetworkClientValidated(false, null));
+                ConnectionLogic.CreateCharacter();
+                return;
+
+            case RejoinRepair.Ready:
+                network.SendImmediate(peer, new NetworkClientValidated(true, registration));
+                ConnectionLogic.TransferSave(registration);
+
+                existingPlayerSender.SendExistingPlayers(peer, controllerId);
+                return;
+
+            default:
+                Logger.Warning("Rejoin for hero {HeroId} ended with {Outcome} for peer {Peer}; disconnecting the joiner",
+                    registration.HeroId, repair, peer.Id);
+                peer.Disconnect();
+                return;
+        }
     }
 
     // Checks the registration, repairs its party, and binds the peer in one game-thread step.

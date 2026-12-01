@@ -97,8 +97,6 @@ internal class PlayerPartyVisibilityHandler : IHandler
     private void Handle_OfflinePlayerPartyParkingRequested(
         MessagePayload<OfflinePlayerPartyParkingRequested> payload)
     {
-        if (ModInformation.IsClient) return;
-
         GameThread.RunSafe(() => ParkIfOffline(payload.What.Player, payload.What.Reason));
     }
 

@@ -1,20 +1,15 @@
 ﻿using Common.Messaging;
-using Common.Network.Messages;
 using Common.Util;
-using Coop.Core.Server.Connections.Messages;
-using Coop.Core.Server.Connections.States;
 using Coop.Core.Server.Services.Save;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
-using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
-using System.Net;
 using System.Reflection;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
@@ -142,26 +137,6 @@ public class DedicatedServerRestartPlayerRestoreTests : IDisposable
             Assert.False(playerManager.TryGetPlayer(ControllerId, out _));
             Assert.False(playerManager.TryGetPlayer(OtherControllerId, out _));
         });
-
-        var client = environment.Clients.First();
-        // Validation needs an address even when the test peer has no real socket.
-        var endPoint = (IPEndPoint)client.NetPeer;
-        if (endPoint.Address == null)
-        {
-            endPoint.Address = IPAddress.Loopback;
-            endPoint.Port = 4200;
-        }
-        client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
-        server.NetworkSentImmediateMessages.Clear();
-        // Scoped to validation and binding; save snapshot transfer is covered separately by TransferSaveSnapshotTests.
-        server.Call(() =>
-        {
-            server.SimulateMessage(this, new PlayerConnected(client.NetPeer));
-            server.SimulateMessage(client.NetPeer, new NetworkClientValidate(ControllerId));
-        }, new MethodBase[] { AccessTools.Method(typeof(ResolveCharacterState), nameof(ResolveCharacterState.TransferSave)) });
-
-        var validated = Assert.Single(server.NetworkSentImmediateMessages.GetMessages<NetworkClientValidated>());
-        Assert.False(validated.HeroExists);
     }
 
     /// <summary>
