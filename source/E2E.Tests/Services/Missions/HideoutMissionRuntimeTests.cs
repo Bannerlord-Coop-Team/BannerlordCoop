@@ -703,10 +703,11 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         return (logic, native, hero, sentry);
     }
 
+    // Supply alarm flags for headless agents so StealthAreaMissionLogic can read the arranged combat state.
     internal static void PatchAlarmFlags(Harmony harmony)
     {
         harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
-            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadTestAlarmFlags)) { priority = Priority.First });
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadTestAlarmFlags)));
         harmony.Patch(AccessTools.Method(typeof(Agent), nameof(Agent.SetAlarmState)),
             postfix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReportAlarmChange)));
     }
