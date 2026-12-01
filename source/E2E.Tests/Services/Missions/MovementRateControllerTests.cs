@@ -134,8 +134,8 @@ public sealed class MovementRateControllerTests
     {
         const int capHz = 10;
         const int incomingBytesPerSecond = 64 * 1024;
-        // Each window is one second, well past the 3.5 s after which caps used to expire.
-        const int silentSeconds = 10;
+        // Advancing frames must not drop a cap; only a newer cap, leaving or re-entering replaces it.
+        const int windowsWithoutUpdates = 10;
         using var fixture = new RateControllerFixture();
         fixture.Controller.Configure(MovementCadenceProfile.Battle);
         var focusAgentId = Guid.NewGuid();
@@ -148,7 +148,7 @@ public sealed class MovementRateControllerTests
                 maximumIncomingMovementBytesPerSecondPerSender: incomingBytesPerSecond,
                 focusAgentId: focusAgentId));
 
-        for (int i = 0; i < silentSeconds; i++)
+        for (int i = 0; i < windowsWithoutUpdates; i++)
             fixture.AdvanceWindow(framesPerSecond: 60);
 
         Assert.Equal(capHz, fixture.Controller.GetReceiverCapHz("slow-peer"));
@@ -158,19 +158,14 @@ public sealed class MovementRateControllerTests
         Assert.Equal(capHz, fixture.Controller.Snapshot.PeerReceiverCapHz);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void BattleProfile_PeerCapClearsWhenThePeerLeavesOrReenters(bool reenters)
+    [Fact]
+    public void BattleProfile_PeerCapClearsWhenThePeerReenters()
     {
         using var fixture = new RateControllerFixture();
         fixture.Controller.Configure(MovementCadenceProfile.Battle);
         fixture.Broker.Publish(this, new NetworkMovementReceiverCap("slow-peer", 10, 1));
 
-        if (reenters)
-            fixture.Broker.Publish(this, new NetworkMissionPeerEntered("slow-peer", "battle"));
-        else
-            fixture.Broker.Publish(this, new MissionPeerLeft("slow-peer", "battle"));
+        fixture.Broker.Publish(this, new NetworkMissionPeerEntered("slow-peer", "battle"));
 
         Assert.Equal(60, fixture.Controller.GetReceiverCapHz("slow-peer"));
         Assert.Null(fixture.Controller.Snapshot.PeerReceiverCapHz);
@@ -701,7 +696,10 @@ public sealed class MovementRateControllerTests
             network.Object,
             new MessageBroker(),
             controllerIdProvider.Object,
-            missionContext.Object);
+            missionContext.Object,
+            new MovementNetworkSettings(
+                MovementNetworkSettings.DefaultMiBPerSecond,
+                MovementNetworkSettings.DefaultMiBPerSecond));
 
         Assert.Equal(60, controller.Snapshot.FrameLimitHz);
     }

@@ -270,23 +270,6 @@ public sealed class MovementRateController : IMovementRateController
         IBattleNetwork network,
         IMessageBroker messageBroker,
         IControllerIdProvider controllerIdProvider,
-        IMissionContext missionContext)
-        : this(
-            network,
-            messageBroker,
-            controllerIdProvider,
-            missionContext,
-            ReadFrameLimitHz,
-            networkSettings: new MovementNetworkSettings(
-                MovementNetworkSettings.DefaultMiBPerSecond,
-                MovementNetworkSettings.DefaultMiBPerSecond))
-    {
-    }
-
-    internal MovementRateController(
-        IBattleNetwork network,
-        IMessageBroker messageBroker,
-        IControllerIdProvider controllerIdProvider,
         IMissionContext missionContext,
         Func<int> frameLimitProvider,
         IMovementNetworkSettings networkSettings = null)
@@ -493,14 +476,12 @@ public sealed class MovementRateController : IMovementRateController
     {
         lock (gate)
         {
-            if (!disposed)
+            if (!disposed &&
+                receiverCaps.TryGetValue(controllerId, out ReceiverCapEntry receiverCap) &&
+                receiverCap.FocusAgentId != Guid.Empty)
             {
-                if (receiverCaps.TryGetValue(controllerId, out ReceiverCapEntry receiverCap) &&
-                    receiverCap.FocusAgentId != Guid.Empty)
-                {
-                    agentId = receiverCap.FocusAgentId;
-                    return true;
-                }
+                agentId = receiverCap.FocusAgentId;
+                return true;
             }
         }
 
