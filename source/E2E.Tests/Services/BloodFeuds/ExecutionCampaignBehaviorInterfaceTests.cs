@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using E2E.Tests.Environment.Extensions;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface.Configuration;
@@ -86,7 +87,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         var memberId = CreateClanHero(newClanId);
         long executionDateTicks = 0;
         Server.Call(() => executionDateTicks = CampaignTime.DaysFromNow(3).NumTicks);
-        Server.Resolve<IPlayerManager>().SetPeer("Joiner", Clients.First().NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("Joiner", Clients.First().NetPeer);
         SetFeud(newClanId, feudClanId);
         ServerFeudData.PendingSettlementExecutions[memberId] = new PendingSettlementExecution(feudClanId, executionDateTicks);
         ServerFeudData.PendingSettlementExecutions[CreateClanHero(CreateClan())] = new PendingSettlementExecution(feudClanId, executionDateTicks);
@@ -625,7 +626,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         var (heroId, _) = CreatePlayerHeroParty(controllerId);
         var clanId = CreateClan();
         CreateClanHero(clanId, leads: true, heroId);
-        if (connect) Server.Resolve<IPlayerManager>().SetPeer(controllerId, Clients.First().NetPeer);
+        if (connect) Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, Clients.First().NetPeer);
         return (heroId, clanId);
     }
 
