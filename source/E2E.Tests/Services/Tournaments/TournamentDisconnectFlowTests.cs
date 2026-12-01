@@ -158,6 +158,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         EnvironmentInstance other = Clients.Skip(1).First();
         var (townId, heroCharacterId) = SetUpTournament(host, other, otherIsSpectator: true);
 
+        // Mark this peer ready before reconnecting it to verify that disconnect clears readiness.
         Send(host, new NetworkRequestTournamentState());
         Disconnect(host);
         Reconnect(host, host);

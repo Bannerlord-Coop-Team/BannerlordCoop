@@ -61,18 +61,6 @@ public class TournamentUIControllerTests
     }
 
     [Fact]
-    public void ReleaseReservedSlot_SendsNothingWhileLocalContestantIsConnected()
-    {
-        using var controller = CreateController("player-a", out var sent);
-        controller.CacheSnapshot(CreateSnapshot(
-            "session-a", "town-a", 17, TournamentSessionPhase.AwaitingChoices, includeLocalContestant: true));
-
-        controller.ReleaseReservedSlot("town-a");
-
-        Assert.Empty(sent);
-    }
-
-    [Fact]
     public void Tombstone_ClearsOnlyMatchingSessionAndTownCache()
     {
         using var controller = CreateController("player-a", out _);

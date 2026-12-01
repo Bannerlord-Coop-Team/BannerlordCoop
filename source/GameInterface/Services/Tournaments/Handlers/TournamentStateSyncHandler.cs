@@ -98,16 +98,17 @@ internal sealed class TournamentStateSyncHandler : IHandler
 
     private void Handle_DisconnectLossRecorded(MessagePayload<TournamentDisconnectLossRecorded> payload)
     {
-        if (ModInformation.IsServer)
-            GameThread.RunSafe(() => SendPendingDisconnectLoss(payload.What.ControllerId),
-                context: nameof(Handle_DisconnectLossRecorded));
+        GameThread.RunSafe(() => SendPendingDisconnectLoss(payload.What.ControllerId),
+            context: nameof(Handle_DisconnectLossRecorded));
     }
 
     private void Handle_Disconnected(MessagePayload<PlayerDisconnected> payload)
     {
-        if (ModInformation.IsServer)
-            GameThread.RunSafe(() => campaignReadyPeers.RemoveWhere(ready => ready.Peer == payload.What.PlayerId),
-                context: nameof(Handle_Disconnected));
+        if (ModInformation.IsClient)
+            return;
+
+        GameThread.RunSafe(() => campaignReadyPeers.RemoveWhere(ready => ready.Peer == payload.What.PlayerId),
+            context: nameof(Handle_Disconnected));
     }
 
     private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)

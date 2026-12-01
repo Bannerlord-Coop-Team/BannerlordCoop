@@ -715,6 +715,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         {
             foreach (var snapshot in sessionRegistry.GetAll())
             {
+                // A new hero can reuse the controller id, so only release the removed hero's slot.
                 bool registeredContestant = TryGetPlayerSlot(snapshot, removed.ControllerId, out var slot) &&
                     slot.CharacterId == removed.CharacterId;
                 if (!registeredContestant && !snapshot.SpectatorControllerIds.Contains(removed.ControllerId))
@@ -914,7 +915,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         else
         {
             BroadcastSnapshot(snapshot);
-            PublishHostMigration(previous, snapshot, status);
+            PublishHostMigration(previous, snapshot);
         }
 
         if (snapshot.VoterCount == 0)
@@ -937,11 +938,9 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
     private void PublishHostMigration(
         TournamentSessionSnapshot previous,
-        TournamentSessionSnapshot snapshot,
-        TournamentMutationStatus status)
+        TournamentSessionSnapshot snapshot)
     {
-        if (status != TournamentMutationStatus.Applied ||
-            snapshot.HostControllerId == previous.HostControllerId ||
+        if (snapshot.HostControllerId == previous.HostControllerId ||
             !sessionRegistry.TryGetSpawnManifest(snapshot.SessionId, out var migrationManifest))
             return;
 

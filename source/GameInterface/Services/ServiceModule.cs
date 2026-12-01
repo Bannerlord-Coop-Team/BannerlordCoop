@@ -5,7 +5,6 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Alleys.Handlers;
 using GameInterface.Services.Locations.Conversations;
-using GameInterface.Services.Tournaments;
 #if DEBUG
 using GameInterface.Services.Tournaments.Handlers;
 #endif
@@ -24,10 +23,6 @@ internal class ServiceModule : Module
 
     protected override void Load(ContainerBuilder builder)
     {
-        builder.RegisterType<TournamentMatchResultBuilder>()
-            .As<ITournamentMatchResultBuilder>()
-            .InstancePerDependency();
-
         foreach (var type in GetHandlers().Where(t => GameInterfaceModule.ShouldRegister(t)))
         {
             if (type == typeof(LocationConversationTracker))
