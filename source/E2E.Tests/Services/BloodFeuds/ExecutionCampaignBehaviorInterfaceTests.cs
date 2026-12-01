@@ -299,9 +299,10 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             }
             ImprisonInTown(member, ownerClan);
             var playerClans = Server.Resolve<IBloodFeudPlayerClanInterface>().GroupPlayersByCurrentClan();
+            Assert.True(playerClans.TryGet(Get<Clan>(playerClanId), out var playerClan));
 
             var executorClan = Server.Resolve<IBloodFeudSettlementExecutionInterface>()
-                .ResolveExecutorClan(playerClans, playerClans[Get<Clan>(playerClanId)], member, pendingClan);
+                .ResolveExecutorClan(playerClans, playerClan, member, pendingClan);
 
             var expectedClan = expectedExecutor switch
             {

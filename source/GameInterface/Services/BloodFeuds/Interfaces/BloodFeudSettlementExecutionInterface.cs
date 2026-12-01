@@ -2,7 +2,6 @@
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
-using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -17,12 +16,12 @@ namespace GameInterface.Services.BloodFeuds.Interfaces;
 /// </summary>
 public interface IBloodFeudSettlementExecutionInterface : IGameAbstraction
 {
-    Clan ResolveExecutorClan(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, BloodFeudPlayerClan playerClan, Hero clanMember, Clan pendingClan);
-    void UpdateExecutions(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans);
-    void UpdateExecutions(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, BloodFeudPlayerClan playerClan);
+    Clan ResolveExecutorClan(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan, Hero clanMember, Clan pendingClan);
+    void UpdateExecutions(BloodFeudPlayerClans playerClans);
+    void UpdateExecutions(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan);
     void MoveExecution(Hero hero, Clan oldClan);
     void StartExecution(BloodFeudPlayerClan playerClan, Hero clanMember, Clan capturerClan);
-    bool RunPendingExecution(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, Hero hero);
+    bool RunPendingExecution(BloodFeudPlayerClans playerClans, Hero hero);
 }
 
 internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecutionInterface
@@ -39,7 +38,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     }
 
     // The pending clan keeps the countdown while it still can, otherwise a feuded clan that owns the prison starts one
-    public Clan ResolveExecutorClan(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, BloodFeudPlayerClan playerClan, Hero clanMember, Clan pendingClan)
+    public Clan ResolveExecutorClan(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan, Hero clanMember, Clan pendingClan)
     {
         Settlement prison = clanMember.PartyBelongedToAsPrisoner?.Settlement;
         if (prison == null) return null;
@@ -52,15 +51,15 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
         return store.HasBloodFeud(playerClan.ClanId, prison.OwnerClan) ? prison.OwnerClan : null;
     }
 
-    public void UpdateExecutions(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans)
+    public void UpdateExecutions(BloodFeudPlayerClans playerClans)
     {
-        foreach (var playerClan in playerClans.Values)
+        foreach (var playerClan in playerClans.All)
         {
             UpdateExecutions(playerClans, playerClan);
         }
     }
 
-    public void UpdateExecutions(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, BloodFeudPlayerClan playerClan)
+    public void UpdateExecutions(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan)
     {
         foreach (Hero hero in playerClan.Clan.Heroes.ToList())
         {
@@ -76,7 +75,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     {
         if (!objectManager.TryGetId(hero, out var heroId)) return;
         var playerClans = playerClanInterface.GroupPlayersByCurrentClan();
-        bool isClanMember = playerClanInterface.TryGetPlayerClan(playerClans, hero.Clan, out var newPlayerClan) && !hero.IsPlayerHero();
+        bool isClanMember = playerClans.TryGet(hero.Clan, out var newPlayerClan) && !hero.IsPlayerHero();
 
         if (store.TryGetPendingSettlementExecution(heroId, out var pendingExecution))
         {
@@ -105,7 +104,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     }
 
     // Returns whether a countdown is pending, which replaces the daily roll like vanilla's else
-    public bool RunPendingExecution(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, Hero hero)
+    public bool RunPendingExecution(BloodFeudPlayerClans playerClans, Hero hero)
     {
         if (!objectManager.TryGetId(hero, out var heroId) || !store.TryGetPendingSettlementExecution(heroId, out var pendingExecution)) return false;
 
@@ -121,7 +120,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
         return true;
     }
 
-    private void UpdateExecution(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, BloodFeudPlayerClan playerClan, Hero clanMember)
+    private void UpdateExecution(BloodFeudPlayerClans playerClans, BloodFeudPlayerClan playerClan, Hero clanMember)
     {
         if (!objectManager.TryGetIdWithLogging(clanMember, out var clanMemberId)) return;
 
@@ -150,11 +149,11 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     }
 
     // The clan the hero was in when the countdown ran hears about it, if players are still in it
-    private void CancelExecution(IReadOnlyDictionary<Clan, BloodFeudPlayerClan> playerClans, Clan clan, string clanMemberId, string capturerClanId)
+    private void CancelExecution(BloodFeudPlayerClans playerClans, Clan clan, string clanMemberId, string capturerClanId)
     {
         store.RemovePendingSettlementExecution(clanMemberId);
 
-        if (playerClanInterface.TryGetPlayerClan(playerClans, clan, out var playerClan))
+        if (playerClans.TryGet(clan, out var playerClan))
         {
             playerClanInterface.SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(clanMemberId, capturerClanId));
         }

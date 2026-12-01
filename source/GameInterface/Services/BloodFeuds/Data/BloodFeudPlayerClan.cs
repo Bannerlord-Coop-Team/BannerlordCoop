@@ -11,11 +11,12 @@ public sealed class BloodFeudPlayerClan
 {
     public Clan Clan { get; }
     public string ClanId { get; }
-    public List<Player> Players { get; } = new();
+    public IReadOnlyList<Player> Players { get; }
 
-    public BloodFeudPlayerClan(Clan clan, string clanId)
+    public BloodFeudPlayerClan(Clan clan, string clanId, IReadOnlyList<Player> players)
     {
         Clan = clan;
         ClanId = clanId;
+        Players = players;
     }
 }
