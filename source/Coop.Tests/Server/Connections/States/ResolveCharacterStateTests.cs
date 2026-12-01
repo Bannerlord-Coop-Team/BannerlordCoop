@@ -399,6 +399,7 @@ namespace Coop.Tests.Server.Connections.States
 
             playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
             playerManager.Verify(manager => manager.RemovePlayer(It.IsAny<Player>()), Times.Never);
+            playerManager.Verify(manager => manager.RemoveAndAnnounce(It.IsAny<Player>()), Times.Never);
 
             var validation = Assert.Single(
                 serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
