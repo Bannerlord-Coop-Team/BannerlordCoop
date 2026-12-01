@@ -147,7 +147,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
         {
-            // An old peer disconnect and a rejoin's offline parking request can both park this party in the same battle.
+            // The old peer's disconnect and a rejoin can both request parking for this party during the same battle.
             bool alreadyDeferredToThisBattle = deferredMapEventParking.TryGetValue(party, out var deferred) &&
                 ReferenceEquals(deferred.MapEvent, mapEvent) && deferred.ControllerId == player.ControllerId;
             if (alreadyDeferredToThisBattle) return;
