@@ -83,12 +83,13 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         var (playerId, _) = CreatePlayerHeroParty("Joiner");
         var newClanId = CreateClan();
         var feudClanId = TestEnvironment.CreateRegisteredObject<Clan>();
-        var memberId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var memberId = CreateClanHero(newClanId);
         long executionDateTicks = 0;
         Server.Call(() => executionDateTicks = CampaignTime.DaysFromNow(3).NumTicks);
         Server.Resolve<IPlayerManager>().SetPeer("Joiner", Clients.First().NetPeer);
         SetFeud(newClanId, feudClanId);
-        ServerFeudData.PlayerClanPendingSettlementExecutions[newClanId] = new() { [memberId] = new PendingSettlementExecution(feudClanId, executionDateTicks) };
+        ServerFeudData.PendingSettlementExecutions[memberId] = new PendingSettlementExecution(feudClanId, executionDateTicks);
+        ServerFeudData.PendingSettlementExecutions[CreateClanHero(CreateClan())] = new PendingSettlementExecution(feudClanId, executionDateTicks);
 
         Server.Call(() =>
         {
@@ -215,7 +216,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             var settlement = ImprisonInTown(member, captorClan);
             behavior.OnPrisonersChangedInSettlement(settlement, null, member, false);
 
-            var pending = ServerFeudData.PlayerClanPendingSettlementExecutions[playerClanId][memberId];
+            var pending = ServerFeudData.PendingSettlementExecutions[memberId];
             long executionDateTicks = CampaignTime.DaysFromNow(ExecutionCampaignBehavior.DaysTillBloodFeudExecutionInSettlement).NumTicks;
             Assert.Equal((captorClanId, executionDateTicks), (pending.CapturerClanId, pending.ExecutionDateTicks));
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionStarted>());
@@ -227,7 +228,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             }
             behavior.OnSettlementOwnerChanged(settlement, false, null, null, null, ChangeOwnerOfSettlementAction.ChangeOwnerOfSettlementDetail.Default);
 
-            Assert.Empty(ServerFeudData.PlayerClanPendingSettlementExecutions[playerClanId]);
+            Assert.Empty(ServerFeudData.PendingSettlementExecutions);
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
             Assert.True(CanBeReleased(member));
         });
@@ -247,14 +248,14 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetId(captorClan, out var captorClanId));
             ImprisonInTown(member, captorClan);
             SetFeud(playerClanId, captorClanId);
-            SetPendingSettlementExecution(playerClanId, memberId, captorClanId, executionInDays: 3);
+            SetPendingSettlementExecution(memberId, captorClanId, executionInDays: 3);
             Server.NetworkSentMessages.Clear();
 
             // DestroyClanAction's prefix unregisters the clan before its OnClanDestroyed listeners run
             Assert.True(Server.ObjectManager.Remove(captorClan));
             behavior.OnClanDestroyed(captorClan);
 
-            Assert.Empty(ServerFeudData.PlayerClanPendingSettlementExecutions[playerClanId]);
+            Assert.Empty(ServerFeudData.PendingSettlementExecutions);
             var cancelled = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
             Assert.Equal((memberId, captorClanId), (cancelled.ClanMemberId, cancelled.FeudedClanId));
             Assert.True(CanBeReleased(member));
@@ -277,7 +278,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             using var options = new ExecutionOptionsScope();
             var member = Get<Hero>(memberId);
             ImprisonInTown(member, Get<Clan>(captorClanId));
-            SetPendingSettlementExecution(playerClanId, memberId, captorClanId, executionInDays);
+            SetPendingSettlementExecution(memberId, captorClanId, executionInDays);
 
             behavior.DailyTickHero(member);
 
@@ -369,7 +370,7 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
 
             TakePrisonerAction.Apply(clanParty.Party, lord);
 
-            Assert.Equal(new[] { lordId }, ServerFeudData.PlayerClanHeroesPendingMapEventEndExecution[playerClanId]);
+            Assert.Equal(new[] { lordId }, ServerFeudData.HeroesPendingMapEventEndExecution);
             Assert.False(CanBeReleased(lord));
 
             using (new RandomFloatScope(0f))
@@ -399,33 +400,44 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             TakePrisonerAction.Apply(clanParty.Party, lord);
 
             RaiseRelationToFeudEnd(Get<Hero>(leaderId), Get<Hero>(feudLeaderId));
+            using (new RandomFloatScope(0f))
+            {
+                behavior.QuarterHourlyTick();
+            }
 
-            Assert.Empty(ServerFeudData.PlayerClanHeroesPendingMapEventEndExecution[playerClanId]);
+            Assert.True(lord.IsAlive);
             Assert.True(CanBeReleased(lord));
-        });
+        }, ObituaryDisabled);
+        Server.PumpGameThread();
     }
 
     [Fact]
-    public void ClanPartyLeaderMovingToAnotherFeudingPlayerClan_TakesTheirPrisonersPendingExecutionsAlong()
+    public void ClanPartyLeaderMovingToAnotherFeudingPlayerClan_StillExecutesTheirPrisonerAfterTheBattle()
     {
         var (_, oldClanId) = CreatePlayerClan("OldClanLeader");
         var (_, newClanId) = CreatePlayerClan("NewClanLeader");
         var feudClanId = CreateClan();
+        CreateClanHero(feudClanId, leads: true);
         var lordId = CreateClanHero(feudClanId);
         SetFeud(oldClanId, feudClanId);
         SetFeud(newClanId, feudClanId);
 
         Server.Call(() =>
         {
+            using var options = new ExecutionOptionsScope();
+            var lord = Get<Hero>(lordId);
             var clanParty = CreateClanParty(Get<Clan>(oldClanId), leads: false);
-            TakePrisonerAction.Apply(clanParty.Party, Get<Hero>(lordId));
-            ServerFeudData.PlayerClanHeroesPendingMapEventEndExecution[oldClanId] = new() { lordId };
+            TakePrisonerAction.Apply(clanParty.Party, lord);
 
             clanParty.LeaderHero.Clan = Get<Clan>(newClanId);
-        });
+            using (new RandomFloatScope(0f))
+            {
+                behavior.QuarterHourlyTick();
+            }
 
-        Assert.Empty(ServerFeudData.PlayerClanHeroesPendingMapEventEndExecution[oldClanId]);
-        Assert.Equal(new[] { lordId }, ServerFeudData.PlayerClanHeroesPendingMapEventEndExecution[newClanId]);
+            Assert.False(lord.IsAlive);
+        }, ObituaryDisabled);
+        Server.PumpGameThread();
     }
 
     [Fact]
@@ -476,14 +488,8 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             behavior.OnPrisonerDonatedToSettlement(donorParty, donated, settlement);
         });
 
-        if (donorIsPlayerClan)
-        {
-            Assert.False(ServerFeudData.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions) && pendingExecutions.Count > 0);
-        }
-        else
-        {
-            Assert.Equal(donorClanId, ServerFeudData.PlayerClanPendingSettlementExecutions[playerClanId][memberId].CapturerClanId);
-        }
+        ServerFeudData.PendingSettlementExecutions.TryGetValue(memberId, out var pending);
+        Assert.Equal(donorIsPlayerClan ? null : donorClanId, pending?.CapturerClanId);
     }
 
     [Fact]
@@ -501,13 +507,12 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetId(captorClan, out var captorClanId));
             ImprisonInTown(member, captorClan);
             SetFeud(oldClanId, captorClanId);
-            SetPendingSettlementExecution(oldClanId, memberId, captorClanId, executionInDays: 3);
+            SetPendingSettlementExecution(memberId, captorClanId, executionInDays: 3);
             Server.NetworkSentMessages.Clear();
 
             member.Clan = Get<Clan>(newClanId);
 
-            Assert.Empty(ServerFeudData.PlayerClanPendingSettlementExecutions[oldClanId]);
-            Assert.False(ServerFeudData.PlayerClanPendingSettlementExecutions.ContainsKey(newClanId));
+            Assert.False(ServerFeudData.PendingSettlementExecutions.ContainsKey(memberId));
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
             Assert.True(CanBeReleased(member));
         });
@@ -600,12 +605,9 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
     }
 
     // Only inside Server.Call, the date needs the campaign clock
-    private void SetPendingSettlementExecution(string playerClanId, string heroId, string capturerClanId, int executionInDays)
+    private void SetPendingSettlementExecution(string heroId, string capturerClanId, int executionInDays)
     {
-        ServerFeudData.PlayerClanPendingSettlementExecutions[playerClanId] = new()
-        {
-            [heroId] = new PendingSettlementExecution(capturerClanId, CampaignTime.DaysFromNow(executionInDays).NumTicks),
-        };
+        ServerFeudData.PendingSettlementExecutions[heroId] = new PendingSettlementExecution(capturerClanId, CampaignTime.DaysFromNow(executionInDays).NumTicks);
     }
 
     private void RaiseRelationToFeudEnd(Hero playerClanLeader, Hero feudLeader)

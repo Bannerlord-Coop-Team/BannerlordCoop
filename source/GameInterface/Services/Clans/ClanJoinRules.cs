@@ -134,7 +134,7 @@ public class ClanJoinRules : IClanJoinRules
         {
             companion.CompanionOf = targetClan;
             // Vanilla only fires OnHeroChangedClan from the Clan setter, so an imprisoned companion's pending execution has to move here
-            executionInterface.OnHeroChangedClan(companion);
+            executionInterface.OnHeroChangedClan(companion, sourceClan);
         }
     }
 

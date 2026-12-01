@@ -15,21 +15,21 @@ public class BloodFeudPlayerData
     [ProtoMember(1)]
     public Dictionary<string, Dictionary<string, BloodFeudData>> PlayerClanBloodFeuds { get; }
 
-    // Dictionary<PlayerClanId, Dictionary<ClanMemberHeroId, PendingSettlementExecution>> for _pendingClanMemberSettlementExecutions
+    // Dictionary<ClanMemberHeroId, PendingSettlementExecution> for _pendingClanMemberSettlementExecutions, the player clan is the hero's current clan
     [ProtoMember(2)]
-    public Dictionary<string, Dictionary<string, PendingSettlementExecution>> PlayerClanPendingSettlementExecutions { get; }
+    public Dictionary<string, PendingSettlementExecution> PendingSettlementExecutions { get; }
 
-    // Dictionary<PlayerClanId, PrisonerHeroIds> for _heroesPendingMapEventEndToBeExecuted
+    // PrisonerHeroIds for _heroesPendingMapEventEndToBeExecuted, the player clan is the captor's current clan
     [ProtoMember(3)]
-    public Dictionary<string, List<string>> PlayerClanHeroesPendingMapEventEndExecution { get; }
+    public List<string> HeroesPendingMapEventEndExecution { get; }
 
     public BloodFeudPlayerData(
         Dictionary<string, Dictionary<string, BloodFeudData>> playerClanBloodFeuds,
-        Dictionary<string, Dictionary<string, PendingSettlementExecution>> playerClanPendingSettlementExecutions,
-        Dictionary<string, List<string>> playerClanHeroesPendingMapEventEndExecution)
+        Dictionary<string, PendingSettlementExecution> pendingSettlementExecutions,
+        List<string> heroesPendingMapEventEndExecution)
     {
         PlayerClanBloodFeuds = playerClanBloodFeuds ?? new();
-        PlayerClanPendingSettlementExecutions = playerClanPendingSettlementExecutions ?? new();
-        PlayerClanHeroesPendingMapEventEndExecution = playerClanHeroesPendingMapEventEndExecution ?? new();
+        PendingSettlementExecutions = pendingSettlementExecutions ?? new();
+        HeroesPendingMapEventEndExecution = heroesPendingMapEventEndExecution ?? new();
     }
 }

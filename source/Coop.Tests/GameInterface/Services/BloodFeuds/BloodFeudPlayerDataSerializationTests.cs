@@ -50,11 +50,8 @@ public class BloodFeudPlayerDataSerializationTests
             ["clan_empire_south_2"] = new BloodFeudData { HasBloodFeud = false, ExecutionsDoneCount = 2, ExecutionsReceivedCount = 1 },
             ["clan_empire_south_3"] = new BloodFeudData { HasBloodFeud = true, ExecutionsDoneCount = 0, ExecutionsReceivedCount = 3 },
         };
-        data.PlayerClanPendingSettlementExecutions["Clan_Player1"] = new()
-        {
-            ["companion_1"] = new PendingSettlementExecution("clan_empire_south_3", 78691296244235L),
-        };
-        data.PlayerClanHeroesPendingMapEventEndExecution["Clan_Player1"] = new() { "lord_1_17", "lord_1_29" };
+        data.PendingSettlementExecutions["companion_1"] = new PendingSettlementExecution("clan_empire_south_3", 78691296244235L);
+        data.HeroesPendingMapEventEndExecution.AddRange(new[] { "lord_1_17", "lord_1_29" });
         return session;
     }
 
@@ -66,10 +63,10 @@ public class BloodFeudPlayerDataSerializationTests
         var active = feuds["clan_empire_south_3"];
         Assert.Equal((true, 0, 3), (active.HasBloodFeud, active.ExecutionsDoneCount, active.ExecutionsReceivedCount));
 
-        var pending = data.PlayerClanPendingSettlementExecutions["Clan_Player1"]["companion_1"];
+        var pending = data.PendingSettlementExecutions["companion_1"];
         Assert.Equal(("clan_empire_south_3", 78691296244235L), (pending.CapturerClanId, pending.ExecutionDateTicks));
 
-        Assert.Equal(new[] { "lord_1_17", "lord_1_29" }, data.PlayerClanHeroesPendingMapEventEndExecution["Clan_Player1"]);
+        Assert.Equal(new[] { "lord_1_17", "lord_1_29" }, data.HeroesPendingMapEventEndExecution);
     }
 
     private static T RoundTrip<T>(T message)

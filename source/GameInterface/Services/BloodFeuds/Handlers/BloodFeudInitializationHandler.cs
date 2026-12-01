@@ -6,6 +6,8 @@ using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.BloodFeuds.Handlers;
 
@@ -56,9 +58,10 @@ internal class BloodFeudInitializationHandler : IHandler
             if (!objectManager.TryGetIdWithLogging(newHero.Clan, out var playerClanId)) return;
 
             Dictionary<string, BloodFeudData> feuds = null;
-            Dictionary<string, PendingSettlementExecution> pendingExecutions = null;
             bloodFeudPlayerData?.PlayerClanBloodFeuds?.TryGetValue(playerClanId, out feuds);
-            bloodFeudPlayerData?.PlayerClanPendingSettlementExecutions?.TryGetValue(playerClanId, out pendingExecutions);
+            var pendingExecutions = bloodFeudPlayerData?.PendingSettlementExecutions?
+                .Where(pending => objectManager.TryGetObject<Hero>(pending.Key, out var hero) && hero.Clan == newHero.Clan)
+                .ToDictionary(pending => pending.Key, pending => pending.Value);
 
             clientInterface.ApplyBloodFeuds(feuds, pendingExecutions);
         });

@@ -356,7 +356,7 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
             data.PlayerClanBloodFeuds[member.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
             data.PlayerClanBloodFeuds[leader.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
             executionDateTicks = CampaignTime.DaysFromNow(3).NumTicks;
-            data.PlayerClanPendingSettlementExecutions[member.ClanId] = new() { [companionId] = new PendingSettlementExecution(captorClanId, executionDateTicks) };
+            data.PendingSettlementExecutions[companionId] = new PendingSettlementExecution(captorClanId, executionDateTicks);
         });
         leaderClient.InternalMessages.Clear();
         memberClient.InternalMessages.Clear();
@@ -368,8 +368,7 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
         Server.Call(() =>
         {
             var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
-            Assert.Empty(data.PlayerClanPendingSettlementExecutions[member.ClanId]);
-            var moved = data.PlayerClanPendingSettlementExecutions[leader.ClanId][companionId];
+            var moved = data.PendingSettlementExecutions[companionId];
             Assert.Equal((captorClanId, executionDateTicks), (moved.CapturerClanId, moved.ExecutionDateTicks));
         });
         var notice = Assert.Single(leaderClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionStarted>());

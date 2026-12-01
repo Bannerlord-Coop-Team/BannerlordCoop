@@ -4,7 +4,6 @@ using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -13,7 +12,7 @@ using TaleWorlds.CampaignSystem.Party;
 namespace GameInterface.Services.BloodFeuds.Interfaces;
 
 /// <summary>
-/// Owns <see cref="BloodFeudPlayerData"/>, the blood feuds and pending executions kept per player clan, and answers who counts as a player clan.
+/// Owns <see cref="BloodFeudPlayerData"/>, the blood feuds kept per player clan and the pending executions kept per hero, and answers who counts as a player clan.
 /// </summary>
 public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
 {
@@ -27,15 +26,13 @@ public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
     Dictionary<string, BloodFeudData> GetBloodFeuds(string playerClanId);
     void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts);
     bool CountExecution(string playerClanId, Clan clan, bool executedByPlayerClan);
-    Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(string playerClanId);
-    bool TryFindPendingSettlementExecution(string heroId, out string playerClanId, out PendingSettlementExecution pendingExecution);
-    void AddPendingSettlementExecution(string playerClanId, string heroId, PendingSettlementExecution pendingExecution);
-    void RemovePendingSettlementExecution(string playerClanId, string heroId);
-    IReadOnlyList<string> GetPendingMapEventEndExecutions(string playerClanId);
-    void AddPendingMapEventEndExecution(string playerClanId, string heroId);
-    void RemovePendingMapEventEndExecution(string playerClanId, string heroId);
-    bool RemovePendingMapEventEndExecutionsForHero(string heroId);
-    bool IsPendingExecution(string heroId);
+    Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(Clan playerClan);
+    bool TryGetPendingSettlementExecution(string heroId, out PendingSettlementExecution pendingExecution);
+    void AddPendingSettlementExecution(string heroId, PendingSettlementExecution pendingExecution);
+    void RemovePendingSettlementExecution(string heroId);
+    IReadOnlyList<string> GetPendingMapEventEndExecutions();
+    void AddPendingMapEventEndExecution(string heroId);
+    void RemovePendingMapEventEndExecution(string heroId);
     void RemovePendingExecutions(string heroId);
 }
 
@@ -111,7 +108,9 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public Dictionary<string, BloodFeudData> GetBloodFeuds(string playerClanId)
     {
-        return Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds) ? feuds : new Dictionary<string, BloodFeudData>();
+        return Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds)
+            ? new Dictionary<string, BloodFeudData>(feuds)
+            : new Dictionary<string, BloodFeudData>();
     }
 
     public void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts)
@@ -137,83 +136,48 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
         return true;
     }
 
-    public Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(string playerClanId)
+    public Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(Clan playerClan)
     {
-        return Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions)
-            ? pendingExecutions
-            : new Dictionary<string, PendingSettlementExecution>();
+        return Data.PendingSettlementExecutions
+            .Where(pending => objectManager.TryGetObject<Hero>(pending.Key, out var hero) && hero.Clan == playerClan)
+            .ToDictionary(pending => pending.Key, pending => pending.Value);
     }
 
-    // A hero has one clan, so at most one player clan holds a pending execution for them
-    public bool TryFindPendingSettlementExecution(string heroId, out string playerClanId, out PendingSettlementExecution pendingExecution)
+    public bool TryGetPendingSettlementExecution(string heroId, out PendingSettlementExecution pendingExecution)
     {
-        foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions)
-        {
-            if (!pendingExecutions.Value.TryGetValue(heroId, out pendingExecution)) continue;
-
-            playerClanId = pendingExecutions.Key;
-            return true;
-        }
-
-        playerClanId = null;
-        pendingExecution = null;
-        return false;
+        return Data.PendingSettlementExecutions.TryGetValue(heroId, out pendingExecution);
     }
 
-    public void AddPendingSettlementExecution(string playerClanId, string heroId, PendingSettlementExecution pendingExecution)
+    public void AddPendingSettlementExecution(string heroId, PendingSettlementExecution pendingExecution)
     {
-        GetOrAdd(Data.PlayerClanPendingSettlementExecutions, playerClanId)[heroId] = pendingExecution;
+        Data.PendingSettlementExecutions[heroId] = pendingExecution;
     }
 
-    public void RemovePendingSettlementExecution(string playerClanId, string heroId)
+    public void RemovePendingSettlementExecution(string heroId)
     {
-        if (Data.PlayerClanPendingSettlementExecutions.TryGetValue(playerClanId, out var pendingExecutions))
-            pendingExecutions.Remove(heroId);
+        Data.PendingSettlementExecutions.Remove(heroId);
     }
 
-    public IReadOnlyList<string> GetPendingMapEventEndExecutions(string playerClanId)
+    public IReadOnlyList<string> GetPendingMapEventEndExecutions()
     {
-        return Data.PlayerClanHeroesPendingMapEventEndExecution.TryGetValue(playerClanId, out var pendingExecutions)
-            ? pendingExecutions.ToArray()
-            : Array.Empty<string>();
+        return Data.HeroesPendingMapEventEndExecution.ToArray();
     }
 
-    public void AddPendingMapEventEndExecution(string playerClanId, string heroId)
+    public void AddPendingMapEventEndExecution(string heroId)
     {
-        var pendingExecutions = GetOrAdd(Data.PlayerClanHeroesPendingMapEventEndExecution, playerClanId);
-        if (!pendingExecutions.Contains(heroId))
-            pendingExecutions.Add(heroId);
+        if (!Data.HeroesPendingMapEventEndExecution.Contains(heroId))
+            Data.HeroesPendingMapEventEndExecution.Add(heroId);
     }
 
-    public void RemovePendingMapEventEndExecution(string playerClanId, string heroId)
+    public void RemovePendingMapEventEndExecution(string heroId)
     {
-        if (Data.PlayerClanHeroesPendingMapEventEndExecution.TryGetValue(playerClanId, out var pendingExecutions))
-            pendingExecutions.Remove(heroId);
-    }
-
-    public bool RemovePendingMapEventEndExecutionsForHero(string heroId)
-    {
-        bool wasPending = false;
-        foreach (var pendingExecutions in Data.PlayerClanHeroesPendingMapEventEndExecution.Values)
-        {
-            if (pendingExecutions.Remove(heroId))
-                wasPending = true;
-        }
-        return wasPending;
-    }
-
-    public bool IsPendingExecution(string heroId)
-    {
-        return Data.PlayerClanPendingSettlementExecutions.Values.Any(pendingExecutions => pendingExecutions.ContainsKey(heroId)) ||
-            Data.PlayerClanHeroesPendingMapEventEndExecution.Values.Any(pendingExecutions => pendingExecutions.Contains(heroId));
+        Data.HeroesPendingMapEventEndExecution.Remove(heroId);
     }
 
     public void RemovePendingExecutions(string heroId)
     {
-        RemovePendingMapEventEndExecutionsForHero(heroId);
-
-        foreach (var pendingExecutions in Data.PlayerClanPendingSettlementExecutions.Values)
-            pendingExecutions.Remove(heroId);
+        RemovePendingSettlementExecution(heroId);
+        RemovePendingMapEventEndExecution(heroId);
     }
 
     // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically

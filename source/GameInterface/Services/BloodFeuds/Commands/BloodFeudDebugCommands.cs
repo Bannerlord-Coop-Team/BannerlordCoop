@@ -59,14 +59,11 @@ internal class BloodFeudDebugCommands
                     foreach (var feud in playerClan.Value)
                         sb.AppendLine($"  playerClan={playerClan.Key} clan={feud.Key} feud={feud.Value.HasBloodFeud} done={feud.Value.ExecutionsDoneCount} received={feud.Value.ExecutionsReceivedCount}");
 
-                sb.AppendLine("Server PlayerClanPendingSettlementExecutions:");
-                foreach (var playerClan in data.PlayerClanPendingSettlementExecutions)
-                    foreach (var pending in playerClan.Value)
-                        sb.AppendLine($"  playerClan={playerClan.Key} hero={pending.Key} capturerClan={pending.Value.CapturerClanId} date={new CampaignTime(pending.Value.ExecutionDateTicks)} remainingDays={new CampaignTime(pending.Value.ExecutionDateTicks).RemainingDaysFromNow:0.00}");
+                sb.AppendLine("Server PendingSettlementExecutions:");
+                foreach (var pending in data.PendingSettlementExecutions)
+                    sb.AppendLine($"  hero={pending.Key} capturerClan={pending.Value.CapturerClanId} date={new CampaignTime(pending.Value.ExecutionDateTicks)} remainingDays={new CampaignTime(pending.Value.ExecutionDateTicks).RemainingDaysFromNow:0.00}");
 
-                sb.AppendLine("Server PlayerClanHeroesPendingMapEventEndExecution:");
-                foreach (var playerClan in data.PlayerClanHeroesPendingMapEventEndExecution)
-                    sb.AppendLine($"  playerClan={playerClan.Key} heroes={string.Join(",", playerClan.Value)}");
+                sb.AppendLine($"Server HeroesPendingMapEventEndExecution: {string.Join(",", data.HeroesPendingMapEventEndExecution)}");
             }
 
             return Succeeded(sb.ToString());
