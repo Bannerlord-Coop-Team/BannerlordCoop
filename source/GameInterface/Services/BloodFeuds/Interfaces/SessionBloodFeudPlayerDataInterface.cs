@@ -13,6 +13,7 @@ namespace GameInterface.Services.BloodFeuds.Interfaces;
 
 /// <summary>
 /// Owns <see cref="BloodFeudPlayerData"/>, the blood feuds kept per player clan and the pending executions kept per hero, and answers who counts as a player clan.
+/// Feuds go out as copies, so they only change through <see cref="SetBloodFeud"/> and <see cref="CountExecution"/>.
 /// </summary>
 public interface ISessionBloodFeudPlayerDataInterface : IGameAbstraction
 {
@@ -89,7 +90,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public bool HasBloodFeud(string playerClanId, Clan clan)
     {
-        return TryGetBloodFeud(playerClanId, clan, out var feud) && feud.HasBloodFeud;
+        return TryGetStoredBloodFeud(playerClanId, clan, out var feud) && feud.HasBloodFeud;
     }
 
     public bool HasBloodFeudWithAnyPlayer(Clan clan)
@@ -99,18 +100,19 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public bool TryGetBloodFeud(string playerClanId, Clan clan, out BloodFeudData feud)
     {
-        feud = null;
-        return clan != null &&
-            objectManager.TryGetId(clan, out var clanId) &&
-            Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds) &&
-            feuds.TryGetValue(clanId, out feud);
+        if (!TryGetStoredBloodFeud(playerClanId, clan, out var storedFeud))
+        {
+            feud = null;
+            return false;
+        }
+
+        feud = storedFeud.Copy();
+        return true;
     }
 
     public Dictionary<string, BloodFeudData> GetBloodFeuds(string playerClanId)
     {
-        return Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds)
-            ? new Dictionary<string, BloodFeudData>(feuds)
-            : new Dictionary<string, BloodFeudData>();
+        return Data.GetBloodFeuds(playerClanId);
     }
 
     public void SetBloodFeud(string playerClanId, string clanId, bool hasBloodFeud, bool clearExecutionCounts)
@@ -127,7 +129,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
     // Counts only while the feud is on, and like vanilla's clan fields the counts are the feuded clan's executions done and received
     public bool CountExecution(string playerClanId, Clan clan, bool executedByPlayerClan)
     {
-        if (!TryGetBloodFeud(playerClanId, clan, out var feud) || !feud.HasBloodFeud) return false;
+        if (!TryGetStoredBloodFeud(playerClanId, clan, out var feud) || !feud.HasBloodFeud) return false;
 
         if (executedByPlayerClan)
             feud.ExecutionsReceivedCount++;
@@ -138,9 +140,7 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
 
     public Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(Clan playerClan)
     {
-        return Data.PendingSettlementExecutions
-            .Where(pending => objectManager.TryGetObject<Hero>(pending.Key, out var hero) && hero.Clan == playerClan)
-            .ToDictionary(pending => pending.Key, pending => pending.Value);
+        return Data.GetPendingSettlementExecutions(playerClan, objectManager);
     }
 
     public bool TryGetPendingSettlementExecution(string heroId, out PendingSettlementExecution pendingExecution)
@@ -178,6 +178,15 @@ internal class SessionBloodFeudPlayerDataInterface : ISessionBloodFeudPlayerData
     {
         RemovePendingSettlementExecution(heroId);
         RemovePendingMapEventEndExecution(heroId);
+    }
+
+    private bool TryGetStoredBloodFeud(string playerClanId, Clan clan, out BloodFeudData feud)
+    {
+        feud = null;
+        return clan != null &&
+            objectManager.TryGetId(clan, out var clanId) &&
+            Data.PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds) &&
+            feuds.TryGetValue(clanId, out feud);
     }
 
     // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically

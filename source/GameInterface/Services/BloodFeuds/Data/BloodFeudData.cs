@@ -16,4 +16,9 @@ public class BloodFeudData
 
     [ProtoMember(3)]
     public int ExecutionsReceivedCount { get; set; }
+
+    public BloodFeudData Copy()
+    {
+        return new BloodFeudData { HasBloodFeud = HasBloodFeud, ExecutionsDoneCount = ExecutionsDoneCount, ExecutionsReceivedCount = ExecutionsReceivedCount };
+    }
 }

@@ -1,6 +1,9 @@
 ﻿using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.ObjectManager;
 using ProtoBuf;
 using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.BloodFeuds;
 
@@ -31,5 +34,22 @@ public class BloodFeudPlayerData
         PlayerClanBloodFeuds = playerClanBloodFeuds ?? new();
         PendingSettlementExecutions = pendingSettlementExecutions ?? new();
         HeroesPendingMapEventEndExecution = heroesPendingMapEventEndExecution ?? new();
+    }
+
+    // Copies, so feud state only changes through the session store
+    public Dictionary<string, BloodFeudData> GetBloodFeuds(string playerClanId)
+    {
+        if (PlayerClanBloodFeuds == null || !PlayerClanBloodFeuds.TryGetValue(playerClanId, out var feuds)) return new();
+
+        return feuds.ToDictionary(feud => feud.Key, feud => feud.Value.Copy());
+    }
+
+    public Dictionary<string, PendingSettlementExecution> GetPendingSettlementExecutions(Clan playerClan, IObjectManager objectManager)
+    {
+        if (PendingSettlementExecutions == null) return new();
+
+        return PendingSettlementExecutions
+            .Where(pending => objectManager.TryGetObject<Hero>(pending.Key, out var hero) && hero.Clan == playerClan)
+            .ToDictionary(pending => pending.Key, pending => pending.Value);
     }
 }

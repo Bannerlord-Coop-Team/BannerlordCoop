@@ -1,13 +1,9 @@
 ﻿using Common;
 using Common.Messaging;
-using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.ObjectManager;
-using System.Collections.Generic;
-using System.Linq;
-using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.BloodFeuds.Handlers;
 
@@ -51,19 +47,15 @@ internal class BloodFeudInitializationHandler : IHandler
         if (ModInformation.IsServer) return;
 
         var newHero = payload.What.NewHero;
-        if (newHero == null) return;
+        if (newHero == null || bloodFeudPlayerData == null) return;
 
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetIdWithLogging(newHero.Clan, out var playerClanId)) return;
 
-            Dictionary<string, BloodFeudData> feuds = null;
-            bloodFeudPlayerData?.PlayerClanBloodFeuds?.TryGetValue(playerClanId, out feuds);
-            var pendingExecutions = bloodFeudPlayerData?.PendingSettlementExecutions?
-                .Where(pending => objectManager.TryGetObject<Hero>(pending.Key, out var hero) && hero.Clan == newHero.Clan)
-                .ToDictionary(pending => pending.Key, pending => pending.Value);
-
-            clientInterface.ApplyBloodFeuds(feuds, pendingExecutions);
+            clientInterface.ApplyBloodFeuds(
+                bloodFeudPlayerData.GetBloodFeuds(playerClanId),
+                bloodFeudPlayerData.GetPendingSettlementExecutions(newHero.Clan, objectManager));
         });
     }
 }
