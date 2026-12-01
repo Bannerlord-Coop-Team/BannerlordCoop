@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Network.Messages;
 using Common.Util;
+using Coop.Core.Server.Connections.Messages;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using GameInterface.Registry.Messages;
@@ -9,6 +10,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -310,6 +312,33 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
         Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
     }
 
+    [Fact]
+    public void TwoOwnerHourlyTicksBeforeTheReplyApplyTheTimeoutOnce()
+    {
+        Accept();
+        var giverRelations = ReadGiverRelations();
+        var router = Server.Resolve<TestNetworkRouter>();
+        router.ReceiveContext = TestNetworkReceiveContext.PollerThread;
+
+        Owner.Call(() =>
+        {
+            QuestOf(Owner).ChangeQuestDueTime(CampaignTime.DaysFromNow(-1));
+            Campaign.Current.QuestManager.HourlyTick();
+            Campaign.Current.QuestManager.HourlyTick();
+        });
+
+        var requests = Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>().ToArray();
+        Assert.Equal(2, requests.Length);
+        Assert.All(requests, request => Assert.Equal(IssueOutcome.QuestTimeOut, request.Outcome));
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+
+        environment.PumpAndFlush();
+
+        AssertQuestEnded(IssueOutcome.QuestTimeOut, "taz5cAtw");
+        Assert.Equal((giverRelations.Owner - 10, giverRelations.Observer), ReadGiverRelations());
+        Assert.Same(Get<Hero>(Owner, pupilId), Assert.Single(farewell.OpenedWith));
+    }
+
     private void TimeOutFromOwnersHourlyTick()
     {
         Server.Call(() =>
@@ -422,19 +451,63 @@ public sealed partial class LordsNeedsTutorTests : IDisposable
     }
 
     [Fact]
-    public void OwnerDisconnectReleasesThePupilOnServerAndObserver()
+    public void OwnerRejoiningAfterTheDeadlineDoesNotRestoreTheDismissedQuest()
     {
         Accept();
+        var giverRelations = ReadGiverRelations();
+        Quest ownerQuest = null!;
+        Owner.Call(() =>
+        {
+            ownerQuest = QuestOf(Owner);
+            Assert.False(ownerQuest.QuestDueTime.IsPast);
+        });
+
+        var router = Server.Resolve<TestNetworkRouter>();
+        router.Disconnect(Owner.NetPeer);
+        long afterDeadline = 0;
         Server.Call(() =>
         {
+            var deadline = QuestOf(Server).QuestDueTime;
+            Assert.False(deadline.IsPast);
+            afterDeadline = deadline.NumTicks + CampaignTime.Hours(1).NumTicks;
             Server.Resolve<IPlayerManager>().ClearPeer(Owner.NetPeer);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerDisconnected(Owner.NetPeer, default));
         });
         environment.FlushCoalescer();
 
-        Server.Call(() => Assert.Null(Get<Hero>(Server, giverId).Issue));
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Empty(Owner.InternalMessages.GetMessages<NetworkIssueFinalized>());
         foreach (var instance in new[] { Server, Observer })
-            instance.Call(() => AssertPupilReleased(instance));
+            instance.Call(() =>
+            {
+                Assert.Null(Get<Hero>(instance, giverId).Issue);
+                AssertPupilReleased(instance);
+            });
+
+        Server.Call(() => Campaign.Current.MapTimeTracker._numTicks = afterDeadline);
+        Owner.Call(() =>
+        {
+            Campaign.Current.MapTimeTracker._numTicks = afterDeadline;
+            Assert.True(ownerQuest.QuestDueTime.IsPast);
+            Assert.True(ownerQuest.IsOngoing);
+        });
+
+        router.Reconnect(Owner.NetPeer);
+        environment.ConnectRegisteredPlayer(Owner, Controller(0));
+        Server.SimulateMessage(this, new PlayerCampaignEntered(Owner.NetPeer));
+        environment.PumpAndFlush();
+
+        var snapshot = Assert.Single(Owner.InternalMessages.GetMessages<NetworkIssueOwnershipSnapshot>());
+        Assert.Empty(snapshot.Owners ?? Array.Empty<IssueOwnershipData>());
+        Owner.Call(() =>
+        {
+            Assert.True(ownerQuest.IsFinalized);
+            Assert.Null(Get<Hero>(Owner, giverId).Issue);
+            Campaign.Current.QuestManager.HourlyTick();
+        });
+        Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestOutcome>());
+        Assert.Empty(farewell.OpenedWith);
+        Assert.Equal(giverRelations, ReadGiverRelations());
     }
 
     [Fact]
