@@ -1899,8 +1899,8 @@ public class SiegeDebugCommand
                 return Failed($"{settlement.Name} is not under siege");
             }
 
-            bool attackerCleared = ClearSiegeEngines(attackerEngines);
-            bool defenderCleared = ClearSiegeEngines(defenderEngines);
+            bool attackerCleared = TryClearSiegeEngines(attackerEngines);
+            bool defenderCleared = TryClearSiegeEngines(defenderEngines);
             if (!attackerCleared || !defenderCleared)
             {
                 return Failed($"Failed to remove the campaign siege engines from {settlement.Name}");
@@ -1914,7 +1914,7 @@ public class SiegeDebugCommand
         }
     }
 
-    private static bool ClearSiegeEngines(SiegeEnginesContainer siegeEngines)
+    private static bool TryClearSiegeEngines(SiegeEnginesContainer siegeEngines)
     {
         for (int i = siegeEngines.DeployedRangedSiegeEngines.Length - 1; i >= 0; i--)
         {
@@ -2009,7 +2009,7 @@ public class SiegeDebugCommand
             if (leader.MapEvent != null || settlement.Party.MapEvent != null)
                 return Failed($"{settlement.Name} already has an active map event.");
 
-            bool attackerCleared = ClearSiegeEngines(camp.SiegeEngines);
+            bool attackerCleared = TryClearSiegeEngines(camp.SiegeEngines);
             if (!attackerCleared)
                 return Failed($"Failed to clear the attacker siege engines at {settlement.Name}.");
 
