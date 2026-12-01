@@ -40,6 +40,7 @@ internal sealed class TournamentNoticeUIHandler : IHandler
         => ShowNotice(payload.Who, () => new TextObject(
             "{=coop_tournament_disconnect_loss}You lost your tournament match while you were away.").ToString());
 
+    // Build localized text on the game thread.
     private void ShowNotice(object sender, Func<string> getMessage)
     {
         if (ModInformation.IsServer ||

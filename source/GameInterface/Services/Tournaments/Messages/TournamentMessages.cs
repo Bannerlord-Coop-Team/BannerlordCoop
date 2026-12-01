@@ -286,6 +286,8 @@ public sealed class TournamentSessionUpdated : IEvent
     }
 }
 
+public readonly record struct TournamentDisconnectLossRecorded(string ControllerId) : IEvent;
+
 public sealed class TournamentSpawnManifestUpdated : IEvent
 {
     public TournamentSpawnManifestData Manifest { get; }

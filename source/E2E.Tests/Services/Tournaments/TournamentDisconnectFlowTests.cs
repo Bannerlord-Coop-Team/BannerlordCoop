@@ -152,13 +152,15 @@ public class TournamentDisconnectFlowTests : SyncTestBase
     }
 
     [Fact]
-    public void MatchSkippedWhileHeroIsAway_RecordsLossAndNotifiesOnReconnect()
+    public void MatchSkippedWhileHeroIsLoading_DefersLossUntilCampaignReady()
     {
         EnvironmentInstance host = Clients.First();
         EnvironmentInstance other = Clients.Skip(1).First();
         var (townId, heroCharacterId) = SetUpTournament(host, other, otherIsSpectator: true);
 
+        Send(host, new NetworkRequestTournamentState());
         Disconnect(host);
+        Reconnect(host, host);
         var reserved = GetSnapshot();
         Send(other, new NetworkRequestTournamentChoice(
             SessionId, reserved.Revision, reserved.CurrentMatchId, TournamentPlayerChoice.Skip));
@@ -171,8 +173,9 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         Assert.Equal(new[] { OtherSlotId }, match.WinnerSlotIds);
         Assert.Contains(match.Teams, team => team.ParticipantSlotIds.Contains(HeroSlotId));
 
-        Reconnect(host, host);
+        Assert.Empty(host.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
         Send(host, new NetworkRequestTournamentState());
+        // A second state request must not resend the notice.
         Send(host, new NetworkRequestTournamentState());
 
         var notification = Assert.Single(host.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
@@ -199,6 +202,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         var notification = Assert.Single(host.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
         Assert.Equal(townId, notification.TownId);
 
+        // The state request must not resend the notice delivered when the match resolved.
         Send(host, new NetworkRequestTournamentState());
         Assert.Single(host.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
         Assert.Empty(spectator.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
@@ -232,6 +236,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
 
         Reconnect(host, host);
         Send(host, new NetworkRequestTournamentState());
+        // A second state request must not resend the notice.
         Send(host, new NetworkRequestTournamentState());
         var notice = Assert.Single(host.InternalMessages.GetMessages<NetworkTournamentDisconnectLoss>());
         Assert.Equal(townId, notice.TownId);

@@ -58,8 +58,7 @@ public sealed partial class TournamentSessionRegistry
         lock (gate)
         {
             input = null;
-            if (sessionId == null || !sessionsById.TryGetValue(sessionId, out var session) ||
-                session.Revision != expectedRevision)
+            if (!TryResolveForMutation(sessionId, expectedRevision, out var session, out _))
                 return false;
 
             var match = session.GetCurrentMatch();

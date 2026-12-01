@@ -30,7 +30,7 @@ internal sealed partial class TournamentSessionHandler : ITournamentMatchSimulat
         if (status == TournamentMutationStatus.Applied)
             BroadcastSnapshot(simulating);
 
-        var result = tournamentGameInterface.BuildSimulatedMatchResult(
+        var result = matchResultBuilder.Build(
             simulating, input, winnerTeamIds, ++simulationSequence);
         return TryAdvanceSimulatedMatch(simulating, simulating.HostControllerId, result, out advanced);
     }

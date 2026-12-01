@@ -1,4 +1,4 @@
-using GameInterface.Services.Tournaments;
+﻿using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using System;
 using System.Linq;
@@ -7,10 +7,10 @@ using Xunit;
 namespace GameInterface.Tests.Services.Tournaments;
 
 /// <summary>Checks simulated result encoding without loading a campaign.</summary>
-public class TournamentGameInterfaceTests
+public class TournamentMatchResultBuilderTests
 {
     [Fact]
-    public void BuildSimulatedMatchResult_PreservesWinnerOrderAndScoresEveryTeam()
+    public void Build_PreservesWinnerOrderAndScoresEveryTeam()
     {
         var teams = new[]
         {
@@ -22,10 +22,10 @@ public class TournamentGameInterfaceTests
         var snapshot = new TournamentSessionSnapshot(
             "session", "mission", "town", "arena", null, TournamentSessionPhase.SimulatingMatch,
             5, 2, match.MatchId, null, null, null, null, null, null, 0, 0, 0, false, false, null);
-        var gameInterface = new TournamentGameInterface(null, null);
+        var builder = new TournamentMatchResultBuilder();
 
         var input = new TournamentSimulationInput(match, teams, WinnerTeamCount: 2, WinnerParticipantCount: 4);
-        var result = gameInterface.BuildSimulatedMatchResult(snapshot, input, new[] { "right", "left" }, 7);
+        var result = builder.Build(snapshot, input, new[] { "right", "left" }, 7);
 
         Assert.Equal(new[] { "right", "left" }, result.WinnerTeamIds);
         Assert.Equal(new[] { "right-1", "right-2", "left-1", "left-2" }, result.WinnerSlotIds);

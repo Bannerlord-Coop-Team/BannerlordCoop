@@ -38,6 +38,9 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ITournamentSessionRegistry sessionRegistry;
     private readonly ITournamentGameInterface tournamentGameInterface;
+#if DEBUG
+    private readonly ITournamentMatchResultBuilder matchResultBuilder;
+#endif
     private readonly ITournamentNativeRemovalAuthorization nativeRemovalAuthorization;
     private readonly Dictionary<string, BetLedgerEntry> betLedger = new();
     private readonly Dictionary<string, TournamentCompletionTransaction> completionTransactions = new();
@@ -54,6 +57,9 @@ internal sealed partial class TournamentSessionHandler : IHandler
         IControllerIdProvider controllerIdProvider,
         ITournamentSessionRegistry sessionRegistry,
         ITournamentGameInterface tournamentGameInterface,
+#if DEBUG
+        ITournamentMatchResultBuilder matchResultBuilder,
+#endif
         ITournamentNativeRemovalAuthorization nativeRemovalAuthorization)
     {
         this.messageBroker = messageBroker;
@@ -63,6 +69,9 @@ internal sealed partial class TournamentSessionHandler : IHandler
         this.controllerIdProvider = controllerIdProvider;
         this.sessionRegistry = sessionRegistry;
         this.tournamentGameInterface = tournamentGameInterface;
+#if DEBUG
+        this.matchResultBuilder = matchResultBuilder;
+#endif
         this.nativeRemovalAuthorization = nativeRemovalAuthorization;
 
         messageBroker.Subscribe<NetworkRequestJoinTournament>(Handle_Join);
@@ -704,8 +713,6 @@ internal sealed partial class TournamentSessionHandler : IHandler
         var removed = payload.What;
         GameThread.RunSafe(() =>
         {
-            // A removed registration cannot resume, so discard its pending loss notice and release its slot.
-            _ = sessionRegistry.TryTakeDisconnectLoss(removed.ControllerId, out _);
             foreach (var snapshot in sessionRegistry.GetAll())
             {
                 bool registeredContestant = TryGetPlayerSlot(snapshot, removed.ControllerId, out var slot) &&
@@ -922,22 +929,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
     {
         ResolveBets(previous, winnerSlotIds);
         BroadcastSnapshot(snapshot);
-        NotifyConnectedDisconnectLosers(disconnectedLosers);
+        foreach (string controllerId in disconnectedLosers)
+            messageBroker.Publish(this, new TournamentDisconnectLossRecorded(controllerId));
         if (snapshot.IsCompleted)
             CompleteTournament(snapshot);
-    }
-
-    private void NotifyConnectedDisconnectLosers(string[] controllerIds)
-    {
-        foreach (string controllerId in controllerIds)
-        {
-            if (!playerManager.TryGetPeer(controllerId, out var peer) || peer.ConnectionState != ConnectionState.Connected)
-                continue;
-            if (!sessionRegistry.TryTakeDisconnectLoss(controllerId, out var townId))
-                continue;
-
-            network.Send(peer, new NetworkTournamentDisconnectLoss(townId));
-        }
     }
 
     private void PublishHostMigration(

@@ -698,6 +698,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             if (status != TournamentMutationStatus.Applied)
                 return status;
 
+            // Capture reservations before the result removes eliminated slots from that set.
             var reservedContestants = session.Contestants.Where(session.IsReservedForAbsentPlayer).ToArray();
             ApplyMatchResult(
                 session,
@@ -851,16 +852,25 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
         out TournamentSessionSnapshot snapshot,
         out TournamentMutationStatus status)
     {
+        bool resolved = TryResolveForMutation(sessionId, expectedRevision, out session, out status);
+        snapshot = session?.CreateSnapshot();
+        return resolved;
+    }
+
+    private bool TryResolveForMutation(
+        string sessionId,
+        long expectedRevision,
+        out TournamentSessionState session,
+        out TournamentMutationStatus status)
+    {
         session = null;
         if (sessionId == null || !sessionsById.TryGetValue(sessionId, out var resolvedSession))
         {
-            snapshot = null;
             status = TournamentMutationStatus.NotFound;
             return false;
         }
         session = resolvedSession;
 
-        snapshot = session.CreateSnapshot();
         if (session.Revision != expectedRevision)
         {
             status = expectedRevision < session.Revision
