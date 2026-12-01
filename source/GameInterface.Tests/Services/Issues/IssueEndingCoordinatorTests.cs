@@ -167,7 +167,7 @@ public class IssueEndingCoordinatorTests
         claims.Setup(value => value.NoteTroopReturnHandled(issue)).Callback(() => steps.Add("mark handled"));
         issueDismisser.Setup(value => value.MoveSentTroops(issue, party)).Callback(() => steps.Add("move troops"));
 
-        var decision = coordinator.BeforeTroopReturn(issue, out _);
+        var (decision, _) = coordinator.BeforeTroopReturn(issue);
 
         Assert.Equal(TroopReturnDecision.ReturnedByQuest, decision);
         // A companion whose death already ran is dropped before the quest activates the rest

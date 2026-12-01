@@ -53,6 +53,8 @@ public class AlternativeSolutionCompletionGuardTests : IDisposable
         // Each tick on development throws the report's NRE from CharacterDevelopmentCampaignBehavior.OnHeroActivated
         Assert.Empty(errors);
         mission.AssertEndedOnce();
+        var returned = Assert.Single(Scenario.Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
+        Assert.Empty(returned.Companions);
         Scenario.Server.Call(() =>
         {
             var companion = Scenario.Server.GetRegisteredObject<Hero>(mission.CompanionId);

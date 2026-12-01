@@ -88,7 +88,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
                     CancelOpenJournal(issue);
                 }
                 var issueOwnerId = RunEnding(issue, ending);
-                // Vanilla calls NoteSentEnding during RunEnding to record the journal update it sent.
+                // AlternativeSolutionJournalPatch records the update through NoteSentEnding while RunEnding is executing.
                 var closeWith = claims.GetSentEnding(issue) ?? IssueBase.IssueUpdateDetails.IssueCancel;
                 Step(issue, "Closing the journal of {issue} failed", () => journalCloser.CloseJournal(issue, closeWith));
                 AnnounceOrRetry(issue, outcome, issueOwnerId);
@@ -122,29 +122,32 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         }
     }
 
-    public TroopReturnDecision BeforeTroopReturn(IssueBase issue, out Hero[] companions)
+    public (TroopReturnDecision Decision, Hero[] Companions) BeforeTroopReturn(IssueBase issue)
     {
         claims.NoteTroopReturn(issue);
         issueDismisser.LeaveBehindDeadCompanions(issue);
-        // A quest return can clear the sent roster before the postfix publishes.
-        companions = issue.AlternativeSolutionSentTroops.GetTroopRoster()
-            .Where(troop => troop.Character.IsHero)
-            .Select(troop => troop.Character.HeroObject)
-            .ToArray();
         if (!registry.TryGet(issue.GetType(), out var descriptor) || descriptor is not ITroopReturnDescriptor quest)
-            return TroopReturnDecision.RunVanilla;
+            return (TroopReturnDecision.RunVanilla, CaptureCompanions(issue));
 
         var party = quest.TroopReturnStrategy.PrepareTroopReturn(issue);
         if (party == null)
         {
             Logger.Warning("Skipping troop return for {issue}: the quest provided no destination party", issue.StringId);
-            return TroopReturnDecision.NoDestination;
+            return (TroopReturnDecision.NoDestination, Array.Empty<Hero>());
         }
 
+        var companions = CaptureCompanions(issue);
         claims.NoteTroopReturnHandled(issue);
         issueDismisser.MoveSentTroops(issue, party);
-        return TroopReturnDecision.ReturnedByQuest;
+        return (TroopReturnDecision.ReturnedByQuest, companions);
     }
+
+    // Both return paths capture after pruning and before transfer, since a quest can clear the sent roster.
+    private static Hero[] CaptureCompanions(IssueBase issue) =>
+        issue.AlternativeSolutionSentTroops.GetTroopRoster()
+            .Where(troop => troop.Character.IsHero)
+            .Select(troop => troop.Character.HeroObject)
+            .ToArray();
 
     public void BeforeTroopTransfer(TroopRoster troops) => claims.NoteTroopTransferStarted(troops);
 
@@ -201,21 +204,25 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
         var state = claims.GetReturnState(issue);
         if (state == TroopReturnState.Handled) return;
 
-        if (state == TroopReturnState.NotStarted && TryHandleTroopReturn(issue)) return;
+        if (state == TroopReturnState.NotStarted)
+        {
+            var handled = TryHandleTroopReturn(issue);
+            if (handled) return;
+        }
 
-        // Companion activation or the return threw before the transfer started, so the survivors are recovered
+        // Recover survivors when the return did not mark the transfer as handled.
         claims.NoteTroopReturnHandled(issue);
         var recovered = Step(issue, "Recovering the troops of {issue} failed", () => issueDismisser.ReturnSurvivingTroops(issue));
         if (recovered) AddTroopsReturnedLogUnlessEndingSent(issue);
     }
 
-    // The transfer can be marked handled even if a later step throws, so recovery must not run it twice.
+    // Returns whether the transfer was marked handled, even if a later step threw.
     private bool TryHandleTroopReturn(IssueBase issue)
     {
-        var returned = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
+        var completedWithoutThrow = Step(issue, "Returning the troops of {issue} failed", () => issueDismisser.ReturnTroops(issue));
         if (claims.GetReturnState(issue) != TroopReturnState.Handled) return false;
 
-        if (returned) AddTroopsReturnedLogUnlessEndingSent(issue);
+        if (completedWithoutThrow) AddTroopsReturnedLogUnlessEndingSent(issue);
         return true;
     }
 

@@ -33,7 +33,7 @@ public interface IIssueEndingCoordinator
     void RetryFailedEndings();
 
     // Tracks the return, captures surviving companions and lets a quest replace the native return.
-    TroopReturnDecision BeforeTroopReturn(IssueBase issue, out Hero[] companions);
+    (TroopReturnDecision Decision, Hero[] Companions) BeforeTroopReturn(IssueBase issue);
 
     // Marks the native roster transfer before any troop can move.
     void BeforeTroopTransfer(TroopRoster troops);
