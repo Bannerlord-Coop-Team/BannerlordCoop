@@ -470,7 +470,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
                         agent.IsAlarmed(), -1, false)).ToArray(),
             Mission.Agents.Where(agent => agent.IsActive() && agent.IsHero && agent.Origin != null)
                 .Select(agent => agent.Origin.UniqueSeed).ToArray(),
-            (Native as CoopHideoutAmbushController)?.ClearedAsGhost ?? false);
+            clearedAsGhost: (Native as CoopHideoutAmbushController)?.ClearedAsGhost ?? false);
 
     private void BroadcastState()
     {

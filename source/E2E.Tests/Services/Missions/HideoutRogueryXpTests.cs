@@ -279,10 +279,19 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
         // The battle helper needs a second side, so "bandits" defends; the host and "joiner" raid.
         var (mapEventId, partyIds, heroIds) = SetupCoopBattleWithHeroes("host", "bandits", "joiner");
         var (hostHeroId, defenderHeroId, joinerHeroId) = (heroIds[0], heroIds[1], heroIds[2]);
-        var raid = new Raid(mapEventId, partyIds[0], defenderHeroId, new[] { hostHeroId, joinerHeroId },
-            Clients.ElementAt(0), Clients.ElementAt(1),
-            new Dictionary<string, EnvironmentInstance> { [hostHeroId] = Clients.ElementAt(0), [joinerHeroId] = Clients.ElementAt(2) },
-            new Dictionary<string, float>(), new Dictionary<string, float>());
+        var host = Clients.ElementAt(0);
+        var defenderClient = Clients.ElementAt(1);
+        var joiner = Clients.ElementAt(2);
+        var raid = new Raid(
+            MapEventId: mapEventId,
+            HostPartyId: partyIds[0],
+            DefenderHeroId: defenderHeroId,
+            RaiderIds: new[] { hostHeroId, joinerHeroId },
+            Host: host,
+            DefenderClient: defenderClient,
+            RaiderClients: new Dictionary<string, EnvironmentInstance> { [hostHeroId] = host, [joinerHeroId] = joiner },
+            Before: new Dictionary<string, float>(),
+            Gain: new Dictionary<string, float>());
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
