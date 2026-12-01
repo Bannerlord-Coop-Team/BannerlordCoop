@@ -236,6 +236,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             return;
         }
 
+        // Confirmed entrants are already in the mission, so a repeat Continue needs no reply.
         if (IsConfirmedEntrant(current, player.ControllerId))
             return;
 

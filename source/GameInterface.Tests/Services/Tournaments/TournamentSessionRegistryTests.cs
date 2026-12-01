@@ -289,11 +289,15 @@ public class TournamentSessionRegistryTests
         TournamentSessionRegistry registry, bool complete)
     {
         var snapshot = CreateStartedSession(registry, humanInMatch: true);
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryRequestSpectate(
+            snapshot.SessionId, snapshot.Revision, "spectator", out snapshot));
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
             snapshot.SessionId, snapshot.Revision, "player-1", out snapshot, out _));
+        Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
+            snapshot.SessionId, snapshot.Revision, "player-2", out snapshot, out _));
         Assert.False(registry.TryTakeDisconnectLoss("player-1", out _));
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryChoose(
-            snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "player-2",
+            snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "spectator",
             TournamentPlayerChoice.Skip, out snapshot, out var outcome));
         Assert.Equal(TournamentBallotOutcome.SimulateMatch, outcome);
 
@@ -303,7 +307,6 @@ public class TournamentSessionRegistryTests
     private static void AssertDisconnectLossCanBeTakenOnce(
         TournamentSessionRegistry registry, TournamentSessionSnapshot snapshot)
     {
-        Assert.False(registry.TryTakeDisconnectLoss("player-2", out _));
         Assert.True(registry.TryTakeDisconnectLoss("player-1", out var townId));
         Assert.Equal(snapshot.TownId, townId);
         Assert.False(registry.TryTakeDisconnectLoss("player-1", out _));
