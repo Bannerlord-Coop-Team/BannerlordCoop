@@ -101,7 +101,7 @@ public class NavalScenarioStagerTests
     [InlineData(true, false, NavalScenarioStager.BlockadeLordStanding.Excluded)]
     [InlineData(false, true, NavalScenarioStager.BlockadeLordStanding.AtWarWithBoth)]
     [InlineData(false, false, NavalScenarioStager.BlockadeLordStanding.ThirdFaction)]
-    public void ClassifyBlockadeLord_NeverUsesTheTownsOrPlayersFaction(bool ownFaction, bool atWar,
+    public void ClassifyBlockadeLord_NeverUsesTheSettlementsOrPlayersFaction(bool ownFaction, bool atWar,
         NavalScenarioStager.BlockadeLordStanding expected)
     {
         Assert.Equal(expected, NavalScenarioStager.ClassifyBlockadeLord(ownFaction, atWar));
