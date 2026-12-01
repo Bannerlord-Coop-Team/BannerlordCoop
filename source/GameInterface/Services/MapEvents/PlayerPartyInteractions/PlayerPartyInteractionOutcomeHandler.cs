@@ -551,13 +551,23 @@ internal class PlayerPartyInteractionOutcomeHandler
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
 
         bool settlesBloodFeud = outcome.InitiatorOfferedBloodFeudSettlement && outcome.ResponderOfferedBloodFeudSettlement;
-        bool leadersTrade = PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan);
-        // The feud can end while the trade is open, so the trade is refused instead of going through without its settlement
-        if (settlesBloodFeud && (!leadersTrade || !executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan)))
+        Clan initiatorClan = null;
+        Clan responderClan = null;
+        // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
+        if (settlesBloodFeud)
         {
-            Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
-                outcome.InitiatorPartyId, outcome.ResponderPartyId);
-            return false;
+            if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out initiatorClan, out responderClan))
+            {
+                Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                    outcome.InitiatorPartyId, outcome.ResponderPartyId);
+                return false;
+            }
+            if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
+            {
+                Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                    outcome.InitiatorPartyId, outcome.ResponderPartyId);
+                return false;
+            }
         }
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
