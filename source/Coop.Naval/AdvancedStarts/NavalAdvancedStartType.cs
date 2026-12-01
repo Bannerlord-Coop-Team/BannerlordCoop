@@ -2,7 +2,6 @@
 using GameInterface.Services.AdvancedStart;
 using NavalDLC.CampaignBehaviors;
 using System;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using StartOptionIds = TaleWorlds.CampaignSystem.AdvancedStartOptions.DefaultAdvancedStartOptions;
 
@@ -18,9 +17,8 @@ internal sealed class NavalAdvancedStartType : IAdvancedStartType
             startTypes => startTypes?.FleetAdmiral, (behavior, kingdomId) => behavior.StartGameAsFleetAdmiral(kingdomId)),
         new NavalAdvancedStartType(StartOptionIds.StartTypeMerchantVenturerId, needsKingdom: false,
             startTypes => startTypes?.MerchantVenturer, (behavior, _) => behavior.StartGameAsMerchantVenturer(),
-            // Like vanilla's trader, it picks its caravan leader from the companions it just handed out, and throws
-            // when earlier joiners' starts left no free wanderer to hand out.
-            canRunInWorld: () => Hero.AllAliveHeroes.Any(candidate => candidate.IsWanderer && candidate.IsActive && candidate.CompanionOf == null)),
+            // Like vanilla's trader, it picks its caravan leader from the companions it just handed out.
+            canRunInWorld: VanillaAdvancedStartType.HasFreeWanderer),
     };
 
     private readonly Func<AdvancedStartTypesConfigData, bool?> isEnabled;

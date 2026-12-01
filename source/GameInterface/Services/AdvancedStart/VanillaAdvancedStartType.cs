@@ -34,7 +34,7 @@ public interface IAdvancedStartType
 }
 
 /// <inheritdoc cref="IAdvancedStartType"/>
-internal sealed class VanillaAdvancedStartType : IAdvancedStartType
+public sealed class VanillaAdvancedStartType : IAdvancedStartType
 {
     internal static readonly VanillaAdvancedStartType[] All =
     {
@@ -44,9 +44,7 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
             startTypes => startTypes?.Beggar, (behavior, _) => behavior.StartGameAsBeggar()),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeTraderId, changesWorld: true, needsKingdom: false,
             startTypes => startTypes?.Trader, (behavior, _) => behavior.StartGameAsTrader(),
-            // Vanilla's trader start picks its caravan leader from the companions it just handed out, and throws
-            // when earlier joiners' starts left no free wanderer to hand out.
-            canRunInWorld: () => Hero.AllAliveHeroes.Any(candidate => candidate.IsWanderer && candidate.IsActive && candidate.CompanionOf == null)),
+            canRunInWorld: HasFreeWanderer),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeMercenaryId, changesWorld: true, needsKingdom: true,
             startTypes => startTypes?.Mercenary, (behavior, kingdomId) => behavior.StartGameAsMercenary(kingdomId)),
         new VanillaAdvancedStartType(StartOptionIds.StartTypeVassalId, changesWorld: true, needsKingdom: true,
@@ -80,6 +78,11 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
     public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config?.StartTypes) != false;
 
     public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;
+
+    // A trader-like start picks its caravan leader from the companions it just handed out, and throws when earlier
+    // joiners' starts left no free wanderer to hand out.
+    public static bool HasFreeWanderer() =>
+        Hero.AllAliveHeroes.Any(candidate => candidate.IsWanderer && candidate.IsActive && candidate.CompanionOf == null);
 
     public void Run(Hero hero, string kingdomId)
     {
