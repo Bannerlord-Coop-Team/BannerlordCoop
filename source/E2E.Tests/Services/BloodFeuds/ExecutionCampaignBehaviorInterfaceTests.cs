@@ -126,10 +126,15 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         {
             var hero = client.GetRegisteredObject<Hero>(heroId);
             var playerClan = client.GetRegisteredObject<Clan>(playerClanId);
+            var otherClan = client.GetRegisteredObject<Clan>(otherClanId);
             using (new AllowedThread())
             {
                 playerClan.InitMembers();
                 hero.Clan = playerClan;
+                // Left over from a clan the player was in before
+                otherClan.HasBloodFeudWithPlayer = true;
+                otherClan.BloodFeudExecutionsDoneCount = 3;
+                otherClan.BloodFeudExecutionsReceivedCount = 4;
             }
 
             var messageBroker = client.Resolve<IMessageBroker>();
@@ -145,7 +150,8 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         {
             var feudClan = client.GetRegisteredObject<Clan>(feudClanId);
             Assert.Equal((true, 1, 2), (feudClan.HasBloodFeudWithPlayer, feudClan.BloodFeudExecutionsDoneCount, feudClan.BloodFeudExecutionsReceivedCount));
-            Assert.False(client.GetRegisteredObject<Clan>(otherClanId).HasBloodFeudWithPlayer);
+            var otherClan = client.GetRegisteredObject<Clan>(otherClanId);
+            Assert.Equal((false, 0, 0), (otherClan.HasBloodFeudWithPlayer, otherClan.BloodFeudExecutionsDoneCount, otherClan.BloodFeudExecutionsReceivedCount));
         });
     }
 
@@ -237,6 +243,30 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
     }
 
     [Theory]
+    [InlineData(false)]
+    // Executions between two player clans are never automatic
+    [InlineData(true)]
+    public void ClanMemberInAFeudedClansPrison_GetsAPendingExecutionOnlyFromAnAIClan(bool townOwnerIsPlayerClan)
+    {
+        var (_, playerClanId) = CreatePlayerClan("ClanLeader", connect: true);
+        var memberId = CreateClanHero(playerClanId);
+        var captorClanId = townOwnerIsPlayerClan ? CreatePlayerClan("JailerClanLeader").clanId : CreateClan();
+        SetFeud(playerClanId, captorClanId);
+
+        Server.Call(() =>
+        {
+            using var options = new ExecutionOptionsScope();
+            var member = Get<Hero>(memberId);
+            var settlement = ImprisonInTown(member, Get<Clan>(captorClanId));
+
+            behavior.OnPrisonersChangedInSettlement(settlement, null, member, false);
+
+            Assert.Equal(!townOwnerIsPlayerClan, ServerFeudData.PendingSettlementExecutions.ContainsKey(memberId));
+            Assert.Equal(townOwnerIsPlayerClan, CanBeReleased(member));
+        });
+    }
+
+    [Theory]
     // Another clan of the prison owner's kingdom keeps its countdown
     [InlineData(true, true, false, "pending")]
     // A pending clan whose feud ended hands it to a feuded prison owner
@@ -293,16 +323,15 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
         {
             using var options = new ExecutionOptionsScope();
             var member = Get<Hero>(memberId);
-            var captorClan = GameObjectCreator.CreateInitializedObject<Clan>();
+            var captorClan = Clan.CreateClan("CaptorClan");
             Assert.True(Server.ObjectManager.TryGetId(captorClan, out var captorClanId));
-            ImprisonInTown(member, captorClan);
+            // Held in an unfeuded clan's town, so the destroyed clan leaves no fiefs to hand over and nobody takes over the countdown
+            ImprisonInTown(member, GameObjectCreator.CreateInitializedObject<Clan>());
             SetFeud(playerClanId, captorClanId);
             SetPendingSettlementExecution(memberId, captorClanId, executionInDays: 3);
             Server.NetworkSentMessages.Clear();
 
-            // DestroyClanAction's prefix unregisters the clan before its OnClanDestroyed listeners run
-            Assert.True(Server.ObjectManager.Remove(captorClan));
-            behavior.OnClanDestroyed(captorClan);
+            DestroyClanAction.Apply(captorClan);
 
             Assert.Empty(ServerFeudData.PendingSettlementExecutions);
             var cancelled = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
