@@ -948,7 +948,7 @@
     coop_location="tavern"
     coop_spawn_tag="npc_common"
     coop_dialogue="You came here dressed like that?"
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townswoman_sturgia" />
     </face>
