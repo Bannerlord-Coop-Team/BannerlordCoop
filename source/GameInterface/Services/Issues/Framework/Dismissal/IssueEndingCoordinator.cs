@@ -15,7 +15,7 @@ using TaleWorlds.CampaignSystem.Roster;
 namespace GameInterface.Services.Issues.Framework.Dismissal;
 
 /// <summary>
-/// Ends each issue handed over exactly once, step by step, and announces an issue only once the manager no longer holds that issue.
+/// Tracks server troop returns and endings, and finishes issues whose normal outcome cannot complete.
 /// </summary>
 internal class IssueEndingCoordinator : IIssueEndingCoordinator
 {
@@ -70,6 +70,7 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
             }
             else
             {
+                Step(issue, "Cancelling the journal of {issue} failed", () => journalCloser.CancelOwnerJournal(issue));
                 FinishWithoutOwner(issue, outcome, () => DismissQuest(issue));
             }
         });
@@ -272,7 +273,6 @@ internal class IssueEndingCoordinator : IIssueEndingCoordinator
     {
         Logger.Information("Dismissing the quest of {issue} offered by {owner}, its player is gone", issue.StringId, issue.IssueOwner.StringId);
 
-        journalCloser.CancelOwnerJournal(issue);
         issueDismisser.Dismiss(issue);
     }
 

@@ -106,8 +106,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
             CancelQuestAndIssue(issue, log);
-            if (ModInformation.IsServer)
-                outcomes.AnnounceIfEnded(issue, IssueOutcome.QuestCancel);
+            outcomes.After(issue, IssueOutcome.QuestCancel);
             return false;
         }
 

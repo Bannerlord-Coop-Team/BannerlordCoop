@@ -106,6 +106,19 @@ public class IssueEndingCoordinatorTests
     }
 
     [Fact]
+    public void EndWithoutOwner_QuestJournalCancelThrows_StillDismissesAndAnnounces()
+    {
+        issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+        issue.IssueOwner = ObjectHelper.SkipConstructor<Hero>();
+        issues.Setup(value => value.IsInManager(issue)).Returns(false);
+        journalCloser.Setup(value => value.CancelOwnerJournal(issue)).Throws(new InvalidOperationException("journal write failed"));
+
+        coordinator.EndWithoutOwner(issue, IssueOutcome.QuestCancel);
+
+        Assert.Equal(new[] { "dismiss", "drop owner", "drop journal", "announce" }, steps);
+    }
+
+    [Fact]
     public void EndingThatLeavesTheIssueInTheManagerIsAnnouncedOnlyByTheDailyRetry()
     {
         issues.SetupSequence(value => value.IsInManager(issue)).Returns(true).Returns(false);
