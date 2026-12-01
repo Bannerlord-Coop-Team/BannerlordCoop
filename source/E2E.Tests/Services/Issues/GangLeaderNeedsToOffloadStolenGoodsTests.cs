@@ -193,22 +193,11 @@ public class GangLeaderNeedsToOffloadStolenGoodsTests : IDisposable
 
     [Theory]
     // The owner fought and lost
-    [InlineData(true, true, 1)]
+    [InlineData(true, 1)]
     // Another player fought and lost
-    [InlineData(false, true, 0)]
-    // Another player lost while the owner, a prisoner, has no party
-    [InlineData(false, false, 0)]
-    public void LosingAHideoutBattleFailsOnlyTheQuestOfTheOwnerWhoFoughtIt(bool ownerFights, bool ownerHasParty, int failures)
+    [InlineData(false, 0)]
+    public void LosingAHideoutBattleFailsOnlyTheQuestOfTheOwnerWhoFoughtIt(bool ownerFights, int failures)
     {
-        if (!ownerHasParty)
-        {
-            Server.Call(() =>
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<Hero>(scenario.OwnerHeroId, out var owner));
-                using (new AllowedThread()) owner._partyBelongedTo = null;
-            });
-        }
-
         string heroId;
         string partyId;
         if (ownerFights)

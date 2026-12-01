@@ -91,7 +91,7 @@ internal class GangLeaderHideoutBattleService : IGangLeaderHideoutBattleService,
         var parties = payload.What.AddedParties.Select(entry => entry.Party).ToList();
         dispatcher.RunAsOwners<Quest>(quest =>
         {
-            // MainParty keeps the caller's party for an owner without one, so look for the owner's own party
+            // MainParty can be a registered party the owner has left, or the caller's party if none resolves.
             var party = Hero.MainHero.PartyBelongedTo?.Party;
             if (party == null || !parties.Contains(party)) return;
 
