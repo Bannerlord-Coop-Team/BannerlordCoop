@@ -62,15 +62,15 @@ internal class HideoutRogueryXpHandler : IHandler
             foreach (var (player, hero, _) in playerManager.GetPlayersOnSide(mapEvent.AttackerSide))
             {
                 // Vanilla DefaultSkillLevelingManager, keyed off each raiding player's hero instead of Hero.MainHero.
-                float xp = data.Reward == HideoutRogueryXpReward.ClearedAsGhost
+                float baseXp = data.Reward == HideoutRogueryXpReward.ClearedAsGhost
                     ? model.GetRogueryXpGainAsGhost()
                     : model.GetRogueryXpGainOnHideoutMissionEnd(data.Reward == HideoutRogueryXpReward.MissionSucceeded);
                 float before = hero.HeroDeveloper.GetSkillXp(DefaultSkills.Roguery);
-                hero.AddSkillXp(DefaultSkills.Roguery, xp);
-                float gained = hero.HeroDeveloper.GetSkillXp(DefaultSkills.Roguery) - before;
+                hero.AddSkillXp(DefaultSkills.Roguery, baseXp);
+                float xp = hero.HeroDeveloper.GetSkillXp(DefaultSkills.Roguery) - before;
 
                 if (data.Reward == HideoutRogueryXpReward.ClearedAsGhost && playerManager.TryGetPeer(player.ControllerId, out var peer))
-                    network.Send(peer, new NetworkHideoutGhostBonusGained(gained, xp));
+                    network.Send(peer, new NetworkHideoutGhostBonusGained(xp, baseXp));
             }
         });
     }
