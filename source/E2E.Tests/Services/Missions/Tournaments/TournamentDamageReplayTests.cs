@@ -1290,7 +1290,21 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
             victim._cachedRiderAgent = rider;
         }
 
-        return Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, attacker);
+        var mission = Mission.Current;
+        var previousMission = Mission._current;
+        var previousMainAgent = mission._mainAgent;
+        // The main-agent branch can also inline the mission getters past the fixture.
+        Mission._current = mission;
+        mission._mainAgent = mission.MainAgent;
+        try
+        {
+            return mission.GetDamageMultiplierOfCombatDifficulty(victim, attacker);
+        }
+        finally
+        {
+            mission._mainAgent = previousMainAgent;
+            Mission._current = previousMission;
+        }
     }
 
     // Vanilla GetAttackCollisionResults builds AttackInformation with the mission's difficulty multiplier.
