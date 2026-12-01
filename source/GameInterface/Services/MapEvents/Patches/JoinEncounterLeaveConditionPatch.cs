@@ -27,8 +27,7 @@ internal class JoinEncounterLeaveConditionPatch
         if (ModInformation.IsServer || !__result) return;
 
         // Vanilla Leave would finish an encounter whose battle the party has not joined yet.
-        if (ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests) &&
-            requests.IsPendingForBattleOf(PartyBase.MainParty, PlayerEncounter.Current))
-            __result = false;
+        if (!ContainerProvider.TryResolve<IBattleJoinRequestTracker>(out var requests)) return;
+        if (requests.IsPendingForBattleOf(PartyBase.MainParty, PlayerEncounter.Current)) __result = false;
     }
 }

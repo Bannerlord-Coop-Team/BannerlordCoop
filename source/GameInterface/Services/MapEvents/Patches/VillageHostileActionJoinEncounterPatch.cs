@@ -79,12 +79,12 @@ internal class VillageHostileActionJoinEncounterPatch
         if (!mapEvent.IsVillageHostileAction())
             return JoinEncounterAction.RunVanilla;
 
-        // Defended raids defer surrender to the server, and undefended raids open the raiding menu directly.
         if (side == BattleSideEnum.Attacker && mapEvent.IsRaidHostileAction())
         {
             if (mapEvent.IsActiveSlowVillageRaid())
                 return JoinEncounterAction.ShowRaidOccupied;
 
+            // Defended raid encounter init skips the side read while waiting for the server's surrender.
             return mapEvent.DefenderSide.TroopCount > 0
                 ? JoinEncounterAction.JoinAndSwitchToEncounter
                 : JoinEncounterAction.JoinAndSwitchToRaidingVillage;

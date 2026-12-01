@@ -13,7 +13,7 @@ using TaleWorlds.Localization;
 namespace GameInterface.Services.MapEvents.Patches;
 
 /// <summary>
-/// Decides the help attackers and defenders join options on a client while the battle is not ready, a join request awaits the server reply, or the battle is an active slow raid.
+/// Gates client Help options while a battle is unready or a join reply is pending, and for hideouts and active slow raids.
 /// </summary>
 [HarmonyPatch]
 internal class JoinEncounterConditionPatch

@@ -28,7 +28,10 @@ internal class EncounterMenuConditionRefresher : IEncounterMenuConditionRefreshe
         var encounter = PlayerEncounter.Current;
         var menuContext = Campaign.Current?.CurrentMenuContext;
         var menuId = menuContext?.GameMenu?.StringId;
-        if (menuId == "join_encounter" && mapEvent.IsVillageHostileAction() && encounter.HasAttachedMainParty(mapEvent))
+        // VillageHostileActionJoinEncounterPatch holds the join menu until the server add gives the party a side.
+        var villageJoinerAttached = menuId == "join_encounter" && mapEvent.IsVillageHostileAction() &&
+            encounter.HasAttachedMainParty(mapEvent);
+        if (villageJoinerAttached)
         {
             GameMenu.SwitchToMenu("encounter");
             return;

@@ -265,22 +265,22 @@ internal class BattleJoinLeaveHandler : IHandler
         if (payload.Who is not NetPeer requestingPeer) return;
 
         var data = payload.What;
-        // Whoever claims this sends the one reply the client waits for: the game-thread join below, or the finally when the join never claimed it.
         int replyClaim = 0;
+
+        bool TryClaimReply() => Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0;
+
+        void Reply(bool accepted) => network.Send(requestingPeer,
+            new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
+
         try
         {
             GameThread.RunSafe(JoinOnGameThread, blocking: true, context: nameof(Handle_NetworkRequestJoinBattle));
         }
         finally
         {
-            // An unclaimed request expired or failed validation before the join could start.
+            // The deadline can reject the request until the game-thread join claims the reply.
             if (TryClaimReply()) Reply(false);
         }
-
-        bool TryClaimReply() => Interlocked.CompareExchange(ref replyClaim, 1, 0) == 0;
-
-        void Reply(bool accepted) => network.Send(requestingPeer,
-            new NetworkJoinBattleReply(data.RequestId, data.MapEventId, data.PartyId, accepted));
 
         void JoinOnGameThread()
         {
@@ -290,11 +290,11 @@ internal class BattleJoinLeaveHandler : IHandler
             bool joined = false;
             try
             {
-                if (!TryResolveJoin(requestingPeer, data, out var mapEvent, out var party, out var side)) return;
-
-                // Once the deadline has claimed the reply, neither the settlement exit nor the setter may run.
+                // A deadline rejection must win before the join can exit a settlement or set the party side.
                 committed = TryClaimReply();
                 if (!committed) return;
+
+                if (!TryResolveJoin(requestingPeer, data, out var mapEvent, out var party, out var side)) return;
 
                 joined = TryApplyJoin(data, mapEvent, party, side);
                 if (!joined) return;

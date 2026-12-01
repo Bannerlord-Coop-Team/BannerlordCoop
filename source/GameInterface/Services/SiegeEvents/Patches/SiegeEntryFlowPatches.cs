@@ -146,7 +146,7 @@ internal class SiegeEntryFlowPatches
 
         if (!ContainerProvider.TryResolve<ISiegeJoinMenuDeferralTracker>(out var deferralTracker)) return false;
 
-        // A fresh join completes asynchronously and opens after its involved-party snapshot.
+        // JoinBattle publishes synchronously, so its handler has already recorded the request TryDefer reads.
         if (!deferralTracker.TryDefer(PlayerEncounter.Current, PartyBase.MainParty))
             Logger.Warning("No pending siege join for map event {MapEventId} in the current encounter", mapEvent.StringId);
         return false;

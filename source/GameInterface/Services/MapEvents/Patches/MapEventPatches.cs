@@ -76,7 +76,7 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        if (MapEventInitializationPatches.TryResolve(out var barrier))
+        if (MapEventInitializationPatches.TryResolveServerBarrier(out var barrier))
             barrier.TrackParty(__instance, mapEventParty);
 
         // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a

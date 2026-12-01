@@ -3,6 +3,7 @@ using GameInterface.Services.MapEvents;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
 using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
@@ -41,13 +42,20 @@ public class BattleJoinRequestTrackerTests
         var battle = ObjectHelper.SkipConstructor<MapEvent>();
         var original = ObjectHelper.SkipConstructor<PlayerEncounter>();
         original._mapEvent = battle;
-        var rebuilt = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        rebuilt._mapEvent = battle;
-        var unrelated = ObjectHelper.SkipConstructor<PlayerEncounter>();
-        unrelated._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
+        var rebuilt = EncounterFacingBattle(battle);
+        var unrelated = EncounterFacingBattle(ObjectHelper.SkipConstructor<MapEvent>());
         Assert.True(tracker.TryStart(party, battle, "request", original));
 
         Assert.True(tracker.IsPendingForBattleOf(party, rebuilt));
         Assert.False(tracker.IsPendingForBattleOf(party, unrelated));
+    }
+
+    private static PlayerEncounter EncounterFacingBattle(MapEvent battle)
+    {
+        var encounteredParty = ObjectHelper.SkipConstructor<PartyBase>();
+        encounteredParty._mapEventSide = new MapEventSide(battle, BattleSideEnum.Attacker, encounteredParty);
+        var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
+        encounter._encounteredParty = encounteredParty;
+        return encounter;
     }
 }
