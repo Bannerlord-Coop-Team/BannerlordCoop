@@ -16,16 +16,11 @@ public interface IBattleWreckageInvestigationInterface : IGameAbstraction
 
     /// <summary>[Server] Runs vanilla's consequence roll for the encounter, null when the behavior is unavailable.</summary>
     WreckageInvestigationOutcome RollConsequences(BattleWreckageEncounter encounter);
-
-    /// <summary>[Server] Whether a roll is running, whose menu switches the server has no menu for.</summary>
-    bool IsRollingConsequences { get; }
 }
 
 public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigationInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BattleWreckageInvestigationInterface>();
-
-    public bool IsRollingConsequences { get; private set; }
 
     public bool TryGetInvestigationDuration(BattleWreckage battleWreckage, Hero hero, out CampaignTime requiredInvestigationDuration)
     {
@@ -49,15 +44,7 @@ public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigation
             // Vanilla GainGoldConsequence can reveal one of these and pin it, which on the server pins it on the server's own map
             var hiddenHideouts = Hideout.All.Where(hideout => !hideout.Settlement.IsVisible).ToList();
 
-            IsRollingConsequences = true;
-            try
-            {
-                behavior.SelectWreckageConsequences();
-            }
-            finally
-            {
-                IsRollingConsequences = false;
-            }
+            behavior.SelectWreckageConsequences();
 
             // Recover troops is the only consequence that returns before selecting any, so the player decides on it first
             if (behavior._selectedConsequences.Count == 0)

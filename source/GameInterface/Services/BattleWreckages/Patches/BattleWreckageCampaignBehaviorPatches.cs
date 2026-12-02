@@ -9,7 +9,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
@@ -142,22 +141,5 @@ internal class BattleWreckageCampaignBehaviorPatches
 
         // Vanilla still sets the client's local start time and switches to the wait menu, the server copy in the tracker is authoritative
         return true;
-    }
-}
-
-[HarmonyPatch(typeof(GameMenu))]
-internal class BattleWreckageRollMenuPatches
-{
-    /// <summary>
-    /// Vanilla's consequence roll ends in a menu switch, which the server has no menu for
-    /// </summary>
-    [HarmonyPatch(nameof(GameMenu.SwitchToMenu))]
-    [HarmonyPrefix]
-    public static bool SwitchToMenuPrefix()
-    {
-        if (ModInformation.IsClient) return true;
-        if (!ContainerProvider.TryResolve<IBattleWreckageInvestigationInterface>(out var investigationInterface)) return true;
-
-        return !investigationInterface.IsRollingConsequences;
     }
 }
