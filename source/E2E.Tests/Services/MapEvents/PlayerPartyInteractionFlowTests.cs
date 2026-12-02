@@ -3999,22 +3999,40 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var secondAiPartyId = CreateMobilePartyBase();
 
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
-        using var partyEncounters = new MethodCallRecorder(
-            AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPartyEncounter)));
+        var harmony = new Harmony($"e2e.ai-party-encounter.{Guid.NewGuid():N}");
+        harmony.Patch(
+            AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPartyEncounter)),
+            prefix: new HarmonyMethod(typeof(PlayerPartyInteractionFlowTests), nameof(RecordPartyEncounter)));
+        recordedPartyEncounters = new List<(PartyBase, PartyBase)>();
 
-        StartServerAiPartyEncounter(firstAiPartyId, playerPartyId);
+        try
+        {
+            StartServerAiPartyEncounter(firstAiPartyId, playerPartyId);
 
-        Assert.Equal(1, partyEncounters.CountFor(Server));
+            var (attacker, defender) = Assert.Single(recordedPartyEncounters);
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(firstAiPartyId, out var aiParty));
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(playerPartyId, out var playerParty));
+                Assert.Same(aiParty, attacker);
+                Assert.Same(playerParty, defender);
+            });
 
-        // The second attacker's retries wait while the first conversation is open, so they fire nothing
-        StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
-        StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
+            // The second attacker's retries wait while the first conversation is open, so they fire nothing
+            StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
+            StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
 
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>().Where(allowed => allowed.AttackerId == secondAiPartyId));
-        Assert.Equal(1, partyEncounters.CountFor(Server));
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>().Where(allowed => allowed.AttackerId == secondAiPartyId));
+            Assert.Single(recordedPartyEncounters);
 
-        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkConversationEnded()));
-        Server.PumpGameThread();
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkConversationEnded()));
+            Server.PumpGameThread();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            recordedPartyEncounters = null;
+        }
     }
 
     // The interaction session replaces vanilla StartPartyEncounter, so the server fires OnPartyEncounter for the
@@ -5605,7 +5623,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
     private static bool RecordPartyEncounter(PartyBase attacker, PartyBase defender)
     {
-        recordedPartyEncounters?.Add((attacker, defender));
+        if (Common.ModInformation.IsServer) recordedPartyEncounters?.Add((attacker, defender));
         return false;
     }
 

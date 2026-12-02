@@ -28,24 +28,6 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
     }
 
     [Fact]
-    public void ServerCreate_BattleWreckage_SyncAllClients()
-    {
-        // Act
-        var battleWreckageId = CreateServerWreckage();
-
-        // Assert
-        foreach (var client in Clients)
-        {
-            client.Call(() =>
-            {
-                Assert.True(client.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-                Assert.Contains(battleWreckage, Campaign.Current.Wreckages);
-                Assert.Equal(BattleWreckage.WreckageType.Small, battleWreckage.WreckageTypeCategory);
-            });
-        }
-    }
-
-    [Fact]
     public void ServerCreate_BattleWreckage_AnnouncesOnClientsAfterItsFieldsArrive()
     {
         // Arrange, the map visual reads the wreckage's type and position once, when the interactable is created
@@ -69,7 +51,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
         Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
 
         // Act
-        CreateServerWreckage();
+        var battleWreckageId = CreateServerWreckage();
 
         foreach (var client in Clients) client.PumpGameThread();
 
@@ -78,6 +60,12 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
         {
             var type = Assert.Single(typesWhenAnnounced[client]);
             Assert.Equal(BattleWreckage.WreckageType.Small, type);
+
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
+                Assert.Contains(battleWreckage, Campaign.Current.Wreckages);
+            });
         }
     }
 
