@@ -1,5 +1,6 @@
 ﻿using ProtoBuf;
 using System;
+using SiegeWeaponState = TaleWorlds.MountAndBlade.RangedSiegeWeapon.WeaponState;
 
 namespace Missions.Messages;
 
@@ -32,8 +33,15 @@ public sealed class BattleShipWeaponState
 
     /// <summary>Whether peers holding <paramref name="previous"/> must be told about this state.</summary>
     public bool DiffersFrom(BattleShipWeaponState previous) =>
-        previous == null || previous.WeaponState != WeaponState || previous.AmmoCount != AmmoCount
+        previous == null || PresentationState(previous.WeaponState) != PresentationState(WeaponState) || previous.AmmoCount != AmmoCount
         || Math.Abs(previous.Direction - Direction) > AimTolerance || Math.Abs(previous.ReleaseAngle - ReleaseAngle) > AimTolerance;
+
+    // Shot replay plays the release and hides the bolt. The spent phases only differ in the owner's simulation.
+    private static SiegeWeaponState PresentationState(int state) => (SiegeWeaponState)state switch
+    {
+        SiegeWeaponState.WaitingAfterShooting or SiegeWeaponState.WaitingBeforeReloading => SiegeWeaponState.Shooting,
+        var phase => phase,
+    };
 
     // Whether a float off the wire is a real number.
     private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

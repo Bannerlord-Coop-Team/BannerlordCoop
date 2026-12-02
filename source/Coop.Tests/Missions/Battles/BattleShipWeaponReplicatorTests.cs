@@ -90,6 +90,37 @@ public class BattleShipWeaponReplicatorTests
         harness.Engine.Verify(e => e.ReadWeaponState(It.Is<MissionObject>(weapon => weapon != own.Weapon)), Times.Never);
     }
 
+    [Fact]
+    public void Tick_CoalescesSpentPhases_ButSendsKeyframesAimAndReload()
+    {
+        var harness = new Harness();
+        var own = harness.Register(Own, isNpcParty: false);
+        var shooting = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Shooting, 5);
+        var waiting = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingAfterShooting, 5);
+        var beforeReloading = new BattleShipWeaponState(0.2f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
+        var adjustedAim = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
+        var reloading = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Reloading, 5);
+        var loaded = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Idle, 4);
+        harness.Engine.SetupSequence(e => e.ReadWeaponState(own.Weapon))
+            .Returns(shooting)
+            .Returns(waiting)
+            .Returns(waiting)
+            .Returns(beforeReloading)
+            .Returns(adjustedAim)
+            .Returns(reloading)
+            .Returns(loaded);
+
+        harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
+        harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
+        harness.Replicator.Tick(BattleShipWeaponReplicator.KeyframeSeconds);
+        for (int tick = 0; tick < 4; tick++)
+            harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
+
+        var sent = harness.Sent<NetworkShipWeaponState>();
+        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading, loaded }, sent.Select(message => message.State));
+        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, sent.Select(message => message.Revision));
+    }
+
     // S18 A2: a received shot and the reload state it caused wait for the naval tick, then apply in that order, so the state's
     // reload animation never plays before the shot's fire animation.
     [Fact]
