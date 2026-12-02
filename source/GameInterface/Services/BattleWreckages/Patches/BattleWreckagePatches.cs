@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Policies;
 using GameInterface.Services.BattleWreckages.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
@@ -37,7 +38,7 @@ internal class BattleWreckagePatches
     /// </summary>
     [HarmonyPatch(nameof(BattleWreckage.DestroyWreckage))]
     [HarmonyPrefix]
-    public static bool DestroyWreckagePrefix() => ModInformation.IsServer;
+    public static bool DestroyWreckagePrefix() => ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowed();
 
     /// <summary>
     /// Reads Hero.MainHero, which the server doesn't have, and visibility only matters on clients

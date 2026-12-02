@@ -39,11 +39,9 @@ internal class BattleWreckageRegistry : AutoRegistryBase<BattleWreckage>
 
     public override void OnClientDestroyed(BattleWreckage obj, string id)
     {
-        // Vanilla BattleWreckage.DestroyWreckage, whose prefix skips it on clients
         using (new AllowedThread())
         {
-            Campaign.Current.CampaignObjectManager.RemoveWreckage(obj);
-            CampaignEventDispatcher.Instance.OnMapInteractableDestroyed(obj);
+            obj.DestroyWreckage();
         }
     }
 
