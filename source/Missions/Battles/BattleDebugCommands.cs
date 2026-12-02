@@ -20,6 +20,7 @@ using LiteNetLib;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using TaleWorlds.CampaignSystem;
@@ -1063,13 +1064,15 @@ internal static class BattleDebugCommands
 
         public string Name => "animation_trace";
 
-        public string Description => "Runs the animation trace debug operation.";
+        public string Description => "Traces battle animations, optionally writing exact samples for selected agents to a file.";
 
         public CoopCommandSide Side => CoopCommandSide.Both;
 
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("action", "The action.", true),
+            new ExpectedArgs("action", "start, snapshot, stop or status."),
+            new ExpectedArgs("evidence_file", "An absolute, new JSON file for start only.", false),
+            new ExpectedArgs("agent_ids", "Comma-separated network agent IDs for the evidence file.", false),
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -1077,7 +1080,26 @@ internal static class BattleDebugCommands
             switch (args[0].ToLowerInvariant())
             {
                 case "start":
-                    MissionActionDiagnostics.StartAnimationTrace();
+                    if (args.Count == 1)
+                    {
+                        MissionActionDiagnostics.StartAnimationTrace();
+                        return Succeeded("Battle animation trace is ON.");
+                    }
+                    if (args.Count != 3 || Mission.Current == null || !Path.IsPathRooted(args[1]))
+                        return Failed("Evidence tracing requires an active mission, an absolute file path and agent IDs.");
+                    string path = Path.GetFullPath(args[1]);
+                    if (!Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path))
+                        return Failed("The evidence file must be new and in an existing folder.");
+                    string[] requestedIds = args[2].Split(',');
+                    if (requestedIds.Length > MissionAnimationEvidence.MaximumAgents)
+                        return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
+                    var agentIds = new Guid[requestedIds.Length];
+                    for (int i = 0; i < requestedIds.Length; i++)
+                    {
+                        if (!Guid.TryParse(requestedIds[i], out agentIds[i]) || agentIds[i] == Guid.Empty)
+                            return Failed("Each selected agent needs a network GUID.");
+                    }
+                    MissionActionDiagnostics.StartAnimationTrace(path, agentIds);
                     return Succeeded("Battle animation trace is ON.");
                 case "snapshot":
                     return Succeeded("BATTLE_ANIMATION_TRACE " +
