@@ -43,7 +43,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
 
             var hero = GameObjectCreator.CreateInitializedObject<Hero>();
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
-            encounterTracker.AddEncounter(new BattleWreckageEncounter(hero, battleWreckage));
+            encounterTracker.AddEncounter(new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero));
 
             Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().LeaveWreckageEncounter(
                 hero,
@@ -108,6 +108,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.Equal(expectedTroopCount, results.LootedTroops.TotalManCount);
             Assert.All(results.LootedTroops.GetTroopRoster(), element => Assert.Same(woundedTroop, element.Character));
             Assert.Single(results.ConsequenceExplanations);
+            Assert.Equal(BattleWreckageEncounterPhase.ResultsSent, encounter.Phase);
 
             Assert.Same(mainParty, Campaign.Current.MainParty);
             Assert.Same(behaviorLootedTroops, behavior._lootedTroops);
@@ -144,7 +145,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var results = Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
             Assert.Equal(0, results.LootedTroops.TotalManCount);
             Assert.Single(results.ConsequenceExplanations);
-            Assert.False(encounter.IsInvestigating);
+            Assert.Equal(BattleWreckageEncounterPhase.ResultsSent, encounter.Phase);
         });
     }
 
@@ -270,7 +271,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.True(playerManager.AddPlayer(player));
             playerManager.TrySetPeer(player, owner.NetPeer);
 
-            var encounter = new BattleWreckageEncounter(hero, battleWreckage) { IsInvestigating = true };
+            var encounter = new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero);
             Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
         });
 
@@ -320,7 +321,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             // Assert
             Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
             Assert.Same(battleWreckage, encounter.BattleWreckage);
-            Assert.True(encounter.IsInvestigating);
+            Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
 
             // A small wreckage's base duration is 10 to 20 hours, and roguery takes off up to half of it
             Assert.InRange(encounter.RequiredInvestigationDuration.ToHours, 5, 20);
@@ -341,37 +342,42 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         // Arrange
         var battleWreckageId = CreateServerWreckage();
 
-        Server.Call(() =>
+        var clock = UseMapClock();
+        try
         {
-            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-            AddBattleWreckageBehavior();
-            var hero = CreatePartyLeader();
-            var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
+                StartMapClock();
+                AddBattleWreckageBehavior();
+                var hero = CreatePartyLeader();
+                var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
 
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
-            campaignBehaviorInterface.LeaveWreckageEncounter(hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
+                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                InterruptWithThreeHoursLeft(hero, GetServerEncounter(hero).RequiredInvestigationDuration);
 
-            Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var interruptedEncounter));
+                Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var interruptedEncounter));
+                var remainingDuration = interruptedEncounter.RequiredInvestigationDuration;
 
-            // Test time doesn't move, so the interrupt leaves the duration as rolled. A small wreckage never rolls
-            // 3 hours, so this only survives the resume if the remaining time is kept rather than rolled again
-            var remainingDuration = CampaignTime.Hours(3);
-            interruptedEncounter.RequiredInvestigationDuration = remainingDuration;
+                // Act
+                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
 
-            // Act
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                // Assert
+                Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
+                Assert.Same(interruptedEncounter, encounter);
+                Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
+                Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
 
-            // Assert
-            Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
-            Assert.Same(interruptedEncounter, encounter);
-            Assert.True(encounter.IsInvestigating);
-            Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
-
-            var started = Server.InternalMessages.GetMessages<WreckageEncounterStarted>().ToList();
-            Assert.Equal(2, started.Count);
-            Assert.True(started[1].IsInterrupted);
-            Assert.Equal(remainingDuration, started[1].RequiredInvestigationDuration);
-        });
+                var started = Server.InternalMessages.GetMessages<WreckageEncounterStarted>().ToList();
+                Assert.Equal(2, started.Count);
+                Assert.True(started[1].IsInterrupted);
+                Assert.Equal(remainingDuration, started[1].RequiredInvestigationDuration);
+            });
+        }
+        finally
+        {
+            clock.UnpatchAll(clock.Id);
+        }
     }
 
     // An uninvestigated Epic wreckage is locked like any other, only its investigated remains are open to everyone
@@ -437,7 +443,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
 
             // Assert
             Assert.True(encounterTracker.TryGetEncounter(hero, out var encounter));
-            Assert.False(encounter.IsInvestigating);
+            Assert.Equal(BattleWreckageEncounterPhase.Interrupted, encounter.Phase);
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             Assert.Same(hero, left.MainHero);
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted, left.Reason);
@@ -623,47 +629,55 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         });
         using var menus = new MethodCallRecorder(Priority.First, AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu)));
 
-        // Act
-        RequestStartWreckageEncounter(owner, battleWreckageId, heroId!);
-
-        // Assert, the client uses the server's duration, not its own roll
-        CampaignTime rolledDuration = default;
-        Server.Call(() => rolledDuration = GetServerEncounter(heroId!).RequiredInvestigationDuration);
-        owner.Call(() =>
+        var clock = UseMapClock();
+        try
         {
-            Assert.False(clientBehavior!._isEncounteredWreckageInterrupted);
-            Assert.Equal(rolledDuration, clientBehavior._requiredInvestigationDuration);
-        });
+            Server.Call(StartMapClock);
 
-        // Act, the server interrupts the investigation
-        Server.Call(() =>
+            // Act
+            RequestStartWreckageEncounter(owner, battleWreckageId, heroId!);
+
+            // Assert, the client uses the server's duration, not its own roll
+            CampaignTime rolledDuration = default;
+            Server.Call(() => rolledDuration = GetServerEncounter(heroId!).RequiredInvestigationDuration);
+            owner.Call(() =>
+            {
+                Assert.False(clientBehavior!._isEncounteredWreckageInterrupted);
+                Assert.Equal(rolledDuration, clientBehavior._requiredInvestigationDuration);
+            });
+
+            // Act, the server interrupts the investigation
+            CampaignTime remainingDuration = default;
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId!, out var hero));
+                InterruptWithThreeHoursLeft(hero, rolledDuration);
+                remainingDuration = GetServerEncounter(heroId!).RequiredInvestigationDuration;
+            });
+            owner.PumpGameThread();
+
+            // Assert, the client keeps the wreckage to resume
+            owner.Call(() =>
+            {
+                Assert.True(owner.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
+                Assert.Same(battleWreckage, clientBehavior!._encounteredBattleWreckage);
+            });
+
+            // Act, coming back resumes
+            RequestStartWreckageEncounter(owner, battleWreckageId, heroId!);
+
+            // Assert
+            owner.Call(() =>
+            {
+                Assert.True(clientBehavior!._isEncounteredWreckageInterrupted);
+                Assert.Equal(remainingDuration, clientBehavior._requiredInvestigationDuration);
+            });
+            Assert.Equal(new[] { BattleWreckageCampaignBehavior.MenuIdBattleWreckage, BattleWreckageCampaignBehavior.MenuIdBattleWreckage }, menus.MenusFor(owner));
+        }
+        finally
         {
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId!, out var hero));
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().LeaveWreckageEncounter(
-                hero,
-                BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
-        });
-        owner.PumpGameThread();
-
-        // Assert, the client keeps the wreckage to resume
-        owner.Call(() =>
-        {
-            Assert.True(owner.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-            Assert.Same(battleWreckage, clientBehavior!._encounteredBattleWreckage);
-        });
-
-        // Act, coming back resumes. A small wreckage never rolls 3 hours, so the client can only show it from the server
-        var remainingDuration = CampaignTime.Hours(3);
-        Server.Call(() => GetServerEncounter(heroId!).RequiredInvestigationDuration = remainingDuration);
-        RequestStartWreckageEncounter(owner, battleWreckageId, heroId!);
-
-        // Assert
-        owner.Call(() =>
-        {
-            Assert.True(clientBehavior!._isEncounteredWreckageInterrupted);
-            Assert.Equal(remainingDuration, clientBehavior._requiredInvestigationDuration);
-        });
-        Assert.Equal(new[] { BattleWreckageCampaignBehavior.MenuIdBattleWreckage, BattleWreckageCampaignBehavior.MenuIdBattleWreckage }, menus.MenusFor(owner));
+            clock.UnpatchAll(clock.Id);
+        }
     }
 
     [Fact]
@@ -700,13 +714,13 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 campaignBehaviorInterface.OnPlayerDisconnected();
 
                 // Assert, the encounter is kept as interrupted with the time it has left, and the hourly tick expires it from here
-                Assert.False(encounter.IsInvestigating);
+                Assert.Equal(BattleWreckageEncounterPhase.Interrupted, encounter.Phase);
                 Assert.Equal(CampaignTime.Now, encounter.LastInteractionTime);
                 var remainingDuration = encounter.RequiredInvestigationDuration;
                 Assert.Equal(rolledDuration.ToHours - elapsedHours, remainingDuration.ToHours, 3);
 
                 // A connected player's investigation keeps running
-                Assert.True(connectedEncounter.IsInvestigating);
+                Assert.Equal(BattleWreckageEncounterPhase.Investigating, connectedEncounter.Phase);
                 Assert.Equal(connectedStartTime, connectedEncounter.InvestigationStartTime);
                 Assert.Equal(CampaignTime.Zero, connectedEncounter.LastInteractionTime);
 
@@ -749,7 +763,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, offlineHero);
             campaignBehaviorInterface.OnPlayerDisconnected();
             Assert.True(encounterTracker.TryGetEncounter(offlineHero, out var offlineEncounter));
-            Assert.False(offlineEncounter.IsInvestigating);
+            Assert.Equal(BattleWreckageEncounterPhase.Interrupted, offlineEncounter.Phase);
 
             // Act
             campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
@@ -809,7 +823,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         behavior._wreckageConsequences.RemoveAll(consequence =>
             consequence.StringId != BattleWreckageCampaignBehavior.NothingFoundConsequenceId);
 
-        var encounter = new BattleWreckageEncounter(hero, battleWreckage) { IsInvestigating = true };
+        var encounter = new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero);
         Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
         Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero);
 
@@ -841,16 +855,34 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         var hero = CreatePartyLeader();
 
         // Running, as StartWreckageEncounter leaves it
-        var encounter = new BattleWreckageEncounter(hero, battleWreckage) { IsInvestigating = true };
+        var encounter = new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero);
         Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
 
         return (hero, encounter, behavior, woundedTroop);
+    }
+
+    // A small wreckage never rolls 3 hours, so a resume can only show it if the time left was kept.
+    // Needs UseMapClock and StartMapClock. Run inside Server.Call
+    private void InterruptWithThreeHoursLeft(Hero hero, CampaignTime rolledDuration)
+    {
+        AdvanceHours((float)rolledDuration.ToHours - 3);
+        Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().LeaveWreckageEncounter(
+            hero,
+            BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
+
+        Assert.Equal(3, GetServerEncounter(hero).RequiredInvestigationDuration.ToHours, 3);
     }
 
     // Run inside Server.Call
     private BattleWreckageEncounter GetServerEncounter(string heroId)
     {
         Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+        return GetServerEncounter(hero);
+    }
+
+    // Run inside Server.Call
+    private BattleWreckageEncounter GetServerEncounter(Hero hero)
+    {
         Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
         return encounter;
     }

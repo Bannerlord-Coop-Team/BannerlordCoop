@@ -60,7 +60,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
 
         // The player got their results but never left the results menu, like after an attack on the loot screens,
         // so that investigation finishes first and its wreckage isn't rolled again
-        if (encounter != null && encounter.AreResultsSent)
+        if (encounter?.Phase == BattleWreckageEncounterPhase.ResultsSent)
         {
             LeaveWreckageEncounter(mainHero, WreckageLeaveReason.InvestigationCompleted);
             if (encounter.BattleWreckage == battleWreckage) return;
@@ -74,17 +74,13 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         {
             if (!TryGetBattleWreckageBehavior(out var behavior)) return;
 
-            encounter = new BattleWreckageEncounter(mainHero, battleWreckage)
-            {
-                RequiredInvestigationDuration = GetInvestigationDuration(behavior, battleWreckage, mainHero),
-            };
+            encounter = new BattleWreckageEncounter(mainHero, battleWreckage, GetInvestigationDuration(behavior, battleWreckage, mainHero));
 
             // Replaces any encounter at another wreckage, like vanilla switching _encounteredBattleWreckage
             encounterTracker.AddEncounter(encounter);
         }
 
-        encounter.IsInvestigating = true;
-        encounter.InvestigationStartTime = CampaignTime.Now;
+        encounter.Start(CampaignTime.Now);
 
         var message = new WreckageEncounterStarted(battleWreckage, mainHero, isInterrupted, encounter.RequiredInvestigationDuration);
         messageBroker.Publish(this, message);
@@ -118,7 +114,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         if (hero == null || !encounterTracker.TryGetEncounter(hero, out var encounter)) return;
 
         // Re-interrupting would cut the time left and extend the lock, and on the loot screens it would clear the client's loot
-        if (!encounter.IsInvestigating) return;
+        if (encounter.Phase != BattleWreckageEncounterPhase.Investigating) return;
 
         LeaveWreckageEncounter(hero, WreckageLeaveReason.PlayerInterrupted);
     }
@@ -139,7 +135,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         // The roll is already paid out, so however the encounter ends it finishes the investigation, as the results menu would
-        var effectiveReason = encounter.AreResultsSent
+        var effectiveReason = encounter.Phase == BattleWreckageEncounterPhase.ResultsSent
             ? WreckageLeaveReason.InvestigationCompleted
             : reason;
 
@@ -160,7 +156,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
                 }
                 break;
             case WreckageLeaveReason.PlayerInterrupted:
-                encounterTracker.Interrupt(encounter, CampaignTime.Now);
+                encounter.Interrupt(CampaignTime.Now);
                 break;
         }
 
@@ -183,7 +179,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         // A second request, like a double-click on the recover troops decline, would pay out a second roll
-        if (!encounter.IsInvestigating)
+        if (encounter.Phase != BattleWreckageEncounterPhase.Investigating)
         {
             Logger.Debug("Wreckage encounter for {Hero} has no running investigation to select consequences for", mainHero.StringId);
             return;
@@ -198,8 +194,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             return;
         }
 
-        encounter.IsInvestigating = false;
-        encounter.AreResultsSent = true;
+        encounter.MarkResultsSent();
         ApplyWreckageInvestigationResults(results);
     }
 
@@ -212,8 +207,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         // Same as vanilla game_menu_recover_troops_accept_consequence, the next roll then applies the recovered troops
-        encounter.IsOverriddenConsequenceAccepted = true;
-        encounter.InvestigationStartTime = CampaignTime.Now;
+        encounter.AcceptRecoverTroops(CampaignTime.Now);
     }
 
     public void OnPlayerDisconnected()
@@ -223,14 +217,14 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             if (!playerManager.IsOwnerOfHeroDisconnected(encounter.Hero)) continue;
 
             // A player who leaves on the loot screens never reaches the results menu that finishes the investigation
-            if (encounter.AreResultsSent)
+            if (encounter.Phase == BattleWreckageEncounterPhase.ResultsSent)
             {
                 LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.InvestigationCompleted);
                 continue;
             }
 
             // An interrupted encounter keeps the time it has left, interrupting it again would count from CampaignTime.Zero
-            if (!encounter.IsInvestigating) continue;
+            if (encounter.Phase != BattleWreckageEncounterPhase.Investigating) continue;
 
             // Kept like being attacked mid investigation, so the player resumes on reconnect until it expires
             LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.PlayerInterrupted);
@@ -326,9 +320,13 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
                 // A hideout hidden before the roll and visible after it is the one the roll revealed, which the client pins
                 var foundHideout = hiddenHideouts.FirstOrDefault(hideout => hideout.Settlement.IsVisible)?.Settlement;
 
-                encounter.OverriddenConsequenceId = behavior._currentOverriddenConsequenceId;
-                encounter.RecoverTroopCountsToAdd = behavior._recoverTroopCountsToAdd;
-                encounter.RequiredInvestigationDuration = behavior._requiredInvestigationDuration;
+                if (!hasResults)
+                {
+                    encounter.RequireRecoverTroopsDecision(
+                        behavior._currentOverriddenConsequenceId,
+                        behavior._recoverTroopCountsToAdd,
+                        behavior._requiredInvestigationDuration);
+                }
 
                 results = new WreckageInvestigationResultsApplied(
                     encounter.Hero,

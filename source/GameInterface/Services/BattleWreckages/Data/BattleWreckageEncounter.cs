@@ -1,29 +1,78 @@
 ﻿using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.BattleWreckages.Data;
+
+public enum BattleWreckageEncounterPhase
+{
+    Investigating,
+    // Only holds the time left for a resume
+    Interrupted,
+    // Vanilla only finishes the investigation from the client's results menu, so until then this stops a resume rolling again
+    ResultsSent,
+}
 
 /// <summary>
 /// One player's copy of the encounter state vanilla keeps on BattleWreckageCampaignBehavior for the single main hero
 /// </summary>
 public class BattleWreckageEncounter
 {
-    public BattleWreckageEncounter(Hero hero, BattleWreckage battleWreckage)
+    public BattleWreckageEncounter(Hero hero, BattleWreckage battleWreckage, CampaignTime requiredInvestigationDuration)
     {
         Hero = hero;
         BattleWreckage = battleWreckage;
+        RequiredInvestigationDuration = requiredInvestigationDuration;
     }
 
     public Hero Hero { get; }
     public BattleWreckage BattleWreckage { get; }
-    public CampaignTime InvestigationStartTime { get; set; }
-    public CampaignTime RequiredInvestigationDuration { get; set; }
-    public CampaignTime LastInteractionTime { get; set; }
-    // False while interrupted, when the encounter only holds the time left for a resume, and once its results are sent
-    public bool IsInvestigating { get; set; }
-    // Vanilla only finishes the investigation from the client's results menu, so until then this stops a resume rolling again
-    public bool AreResultsSent { get; set; }
-    public string OverriddenConsequenceId { get; set; }
-    public bool IsOverriddenConsequenceAccepted { get; set; }
-    public int RecoverTroopCountsToAdd { get; set; }
+    public BattleWreckageEncounterPhase Phase { get; private set; }
+    public CampaignTime InvestigationStartTime { get; private set; }
+    public CampaignTime RequiredInvestigationDuration { get; private set; }
+    // Kept through a resume, because vanilla expires an investigation a day after its last interrupt
+    public CampaignTime LastInteractionTime { get; private set; }
+    public string OverriddenConsequenceId { get; private set; } = string.Empty;
+    public bool IsOverriddenConsequenceAccepted { get; private set; }
+    public int RecoverTroopCountsToAdd { get; private set; }
+
+    public void Start(CampaignTime now)
+    {
+        Phase = BattleWreckageEncounterPhase.Investigating;
+        InvestigationStartTime = now;
+    }
+
+    /// <summary>
+    /// Pauses a running investigation like vanilla's PlayerInterrupted leave: keeps the time left, at least an hour,
+    /// and records when it was interrupted so it can expire.
+    /// </summary>
+    public void Interrupt(CampaignTime now)
+    {
+        var elapsed = now - InvestigationStartTime;
+        var remainingHours = MathF.Max(1f, (float)(RequiredInvestigationDuration.ToHours - elapsed.ToHours));
+        RequiredInvestigationDuration = CampaignTime.Hours(remainingHours);
+        LastInteractionTime = now;
+        Phase = BattleWreckageEncounterPhase.Interrupted;
+        InvestigationStartTime = CampaignTime.Zero;
+    }
+
+    public void MarkResultsSent()
+    {
+        Phase = BattleWreckageEncounterPhase.ResultsSent;
+    }
+
+    // The next roll skips the overriding consequence, and applies it too once the player accepts
+    public void RequireRecoverTroopsDecision(string overriddenConsequenceId, int recoverTroopCount, CampaignTime requiredInvestigationDuration)
+    {
+        OverriddenConsequenceId = overriddenConsequenceId;
+        RecoverTroopCountsToAdd = recoverTroopCount;
+        RequiredInvestigationDuration = requiredInvestigationDuration;
+    }
+
+    // Same as vanilla game_menu_recover_troops_accept_consequence
+    public void AcceptRecoverTroops(CampaignTime now)
+    {
+        IsOverriddenConsequenceAccepted = true;
+        InvestigationStartTime = now;
+    }
 }
