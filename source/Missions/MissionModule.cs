@@ -321,7 +321,6 @@ public class MissionModule : Module
         builder.RegisterType<MissileHandler>().As<IMissileHandler>().InstancePerDependency();
         builder.RegisterType<MissileOrientationCodec>().As<IMissileOrientationCodec>().InstancePerDependency();
         builder.RegisterType<MissilePickupArbiter>().As<IMissilePickupArbiter>().InstancePerDependency();
-        builder.RegisterType<AgentEquipmentApplier>().As<IAgentEquipmentApplier>().InstancePerDependency();
         builder.RegisterType<NavalDeckMovementProbe>().As<INavalDeckMovementProbe>().InstancePerDependency();
         builder.RegisterType<AgentMovementHandler>().As<IAgentMovementHandler>().InstancePerDependency();
         builder.RegisterType<AgentVisualActionAccessor>()
@@ -350,7 +349,6 @@ public class MissionModule : Module
         builder.RegisterType<CombatHitPresentationHandler>()
             .As<ICombatHitPresentationHandler>()
             .InstancePerDependency();
-        //builder.RegisterType<AgentDamageHandler>().As<IAgentDamageHandler>().InstancePerDependency();
         builder.RegisterType<AgentDeathHandler>().As<IAgentDeathHandler>().InstancePerDependency();
     }
 

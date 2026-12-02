@@ -146,7 +146,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             component.AgentMovementHandler.PollMovement(0f);
 
             Assert.Single(network.NetworkSentPackets.GetPackets<MovementPacket>());
-            Assert.Empty(network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
         });
     }
 
@@ -211,7 +210,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMessageBroker>(),
                 peer.Resolve<INetworkAgentRegistry>(),
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 peer.Resolve<IMovementBatchSender>(),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
@@ -299,7 +297,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMessageBroker>(),
                 registry,
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 new MovementBatchSender(
                     network,
                     new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
@@ -446,7 +443,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 broker,
                 registry,
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 sender,
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
@@ -527,7 +523,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 broker,
                 registry,
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 sender,
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
@@ -606,7 +601,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 broker,
                 registry,
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 sender,
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
@@ -976,7 +970,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IMessageBroker>(),
                 registry,
                 peer.Resolve<IControllerIdProvider>(),
-                peer.Resolve<IAgentEquipmentApplier>(),
                 new MovementBatchSender(
                     network,
                     compressor,
@@ -1117,40 +1110,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void PollMovement_DoesNotPublishIndependentEquipmentChanges()
-    {
-        using var fixture = new MissionEngineFixture();
-        var peer = Clients.First();
-        SetControllerId(peer, "peer");
-
-        peer.Call(() =>
-        {
-            var mock = CreateMovementMission(fixture, peer);
-            var registry = peer.Resolve<INetworkAgentRegistry>();
-            var component = peer.Resolve<ICoopMissionComponent>();
-            var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
-            Agent agent = SpawnRider(mock);
-            Assert.True(AgentMirror.TryGet(agent, out var mirror));
-            Assert.True(registry.TryRegisterAgent(
-                "peer", Guid.NewGuid(), 1, agent));
-
-            component.AgentMovementHandler.PollMovement(0f);
-            Assert.Empty(
-                network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
-
-            network.NetworkSentPackets.Packets.Clear();
-            component.AgentMovementHandler.PollMovement(0.025f);
-            Assert.Empty(
-                network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
-
-            mirror.PrimaryWieldedItemIndex = EquipmentIndex.Weapon2;
-            component.AgentMovementHandler.PollMovement(0.025f);
-            Assert.Empty(network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
-        });
-    }
-
-    [Fact]
-    public void PollMovement_DoesNotPublishIndependentLegacyEquipment()
+    public void PollMovement_AgentWithoutCompactIdPublishesGuid()
     {
         using var fixture = new MissionEngineFixture();
         var peer = Clients.First();
@@ -1167,7 +1127,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
 
             component.AgentMovementHandler.PollMovement(0f);
 
-            Assert.Empty(network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
             var movement = Assert.Single(
                 network.NetworkSentPackets.GetPackets<MovementPacket>());
             Assert.Equal(new[] { agentId }, movement.AgentGuids);

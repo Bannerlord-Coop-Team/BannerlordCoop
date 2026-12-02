@@ -79,7 +79,6 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal(1001, data.Action0Index);
             Assert.Equal((int)EquipmentIndex.Weapon1, data.Equipment.Value.MainHandIndex);
             Assert.Equal("new_weapon", data.Equipment.Value.MainHandItemId);
-            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
         });
@@ -131,7 +130,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void Receive_AppliesWeaponBeforeAttackAndIgnoresLegacyEquipmentAfterward()
+    public void Receive_AppliesWeaponBeforeAttack()
     {
         RunScenario(context =>
         {
@@ -149,13 +148,6 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal(1001, puppetMirror.Action0Index);
             Assert.True(puppetMirror.ActionAndGuardCallOrder.IndexOf("wield")
                 < puppetMirror.ActionAndGuardCallOrder.IndexOf("set-action"));
-            context.Instance.Resolve<IAgentEquipmentApplier>().HandlePacket(null,
-                new AgentEquipmentPacket(new[] { id }, new[]
-                {
-                    new AgentEquipmentData(EquipmentIndex.None, EquipmentIndex.None, 0)
-                }));
-            Drain();
-            Assert.Equal(EquipmentIndex.Weapon1, puppet.GetPrimaryWieldedItemIndex());
         });
     }
 

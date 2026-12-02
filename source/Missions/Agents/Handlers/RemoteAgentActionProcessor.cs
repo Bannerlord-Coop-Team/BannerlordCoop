@@ -826,7 +826,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             if (!equipment.TryApplyForAction(agent))
                 return RemoteActionApplyResult.AgentNotReady;
             info.RecordAuthoritativeEquipment(equipment);
-            info.UsesActionEquipment = true;
         }
 
         if (removePendingBeforeApply)

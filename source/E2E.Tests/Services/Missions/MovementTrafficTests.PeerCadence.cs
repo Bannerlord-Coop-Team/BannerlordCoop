@@ -282,7 +282,6 @@ public partial class MovementTrafficTests
             broker,
             peer.Resolve<INetworkAgentRegistry>(),
             controllerIdProvider,
-            peer.Resolve<IAgentEquipmentApplier>(),
             peer.Resolve<IMovementBatchSender>(),
             peer.Resolve<IPuppetMountStateRepairer>(),
             peer.Resolve<IAgentVisualActionAccessor>(),
