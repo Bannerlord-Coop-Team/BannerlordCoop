@@ -70,13 +70,13 @@ internal class BattleWreckageCampaignBehaviorPatches
     /// </summary>
     [HarmonyPatch(nameof(BattleWreckageCampaignBehavior.OnPartyEncounter))]
     [HarmonyPrefix]
-    public static bool OnPartyEncounterPrefix(PartyBase attackerParty, PartyBase defenderParty)
+    public static bool OnPartyEncounterPrefix(PartyBase defenderParty)
     {
         if (ModInformation.IsClient) return false;
 
         if (!ContainerProvider.TryResolve<IBattleWreckageCampaignBehaviorInterface>(out var battleWreckageCampaignBehaviorInterface)) return true;
 
-        battleWreckageCampaignBehaviorInterface.OnPartyEncounter(attackerParty, defenderParty);
+        battleWreckageCampaignBehaviorInterface.OnPartyEncounter(defenderParty);
 
         return false;
     }

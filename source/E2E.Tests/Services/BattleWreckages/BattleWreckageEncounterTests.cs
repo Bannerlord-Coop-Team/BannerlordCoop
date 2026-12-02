@@ -421,7 +421,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-            AddBattleWreckageBehavior();
+            var behavior = AddBattleWreckageBehavior();
             var investigatorParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var hero = investigatorParty.LeaderHero;
@@ -431,9 +431,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
 
             campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
 
-            // Act, a party nobody tracks is attacked first, then the investigator
-            campaignBehaviorInterface.OnPartyEncounter(investigatorParty.Party, attackerParty.Party);
-            campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, investigatorParty.Party);
+            // Act, vanilla's own handler, a party nobody tracks is attacked first, then the investigator
+            behavior.OnPartyEncounter(investigatorParty.Party, attackerParty.Party);
+            behavior.OnPartyEncounter(attackerParty.Party, investigatorParty.Party);
 
             // Assert
             Assert.True(encounterTracker.TryGetEncounter(hero, out var encounter));
@@ -457,20 +457,20 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             {
                 Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
                 StartMapClock();
-                AddBattleWreckageBehavior();
+                var behavior = AddBattleWreckageBehavior();
                 var hero = CreatePartyLeader();
                 var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
 
                 campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
-                campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
+                behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
                 Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
                 var remainingDuration = encounter.RequiredInvestigationDuration;
                 var interruptedAt = encounter.LastInteractionTime;
 
                 // Act, attacked again somewhere else after walking away
                 AdvanceHours(5);
-                campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
+                behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
 
                 // Assert, another interrupt would cut the time left to an hour and hold the wreckage from others for another day
                 Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
@@ -520,10 +520,10 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var hero = CreatePartyLeader();
             var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
-            SendNothingFoundResults(battleWreckage, hero);
+            var behavior = SendNothingFoundResults(battleWreckage, hero);
 
             // Act, the attack takes the player out of the results flow, then they click the wreckage again
-            campaignBehaviorInterface.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
+            behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
             // An interrupt here would close the encounter and clear the loot the client is still taking
             Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
@@ -547,10 +547,11 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         {
             Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
             var hero = CreatePartyLeader();
-            SendNothingFoundResults(battleWreckage, hero);
+            var capturerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var behavior = SendNothingFoundResults(battleWreckage, hero);
 
-            // Act, like losing a battle that started on the loot screens
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().OnHeroPrisonerTakenEvent(hero);
+            // Act, vanilla's own handler, like losing a battle that started on the loot screens
+            behavior.OnHeroPrisonerTakenEvent(capturerParty.Party, hero);
 
             // Assert, an expiry would leave the paid-out wreckage uninvestigated, so it could be rolled again
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
@@ -802,7 +803,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
 
     // Only the NothingFound fallback is left, so the roll always sends results, as the client reaches its loot screens.
     // Run inside Server.Call
-    private void SendNothingFoundResults(BattleWreckage battleWreckage, Hero hero)
+    private BattleWreckageCampaignBehavior SendNothingFoundResults(BattleWreckage battleWreckage, Hero hero)
     {
         var behavior = AddBattleWreckageBehavior();
         behavior._wreckageConsequences.RemoveAll(consequence =>
@@ -813,6 +814,8 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero);
 
         Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
+
+        return behavior;
     }
 
     // Recover troops is the only consequence that can roll, and it always does, so no roll depends on chance.

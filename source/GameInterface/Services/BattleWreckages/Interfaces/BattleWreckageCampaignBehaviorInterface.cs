@@ -18,6 +18,7 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
+using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
 namespace GameInterface.Services.BattleWreckages.Interfaces;
 
@@ -25,9 +26,9 @@ public interface IBattleWreckageCampaignBehaviorInterface : IGameAbstraction
 {
     void StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero);
     void OnHourlyTick();
-    void OnPartyEncounter(PartyBase attackerParty, PartyBase defenderParty);
+    void OnPartyEncounter(PartyBase defenderParty);
     void OnHeroPrisonerTakenEvent(Hero hero);
-    void LeaveWreckageEncounter(Hero mainHero, BattleWreckageCampaignBehavior.WreckageLeaveReason reason);
+    void LeaveWreckageEncounter(Hero mainHero, WreckageLeaveReason reason);
     void SelectWreckageConsequences(Hero mainHero);
     void AcceptRecoverTroops(Hero mainHero);
     void OnPlayerDisconnected();
@@ -55,16 +56,20 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
     {
         if (!TryTakeWreckage(battleWreckage, mainHero)) return;
 
+        encounterTracker.TryGetEncounter(mainHero, out var encounter);
+
         // The player got their results but never left the results menu, like after an attack on the loot screens,
         // so that investigation finishes first and its wreckage isn't rolled again
-        if (encounterTracker.TryGetEncounter(mainHero, out var finished) && finished.AreResultsSent)
+        if (encounter != null && encounter.AreResultsSent)
         {
-            LeaveWreckageEncounter(mainHero, BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted);
-            if (finished.BattleWreckage == battleWreckage) return;
+            LeaveWreckageEncounter(mainHero, WreckageLeaveReason.InvestigationCompleted);
+            if (encounter.BattleWreckage == battleWreckage) return;
+
+            encounter = null;
         }
 
         // Server half of vanilla SetCurrentEncounteredBattleWreckage, returning to the interrupted wreckage resumes its remaining time
-        var isInterrupted = encounterTracker.TryGetEncounter(mainHero, out var encounter) && encounter.BattleWreckage == battleWreckage;
+        var isInterrupted = encounter != null && encounter.BattleWreckage == battleWreckage;
         if (!isInterrupted)
         {
             if (!TryGetBattleWreckageBehavior(out var behavior)) return;
@@ -102,11 +107,11 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         // Like vanilla, an investigation expires and frees its wreckage a day after its last interrupt, even if it was resumed
         foreach (var encounter in encounterTracker.GetExpiredEncounters(CampaignTime.Now))
         {
-            LeaveWreckageEncounter(encounter.Hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.WreckageExpired);
+            LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.WreckageExpired);
         }
     }
 
-    public void OnPartyEncounter(PartyBase attackerParty, PartyBase defenderParty)
+    public void OnPartyEncounter(PartyBase defenderParty)
     {
         // Only players are tracked, so a tracked leader hero is a player being attacked mid investigation
         var hero = defenderParty.LeaderHero;
@@ -115,17 +120,17 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         // Re-interrupting would cut the time left and extend the lock, and on the loot screens it would clear the client's loot
         if (!encounter.IsInvestigating) return;
 
-        LeaveWreckageEncounter(hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
+        LeaveWreckageEncounter(hero, WreckageLeaveReason.PlayerInterrupted);
     }
 
     public void OnHeroPrisonerTakenEvent(Hero hero)
     {
         if (!encounterTracker.TryGetEncounter(hero, out _)) return;
 
-        LeaveWreckageEncounter(hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.WreckageExpired);
+        LeaveWreckageEncounter(hero, WreckageLeaveReason.WreckageExpired);
     }
 
-    public void LeaveWreckageEncounter(Hero mainHero, BattleWreckageCampaignBehavior.WreckageLeaveReason reason)
+    public void LeaveWreckageEncounter(Hero mainHero, WreckageLeaveReason reason)
     {
         if (!encounterTracker.TryGetEncounter(mainHero, out var encounter))
         {
@@ -134,39 +139,38 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         // The roll is already paid out, so however the encounter ends it finishes the investigation, as the results menu would
-        if (encounter.AreResultsSent)
-        {
-            reason = BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted;
-        }
+        var effectiveReason = encounter.AreResultsSent
+            ? WreckageLeaveReason.InvestigationCompleted
+            : reason;
 
         // World half of vanilla LeaveWreckageEncounter
-        switch (reason)
+        switch (effectiveReason)
         {
-            case BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted:
+            case WreckageLeaveReason.InvestigationCompleted:
                 encounter.BattleWreckage.OnWreckageInvestigated();
                 if (encounter.BattleWreckage.WreckageTypeCategory != BattleWreckage.WreckageType.Epic)
                 {
                     encounter.BattleWreckage.DestroyWreckage();
                 }
                 break;
-            case BattleWreckageCampaignBehavior.WreckageLeaveReason.AbandonInvestigation:
+            case WreckageLeaveReason.AbandonInvestigation:
                 if (mainHero.PartyBelongedTo is MobileParty party && !party.IsDisorganized)
                 {
                     party.SetDisorganized(isDisorganized: true);
                 }
                 break;
-            case BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted:
+            case WreckageLeaveReason.PlayerInterrupted:
                 encounterTracker.Interrupt(encounter, CampaignTime.Now);
                 break;
         }
 
         // An interrupted investigation keeps its encounter so it can resume
-        if (reason != BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted)
+        if (effectiveReason != WreckageLeaveReason.PlayerInterrupted)
         {
             encounterTracker.RemoveEncounter(mainHero);
         }
 
-        var message = new WreckageEncounterLeft(mainHero, reason);
+        var message = new WreckageEncounterLeft(mainHero, effectiveReason);
         messageBroker.Publish(this, message);
     }
 
@@ -221,7 +225,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             // A player who leaves on the loot screens never reaches the results menu that finishes the investigation
             if (encounter.AreResultsSent)
             {
-                LeaveWreckageEncounter(encounter.Hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted);
+                LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.InvestigationCompleted);
                 continue;
             }
 
@@ -229,7 +233,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             if (!encounter.IsInvestigating) continue;
 
             // Kept like being attacked mid investigation, so the player resumes on reconnect until it expires
-            LeaveWreckageEncounter(encounter.Hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
+            LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.PlayerInterrupted);
         }
     }
 
@@ -251,7 +255,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         // A disconnected player's interrupted investigation ends early so whoever comes next can take the wreckage
         foreach (var holder in holders)
         {
-            LeaveWreckageEncounter(holder.Hero, BattleWreckageCampaignBehavior.WreckageLeaveReason.WreckageExpired);
+            LeaveWreckageEncounter(holder.Hero, WreckageLeaveReason.WreckageExpired);
         }
 
         return true;
