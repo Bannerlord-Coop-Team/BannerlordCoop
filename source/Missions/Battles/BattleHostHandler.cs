@@ -174,6 +174,42 @@ internal class BattleHostHandler : IHandler
     private string fixtureReadyMapEventId;
     private string fixtureExpectedHostId;
     private bool fixtureMissionReady;
+    private string heldLadderMembership;
+    private bool ladderMembershipPending;
+
+    internal bool ArmLadderMembershipHold(string mapEventId)
+    {
+        if (heldLadderMembership != null) return false;
+        heldLadderMembership = mapEventId;
+        ladderMembershipPending = false;
+        return true;
+    }
+
+    internal bool ShouldHoldLadderMembership(string mapEventId)
+    {
+        if (heldLadderMembership != mapEventId) return false;
+        ladderMembershipPending = true;
+        return true;
+    }
+
+    internal bool CanReleaseLadderMembership(string mapEventId)
+        => heldLadderMembership == mapEventId && ladderMembershipPending;
+
+    internal bool ReleaseLadderMembership(string mapEventId)
+    {
+        if (!CanReleaseLadderMembership(mapEventId)) return false;
+        CancelLadderMembershipHold(mapEventId);
+        network.SendAll(new NetworkMissionEntered(controllerIdProvider.ControllerId, mapEventId));
+        Logger.Information("[Relay] Released ladder fixture membership for {MapEventId}", mapEventId);
+        return true;
+    }
+
+    internal void CancelLadderMembershipHold(string mapEventId)
+    {
+        if (heldLadderMembership != mapEventId) return;
+        heldLadderMembership = null;
+        ladderMembershipPending = false;
+    }
 
     internal bool DeferFixtureMissionReady(string mapEventId, string expectedHostId)
     {

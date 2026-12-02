@@ -2,6 +2,9 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+#if DEBUG
+using GameInterface;
+#endif
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -121,6 +124,13 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
         network.ConnectToInstance(mapEventId);
         coopMissionComponent.AgentRegistry.Clear();
 
+#if DEBUG
+        if (ContainerProvider.TryResolve<BattleHostHandler>(out var battleHost) &&
+            battleHost.ShouldHoldLadderMembership(mapEventId))
+        {
+            return;
+        }
+#endif
         relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, mapEventId));
         Logger.Information("[Relay] Announced MissionEntered for battle instance {Instance}", mapEventId);
     }
@@ -132,6 +142,10 @@ public class BattleInstanceLifecycle : IBattleInstanceLifecycle
 
         if (session.HasInstance)
         {
+#if DEBUG
+            if (ContainerProvider.TryResolve<BattleHostHandler>(out var battleHost))
+                battleHost.CancelLadderMembershipHold(session.InstanceId);
+#endif
             if (wasRetreat
 #if DEBUG
                 && !session.DebugWithholdCompletion
