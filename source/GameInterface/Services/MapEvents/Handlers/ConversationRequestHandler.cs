@@ -270,12 +270,7 @@ internal class ConversationRequestHandler : IHandler
             // PvP: tell the defending player's client to show a "hold on" popup while the attacker drives the
             // interaction. request.DefenderId is the engaged (non-initiating) party.
             if (isPlayerVsPlayer)
-            {
                 NotifyPvpInteractionStarted(requestingPeer, request, attacker);
-
-                // Vanilla StartPartyEncounter fires OnPartyEncounter, but it only runs on the attacking client
-                CampaignEventDispatcher.Instance.OnPartyEncounter(attacker, defender);
-            }
 
             return;
         }
@@ -426,7 +421,9 @@ internal class ConversationRequestHandler : IHandler
         Logger.Debug(
             "Starting custom player-party interaction. AttackerId={AttackerId}, DefenderId={DefenderId}",
             request.AttackerId, request.DefenderId);
-        playerPartyInteractionHandler.TryStartSession(requestingPeer, request, attacker, defender);
+        // The interaction session replaces vanilla StartPartyEncounter, so fire its OnPartyEncounter here
+        if (playerPartyInteractionHandler.TryStartSession(requestingPeer, request, attacker, defender))
+            CampaignEventDispatcher.Instance.OnPartyEncounter(attacker, defender);
         return false;
     }
 
