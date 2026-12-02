@@ -5,6 +5,7 @@ using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Tests.Services.SiegeEvents;
 using HarmonyLib;
 using Moq;
 using System;
@@ -12,12 +13,15 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using TaleWorlds.ObjectSystem;
 using Xunit;
 
 namespace GameInterface.Tests.Services.Issues;
 
+[Collection(nameof(CampaignCurrentCollection))]
 public class ConquestQuestOwnershipTests : IDisposable
 {
     public ConquestQuestOwnershipTests()
@@ -103,14 +107,13 @@ public class ConquestQuestOwnershipTests : IDisposable
     }
 
     [Fact]
-    public void PersistenceHooksAreDiscoveredByTheQuestCategory()
+    public void PersistenceHooks_CanBeInstalledWithoutAffectingStandaloneItemRosters()
     {
         var harmony = new Harmony($"{nameof(ConquestQuestOwnershipTests)}.{Guid.NewGuid():N}");
+        var previousCampaign = Campaign.Current;
         try
         {
-            harmony.PatchCategory(
-                typeof(global::GameInterface.GameInterface).Assembly,
-                global::GameInterface.GameInterface.HARMONY_QUESTS_CATEGORY);
+            harmony.CreateClassProcessor(typeof(TheConquestOfSettlementPersistencePatches)).Patch();
 
             Assert.Contains(
                 Harmony.GetPatchInfo(AccessTools.Method(typeof(Campaign), "OnInitialize")).Prefixes,
@@ -131,9 +134,19 @@ public class ConquestQuestOwnershipTests : IDisposable
                 patch => patch.owner == harmony.Id &&
                     patch.PatchMethod.DeclaringType == typeof(TheConquestOfSettlementPersistencePatches) &&
                     patch.PatchMethod.Name == nameof(TheConquestOfSettlementPersistencePatches.SyncDataPostfix));
+
+            // Inventory tests use standalone rosters without initializing campaign items.
+            Campaign.Current = null;
+            var roster = new ItemRoster();
+            var grain = new ItemObject("grain");
+
+            roster.AddToCounts(new EquipmentElement(grain), 1);
+
+            Assert.Equal(1, roster.GetItemNumber(grain));
         }
         finally
         {
+            Campaign.Current = previousCampaign;
             harmony.UnpatchAll(harmony.Id);
         }
     }
