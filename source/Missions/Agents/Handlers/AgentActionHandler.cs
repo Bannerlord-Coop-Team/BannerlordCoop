@@ -701,7 +701,7 @@ public class AgentActionHandler : IAgentActionHandler
                 data = serializer.Serialize(packet);
             }
 #if DEBUG
-            MissionActionDiagnostics.RecordActionPacketSent(packet, data.Length);
+            MissionActionDiagnostics.RecordActionPacketSent(packet, data);
 #endif
             send(packet, data);
             start += count;

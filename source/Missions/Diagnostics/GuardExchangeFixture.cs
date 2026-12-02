@@ -1,0 +1,473 @@
+﻿#if DEBUG
+using Common.Commands;
+using Missions.Agents.Packets;
+using Newtonsoft.Json;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using TaleWorlds.Core;
+using TaleWorlds.Engine;
+using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.View.MissionViews;
+using TaleWorlds.MountAndBlade.View.Screens;
+using TaleWorlds.ScreenSystem;
+
+namespace Missions.Diagnostics;
+
+/// <summary>Drives the local player in a two-client guard exchange and reads the resulting contact.</summary>
+public sealed class GuardExchangeCoopCommand : ICoopCommand
+{
+    private readonly INetworkAgentRegistry agents;
+
+    public GuardExchangeCoopCommand(INetworkAgentRegistry agents) => this.agents = agents;
+
+    public string Prefix => "coop.debug.battle";
+    public string Name => "guard_fixture";
+    public string Description => "Runs or inspects the two-client guard fixture in the current mission.";
+    public CoopCommandSide Side => CoopCommandSide.Client;
+    public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+    {
+        new ExpectedArgs("action", "prepare, place, hold, strike, move, release, dismount, camera, state or restore."),
+        new ExpectedArgs("first", "Attacker id, world X, direction or horizontal movement.", false),
+        new ExpectedArgs("second", "Defender id, world Y, windup seconds or forward movement.", false),
+        new ExpectedArgs("third", "shield or weapon in prepare, or world Z in place.", false),
+        new ExpectedArgs("fourth", "Separation in place.", false)
+    };
+
+    public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+    {
+        Mission mission = Mission.Current;
+        if (mission == null || mission.MissionEnded)
+            return Failed("An active mission is required.");
+        var fixture = mission.GetMissionBehavior<GuardExchangeFixture>();
+        if (args[0] == "prepare" && args.Count == 4)
+            return Prepare(mission, fixture, args[1], args[2], args[3]);
+        if (fixture == null)
+            return Failed("Prepare the guard fixture in this mission first.");
+        if (fixture.StopReason != null && args[0] != "state" && args[0] != "restore")
+            return Failed(fixture.StopReason);
+
+        bool applied = false;
+        switch (args[0])
+        {
+            case "place" when args.Count == 5 && TryNumber(args[1], out float x)
+                && TryNumber(args[2], out float y) && TryNumber(args[3], out float z)
+                && TryNumber(args[4], out float separation) && separation >= 0.5f && separation <= 6f:
+                fixture.Place(new Vec3(x, y, z), separation);
+                applied = true;
+                break;
+            case "hold" when args.Count == 2:
+                applied = fixture.Hold(args[1]);
+                break;
+            case "strike" when args.Count == 3 && TryNumber(args[2], out float seconds)
+                && seconds >= 0.2f && seconds <= 2f:
+                applied = fixture.Strike(args[1], seconds);
+                break;
+            case "move" when args.Count == 3 && TryNumber(args[1], out float horizontal)
+                && TryNumber(args[2], out float forward) && Math.Abs(horizontal) <= 1f && Math.Abs(forward) <= 1f:
+                fixture.Movement = new Vec2(horizontal, forward);
+                applied = true;
+                break;
+            case "release" when args.Count == 1:
+                fixture.Release();
+                applied = true;
+                break;
+            case "dismount" when args.Count == 1:
+                fixture.RequestDismount();
+                applied = true;
+                break;
+            case "camera" when args.Count == 1:
+                applied = fixture.FrameExchange();
+                break;
+            case "state" when args.Count == 1:
+                return Succeeded(fixture.Snapshot());
+            case "restore" when args.Count == 1:
+                mission.RemoveMissionBehavior(fixture);
+                return new CoopCommandResult(true, "Guard fixture restored.");
+        }
+
+        return applied ? Succeeded(fixture.Snapshot()) : Failed("Invalid parameters or action for this fixture role.");
+    }
+
+    private CoopCommandResult Prepare(Mission mission, GuardExchangeFixture existing,
+        string attackerId, string defenderId, string equipment)
+    {
+        if (existing != null)
+            return Failed("Restore the current guard fixture first.");
+        if (equipment != "shield" && equipment != "weapon")
+            return Failed("Choose shield or weapon guard.");
+        if (!TryGetAgent(attackerId, mission, out Agent attacker)
+            || !TryGetAgent(defenderId, mission, out Agent defender)
+            || attacker == defender || (Agent.Main != attacker && Agent.Main != defender)
+            || !agents.IsLocallyControlled(Agent.Main))
+        {
+            return Failed("Both registered combatants and the local player are required.");
+        }
+
+        var controller = mission.GetMissionBehavior<MissionMainAgentController>();
+        if (controller == null || !attacker.CombatActionsEnabled || !defender.CombatActionsEnabled)
+            return Failed("Both combatants must be able to fight in the active mission.");
+        if (attacker.Team == null || defender.Team == null || !attacker.IsEnemyOf(defender))
+            return Failed("The combatants must be on opposing teams.");
+
+        Agent local = Agent.Main;
+        if (!AgentEquipmentData.HasSafeWeaponSlots(local.Equipment)
+            || !AgentEquipmentData.TryCapture(local, out var originalEquipment))
+        {
+            return Failed("The local agent's equipment is unavailable.");
+        }
+        var fixture = new GuardExchangeFixture(attacker, defender, local, controller, originalEquipment);
+        bool prepared = false;
+        try
+        {
+            mission.AddMissionBehavior(fixture);
+            if (!fixture.TryPrepare(equipment == "shield"))
+                return Failed("The local agent needs the requested gear in its existing loadout.");
+            CoopCommandResult result = Succeeded(fixture.Snapshot());
+            prepared = true;
+            return result;
+        }
+        finally
+        {
+            if (!prepared && fixture.Mission == mission)
+                mission.RemoveMissionBehavior(fixture);
+        }
+    }
+
+    private bool TryGetAgent(string id, Mission mission, out Agent agent)
+    {
+        agent = null;
+        if (!Guid.TryParse(id, out Guid networkId) || !agents.TryGetAgentInfo(networkId, out var info))
+            return false;
+        agent = info.Agent;
+        return agent != null && agent.Mission == mission && agent.IsHuman && agent.IsActive();
+    }
+
+    private static bool TryNumber(string value, out float result) =>
+        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result)
+        && !float.IsNaN(result) && !float.IsInfinity(result);
+
+    private static CoopCommandResult Succeeded(object state) =>
+        new CoopCommandResult(true, "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(state));
+
+    private static CoopCommandResult Failed(string message) => new CoopCommandResult(false, message, "command_failed");
+}
+
+/// <summary>Feeds development-only input to a live combatant and records genuine melee contacts.</summary>
+internal sealed class GuardExchangeFixture : MissionLogic
+{
+    private const int MaximumContacts = 32;
+    private const int MaximumGuardChanges = 32;
+    private const float MountedAimHeightOffset = 0.7f;
+    private readonly Agent attacker;
+    private readonly Agent defender;
+    private readonly Agent local;
+    private readonly MissionMainAgentController controller;
+    private readonly bool controllerWasDisabled;
+    private readonly AgentEquipmentData originalEquipment;
+    private readonly List<object> contacts = new List<object>();
+    private readonly List<object> guardChanges = new List<object>();
+    private MissionScreen cameraScreen;
+    private Camera camera;
+    private Camera previousCamera;
+    private object removal;
+    private Agent.MovementControlFlag input;
+    private float releaseAt;
+    private bool dismount;
+    private bool hasInputControl;
+    private int contactCount;
+    private Agent.GuardMode lastGuard = Agent.GuardMode.None;
+    private Agent.GuardMode lastPresentation = Agent.GuardMode.None;
+
+    public GuardExchangeFixture(Agent attacker, Agent defender, Agent local,
+        MissionMainAgentController controller, AgentEquipmentData originalEquipment)
+    {
+        this.attacker = attacker;
+        this.defender = defender;
+        this.local = local;
+        this.controller = controller;
+        controllerWasDisabled = controller.IsDisabled;
+        this.originalEquipment = originalEquipment;
+    }
+
+    public Vec2 Movement { get; set; }
+    public string StopReason { get; private set; }
+
+    public bool TryPrepare(bool useShield)
+    {
+        EquipmentIndex melee = FindWeapon(local, shield: false);
+        bool needsShield = local == defender && useShield;
+        EquipmentIndex shield = needsShield ? FindWeapon(local, shield: true) : EquipmentIndex.None;
+        if (melee == EquipmentIndex.None || (needsShield && shield == EquipmentIndex.None))
+            return false;
+
+        int usage = local.Equipment[melee].CurrentUsageIndex;
+        hasInputControl = true;
+        new AgentEquipmentData(melee, shield, usage).Apply(local);
+        controller.IsDisabled = true;
+        return true;
+    }
+
+    private static EquipmentIndex FindWeapon(Agent agent, bool shield)
+    {
+        for (var slot = EquipmentIndex.WeaponItemBeginSlot; slot < EquipmentIndex.NumAllWeaponSlots; slot++)
+        {
+            MissionWeapon weapon = agent.Equipment[slot];
+            if (weapon.IsEmpty) continue;
+            if (shield ? weapon.IsShield() : !weapon.IsShield() && weapon.CurrentUsageItem?.IsMeleeWeapon == true)
+                return slot;
+        }
+
+        return EquipmentIndex.None;
+    }
+
+    public void Place(Vec3 center, float separation)
+    {
+        center.x += local == attacker ? -0.5f * separation : 0.5f * separation;
+        local.TeleportToPosition(center);
+    }
+
+    public bool Hold(string direction)
+    {
+        if (local != defender) return false;
+        Agent.MovementControlFlag flag = direction switch
+        {
+            "left" => Agent.MovementControlFlag.DefendLeft,
+            "right" => Agent.MovementControlFlag.DefendRight,
+            "up" => Agent.MovementControlFlag.DefendUp,
+            "down" => Agent.MovementControlFlag.DefendDown,
+            _ => Agent.MovementControlFlag.None
+        };
+        if (flag == Agent.MovementControlFlag.None) return false;
+
+        input = flag | Agent.MovementControlFlag.DefendBlock;
+        return true;
+    }
+
+    public bool Strike(string direction, float windup)
+    {
+        if (local != attacker) return false;
+        Agent.MovementControlFlag flag = direction switch
+        {
+            "left" => Agent.MovementControlFlag.AttackLeft,
+            "right" => Agent.MovementControlFlag.AttackRight,
+            "up" => Agent.MovementControlFlag.AttackUp,
+            "down" => Agent.MovementControlFlag.AttackDown,
+            _ => Agent.MovementControlFlag.None
+        };
+        if (flag == Agent.MovementControlFlag.None) return false;
+
+        input = flag;
+        releaseAt = Mission.CurrentTime + windup;
+        return true;
+    }
+
+    public void Release() => input = Agent.MovementControlFlag.None;
+    public void RequestDismount() => dismount = true;
+
+    public bool FrameExchange()
+    {
+        if (ScreenManager.TopScreen is not MissionScreen screen || screen.Mission != Mission
+            || screen.CombatCamera == null)
+            return false;
+
+        Vec3 axis = defender.Position - attacker.Position;
+        axis.z = 0f;
+        if (axis.LengthSquared < 0.01f) return false;
+        axis = axis.NormalizedCopy();
+        var side = new Vec3(-axis.y, axis.x, 0f);
+        Vec3 center = (attacker.Position + defender.Position) * 0.5f + (Vec3.Up * 1.45f);
+        Vec3 eye = center - (axis * 2.25f) + (side * 2.5f) + (Vec3.Up * 0.85f);
+        if (camera == null)
+        {
+            cameraScreen = screen;
+            previousCamera = screen.CustomCamera;
+            camera = Camera.CreateCamera();
+        }
+        camera.FillParametersFrom(screen.CombatCamera);
+        camera.LookAt(eye, center, Vec3.Up);
+        screen.CustomCamera = camera;
+        return true;
+    }
+
+    public override void OnPreMissionTick(float dt) => ApplyInput();
+    public override void OnMissionTick(float dt) => ApplyInput();
+
+    public override void OnPreDisplayMissionTick(float dt)
+    {
+        if (!hasInputControl || !defender.IsActive() || guardChanges.Count == MaximumGuardChanges) return;
+        Agent.GuardMode guard = defender.CurrentGuardMode;
+        Agent.GuardMode presentation = ReadPresentation(defender);
+        if (guard == lastGuard && presentation == lastPresentation) return;
+
+        lastGuard = guard;
+        lastPresentation = presentation;
+        guardChanges.Add(new
+        {
+            utc = DateTime.UtcNow,
+            guard = guard.ToString(),
+            presentation = presentation.ToString(),
+            channel0 = ReadChannel(defender, 0),
+            channel1 = ReadChannel(defender, 1)
+        });
+    }
+
+    private void ApplyInput()
+    {
+        if (!hasInputControl) return;
+        if (Mission.MainAgent != local || !attacker.IsActive() || !defender.IsActive())
+        {
+            Stop("The selected combatants are no longer active.");
+            return;
+        }
+        if (local == attacker && Mission.CurrentTime >= releaseAt) Release();
+
+        Agent other = local == attacker ? defender : attacker;
+        Vec3 aim = other.Position - local.Position;
+        aim.z = 0f;
+        if (other.HasMount != local.HasMount)
+            aim.z = other.HasMount ? MountedAimHeightOffset : -MountedAimHeightOffset;
+        if (aim.LengthSquared > 0.001f)
+            local.LookDirection = aim.NormalizedCopy();
+
+        local.MovementInputVector = Movement;
+        local.MovementFlags = input;
+        local.EventControlFlags = dismount && local.HasMount
+            ? Agent.EventControlFlag.Dismount
+            : Agent.EventControlFlag.None;
+        dismount &= local.HasMount;
+    }
+
+    public override void OnScoreHit(Agent affectedAgent, Agent affectorAgent, WeaponComponentData attackerWeapon,
+        bool isBlocked, bool isSiegeEngineHit, in Blow blow, in AttackCollisionData collisionData,
+        float damagedHp, float hitDistance, float shotDifficulty)
+    {
+        if (!hasInputControl || affectedAgent != defender || affectorAgent != attacker || blow.IsMissile) return;
+        contactCount++;
+        if (contacts.Count == MaximumContacts) return;
+        contacts.Add(new
+        {
+            time = Mission.CurrentTime,
+            utc = DateTime.UtcNow,
+            engineFrame = Utilities.EngineFrameNo,
+            blocked = isBlocked,
+            shield = collisionData.AttackBlockedWithShield,
+            collision = collisionData.CollisionResult.ToString(),
+            guard = defender.CurrentGuardMode.ToString(),
+            presentation = ReadPresentation(defender).ToString(),
+            guardInput = defender.MovementFlags.ToString(),
+            defenderSpeed = defender.GetRealGlobalVelocity().AsVec2.Length,
+            attackDirection = attacker.AttackDirection.ToString(),
+            inflictedDamage = blow.InflictedDamage,
+            damagedHp,
+            defenderChannel0 = ReadChannel(defender, 0),
+            defenderChannel1 = ReadChannel(defender, 1)
+        });
+    }
+
+    public object Snapshot() => new
+    {
+        time = Mission.CurrentTime,
+        utc = DateTime.UtcNow,
+        engineFrame = Utilities.EngineFrameNo,
+        role = local == attacker ? "attacker" : "defender",
+        stopReason = StopReason,
+        sentInput = input.ToString(),
+        enemies = attacker.IsActive() && defender.IsActive() && attacker.IsEnemyOf(defender),
+        attacker = ReadAgent(attacker),
+        defender = ReadAgent(defender),
+        removal,
+        contactCount,
+        contacts,
+        guardChanges
+    };
+
+    private static object ReadAgent(Agent agent)
+    {
+        if (!agent.IsActive()) return new { active = false };
+        Vec3 position = agent.Position;
+        Vec3 velocity = agent.GetRealGlobalVelocity();
+        bool equipmentReady = AgentEquipmentData.HasSafeWeaponSlots(agent.Equipment);
+        EquipmentIndex mainHand = equipmentReady ? agent.GetPrimaryWieldedItemIndex() : EquipmentIndex.None;
+        EquipmentIndex offHand = equipmentReady ? agent.GetOffhandWieldedItemIndex() : EquipmentIndex.None;
+        return new
+        {
+            active = true,
+            index = agent.Index,
+            mounted = agent.HasMount,
+            guard = agent.CurrentGuardMode.ToString(),
+            presentation = ReadPresentation(agent).ToString(),
+            input = agent.MovementFlags.ToString(),
+            health = agent.Health,
+            weapon = mainHand != EquipmentIndex.None ? agent.Equipment[mainHand].Item?.StringId : null,
+            shield = offHand != EquipmentIndex.None ? agent.Equipment[offHand].Item?.StringId : null,
+            position = new { x = position.x, y = position.y, z = position.z },
+            velocity = new { x = velocity.x, y = velocity.y, z = velocity.z },
+            channel0 = ReadChannel(agent, 0),
+            channel1 = ReadChannel(agent, 1)
+        };
+    }
+
+    private static object ReadChannel(Agent agent, int channel) => new
+    {
+        type = agent.GetCurrentActionType(channel).ToString(),
+        stage = agent.GetCurrentActionStage(channel).ToString(),
+        direction = agent.GetCurrentActionDirection(channel).ToString()
+    };
+
+    private static Agent.GuardMode ReadPresentation(Agent agent)
+    {
+        Agent.GuardMode guard = ToGuardMode(agent.GetCurrentActionDirection(1));
+        return guard != Agent.GuardMode.None ? guard : ToGuardMode(agent.GetCurrentActionDirection(0));
+    }
+
+    private static Agent.GuardMode ToGuardMode(Agent.UsageDirection direction) => direction switch
+    {
+        Agent.UsageDirection.DefendLeft => Agent.GuardMode.Left,
+        Agent.UsageDirection.DefendRight => Agent.GuardMode.Right,
+        Agent.UsageDirection.DefendUp => Agent.GuardMode.Up,
+        Agent.UsageDirection.DefendDown => Agent.GuardMode.Down,
+        _ => Agent.GuardMode.None
+    };
+
+    public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
+    {
+        if (!hasInputControl || (affectedAgent != attacker && affectedAgent != defender)) return;
+
+        removal = new
+        {
+            utc = DateTime.UtcNow,
+            victim = affectedAgent == defender ? "defender" : "attacker",
+            striker = affectorAgent == defender ? "defender" : affectorAgent == attacker ? "attacker" : "other",
+            state = agentState.ToString()
+        };
+        Stop("A combatant left the exchange.");
+    }
+
+    public override void OnEndMission() => Stop("The guard fixture's mission ended.");
+    public override void OnRemoveBehavior() => Stop("The guard fixture was restored.");
+
+    private void Stop(string reason)
+    {
+        if (!hasInputControl) return;
+        hasInputControl = false;
+        StopReason = reason;
+        controller.IsDisabled = controllerWasDisabled;
+        if (camera != null)
+        {
+            if (ReferenceEquals(cameraScreen.CustomCamera, camera))
+                cameraScreen.CustomCamera = previousCamera;
+            camera.ReleaseCamera();
+            camera = null;
+        }
+        if (Mission == null || Mission.MissionEnded) return;
+        if (!local.IsActive()) return;
+
+        local.MovementFlags = Agent.MovementControlFlag.None;
+        local.MovementInputVector = Vec2.Zero;
+        local.EventControlFlags = Agent.EventControlFlag.None;
+        originalEquipment.Apply(local);
+    }
+}
+#endif
