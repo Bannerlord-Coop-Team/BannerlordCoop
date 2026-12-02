@@ -1509,7 +1509,11 @@ public class MapEventDebugCommands
         {
             new ExpectedArgs("initiator_controller_id", "The initiator controller id.", true),
             new ExpectedArgs("late_joiner_controller_id", "The late joiner controller id.", true),
+#if DEBUG
+            new ExpectedArgs("mode", "Optional army or looters fixture mode.", false),
+#else
             new ExpectedArgs("army", "The army.", false),
+#endif
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -1517,9 +1521,16 @@ public class MapEventDebugCommands
             if (ModInformation.IsClient)
                 return Failed("Run this command on the server.");
 
+#if DEBUG
+            bool createArmy = args.Count == 3 && string.Equals(args[2], "army", StringComparison.OrdinalIgnoreCase);
+            bool useLooters = args.Count == 3 && string.Equals(args[2], "looters", StringComparison.OrdinalIgnoreCase);
+            if (args.Count == 3 && !createArmy && !useLooters)
+                return Failed("Fixture mode must be 'army' or 'looters'.");
+#else
             bool createArmy = args.Count == 3;
             if (createArmy && !string.Equals(args[2], "army", StringComparison.OrdinalIgnoreCase))
                 return Failed("army must be the literal value 'army' when supplied.");
+#endif
 
             if (args[0] == args[1])
                 return Failed("The initiator and late joiner must be different players.");
@@ -1569,12 +1580,21 @@ public class MapEventDebugCommands
                 party.IsBandit &&
                 party.ActualClan != null &&
                 party.PartyComponent is BanditPartyComponent &&
+#if DEBUG
+                party.MemberRoster.TotalManCount > 0 &&
+                (!useLooters || party.MemberRoster.GetTroopRoster().Any(troop => troop.Character.StringId == "looter")));
+#else
                 party.MemberRoster.TotalManCount > 0);
+#endif
             if (referenceBandit == null)
                 return Failed("No active bandit party is available as a fixture template.");
 
             var banditTroop = referenceBandit.MemberRoster.GetTroopRoster()
+#if DEBUG
+                .Where(element => !element.Character.IsHero && (!useLooters || element.Character.StringId == "looter"))
+#else
                 .Where(element => !element.Character.IsHero)
+#endif
                 .OrderByDescending(element => element.Number)
                 .Select(element => element.Character)
                 .FirstOrDefault();

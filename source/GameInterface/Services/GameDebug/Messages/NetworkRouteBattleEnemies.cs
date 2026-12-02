@@ -16,6 +16,17 @@ public record NetworkRouteBattleEnemies : ICommand
     [ProtoMember(3)]
     public BattleSideEnum? Side { get; }
 
+#if DEBUG
+    [ProtoMember(4)]
+    public System.Guid PanicAgentId { get; }
+
+    public NetworkRouteBattleEnemies(string mapEventId, System.Guid panicAgentId)
+        : this(mapEventId, int.MaxValue)
+    {
+        PanicAgentId = panicAgentId;
+    }
+#endif
+
     public NetworkRouteBattleEnemies(string mapEventId, int enemiesToLeaveFighting, BattleSideEnum? side = null)
     {
         MapEventId = mapEventId;
