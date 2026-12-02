@@ -25,6 +25,9 @@ Army of Poachers supports direct village battles, negotiation and sending a comp
 The owner receives its journal and personal rewards; other players may accept separate copies.
 See [the verification recipe](../../../../../doc/automated-testing/quests/army-of-poachers.md).
 
+The Art of the Trade supports buying the goods, selling them on commission, paying or breaking the agreement and
+sending a companion. The owner's sales count on their client and the server settles each choice with them.
+
 Extortion by Deserters supports the owner's village ambush, battle, reward branches and companion solution. See [the verification recipe](../../../../doc/automated-testing/extortion-by-deserters.md).
 
 Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
@@ -51,6 +54,9 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
   first, to give `GangLeaderNeedsToOffloadStolenGoodsIssue` to. `gang_leader_goods.accept <hero id>` (that player's
   client) accepts it like the dialog does, and `gang_leader_goods.state <hero id>` (both sides) prints that machine's
   copy of the quest: hideout, price, and whether the owner paid, is fighting and has the goods.
+- `art_of_trade.sell <controller_id> <count> <denars>` (server) sells that many of the owner's loaned goods for
+  that total, like a market trade, so a run can reach each way of settling. `art_of_trade.journal [close]` (the
+  owner's client) opens or closes the journal on the quest and prints its stages.
 - `lords_needs_tutor.setup <controller_id>` (server) raises the player's clan to tier 2 and gives Lord Needs a Tutor
   to the first lord at peace with them whose clan has a pupil, then prints both ids. `lords_needs_tutor.state <giver id>
   <pupil id>` (both sides) prints the issue, the quest's progress and where the pupil is on that machine.
