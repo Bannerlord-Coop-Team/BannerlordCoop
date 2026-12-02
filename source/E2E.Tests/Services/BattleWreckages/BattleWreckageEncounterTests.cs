@@ -80,14 +80,14 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var behaviorConsequenceExplanations = behavior._consequenceExplanations;
 
             // Act, the first roll asks the player to decide on recovering troops
-            campaignBehaviorInterface.SelectWreckageConsequences(hero);
+            var decision = campaignBehaviorInterface.SelectWreckageConsequences(hero);
 
             // Assert
-            var decision = Assert.Single(Server.InternalMessages.GetMessages<RecoverTroopsDecisionRequired>());
+            Assert.True(decision.IsRecoverTroopsDecision);
             // A small wreckage rolls RandomInt(2, 5), whose max is exclusive
             Assert.InRange(decision.RecoverTroopCount, 2, 4);
             Assert.Equal(BattleWreckageCampaignBehavior.RecoverTroopsConsequenceId, encounter.OverriddenConsequenceId);
-            Assert.Empty(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
+            Assert.Equal(decision.RecoverTroopCount, encounter.RecoverTroopCountsToAdd);
 
             // The hero's medicine skill decides how many of the decided troops come back, and how long the rescue takes
             int expectedTroopCount;
@@ -100,11 +100,10 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
 
             // Act, the accepted recovery rolls the troops
             campaignBehaviorInterface.AcceptRecoverTroops(hero);
-            campaignBehaviorInterface.SelectWreckageConsequences(hero);
+            var results = campaignBehaviorInterface.SelectWreckageConsequences(hero);
 
             // Assert, the results go out with the roll
-            Assert.Single(Server.InternalMessages.GetMessages<RecoverTroopsDecisionRequired>());
-            var results = Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
+            Assert.False(results.IsRecoverTroopsDecision);
             Assert.Equal(expectedTroopCount, results.LootedTroops.TotalManCount);
             Assert.All(results.LootedTroops.GetTroopRoster(), element => Assert.Same(woundedTroop, element.Character));
             Assert.Single(results.ConsequenceExplanations);
@@ -136,34 +135,38 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
 
             // Act, declining sends another select without accepting first, and a double-click sends it twice
-            campaignBehaviorInterface.SelectWreckageConsequences(hero);
-            campaignBehaviorInterface.SelectWreckageConsequences(hero);
-            campaignBehaviorInterface.SelectWreckageConsequences(hero);
+            var decision = campaignBehaviorInterface.SelectWreckageConsequences(hero);
+            var results = campaignBehaviorInterface.SelectWreckageConsequences(hero);
+            var repeat = campaignBehaviorInterface.SelectWreckageConsequences(hero);
 
             // Assert, only the first decline rolls and sends results
-            Assert.Single(Server.InternalMessages.GetMessages<RecoverTroopsDecisionRequired>());
-            var results = Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
+            Assert.True(decision.IsRecoverTroopsDecision);
+            Assert.False(results.IsRecoverTroopsDecision);
             Assert.Equal(0, results.LootedTroops.TotalManCount);
             Assert.Single(results.ConsequenceExplanations);
+            Assert.Null(repeat);
             Assert.Equal(BattleWreckageEncounterPhase.ResultsSent, encounter.Phase);
         });
     }
 
     [Fact]
-    public void ServerSelect_LoadsDecisionThenResultsOnTheClient()
+    public void ClientSelect_LoadsDecisionThenResultsOnTheClient()
     {
         // Arrange
         var battleWreckageId = CreateServerWreckage();
         var owner = Clients.First();
         string? woundedTroopId = null;
-        Hero? hero = null;
+        string? heroId = null;
+        Hero? serverHero = null;
+        BattleWreckageCampaignBehavior? serverBehavior = null;
 
         Server.Call(() =>
         {
-            var (encounterHero, _, _, woundedTroop) = CreateRecoverTroopsEncounter(battleWreckageId);
-            hero = encounterHero;
+            var (hero, _, behavior, woundedTroop) = CreateRecoverTroopsEncounter(battleWreckageId);
+            serverHero = hero;
+            serverBehavior = behavior;
             Assert.True(Server.ObjectManager.TryGetId(woundedTroop, out woundedTroopId));
-            Assert.True(Server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
 
             var playerManager = Server.Resolve<IPlayerManager>();
             var player = new Player("wreckage_looter", heroId, null, null, null);
@@ -172,15 +175,21 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         });
 
         BattleWreckageCampaignBehavior? clientBehavior = null;
-        owner.Call(() => clientBehavior = AddBattleWreckageBehavior());
+        owner.Call(() =>
+        {
+            clientBehavior = AddBattleWreckageBehavior();
+
+            // The client's patches send their requests for the main hero
+            Assert.True(owner.ObjectManager.TryGetObject<Hero>(heroId!, out var hero));
+            Game.Current.PlayerTroop = hero.CharacterObject;
+        });
         using var menus = new MethodCallRecorder(Priority.First, AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)));
 
         // Act, the first roll asks the player to decide on recovering troops
-        Server.Call(() => Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero!));
-        owner.PumpGameThread();
+        SendClientRequest(owner, () => clientBehavior!.SelectWreckageConsequences());
 
         // Assert, the client's wreckage menu reads the override to resume an interrupted rescue
-        var decision = Assert.Single(Server.InternalMessages.GetMessages<RecoverTroopsDecisionRequired>());
+        var decision = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkShowRecoverTroopsDecision>());
         Assert.Equal(new[] { BattleWreckageCampaignBehavior.MenuIdRecoverTroopsDecision }, menus.MenusFor(owner));
         owner.Call(() =>
         {
@@ -188,35 +197,37 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.Equal(decision.RecoverTroopCount, clientBehavior._recoverTroopCountsToAdd);
             Assert.Equal(decision.RequiredInvestigationDuration, clientBehavior._requiredInvestigationDuration);
         });
-        menus.Clear();
 
         // Act, the accepted recovery rolls the troops
-        Server.Call(() =>
-        {
-            var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
-            campaignBehaviorInterface.AcceptRecoverTroops(hero!);
-            campaignBehaviorInterface.SelectWreckageConsequences(hero!);
-        });
-        owner.PumpGameThread();
+        owner.Call(() => clientBehavior!.game_menu_recover_troops_accept_consequence(null!));
+        menus.Clear();
+        SendClientRequest(owner, () => clientBehavior!.SelectWreckageConsequences());
 
         // Assert, one message carries the results, so the client has them when it opens the connection menu
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkShowWreckageInvestigationResults>());
-        var results = Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
         Assert.Equal(new[] { BattleWreckageCampaignBehavior.BattleWreckageResultsConnectionMenuId }, menus.MenusFor(owner));
+
+        var expectedTroopCount = 0;
+        Server.Call(() =>
+        {
+            using (new MainHeroSubstitutionScope(serverHero!, serverHero!.PartyBelongedTo))
+            {
+                expectedTroopCount = serverBehavior!.GetEffectiveTroopCountToRecover(decision.RecoverTroopCount);
+            }
+        });
         owner.Call(() =>
         {
             Assert.True(owner.ObjectManager.TryGetObject<CharacterObject>(woundedTroopId!, out var woundedTroop));
-            Assert.Equal(results.LootedTroops.TotalManCount, clientBehavior!._lootedTroops.TotalManCount);
+            Assert.Equal(expectedTroopCount, clientBehavior!._lootedTroops.TotalManCount);
             Assert.All(clientBehavior._lootedTroops.GetTroopRoster(), element => Assert.Same(woundedTroop, element.Character));
             Assert.Single(clientBehavior._consequenceExplanations);
         });
 
         // Act, the player leaves the results menu
-        Server.Call(() => Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().LeaveWreckageEncounter(
-            hero!, BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted));
-        owner.PumpGameThread();
+        SendClientRequest(owner, () => clientBehavior!.LeaveWreckageEncounter(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted));
 
         // Assert, vanilla's next SetCurrentEncounteredBattleWreckage doesn't reset the recovery, so the close has to
+        Server.Call(() => Assert.False(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(serverHero!, out _)));
         owner.Call(() =>
         {
             Assert.True(string.IsNullOrEmpty(clientBehavior!._currentOverriddenConsequenceId));
@@ -226,7 +237,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
     }
 
     [Fact]
-    public void ServerSelect_GoldWithAHideoutMap_PaysAndPinsItForTheFinder()
+    public void ClientSelect_GoldWithAHideoutMap_PaysAndPinsItForTheFinder()
     {
         // Arrange
         const int lootedGold = 500;
@@ -234,7 +245,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         var battleWreckageId = CreateServerWreckage();
         var hideoutId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var owner = Clients.First();
-        Hero? hero = null;
+        string? heroId = null;
         var goldBefore = 0;
 
         Server.Call(() =>
@@ -263,34 +274,36 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 },
                 chance: 1f));
 
-            hero = CreatePartyLeader();
+            var hero = CreatePartyLeader();
             goldBefore = hero.Gold;
-            Assert.True(Server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(Server.ObjectManager.TryGetId(hero, out heroId));
             var playerManager = Server.Resolve<IPlayerManager>();
             var player = new Player("hideout_finder", heroId, null, null, null);
             Assert.True(playerManager.AddPlayer(player));
             playerManager.TrySetPeer(player, owner.NetPeer);
 
-            var encounter = new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero);
-            Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
+            Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero));
         });
 
         owner.Call(() => AddBattleWreckageBehavior());
         using var menus = new MethodCallRecorder(Priority.First, AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)));
 
         // Act
-        Server.Call(() => Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero!));
-        owner.PumpGameThread();
+        SendClientRequest(owner, () =>
+        {
+            Assert.True(owner.ObjectManager.TryGetObject<Hero>(heroId!, out var hero));
+            owner.Resolve<IMessageBroker>().Publish(this, new RequestSelectWreckageConsequences(hero));
+        });
 
         // Assert, clients can't give gold, so the server pays the finder, and the server's pin isn't the finder's,
         // so the hideout goes with the results and the client pins it
-        var results = Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
+        var results = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkShowWreckageInvestigationResults>());
         Assert.Equal(lootedGold, results.LootedGoldAmount);
+        Assert.Equal(hideoutId, results.FoundHideoutId);
         Server.Call(() =>
         {
-            Assert.Equal(goldBefore + lootedGold, hero!.Gold);
-            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout));
-            Assert.Same(hideout, results.FoundHideout);
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId!, out var hero));
+            Assert.Equal(goldBefore + lootedGold, hero.Gold);
         });
         owner.Call(() =>
         {
@@ -316,19 +329,17 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var mainParty = Campaign.Current.MainParty;
 
             // Act
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out var requiredInvestigationDuration);
 
             // Assert
+            Assert.Equal(WreckageEncounterStartResult.Started, result);
             Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
             Assert.Same(battleWreckage, encounter.BattleWreckage);
             Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
+            Assert.Equal(encounter.RequiredInvestigationDuration, requiredInvestigationDuration);
 
             // A small wreckage's base duration is 10 to 20 hours, and roguery takes off up to half of it
             Assert.InRange(encounter.RequiredInvestigationDuration.ToHours, 5, 20);
-
-            var started = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterStarted>());
-            Assert.False(started.IsInterrupted);
-            Assert.Equal(encounter.RequiredInvestigationDuration, started.RequiredInvestigationDuration);
 
             // The substitution scope and the borrowed encountered wreckage are both put back
             Assert.Same(mainParty, Campaign.Current.MainParty);
@@ -353,25 +364,22 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 var hero = CreatePartyLeader();
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
-                InterruptWithThreeHoursLeft(hero, GetServerEncounter(hero).RequiredInvestigationDuration);
+                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var rolledDuration);
+                InterruptWithThreeHoursLeft(hero, rolledDuration);
 
                 Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var interruptedEncounter));
                 var remainingDuration = interruptedEncounter.RequiredInvestigationDuration;
 
                 // Act
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var resumedDuration);
 
                 // Assert
+                Assert.Equal(WreckageEncounterStartResult.Resumed, result);
                 Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
                 Assert.Same(interruptedEncounter, encounter);
                 Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
                 Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
-
-                var started = Server.InternalMessages.GetMessages<WreckageEncounterStarted>().ToList();
-                Assert.Equal(2, started.Count);
-                Assert.True(started[1].IsInterrupted);
-                Assert.Equal(remainingDuration, started[1].RequiredInvestigationDuration);
+                Assert.Equal(remainingDuration, resumedDuration);
             });
         }
         finally
@@ -401,20 +409,18 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
             // The interrupted player keeps the wreckage so they can come back and resume
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero);
+            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero, out _);
             campaignBehaviorInterface.LeaveWreckageEncounter(firstHero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
 
             // Act
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
+            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
 
             // Assert
-            var denied = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterDenied>());
-            Assert.Same(secondHero, denied.MainHero);
+            Assert.Equal(WreckageEncounterStartResult.Denied, result);
             Assert.False(encounterTracker.TryGetEncounter(secondHero, out _));
 
             Assert.True(encounterTracker.TryGetEncounter(firstHero, out var firstEncounter));
             Assert.Same(battleWreckage, firstEncounter.BattleWreckage);
-            Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterStarted>());
         });
     }
 
@@ -432,10 +438,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
             var hero = investigatorParty.LeaderHero;
             Assert.NotNull(hero);
-            var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out _);
 
             // Act, vanilla's own handler, a party nobody tracks is attacked first, then the investigator
             behavior.OnPartyEncounter(investigatorParty.Party, attackerParty.Party);
@@ -466,9 +471,8 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 var behavior = AddBattleWreckageBehavior();
                 var hero = CreatePartyLeader();
                 var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-                var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out _);
                 behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
                 Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
                 var remainingDuration = encounter.RequiredInvestigationDuration;
@@ -525,17 +529,16 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
             var hero = CreatePartyLeader();
             var attackerParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
-            var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
             var behavior = SendNothingFoundResults(battleWreckage, hero);
 
             // Act, the attack takes the player out of the results flow, then they click the wreckage again
             behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
             // An interrupt here would close the encounter and clear the loot the client is still taking
             Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out _);
 
             // Assert
-            Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterStarted>());
+            Assert.Equal(WreckageEncounterStartResult.NotStarted, result);
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted, left.Reason);
             Assert.False(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out _));
@@ -582,15 +585,13 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             SendNothingFoundResults(firstWreckage, hero);
 
             // Act
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(secondWreckage, hero);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(secondWreckage, hero, out _);
 
             // Assert, replacing the encounter would drop the paid-out wreckage uninvestigated
             Assert.True(firstWreckage.IsInvestigated);
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted, left.Reason);
-            var started = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterStarted>());
-            Assert.Same(secondWreckage, started.BattleWreckage);
-            Assert.False(started.IsInterrupted);
+            Assert.Equal(WreckageEncounterStartResult.Started, result);
             Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
             Assert.Same(secondWreckage, encounter.BattleWreckage);
         });
@@ -702,11 +703,10 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
                 var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
-                campaignBehaviorInterface.StartWreckageEncounter(otherBattleWreckage, connectedHero);
+                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var rolledDuration);
+                campaignBehaviorInterface.StartWreckageEncounter(otherBattleWreckage, connectedHero, out _);
                 Assert.True(encounterTracker.TryGetEncounter(hero, out var encounter));
                 Assert.True(encounterTracker.TryGetEncounter(connectedHero, out var connectedEncounter));
-                var rolledDuration = encounter.RequiredInvestigationDuration;
                 var connectedStartTime = connectedEncounter.InvestigationStartTime;
                 AdvanceHours(elapsedHours);
 
@@ -731,12 +731,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
 
                 // Coming back resumes it
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
-                var started = Server.InternalMessages.GetMessages<WreckageEncounterStarted>().ToList();
-                Assert.Equal(3, started.Count);
-                Assert.Same(hero, started[2].MainHero);
-                Assert.True(started[2].IsInterrupted);
-                Assert.Equal(remainingDuration, started[2].RequiredInvestigationDuration);
+                var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var resumedDuration);
+                Assert.Equal(WreckageEncounterStartResult.Resumed, result);
+                Assert.Equal(remainingDuration, resumedDuration);
             });
         }
         finally
@@ -760,23 +757,19 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, offlineHero);
+            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, offlineHero, out _);
             campaignBehaviorInterface.OnPlayerDisconnected();
             Assert.True(encounterTracker.TryGetEncounter(offlineHero, out var offlineEncounter));
             Assert.Equal(BattleWreckageEncounterPhase.Interrupted, offlineEncounter.Phase);
 
             // Act
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
+            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
 
             // Assert, the second player starts fresh and the offline player's investigation ends
-            Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterDenied>());
+            Assert.Equal(WreckageEncounterStartResult.Started, result);
             Assert.False(encounterTracker.TryGetEncounter(offlineHero, out _));
             Assert.True(encounterTracker.TryGetEncounter(secondHero, out var encounter));
             Assert.Same(battleWreckage, encounter.BattleWreckage);
-            var started = Server.InternalMessages.GetMessages<WreckageEncounterStarted>().ToList();
-            Assert.Equal(2, started.Count);
-            Assert.Same(secondHero, started[1].MainHero);
-            Assert.False(started[1].IsInterrupted);
             var left = Server.InternalMessages.GetMessages<WreckageEncounterLeft>().ToList();
             Assert.Equal(2, left.Count);
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted, left[0].Reason);
@@ -804,12 +797,12 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
             // Act
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero);
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
+            var firstResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero, out _);
+            var secondResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
 
             // Assert
-            Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterDenied>());
-            Assert.Equal(2, Server.InternalMessages.GetMessages<WreckageEncounterStarted>().Count());
+            Assert.Equal(WreckageEncounterStartResult.Started, firstResult);
+            Assert.Equal(WreckageEncounterStartResult.Started, secondResult);
             Assert.True(encounterTracker.TryGetEncounter(firstHero, out _));
             Assert.True(encounterTracker.TryGetEncounter(secondHero, out _));
         });
@@ -823,12 +816,10 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         behavior._wreckageConsequences.RemoveAll(consequence =>
             consequence.StringId != BattleWreckageCampaignBehavior.NothingFoundConsequenceId);
 
-        var encounter = new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero);
-        Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
-        Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero);
+        Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(new BattleWreckageEncounter(hero, battleWreckage, CampaignTime.Zero));
+        var results = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().SelectWreckageConsequences(hero);
 
-        Assert.Single(Server.InternalMessages.GetMessages<WreckageInvestigationResultsApplied>());
-
+        Assert.False(results.IsRecoverTroopsDecision);
         return behavior;
     }
 
@@ -887,15 +878,21 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         return encounter;
     }
 
-    // Sends the client's start request the way vanilla OnPartyInteraction does, then lets the server reply
+    // Sends the client's start request the way vanilla OnPartyInteraction does
     private void RequestStartWreckageEncounter(EnvironmentInstance owner, string battleWreckageId, string heroId)
     {
-        owner.Call(() =>
+        SendClientRequest(owner, () =>
         {
             Assert.True(owner.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
             Assert.True(owner.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
             owner.Resolve<IMessageBroker>().Publish(this, new RequestStartWreckageEncounter(battleWreckage, hero));
         });
+    }
+
+    // Runs what sends a client's request, then lets the server apply it and the client apply the reply
+    private void SendClientRequest(EnvironmentInstance owner, Action request)
+    {
+        owner.Call(request);
         Server.PumpGameThread();
         owner.PumpGameThread();
     }

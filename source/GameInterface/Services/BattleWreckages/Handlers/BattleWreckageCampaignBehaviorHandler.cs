@@ -2,11 +2,13 @@
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
+using GameInterface.Services.BattleWreckages.Data;
 using GameInterface.Services.BattleWreckages.Interfaces;
 using GameInterface.Services.BattleWreckages.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.TroopRosters.Interfaces;
+using LiteNetLib;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -45,9 +47,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
         messageBroker.Subscribe<RequestStartWreckageEncounter>(Handle_RequestStartWreckageEncounter);
         messageBroker.Subscribe<NetworkRequestStartWreckageEncounter>(Handle_NetworkRequestStartWreckageEncounter);
-        messageBroker.Subscribe<WreckageEncounterStarted>(Handle_WreckageEncounterStarted);
         messageBroker.Subscribe<NetworkOpenWreckageEncounter>(Handle_NetworkOpenWreckageEncounter);
-        messageBroker.Subscribe<WreckageEncounterDenied>(Handle_WreckageEncounterDenied);
         messageBroker.Subscribe<NetworkDenyWreckageEncounter>(Handle_NetworkDenyWreckageEncounter);
 
         messageBroker.Subscribe<RequestLeaveWreckageEncounter>(Handle_RequestLeaveWreckageEncounter);
@@ -55,12 +55,9 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         messageBroker.Subscribe<WreckageEncounterLeft>(Handle_WreckageEncounterLeft);
         messageBroker.Subscribe<NetworkCloseWreckageEncounter>(Handle_NetworkCloseWreckageEncounter);
 
-        messageBroker.Subscribe<WreckageInvestigationResultsApplied>(Handle_WreckageInvestigationResultsApplied);
-        messageBroker.Subscribe<NetworkShowWreckageInvestigationResults>(Handle_NetworkShowWreckageInvestigationResults);
-
         messageBroker.Subscribe<RequestSelectWreckageConsequences>(Handle_RequestSelectWreckageConsequences);
         messageBroker.Subscribe<NetworkRequestSelectWreckageConsequences>(Handle_NetworkRequestSelectWreckageConsequences);
-        messageBroker.Subscribe<RecoverTroopsDecisionRequired>(Handle_RecoverTroopsDecisionRequired);
+        messageBroker.Subscribe<NetworkShowWreckageInvestigationResults>(Handle_NetworkShowWreckageInvestigationResults);
         messageBroker.Subscribe<NetworkShowRecoverTroopsDecision>(Handle_NetworkShowRecoverTroopsDecision);
 
         messageBroker.Subscribe<RequestAcceptRecoverTroops>(Handle_RequestAcceptRecoverTroops);
@@ -73,9 +70,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         messageBroker.Unsubscribe<RequestStartWreckageEncounter>(Handle_RequestStartWreckageEncounter);
         messageBroker.Unsubscribe<NetworkRequestStartWreckageEncounter>(Handle_NetworkRequestStartWreckageEncounter);
-        messageBroker.Unsubscribe<WreckageEncounterStarted>(Handle_WreckageEncounterStarted);
         messageBroker.Unsubscribe<NetworkOpenWreckageEncounter>(Handle_NetworkOpenWreckageEncounter);
-        messageBroker.Unsubscribe<WreckageEncounterDenied>(Handle_WreckageEncounterDenied);
         messageBroker.Unsubscribe<NetworkDenyWreckageEncounter>(Handle_NetworkDenyWreckageEncounter);
 
         messageBroker.Unsubscribe<RequestLeaveWreckageEncounter>(Handle_RequestLeaveWreckageEncounter);
@@ -83,12 +78,9 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         messageBroker.Unsubscribe<WreckageEncounterLeft>(Handle_WreckageEncounterLeft);
         messageBroker.Unsubscribe<NetworkCloseWreckageEncounter>(Handle_NetworkCloseWreckageEncounter);
 
-        messageBroker.Unsubscribe<WreckageInvestigationResultsApplied>(Handle_WreckageInvestigationResultsApplied);
-        messageBroker.Unsubscribe<NetworkShowWreckageInvestigationResults>(Handle_NetworkShowWreckageInvestigationResults);
-
         messageBroker.Unsubscribe<RequestSelectWreckageConsequences>(Handle_RequestSelectWreckageConsequences);
         messageBroker.Unsubscribe<NetworkRequestSelectWreckageConsequences>(Handle_NetworkRequestSelectWreckageConsequences);
-        messageBroker.Unsubscribe<RecoverTroopsDecisionRequired>(Handle_RecoverTroopsDecisionRequired);
+        messageBroker.Unsubscribe<NetworkShowWreckageInvestigationResults>(Handle_NetworkShowWreckageInvestigationResults);
         messageBroker.Unsubscribe<NetworkShowRecoverTroopsDecision>(Handle_NetworkShowRecoverTroopsDecision);
 
         messageBroker.Unsubscribe<RequestAcceptRecoverTroops>(Handle_RequestAcceptRecoverTroops);
@@ -110,6 +102,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     private void Handle_NetworkRequestStartWreckageEncounter(MessagePayload<NetworkRequestStartWreckageEncounter> obj)
     {
         var data = obj.What;
+        var peer = obj.Who as NetPeer;
 
         GameThread.RunSafe(() =>
         {
@@ -117,19 +110,19 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
 
-            battleWreckageCampaignBehaviorInterface.StartWreckageEncounter(battleWreckage, mainHero);
+            var result = battleWreckageCampaignBehaviorInterface.StartWreckageEncounter(battleWreckage, mainHero, out var requiredInvestigationDuration);
+            switch (result)
+            {
+                case WreckageEncounterStartResult.Denied:
+                    network.Send(peer, new NetworkDenyWreckageEncounter());
+                    break;
+                case WreckageEncounterStartResult.Started:
+                case WreckageEncounterStartResult.Resumed:
+                    var isInterrupted = result == WreckageEncounterStartResult.Resumed;
+                    network.Send(peer, new NetworkOpenWreckageEncounter(data.BattleWreckageId, isInterrupted, requiredInvestigationDuration));
+                    break;
+            }
         });
-    }
-
-    private void Handle_WreckageEncounterStarted(MessagePayload<WreckageEncounterStarted> obj)
-    {
-        var data = obj.What;
-
-        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
-        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
-        if (!objectManager.TryGetIdWithLogging(data.BattleWreckage, out var battleWreckageId)) return;
-
-        network.Send(peer, new NetworkOpenWreckageEncounter(battleWreckageId, data.IsInterrupted, data.RequiredInvestigationDuration));
     }
 
     private void Handle_NetworkOpenWreckageEncounter(MessagePayload<NetworkOpenWreckageEncounter> obj)
@@ -142,14 +135,6 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
             battleWreckageMenuInterface.OpenWreckageEncounter(battleWreckage, data.IsInterrupted, data.RequiredInvestigationDuration);
         });
-    }
-
-    private void Handle_WreckageEncounterDenied(MessagePayload<WreckageEncounterDenied> obj)
-    {
-        if (!playerManager.TryGetPlayer(obj.What.MainHero, out var player)) return;
-        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
-
-        network.Send(peer, new NetworkDenyWreckageEncounter());
     }
 
     private void Handle_NetworkDenyWreckageEncounter(MessagePayload<NetworkDenyWreckageEncounter> obj)
@@ -183,6 +168,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         });
     }
 
+    // Ticks, attacks and disconnects end encounters too, not just the player's own request
     private void Handle_WreckageEncounterLeft(MessagePayload<WreckageEncounterLeft> obj)
     {
         var data = obj.What;
@@ -203,23 +189,43 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         });
     }
 
-    private void Handle_WreckageInvestigationResultsApplied(MessagePayload<WreckageInvestigationResultsApplied> obj)
+    private void Handle_RequestSelectWreckageConsequences(MessagePayload<RequestSelectWreckageConsequences> obj)
+    {
+        if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
+
+        network.SendAll(new NetworkRequestSelectWreckageConsequences(mainHeroId));
+    }
+
+    private void Handle_NetworkRequestSelectWreckageConsequences(MessagePayload<NetworkRequestSelectWreckageConsequences> obj)
     {
         var data = obj.What;
+        var peer = obj.Who as NetPeer;
 
-        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
-        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
+            if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
 
-        // The gold is already paid, so a missed lookup only loses the hideout pin
-        string foundHideoutId = null;
-        if (data.FoundHideout != null) objectManager.TryGetIdWithLogging(data.FoundHideout, out foundHideoutId);
+            var outcome = battleWreckageCampaignBehaviorInterface.SelectWreckageConsequences(mainHero);
+            if (outcome == null) return;
 
-        network.Send(peer, new NetworkShowWreckageInvestigationResults(
-            troopRosterInterface.PackTroopRosterData(data.LootedTroops),
-            data.LootedItems.ToArray(),
-            data.ConsequenceExplanations,
-            data.LootedGoldAmount,
-            foundHideoutId));
+            if (outcome.IsRecoverTroopsDecision)
+            {
+                network.Send(peer, new NetworkShowRecoverTroopsDecision(outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration));
+                return;
+            }
+
+            // The gold is already paid, so a missed lookup only loses the hideout pin
+            string foundHideoutId = null;
+            if (outcome.FoundHideout != null) objectManager.TryGetIdWithLogging(outcome.FoundHideout, out foundHideoutId);
+
+            network.Send(peer, new NetworkShowWreckageInvestigationResults(
+                troopRosterInterface.PackTroopRosterData(outcome.LootedTroops),
+                outcome.LootedItems.ToArray(),
+                outcome.ConsequenceExplanations,
+                outcome.LootedGoldAmount,
+                foundHideoutId));
+        });
     }
 
     private void Handle_NetworkShowWreckageInvestigationResults(MessagePayload<NetworkShowWreckageInvestigationResults> obj)
@@ -238,36 +244,6 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
                 data.LootedGoldAmount,
                 foundHideout);
         });
-    }
-
-    private void Handle_RequestSelectWreckageConsequences(MessagePayload<RequestSelectWreckageConsequences> obj)
-    {
-        if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
-
-        network.SendAll(new NetworkRequestSelectWreckageConsequences(mainHeroId));
-    }
-
-    private void Handle_NetworkRequestSelectWreckageConsequences(MessagePayload<NetworkRequestSelectWreckageConsequences> obj)
-    {
-        var data = obj.What;
-
-        GameThread.RunSafe(() =>
-        {
-            if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
-
-            battleWreckageCampaignBehaviorInterface.SelectWreckageConsequences(mainHero);
-        });
-    }
-
-    private void Handle_RecoverTroopsDecisionRequired(MessagePayload<RecoverTroopsDecisionRequired> obj)
-    {
-        var data = obj.What;
-
-        if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
-        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
-
-        network.Send(peer, new NetworkShowRecoverTroopsDecision(data.RecoverTroopCount, data.RequiredInvestigationDuration));
     }
 
     private void Handle_NetworkShowRecoverTroopsDecision(MessagePayload<NetworkShowRecoverTroopsDecision> obj)

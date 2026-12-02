@@ -15,13 +15,28 @@ namespace GameInterface.Services.BattleWreckages.Interfaces;
 
 public interface IBattleWreckageCampaignBehaviorInterface : IGameAbstraction
 {
-    void StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero);
+    /// <summary>[Server] Starts or resumes the player's investigation, unless another player holds the wreckage.</summary>
+    WreckageEncounterStartResult StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero, out CampaignTime requiredInvestigationDuration);
+
+    /// <summary>[Server] Destroys idle wreckages and expires stale interrupts.</summary>
     void OnHourlyTick();
+
+    /// <summary>[Server] Interrupts an attacked player's investigation.</summary>
     void OnPartyEncounter(PartyBase defenderParty);
+
+    /// <summary>[Server] Ends a captured player's investigation.</summary>
     void OnHeroPrisonerTakenEvent(Hero hero);
+
+    /// <summary>[Server] World half of vanilla LeaveWreckageEncounter, which tells the player's client to close.</summary>
     void LeaveWreckageEncounter(Hero mainHero, WreckageLeaveReason reason);
-    void SelectWreckageConsequences(Hero mainHero);
+
+    /// <summary>[Server] Rolls the running investigation and pays its gold, null when there is nothing to roll.</summary>
+    WreckageInvestigationOutcome SelectWreckageConsequences(Hero mainHero);
+
+    /// <summary>[Server] Starts the rescue the player accepted.</summary>
     void AcceptRecoverTroops(Hero mainHero);
+
+    /// <summary>[Server] Pauses or finishes disconnected players' investigations.</summary>
     void OnPlayerDisconnected();
 }
 
@@ -46,9 +61,11 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         this.messageBroker = messageBroker;
     }
 
-    public void StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero)
+    public WreckageEncounterStartResult StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero, out CampaignTime requiredInvestigationDuration)
     {
-        if (!TryTakeWreckage(battleWreckage, mainHero)) return;
+        requiredInvestigationDuration = CampaignTime.Zero;
+
+        if (!TryTakeWreckage(battleWreckage, mainHero)) return WreckageEncounterStartResult.Denied;
 
         encounterTracker.TryGetEncounter(mainHero, out var encounter);
 
@@ -57,16 +74,19 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         if (encounter?.Phase == BattleWreckageEncounterPhase.ResultsSent)
         {
             LeaveWreckageEncounter(mainHero, WreckageLeaveReason.InvestigationCompleted);
-            if (encounter.BattleWreckage == battleWreckage) return;
+            if (encounter.BattleWreckage == battleWreckage) return WreckageEncounterStartResult.NotStarted;
 
             encounter = null;
         }
 
         // Server half of vanilla SetCurrentEncounteredBattleWreckage, returning to the interrupted wreckage resumes its remaining time
-        var isInterrupted = encounter != null && encounter.BattleWreckage == battleWreckage;
-        if (!isInterrupted)
+        var isResumed = encounter != null && encounter.BattleWreckage == battleWreckage;
+        if (!isResumed)
         {
-            if (!investigationInterface.TryGetInvestigationDuration(battleWreckage, mainHero, out var rolledDuration)) return;
+            if (!investigationInterface.TryGetInvestigationDuration(battleWreckage, mainHero, out var rolledDuration))
+            {
+                return WreckageEncounterStartResult.NotStarted;
+            }
 
             encounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
 
@@ -75,9 +95,9 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         encounter.Start(CampaignTime.Now);
+        requiredInvestigationDuration = encounter.RequiredInvestigationDuration;
 
-        var message = new WreckageEncounterStarted(battleWreckage, mainHero, isInterrupted, encounter.RequiredInvestigationDuration);
-        messageBroker.Publish(this, message);
+        return isResumed ? WreckageEncounterStartResult.Resumed : WreckageEncounterStartResult.Started;
     }
 
     public void OnHourlyTick()
@@ -131,7 +151,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             ? WreckageLeaveReason.InvestigationCompleted
             : reason;
 
-        // World half of vanilla LeaveWreckageEncounter
         switch (effectiveReason)
         {
             case WreckageLeaveReason.InvestigationCompleted:
@@ -162,29 +181,28 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         messageBroker.Publish(this, message);
     }
 
-    public void SelectWreckageConsequences(Hero mainHero)
+    public WreckageInvestigationOutcome SelectWreckageConsequences(Hero mainHero)
     {
         if (!encounterTracker.TryGetEncounter(mainHero, out var encounter))
         {
             Logger.Debug("No wreckage encounter for {Hero} to select consequences for", mainHero.StringId);
-            return;
+            return null;
         }
 
         // A second request, like a double-click on the recover troops decline, would pay out a second roll
         if (encounter.Phase != BattleWreckageEncounterPhase.Investigating)
         {
             Logger.Debug("Wreckage encounter for {Hero} has no running investigation to select consequences for", mainHero.StringId);
-            return;
+            return null;
         }
 
         var outcome = investigationInterface.RollConsequences(encounter);
-        if (outcome == null) return;
+        if (outcome == null) return null;
 
         if (outcome.IsRecoverTroopsDecision)
         {
             encounter.RequireRecoverTroopsDecision(outcome.OverriddenConsequenceId, outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration);
-            messageBroker.Publish(this, new RecoverTroopsDecisionRequired(mainHero, outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration));
-            return;
+            return outcome;
         }
 
         encounter.MarkResultsSent();
@@ -195,13 +213,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             GiveGoldAction.ApplyBetweenCharacters(null, mainHero, outcome.LootedGoldAmount, disableNotification: true);
         }
 
-        messageBroker.Publish(this, new WreckageInvestigationResultsApplied(
-            mainHero,
-            outcome.LootedTroops,
-            outcome.LootedItems,
-            outcome.ConsequenceExplanations,
-            outcome.LootedGoldAmount,
-            outcome.FoundHideout));
+        return outcome;
     }
 
     public void AcceptRecoverTroops(Hero mainHero)
@@ -212,7 +224,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             return;
         }
 
-        // Same as vanilla game_menu_recover_troops_accept_consequence, the next roll then applies the recovered troops
         encounter.AcceptRecoverTroops(CampaignTime.Now);
     }
 
@@ -245,12 +256,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         if (isRemains) return true;
 
         var holders = encounterTracker.GetHolders(battleWreckage, except: mainHero);
-        var isHeldByConnectedPlayer = holders.Any(holder => !playerManager.IsOwnerOfHeroDisconnected(holder.Hero));
-        if (isHeldByConnectedPlayer)
-        {
-            messageBroker.Publish(this, new WreckageEncounterDenied(mainHero));
-            return false;
-        }
+        if (holders.Any(holder => !playerManager.IsOwnerOfHeroDisconnected(holder.Hero))) return false;
 
         // A disconnected player's interrupted investigation ends early so whoever comes next can take the wreckage
         foreach (var holder in holders)

@@ -216,7 +216,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
                 var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero);
+                campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero, out _);
 
                 // Act, vanilla's own tick, so its destroy loop runs through the patched IsWreckageDestroyable
                 behavior.OnHourlyTick();
@@ -270,7 +270,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
             Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out var idleWreckage));
             var behavior = AddBattleWreckageBehavior();
             var hero = CreatePartyLeader();
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(heldWreckage, hero);
+            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(heldWreckage, hero, out _);
 
             // The server never has an encountered or visible wreckage, so vanilla would replace both
             MBList<BattleWreckage>? nearby = null;
