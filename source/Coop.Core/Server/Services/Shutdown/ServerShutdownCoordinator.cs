@@ -523,7 +523,7 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
         return seconds == 1 ? "1 second" : $"{seconds} seconds";
     }
 
-    internal static IDisposable StartTicker(Action tick)
+    private static IDisposable StartTicker(Action tick)
     {
         int queued = 0;
         return new Timer(_ =>

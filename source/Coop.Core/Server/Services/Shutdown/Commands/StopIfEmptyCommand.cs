@@ -1,46 +1,22 @@
-using Autofac;
-using Common.Commands;
+﻿using Common.Commands;
 using Coop.Core.Server.Connections;
 using System;
-using System.Reflection;
 
 namespace Coop.Core.Server.Services.Shutdown.Commands;
 
 /// <summary>Fences peer registration before asking the dedicated host for its normal saved exit.</summary>
-internal sealed class StopIfEmptyCommand : ICoopCommand, IDisposable
+internal sealed class StopIfEmptyCommand : ICoopCommand
 {
-    private readonly ServerJoinAdmission admission;
+    private readonly IServerJoinAdmission admission;
     private readonly IConnectionCollection connections;
-    private readonly Func<bool> isServing;
-    private readonly Action<bool> requestStop;
-    private readonly Func<Action, IDisposable> startTicker;
+    private readonly ISavedServerStop host;
     private readonly string run = Guid.NewGuid().ToString("N");
-    private IDisposable pendingSave;
 
-    internal StopIfEmptyCommand(ServerJoinAdmission admission, IConnectionCollection connections,
-        Func<bool> isServing, Action<bool> requestStop, Func<Action, IDisposable> startTicker)
+    public StopIfEmptyCommand(IServerJoinAdmission admission, IConnectionCollection connections, ISavedServerStop host)
     {
         this.admission = admission;
         this.connections = connections;
-        this.isServing = isServing;
-        this.requestStop = requestStop;
-        this.startTicker = startTicker;
-    }
-
-    // The dedicated launcher is optional. Advertise this command only when its saved Stop is available.
-    internal static void Register(ContainerBuilder builder, Type host)
-    {
-        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-        var serving = host?.GetMethod("get_IsServing", flags, null, Type.EmptyTypes, null);
-        var stop = host?.GetMethod("RequestStop", flags, null, new[] { typeof(bool) }, null);
-        // Earlier hosts have both methods but exit even when saving fails.
-        var cancelFailedStop = host?.GetMethod("CancelFailedStop", flags, null, Type.EmptyTypes, null);
-        if (serving?.ReturnType != typeof(bool) || stop?.ReturnType != typeof(void) ||
-            cancelFailedStop?.ReturnType != typeof(void)) return;
-        var isServing = (Func<bool>)serving.CreateDelegate(typeof(Func<bool>));
-        var requestStop = (Action<bool>)stop.CreateDelegate(typeof(Action<bool>));
-        builder.Register(c => new StopIfEmptyCommand(c.Resolve<ServerJoinAdmission>(), c.Resolve<IConnectionCollection>(),
-            isServing, requestStop, ServerShutdownCoordinator.StartTicker)).As<ICoopCommand>().InstancePerLifetimeScope();
+        this.host = host;
     }
 
     public string Prefix => "coop.hosting";
@@ -51,39 +27,31 @@ internal sealed class StopIfEmptyCommand : ICoopCommand, IDisposable
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        // Both the console and the save monitor run on the game thread. The network poll thread
-        // finishes any already-admitted registration before TryCloseForEmptyStop returns.
-        if (!isServing() || !admission.TryCloseForEmptyStop())
+        // The network poll thread finishes any already-admitted registration before the snapshot.
+        if (!host.IsServing || !admission.TryCloseForEmptyStop())
             return new CoopCommandResult(false, "Server is not accepting joins.", "command_failed");
+
+        bool acceptedStop = false;
         try
         {
             int peers = connections.GetSnapshot().Count;
             if (peers > 0) return new CoopCommandResult(true, $"occupied run={run} peers={peers}");
 
-            pendingSave = startTicker(ReopenIfServing);
-            requestStop(true);
-            return isServing()
-                ? new CoopCommandResult(false, "The dedicated host refused the shutdown save.", "command_failed")
-                : new CoopCommandResult(true, $"stopping run={run} peers=0");
+            var completion = new CoopCommandCompletion();
+            acceptedStop = host.TryRequestSavedExit(saved =>
+            {
+                if (!saved) admission.ReleaseEmptyStop();
+                completion.Complete(saved
+                    ? new CoopCommandResult(true, $"saved run={run} peers=0")
+                    : new CoopCommandResult(false, $"save_failed run={run} peers=0", "command_failed"));
+            });
+            return acceptedStop
+                ? new CoopCommandResult($"stopping run={run} peers=0", completion)
+                : new CoopCommandResult(false, "The dedicated host refused the shutdown save.", "command_failed");
         }
         finally
         {
-            if (pendingSave == null) admission.ReleaseEmptyStop();
-            else ReopenIfServing();
+            if (!acceptedStop) admission.ReleaseEmptyStop();
         }
-    }
-
-    // On save failure the host resumes serving. Preserve any separate shutdown-countdown fence.
-    private void ReopenIfServing()
-    {
-        if (pendingSave != null && isServing()) Dispose();
-    }
-
-    public void Dispose()
-    {
-        if (pendingSave == null) return;
-        pendingSave.Dispose();
-        pendingSave = null;
-        admission.ReleaseEmptyStop();
     }
 }

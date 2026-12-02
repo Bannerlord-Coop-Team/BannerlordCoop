@@ -1,11 +1,11 @@
-using Autofac;
-using Common.Commands;
+﻿using Common.Commands;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Shutdown.Commands;
 using Moq;
 using System;
-using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Shutdown;
@@ -15,9 +15,9 @@ public class StopIfEmptyCommandTests
 {
     private readonly ServerJoinAdmission admission = new();
     private readonly Mock<IConnectionCollection> connections = new();
-    private readonly Mock<IDisposable> timer = new();
+    private readonly Mock<ISavedServerStop> host = new();
     private readonly StopIfEmptyCommand command;
-    private Action? tick;
+    private Action<bool>? finishSave;
     private bool serving = true;
     private bool acceptSave = true;
     private int saves;
@@ -30,13 +30,17 @@ public class StopIfEmptyCommandTests
             Assert.False(admission.TryAdmit(() => Assert.Fail("Join passed the roster fence")));
             return peers;
         });
-        command = new StopIfEmptyCommand(admission, connections.Object, () => serving, save =>
+        host.SetupGet(h => h.IsServing).Returns(() => serving);
+        host.Setup(h => h.TryRequestSavedExit(It.IsAny<Action<bool>>())).Returns((Action<bool> completed) =>
         {
-            Assert.True(save);
             Assert.False(admission.IsOpen);
             saves++;
-            if (acceptSave) serving = false;
-        }, check => { tick = check; return timer.Object; });
+            if (!acceptSave) return false;
+            finishSave = completed;
+            serving = false;
+            return true;
+        });
+        command = new StopIfEmptyCommand(admission, connections.Object, host.Object);
     }
 
     [Fact]
@@ -54,19 +58,76 @@ public class StopIfEmptyCommandTests
         var stopping = Execute();
         Assert.True(stopping.Succeeded);
         Assert.Equal($"stopping {run} peers=0", stopping.Output);
+        CoopCommandResult? completion = null;
+        stopping.Completion.Observe(result => completion = result);
         admission.Open(); // A concurrent countdown cancellation owns only its own fence.
-        tick!();
         Assert.False(admission.TryAdmit(() => Assert.Fail("Join admitted during save")));
+        Assert.Null(completion);
         Assert.False(Execute().Succeeded);
         Assert.Equal(1, saves);
 
         admission.Close(); // A countdown is now holding admission when the async save fails.
         serving = true;
-        tick();
-        timer.Verify(t => t.Dispose(), Times.Once);
+        finishSave!(false);
+        Assert.NotNull(completion);
+        Assert.False(completion.Succeeded);
+        Assert.Equal($"save_failed {run} peers=0", completion.Output);
         Assert.False(admission.IsOpen);
         admission.Open();
         Assert.True(admission.IsOpen);
+    }
+
+    [Fact]
+    public async Task InFlightRegistrationIsCountedBeforeDecidingWhetherToSave()
+    {
+        using var registering = new ManualResetEventSlim();
+        using var releaseRegistration = new ManualResetEventSlim();
+        using var commandStarted = new ManualResetEventSlim();
+        var registration = Task.Factory.StartNew(() => admission.TryAdmit(() =>
+        {
+            registering.Set();
+            if (!releaseRegistration.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            peers = new[] { Mock.Of<IConnectionLogic>() };
+        }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        Task<CoopCommandResult> stop;
+        try
+        {
+            Assert.True(registering.Wait(TimeSpan.FromSeconds(5)));
+            stop = Task.Factory.StartNew(() =>
+            {
+                commandStarted.Set();
+                return Execute();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(commandStarted.Wait(TimeSpan.FromSeconds(5)));
+            await Task.WhenAny(stop, Task.Delay(300));
+            Assert.False(stop.IsCompleted);
+        }
+        finally
+        {
+            releaseRegistration.Set();
+        }
+        Assert.True(await registration.WaitAsync(TimeSpan.FromSeconds(5)));
+        var result = await stop.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Matches("^occupied run=[0-9a-f]{32} peers=1$", result.Output);
+        Assert.Equal(0, saves);
+    }
+
+    [Fact]
+    public void SuccessfulSaveReportsCompletionAndKeepsAdmissionClosedUntilExit()
+    {
+        var stopping = Execute();
+        var run = stopping.Output.Split(' ')[1];
+        CoopCommandResult? completion = null;
+        stopping.Completion.Observe(result => completion = result);
+        Assert.Null(completion);
+
+        finishSave!(true);
+
+        Assert.NotNull(completion);
+        Assert.True(completion.Succeeded);
+        Assert.Equal($"saved {run} peers=0", completion.Output);
+        Assert.False(admission.IsOpen);
     }
 
     [Fact]
@@ -78,39 +139,9 @@ public class StopIfEmptyCommandTests
         serving = true;
         acceptSave = false;
         Assert.False(Execute().Succeeded);
-        timer.Verify(t => t.Dispose(), Times.Once);
         Assert.True(admission.IsOpen);
         Assert.Equal(1, saves);
     }
 
-    [Fact]
-    public void AdvertisesOnlyWithTheDedicatedHostsSavedStopSignature()
-    {
-        var builder = new ContainerBuilder();
-        builder.RegisterInstance(admission);
-        builder.RegisterInstance(connections.Object).As<IConnectionCollection>();
-        StopIfEmptyCommand.Register(builder, null!);
-        StopIfEmptyCommand.Register(builder, typeof(OlderHost));
-        StopIfEmptyCommand.Register(builder, typeof(CompatibleHost));
-        using var container = builder.Build();
-        var advertised = Assert.Single(container.Resolve<IEnumerable<ICoopCommand>>());
-        Assert.Equal("coop.hosting.stop_if_empty", $"{advertised.Prefix}.{advertised.Name}");
-        Assert.Equal(CoopCommandSide.Server, advertised.Side);
-        Assert.Empty(advertised.ExpectedArgs);
-    }
-
     private CoopCommandResult Execute() => command.ProcessCommand(new CoopCommandArgsFactory().FromValues(Array.Empty<string>()));
-
-    private static class CompatibleHost
-    {
-        internal static bool IsServing => true;
-        internal static void RequestStop(bool saveWorld) { }
-        private static void CancelFailedStop() { }
-    }
-
-    private static class OlderHost
-    {
-        internal static bool IsServing => true;
-        internal static void RequestStop(bool saveWorld) { }
-    }
 }

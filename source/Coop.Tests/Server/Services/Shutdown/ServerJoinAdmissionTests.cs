@@ -523,6 +523,10 @@ public class ServerJoinAdmissionTests
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
 
+        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+
+        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
+
         public void Dispose() => Closing.Dispose();
     }
 }

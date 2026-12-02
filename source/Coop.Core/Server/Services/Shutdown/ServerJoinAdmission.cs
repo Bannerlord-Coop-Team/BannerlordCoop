@@ -14,6 +14,12 @@ public interface IServerJoinAdmission
     /// <summary>Closes admission once a running <see cref="TryAdmit"/> has returned.</summary>
     void Close();
 
+    /// <summary>Waits for an in-flight registration and holds admission closed if it was open.</summary>
+    bool TryCloseForEmptyStop();
+
+    /// <summary>Releases the empty-stop fence while preserving the countdown's admission decision.</summary>
+    void ReleaseEmptyStop();
+
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>
     bool TryAdmit(Action register);
 }
@@ -29,7 +35,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
 
     public bool IsOpen => isOpen && !emptyStopPending;
 
-    internal bool TryCloseForEmptyStop()
+    public bool TryCloseForEmptyStop()
     {
         lock (admission)
         {
@@ -39,7 +45,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
         }
     }
 
-    internal void ReleaseEmptyStop() => emptyStopPending = false;
+    public void ReleaseEmptyStop() => emptyStopPending = false;
 
     public void Open() => isOpen = true;
 
