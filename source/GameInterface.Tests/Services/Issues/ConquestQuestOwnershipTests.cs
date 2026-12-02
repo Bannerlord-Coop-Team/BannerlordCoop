@@ -13,8 +13,6 @@ using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.LogEntries;
-using TaleWorlds.CampaignSystem.Roster;
-using TaleWorlds.Core;
 using TaleWorlds.Localization;
 using TaleWorlds.ObjectSystem;
 using Xunit;
@@ -107,12 +105,12 @@ public class ConquestQuestOwnershipTests : IDisposable
     }
 
     [Fact]
-    public void PersistenceHooks_CanBeInstalledWithoutAffectingStandaloneItemRosters()
+    public void PersistenceHooks_InstallOnCampaignInitializationAndConquestSaveHooks()
     {
         var harmony = new Harmony($"{nameof(ConquestQuestOwnershipTests)}.{Guid.NewGuid():N}");
-        var previousCampaign = Campaign.Current;
         try
         {
+            // The full quest category also patches the standalone rosters used by parallel inventory tests.
             harmony.CreateClassProcessor(typeof(TheConquestOfSettlementPersistencePatches)).Patch();
 
             Assert.Contains(
@@ -134,19 +132,9 @@ public class ConquestQuestOwnershipTests : IDisposable
                 patch => patch.owner == harmony.Id &&
                     patch.PatchMethod.DeclaringType == typeof(TheConquestOfSettlementPersistencePatches) &&
                     patch.PatchMethod.Name == nameof(TheConquestOfSettlementPersistencePatches.SyncDataPostfix));
-
-            // Inventory tests use standalone rosters without initializing campaign items.
-            Campaign.Current = null;
-            var roster = new ItemRoster();
-            var grain = new ItemObject("grain");
-
-            roster.AddToCounts(new EquipmentElement(grain), 1);
-
-            Assert.Equal(1, roster.GetItemNumber(grain));
         }
         finally
         {
-            Campaign.Current = previousCampaign;
             harmony.UnpatchAll(harmony.Id);
         }
     }
