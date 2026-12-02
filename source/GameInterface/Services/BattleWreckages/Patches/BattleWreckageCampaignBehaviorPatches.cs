@@ -54,8 +54,7 @@ internal class BattleWreckageCampaignBehaviorPatches
         if (!__result || wreckagesToDestroy.Count == 0) return;
         if (!ContainerProvider.TryResolve<IBattleWreckageEncounterTracker>(out var encounterTracker)) return;
 
-        var toDestroy = wreckagesToDestroy;
-        if (encounterTracker.Encounters.Any(encounter => toDestroy.Contains(encounter.BattleWreckage)))
+        if (wreckagesToDestroy.Any(encounterTracker.IsHeld))
         {
             __result = false;
         }

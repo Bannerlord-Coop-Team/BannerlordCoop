@@ -89,12 +89,10 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
     public void OnHourlyTick()
     {
         // The server has no encountered wreckage or visibility, so tracked encounters are what keep a wreckage alive
-        var encounteredWreckages = encounterTracker.Encounters.Select(encounter => encounter.BattleWreckage).ToList();
-
         for (int i = Campaign.Current.Wreckages.Count - 1; i >= 0; i--)
         {
             var battleWreckage = Campaign.Current.Wreckages[i];
-            if (battleWreckage.IsWreckageDestroyable && !encounteredWreckages.Contains(battleWreckage))
+            if (battleWreckage.IsWreckageDestroyable && !encounterTracker.IsHeld(battleWreckage))
             {
                 battleWreckage.DestroyWreckage();
             }
@@ -238,7 +236,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         var isRemains = battleWreckage.IsInvestigated && battleWreckage.WreckageTypeCategory == BattleWreckage.WreckageType.Epic;
         if (isRemains) return true;
 
-        var holders = encounterTracker.Encounters.Where(other => other.Hero != mainHero && other.BattleWreckage == battleWreckage).ToList();
+        var holders = encounterTracker.GetHolders(battleWreckage, except: mainHero);
         var isHeldByConnectedPlayer = holders.Any(holder => !playerManager.IsOwnerOfHeroDisconnected(holder.Hero));
         if (isHeldByConnectedPlayer)
         {

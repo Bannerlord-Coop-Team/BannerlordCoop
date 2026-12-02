@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.BattleWreckages;
 
 /// <summary>
-/// Which encounters have expired. CampaignTime's hour length comes from a running campaign,
+/// Which encounters hold a wreckage and which have expired. CampaignTime's hour length comes from a running campaign,
 /// so these run in the E2E environment, with explicit times and no clock patch.
 /// </summary>
 public class BattleWreckageEncounterTrackerTests : BattleWreckageTestBase
@@ -40,6 +40,27 @@ public class BattleWreckageEncounterTrackerTests : BattleWreckageTestBase
             var now = StartTime + CampaignTime.Hours(BattleWreckageCampaignBehavior.InterruptedSnapshotExpiryAsHours + 1);
 
             Assert.Same(expired, Assert.Single(tracker.GetExpiredEncounters(now)));
+        });
+    }
+
+    [Fact]
+    public void GetHolders_ReturnsOtherPlayersAtTheWreckageInterruptedOrNot()
+    {
+        Server.Call(() =>
+        {
+            var battleWreckage = ObjectHelper.SkipConstructor<BattleWreckage>();
+            var self = CreateRunningEncounter(battleWreckage);
+            var interrupted = CreateRunningEncounter(battleWreckage);
+            var elsewhere = CreateRunningEncounter(ObjectHelper.SkipConstructor<BattleWreckage>());
+            tracker.AddEncounter(self);
+            tracker.AddEncounter(interrupted);
+            tracker.AddEncounter(elsewhere);
+
+            interrupted.Interrupt(StartTime);
+
+            Assert.Same(interrupted, Assert.Single(tracker.GetHolders(battleWreckage, except: self.Hero)));
+            Assert.True(tracker.IsHeld(battleWreckage));
+            Assert.False(tracker.IsHeld(ObjectHelper.SkipConstructor<BattleWreckage>()));
         });
     }
 

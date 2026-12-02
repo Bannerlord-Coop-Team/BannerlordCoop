@@ -249,7 +249,7 @@ public class BattleWreckageDebugCommand
             if (!objectManager.TryGetObject(args[0], out BattleWreckage battleWreckage)) return Failed($"No wreckage with id '{args[0]}'");
 
             // Vanilla never destroys a wreckage that's being investigated, the hourly tick skips them too
-            var encounter = encounterTracker.Encounters.FirstOrDefault(tracked => tracked.BattleWreckage == battleWreckage);
+            var encounter = encounterTracker.GetHolders(battleWreckage, except: null).FirstOrDefault();
             if (encounter != null)
             {
                 return Failed($"{encounter.Hero.Name} is investigating {args[0]}, run {WreckagePrefix}.leave first");
