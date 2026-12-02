@@ -286,9 +286,8 @@ public class AgentActionHandler : IAgentActionHandler
         bool nativeFootLocomotion = UsesNativeFootLocomotion(agent);
         bool? footCrouchMode = nativeFootLocomotion ? agent.CrouchMode : (bool?)null;
         bool stanceChanged = footCrouchMode.HasValue
-            && (hadState && state.FootCrouchMode.HasValue
-                ? state.FootCrouchMode != footCrouchMode
-                : footCrouchMode.Value);
+            && footCrouchMode.Value != state.FootCrouchMode.GetValueOrDefault();
+        state.FootCrouchMode = footCrouchMode;
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -444,7 +443,6 @@ public class AgentActionHandler : IAgentActionHandler
                 state.HasAction0PublishedSpeed &= publishAction0Speed;
                 state.HasAction1PublishedSpeed &= publishAction1Speed;
                 state.ActionGuardMode = actionGuardMode;
-                state.FootCrouchMode = footCrouchMode;
                 _localAgentStates[info.AgentId] = state;
             }
             return;
@@ -538,7 +536,6 @@ public class AgentActionHandler : IAgentActionHandler
         state.Action0WasDefending = action0Defending;
         state.Action1WasDefending = action1Defending;
         state.IsMounted = agent.HasMount;
-        state.FootCrouchMode = footCrouchMode;
         state.IsPlayerControlled = isPlayerControlled;
         UpdateDefendingAction(
             actionChannels.Channel0,
