@@ -1169,6 +1169,10 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
 
+            mirror.Action1Speed = 1.015f;
+            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+
             // A rider can have a separate mounted locomotion action while holding the guard.
             mirror.Action0Index = 208;
             mirror.Action0CodeType = Agent.ActionCodeType.MountQuickStop;
