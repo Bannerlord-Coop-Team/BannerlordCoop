@@ -77,14 +77,17 @@ internal sealed class AgentHitSoundFixtureHandler : IAgentHitSoundFixtureHandler
         if (session == null || session.InstanceId != request.MapEventId ||
             session.OwnControllerId != request.ControllerId ||
             string.IsNullOrWhiteSpace(request.RequestId) || requests.Contains(request.RequestId) ||
-            requests.Count >= 64 || (request.Action != "begin" && request.Action != "charge"))
+            requests.Count >= 64 || (request.Action != "begin" && request.Action != "charge" && !DeathFixtureCommand.IsRoutedAction(request.Action)))
             return;
 
         requests.Add(request.RequestId);
         ICoopCommandArgs empty = argsFactory.FromValues(Array.Empty<string>());
-        CoopCommandResult result = request.Action == "begin"
-            ? new MapEventDebugCommands.LateJoinModeBeginFieldBattleCoopCommand().ProcessCommand(empty)
-            : new BattleDebugCommands.ChargeOwnedFormationsCoopCommand().ProcessCommand(empty);
+        CoopCommandResult result = request.Action switch
+        {
+            "begin" => new MapEventDebugCommands.LateJoinModeBeginFieldBattleCoopCommand().ProcessCommand(empty),
+            "charge" => new BattleDebugCommands.ChargeOwnedFormationsCoopCommand().ProcessCommand(empty),
+            _ => DeathFixtureCommand.ApplyRoutedAction(mission, request.Action),
+        };
         lastResult = new
         {
             request.MapEventId,
@@ -112,7 +115,7 @@ public sealed class AgentHitSoundFixtureRouteCoopCommand : ICoopCommand
     {
         new ExpectedArgs("controller_id", "Connected field-battle participant."),
         new ExpectedArgs("request_id", "Unique fixture request id."),
-        new ExpectedArgs("action", "begin or charge.")
+        new ExpectedArgs("action", "Begin, charge or a routed death fixture action.")
     };
 
     public AgentHitSoundFixtureRouteCoopCommand(IPlayerManager players, IObjectManager objects,
@@ -127,8 +130,8 @@ public sealed class AgentHitSoundFixtureRouteCoopCommand : ICoopCommand
     {
         if (ModInformation.IsClient || args.Count != 3 ||
             string.IsNullOrWhiteSpace(args[1]) ||
-            (args[2] != "begin" && args[2] != "charge"))
-            return Failed("Run controller_id, unique request_id and begin or charge on the server.");
+            (args[2] != "begin" && args[2] != "charge" && !DeathFixtureCommand.IsRoutedAction(args[2])))
+            return Failed("Run with a controller, unique request ID and supported fixture action on the server.");
         if (!ContainerProvider.TryResolve<IMissionMembershipRegistry>(out var membership))
             return Failed("Mission membership is unavailable on the server.");
 

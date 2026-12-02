@@ -359,6 +359,8 @@ public class MissionModule : Module
 #if DEBUG
         yield return new HarmonyPatchCategoryRegistration(
             typeof(SiegeInteractionDebugBehavior).Assembly, "CoopSiegeInteractionDebug");
+        yield return new HarmonyPatchCategoryRegistration(
+            typeof(DeathFixtureCommand).Assembly, DeathFixtureCommand.PatchCategory);
 #endif
         yield return new HarmonyPatchCategoryRegistration(typeof(HideoutDepletionPatch).Assembly, HideoutPatchCategory);
         yield return new HarmonyPatchCategoryRegistration(
