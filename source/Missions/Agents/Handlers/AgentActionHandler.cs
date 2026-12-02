@@ -62,10 +62,10 @@ public interface IAgentActionHandler : IPacketHandler, IDisposable
 /// Event-driven animation sync. Where movement is continuous state (polled, smoothed, unreliable), an ACTION is
 /// an event — "this agent started a punch/attack/jump" — that plays out locally over time. So instead of polling
 /// the full action state every tick and re-applying it (which lost one-frame triggers, fought the local
-/// animation, and churned the skeleton), this diffs each owned agent's action channels ON THE GAME THREAD and,
-/// only when a DISCRETE action, held defend input, or realized guard state changes, broadcasts it
-/// <see cref="DeliveryMethod.ReliableOrdered"/>. The receiver applies the transition and lets the engine advance
-/// it. Locomotion (walk/run/idle) is skipped — the movement packet continuously supplies its input and move flags.
+/// animation, and churned the skeleton), this diffs each owned agent's action channels on the game thread and
+/// broadcasts discrete action and guard changes, foot stance changes, and channel handoffs
+/// <see cref="DeliveryMethod.ReliableOrdered"/>. Movement packets supply the input and move flags for native
+/// on-foot walk, run, and idle.
 /// </summary>
 public class AgentActionHandler : IAgentActionHandler
 {
@@ -116,6 +116,8 @@ public class AgentActionHandler : IAgentActionHandler
         public Agent.GuardMode ActionGuardMode;
         public bool Action0WasDiscrete;
         public bool Action1WasDiscrete;
+        public bool HasPublishedAction0;
+        public bool HasPublishedAction1;
         public bool Action0WasDefending;
         public bool Action1WasDefending;
         public bool IsMounted;
@@ -287,7 +289,10 @@ public class AgentActionHandler : IAgentActionHandler
         bool? footCrouchMode = nativeFootLocomotion ? agent.CrouchMode : (bool?)null;
         bool stanceChanged = footCrouchMode.HasValue
             && footCrouchMode.Value != state.FootCrouchMode.GetValueOrDefault();
-        state.FootCrouchMode = footCrouchMode;
+        var footLocomotion = GetFootLocomotionChannels(actionChannels, nativeFootLocomotion);
+        bool returnsToFootLocomotion =
+            (state.HasPublishedAction0 && (footLocomotion & AgentActionData.FootLocomotionChannels.Channel0) != 0)
+            || (state.HasPublishedAction1 && (footLocomotion & AgentActionData.FootLocomotionChannels.Channel1) != 0);
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -428,14 +433,12 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction1PublishedSpeed,
             state.Action1Speed,
             out bool action1SpeedChanged);
+        bool nonAnimationStateChanged =
+            defendChanged || guardChanged || guardedMountStateChanged || guardedControllerRoleChanged
+            || equipmentChanged || pilotSeatChanged || stanceChanged;
         if (!action0Changed && !action1Changed
             && !action0SpeedChanged && !action1SpeedChanged
-            && !defendChanged && !guardChanged
-            && !guardedMountStateChanged
-            && !guardedControllerRoleChanged
-            && !equipmentChanged
-            && !pilotSeatChanged
-            && !stanceChanged)
+            && !returnsToFootLocomotion && !nonAnimationStateChanged)
         {
             if (hadState)
             {
@@ -502,15 +505,7 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action1WasDiscrete,
                 action1SpeedChanged);
-        bool broadcast =
-            defendChanged
-            || guardChanged
-            || guardedMountStateChanged
-            || guardedControllerRoleChanged
-            || discreteActionChanged
-            || equipmentChanged
-            || pilotSeatChanged
-            || stanceChanged;
+        bool broadcast = nonAnimationStateChanged || returnsToFootLocomotion || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
@@ -551,14 +546,15 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction0DefendingAction = false;
             state.HasAction1DefendingAction = false;
         }
-        _localAgentStates[info.AgentId] = state;
         if (!broadcast)
+        {
+            _localAgentStates[info.AgentId] = state;
             return;
+        }
 
 #if DEBUG
         MissionActionDiagnostics.RecordActionUpdate();
 #endif
-        long sequence = NextActionSequence(info.AgentId);
         var actionData = new AgentActionData(
             agent,
             actionChannels,
@@ -568,8 +564,14 @@ public class AgentActionHandler : IAgentActionHandler
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
             equipment,
-            GetFootLocomotionChannels(actionChannels, nativeFootLocomotion),
+            footLocomotion,
             crouchMode: footCrouchMode);
+        state.HasPublishedAction0 = actionData.Action0Index >= 0;
+        state.HasPublishedAction1 = actionData.Action1Index >= 0;
+        if (footCrouchMode.HasValue)
+            state.FootCrouchMode = footCrouchMode;
+        _localAgentStates[info.AgentId] = state;
+        long sequence = NextActionSequence(info.AgentId);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -642,17 +644,22 @@ public class AgentActionHandler : IAgentActionHandler
                     && !AgentEquipmentData.TryCapture(agent, out _))
                     continue;
 
+                var actionData = new AgentActionData(
+                    agent,
+                    actionChannels,
+                    defendFlags,
+                    guardMode,
+                    footLocomotion: GetFootLocomotionChannels(actionChannels, nativeFootLocomotion),
+                    crouchMode: footCrouchMode);
+                // A unicast can add an override to release. Only a broadcast hands it back for every peer.
+                state.HasPublishedAction0 |= actionData.Action0Index >= 0;
+                state.HasPublishedAction1 |= actionData.Action1Index >= 0;
+                _localAgentStates[info.AgentId] = state;
                 (ids ??= new List<Guid>()).Add(info.AgentId);
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,
-                        new AgentActionData(
-                            agent,
-                            actionChannels,
-                            defendFlags,
-                            guardMode,
-                            footLocomotion: GetFootLocomotionChannels(actionChannels, nativeFootLocomotion),
-                            crouchMode: footCrouchMode).WithPilotSeat(pilotSeat),
+                        actionData.WithPilotSeat(pilotSeat),
                         catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
@@ -832,7 +839,7 @@ public class AgentActionHandler : IAgentActionHandler
         if (!nativeFootLocomotion) return AgentActionData.FootLocomotionChannels.None;
 
         // Carry the native state on later updates too, so a delayed combat exit can't leave a pose stuck.
-        var channels = AgentActionData.FootLocomotionChannels.Stance;
+        var channels = AgentActionData.FootLocomotionChannels.None;
         if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel0))
             channels |= AgentActionData.FootLocomotionChannels.Channel0;
         if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel1))

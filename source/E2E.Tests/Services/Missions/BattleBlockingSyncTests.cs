@@ -128,12 +128,25 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
         };
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void FootActionPackets_ReleaseOnlyTheReplicatedOverride(bool bufferExit, bool nativeAlreadyResumed)
+    public enum FootReleaseDelivery
     {
+        InOrder,
+        RetryAfterRejection,
+        Overtaken,
+        Buffered,
+        BufferedAfterNativeResumes,
+    }
+
+    [Theory]
+    [InlineData(FootReleaseDelivery.InOrder)]
+    [InlineData(FootReleaseDelivery.RetryAfterRejection)]
+    [InlineData(FootReleaseDelivery.Overtaken)]
+    [InlineData(FootReleaseDelivery.Buffered)]
+    [InlineData(FootReleaseDelivery.BufferedAfterNativeResumes)]
+    public void FootActionPackets_ReleaseOnlyTheReplicatedOverride(FootReleaseDelivery delivery)
+    {
+        bool rejectFirstRelease = delivery == FootReleaseDelivery.RetryAfterRejection;
+        bool lateStand = delivery != FootReleaseDelivery.InOrder && !rejectFirstRelease;
         using var fixture = new MissionEngineFixture();
         EnvironmentInstance owner = Clients.First();
         EnvironmentInstance observer = Clients.Last();
@@ -155,23 +168,29 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 mirror.Action0Progress = 0.7f;
                 mirror.Action0CodeType = Agent.ActionCodeType.Other;
                 mirror.Action1Index = 1500;
-                mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
+                // This untyped action is sent with the stance change and must get its own handoff on exit.
+                mirror.Action1CodeType = rejectFirstRelease ? Agent.ActionCodeType.Other : Agent.ActionCodeType.ReadyMelee;
+                mirror.CrouchMode = rejectFirstRelease;
                 mirror.MovementFlags = Agent.MovementControlFlag.Forward;
                 context.Component.AgentActionHandler.PollActionsAfterNativeTick();
 
                 mirror.Action1Index = 1001;
                 mirror.Action1CodeType = Agent.ActionCodeType.Other;
-                mirror.CrouchMode = true;
+                if (lateStand)
+                    mirror.CrouchMode = true;
                 context.Component.AgentActionHandler.PollActionsAfterNativeTick();
 
-                mirror.CrouchMode = false;
-                context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+                if (lateStand)
+                {
+                    mirror.CrouchMode = false;
+                    context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+                }
 
                 payloads = context.Network.SerializedPacketSends
                     .Where(send => send.Packet is AgentActionPacket)
                     .Select(send => send.Payload)
                     .ToArray();
-                Assert.Equal(3, payloads.Length);
+                Assert.Equal(lateStand ? 3 : 2, payloads.Length);
             });
 
             observer.Call(() =>
@@ -186,27 +205,47 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                     .Select(bytes => Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(bytes)))
                     .ToArray();
 
-                AgentActionData attack = Assert.Single(packets[0].Actions);
+                AgentActionPacket attackPacket = packets[0];
+                AgentActionPacket exitPacket = packets[1];
+                AgentActionData attack = Assert.Single(attackPacket.Actions);
                 Assert.Equal(-1, attack.Action0Index);
                 Assert.Equal(0f, attack.Action0Progress);
                 Assert.Equal(0u, attack.MovementFlag);
-                context.Component.AgentActionHandler.HandlePacket(null, packets[0]);
+                context.Component.AgentActionHandler.HandlePacket(null, attackPacket);
                 Assert.Equal(1500, mirror.Action1Index);
                 Assert.Equal(1002, mirror.Action0Index);
                 Assert.Equal(0.4f, mirror.Action0Progress);
 
                 mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
+                if (!lateStand)
+                {
+                    mirror.SetActionChannelResult = !rejectFirstRelease;
+                    context.Component.AgentActionHandler.HandlePacket(null, exitPacket);
+                    if (rejectFirstRelease)
+                    {
+                        Assert.Equal(1500, mirror.Action1Index);
+                        mirror.SetActionChannelResult = true;
+                        context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+                    }
+                    Assert.Equal(-1, mirror.Action1Index);
+                    Assert.Equal(1002, mirror.Action0Index);
+                    Assert.Equal(rejectFirstRelease ? 3 : 2, mirror.SetActionChannelCalls);
+                    return;
+                }
+
+                AgentActionPacket standPacket = packets[2];
                 mirror.EventControlFlags = Agent.EventControlFlag.Kick;
                 mirror.CrouchMode = true;
                 mirror.EventControlFlags |= Agent.EventControlFlag.Crouch;
-                Assert.True(Assert.Single(packets[1].Actions).CrouchMode);
-                Assert.False(Assert.Single(packets[2].Actions).CrouchMode);
-                if (bufferExit)
+                Assert.True(Assert.Single(exitPacket.Actions).CrouchMode);
+                Assert.False(Assert.Single(standPacket.Actions).CrouchMode);
+                bool nativeAlreadyResumed = delivery == FootReleaseDelivery.BufferedAfterNativeResumes;
+                if (delivery == FootReleaseDelivery.Buffered || nativeAlreadyResumed)
                 {
                     mirror.IsActive = false;
-                    context.Component.AgentActionHandler.HandlePacket(null, packets[1]);
-                    context.Component.AgentActionHandler.HandlePacket(null, packets[2]);
+                    context.Component.AgentActionHandler.HandlePacket(null, exitPacket);
+                    context.Component.AgentActionHandler.HandlePacket(null, standPacket);
                     Assert.Equal(1500, mirror.Action1Index);
                     mirror.IsActive = true;
                     if (nativeAlreadyResumed)
@@ -218,8 +257,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 else
                 {
                     // An update sent on the direct route can overtake the exit that went through the relay.
-                    context.Component.AgentActionHandler.HandlePacket(null, packets[2]);
-                    context.Component.AgentActionHandler.HandlePacket(null, packets[1]);
+                    context.Component.AgentActionHandler.HandlePacket(null, standPacket);
+                    context.Component.AgentActionHandler.HandlePacket(null, exitPacket);
                 }
                 context.Component.AgentActionHandler.ApplyRemoteGuardStates();
                 Assert.Equal(nativeAlreadyResumed ? 1002 : -1, mirror.Action1Index);
@@ -233,6 +272,48 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
         {
             harmony.Unpatch(target, HarmonyPatchType.All, harmony.Id);
         }
+    }
+
+    [Fact]
+    public void CatchUpJoiner_CrouchedFootAgent_QueuesNativeStanceWithoutOverridingLocomotion()
+    {
+        using var fixture = new MissionEngineFixture();
+        EnvironmentInstance owner = Clients.First();
+        EnvironmentInstance observer = Clients.Last();
+        SetControllerId(owner, "owner");
+        SetControllerId(observer, "joiner");
+        var agentId = Guid.NewGuid();
+        byte[] payload = Array.Empty<byte>();
+        owner.Call(() =>
+        {
+            var context = new BlockingSyncContext(fixture, owner);
+            SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
+            mirror.Action0Index = 1001;
+            mirror.Action0CodeType = Agent.ActionCodeType.Idle;
+            mirror.CrouchMode = true;
+            mirror.EventControlFlags = Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick;
+
+            context.Component.AgentActionHandler.CatchUpJoiner("joiner");
+            SerializedPacketSend packet = Assert.Single(context.Network.SerializedPacketSends);
+            Assert.Equal("joiner", packet.ControllerId);
+            payload = packet.Payload;
+        });
+
+        observer.Call(() =>
+        {
+            var context = new BlockingSyncContext(fixture, observer);
+            SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent mirror);
+            mirror.Action0Index = 1002;
+            var serializer = observer.Resolve<ICommonSerializer>();
+            var packet = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(payload));
+
+            Assert.Equal((uint)Agent.EventControlFlag.Kick, Assert.Single(packet.Actions).EventFlag);
+            context.Component.AgentActionHandler.HandlePacket(null, packet);
+
+            Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+            Assert.Equal(1002, mirror.Action0Index);
+            Assert.Equal(0, mirror.SetActionChannelCalls);
+        });
     }
 
     [Fact]
