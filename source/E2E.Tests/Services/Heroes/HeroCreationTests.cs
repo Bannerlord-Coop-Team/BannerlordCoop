@@ -77,13 +77,13 @@ public class HeroCreationTests : IDisposable
         Hero? serverHero = null;
         CharacterObject? serverTemplate = null;
         Clan? serverClan = null;
-        const string BattleItemId = "linen";
+        // Hero equipment replicates per slot by object id, and a live game registers every ItemObject
+        string battleItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
 
         server.Call(() =>
         {
             Assert.True(ModInformation.IsServer);
-            var battleItem = MBObjectManager.Instance.GetObject<ItemObject>(BattleItemId);
-            Assert.NotNull(battleItem);
+            Assert.True(server.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var battleItem));
             var template = GameObjectCreator.CreateInitializedObject<CharacterObject>();
             using (new AllowedThread())
                 template.StringId = ConfiguredMinorFactionHeroSpawner.ConfiguredLordPrefix + "test";
@@ -114,9 +114,8 @@ public class HeroCreationTests : IDisposable
         Assert.Equal(27, serverHero.Level);
         Assert.Equal(Occupation.Lord, serverHero.Occupation);
         Assert.Same(serverTemplate!.Culture, serverHero.Culture);
-        Assert.Equal(
-            BattleItemId,
-            serverHero.BattleEquipment[EquipmentIndex.Body].Item.StringId);
+        Assert.True(server.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var serverBattleItem));
+        Assert.Same(serverBattleItem, serverHero.BattleEquipment[EquipmentIndex.Body].Item);
         Assert.True(serverHero.IsMinorFactionHero);
 
         foreach (var client in TestEnvironment.Clients)
@@ -127,10 +126,39 @@ public class HeroCreationTests : IDisposable
             Assert.Equal(27, clientHero.Level);
             Assert.Equal(Occupation.Lord, clientHero.Occupation);
             Assert.Equal(serverTemplate.Culture.StringId, clientHero.Culture.StringId);
-            Assert.Equal(
-                BattleItemId,
-                clientHero.BattleEquipment[EquipmentIndex.Body].Item.StringId);
+            Assert.True(client.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var clientBattleItem));
+            Assert.Same(clientBattleItem, clientHero.BattleEquipment[EquipmentIndex.Body].Item);
             Assert.True(clientHero.IsMinorFactionHero);
+        }
+    }
+
+    [Fact]
+    public void ServerCreateChild_SyncsItsInitializedLevelToClients()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() =>
+        {
+            var template = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            template.Level = 27;
+            template.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            var clan = GameObjectCreator.CreateInitializedObject<Clan>();
+
+            // CreateChild sets level 1 in InitializeHeroFromSettings, after the hero copied the template's 27
+            serverHero = HeroCreator.CreateChild(template, Settlement.GetFirst, clan, 0);
+        });
+        Assert.Equal(1, serverHero!.Level);
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var clientHero));
+                Assert.Equal(1, clientHero.Level);
+            });
         }
     }
 
@@ -253,27 +281,13 @@ public class HeroCreationTests : IDisposable
         TestEnvironment.Server.Call(() => serverHero = new Hero());
         Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
 
-        // The test bootstrap turns ChangeState into a field store, native ChangeState is what lists the hero
-        var changeState = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        var bootstrap = Assert.Single(Harmony.GetPatchInfo(changeState).Prefixes, patch => patch.owner == "Coop.Testing");
-        var harmony = new Harmony(bootstrap.owner);
         foreach (var client in TestEnvironment.Clients)
         {
             client.PumpGameThread();
-            harmony.Unpatch(changeState, bootstrap.PatchMethod);
-            try
+            using (new NativeHeroStateScope())
             {
                 client.SimulateMessage(this, new NetworkHeroStateChanged((int)Hero.CharacterStates.Dead, heroId));
                 client.PumpGameThread();
-            }
-            finally
-            {
-                harmony.Patch(changeState, prefix: new HarmonyMethod(bootstrap.PatchMethod)
-                {
-                    priority = bootstrap.priority,
-                    before = bootstrap.before,
-                    after = bootstrap.after,
-                });
             }
             client.Call(() =>
             {

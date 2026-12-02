@@ -7,7 +7,9 @@ using Coop.Core.Client.Services.Heroes.Messages;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Extensions;
+using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Data;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.ObjectManager;
@@ -17,18 +19,106 @@ using LiteNetLib;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Connections;
 
-/// <summary>
-/// Verifies a failed character creation still rolls the new player back once and drops the joiner when the
-/// server's blocking rollback times out. Lives in E2E because it needs an isolated game-thread queue.
-/// </summary>
+/// <summary>Verifies creation rollback stays bounded and local with active game-thread queues and patches.</summary>
 public class CreateCharacterStateRollbackTests
 {
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(10);
     private static readonly string[] RegistrationIds = { "Hero_test", "MobileParty_test" };
+
+    private readonly ITestOutputHelper output;
+
+    public CreateCharacterStateRollbackTests(ITestOutputHelper output)
+    {
+        this.output = output;
+    }
+
+    [Fact]
+    public void DuplicateController_WithRealRollback_RollsBackLocallyWithoutDestroyBroadcastsAndKeepsFirstPlayer()
+    {
+        using var environment = new E2ETestEnvironment(output, numClients: 1);
+        var server = environment.Server;
+        var firstClient = environment.Clients.First();
+        const string controllerId = "PlayerOne";
+
+        Player? firstPlayer = null;
+        Hero? duplicateHero = null;
+        string? duplicateHeroId = null;
+        string? duplicatePartyId = null;
+        string? duplicateClanId = null;
+        var duplicatePeer = NetPeerExtensions.CreatePeer(2);
+
+        server.Call(() =>
+        {
+            var firstParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            var firstHero = firstParty.LordPartyComponent.Owner;
+            Assert.True(server.ObjectManager.TryGetId(firstHero, out var firstHeroId));
+            Assert.True(server.ObjectManager.TryGetId(firstParty, out var firstPartyId));
+            Assert.True(server.ObjectManager.TryGetId(firstHero.Clan, out var firstClanId));
+            Assert.True(server.ObjectManager.TryGetId(firstHero.CharacterObject, out var firstCharacterId));
+
+            firstPlayer = new Player(controllerId, firstHeroId, firstPartyId, firstClanId, firstCharacterId);
+            var playerManager = server.Resolve<IPlayerManager>();
+            Assert.True(playerManager.AddPlayer(firstPlayer));
+            Assert.True(playerManager.TrySetPeer(firstPlayer, firstClient.NetPeer));
+
+            var duplicateParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+            duplicateHero = duplicateParty.LordPartyComponent.Owner;
+            Assert.True(server.ObjectManager.TryGetId(duplicateHero, out duplicateHeroId));
+            Assert.True(server.ObjectManager.TryGetId(duplicateParty, out duplicatePartyId));
+            Assert.True(server.ObjectManager.TryGetId(duplicateHero.Clan, out duplicateClanId));
+        });
+
+        server.NetworkSentMessages.Clear();
+        server.NetworkSentImmediateMessages.Clear();
+
+        server.Call(() =>
+        {
+            var heroInterface = new Mock<IHeroInterface>();
+            heroInterface.Setup(value => value.ServerUnpackHero(It.IsAny<byte[]>())).Returns(duplicateHero!);
+            var handles = new PlayerRegistrationHandles(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+            heroInterface.Setup(value => value.TryGetRegistrationHandles(duplicateHero!, out handles)).Returns(true);
+
+            var connectionLogic = new Mock<IConnectionLogic>();
+            connectionLogic.SetupGet(value => value.Peer).Returns(duplicatePeer);
+
+            using var state = new CreateCharacterState(
+                connectionLogic.Object,
+                server.ObjectManager,
+                server.Resolve<IMessageBroker>(),
+                server.Resolve<INetwork>(),
+                heroInterface.Object,
+                server.Resolve<IPlayerManager>(),
+                server.Resolve<IPlayerCreationRollback>(),
+                Mock.Of<IExistingPlayerSender>());
+
+            state.Handle_NetworkTransferNewHero(new MessagePayload<NetworkTransferNewHero>(
+                duplicatePeer, new NetworkTransferNewHero(controllerId, Array.Empty<byte>())));
+        });
+
+        Assert.Equal(ConnectionState.ShutdownRequested, duplicatePeer.ConnectionState);
+        Assert.Empty(server.NetworkSentMessages);
+        Assert.Empty(server.NetworkSentImmediateMessages);
+
+        server.Call(() =>
+        {
+            Assert.False(server.ObjectManager.TryGetObject<Hero>(duplicateHeroId!, out _));
+            Assert.False(server.ObjectManager.TryGetObject<MobileParty>(duplicatePartyId!, out _));
+            Assert.False(server.ObjectManager.TryGetObject<Clan>(duplicateClanId!, out _));
+
+            var playerManager = server.Resolve<IPlayerManager>();
+            Assert.True(playerManager.TryGetPlayer(controllerId, out var registered));
+            Assert.Same(firstPlayer, registered);
+            Assert.True(playerManager.IsConnected(firstPlayer!));
+            Assert.True(server.ObjectManager.TryGetObject<Hero>(firstPlayer!.HeroId, out _));
+            Assert.True(server.ObjectManager.TryGetObject<MobileParty>(firstPlayer.MobilePartyId, out _));
+            Assert.True(server.ObjectManager.TryGetObject<Clan>(firstPlayer.ClanId, out _));
+        });
+    }
 
     [Fact]
     public void HandleCaptureFailure_WhoseRollbackTimesOutBeforeItStarts_RollsBackOnceThenDisconnects()
@@ -38,13 +128,13 @@ public class CreateCharacterStateRollbackTests
 
         // Nothing pumps while the poller waits, so the blocking rollback expires before it starts.
         Assert.Null(fixture.TransferHeroOnWorker().Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
         fixture.Pump();
         fixture.Pump();
 
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
         Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
         Assert.Empty(fixture.SentToOthers);
         Assert.Equal(0, fixture.Queue.Count);
@@ -67,7 +157,7 @@ public class CreateCharacterStateRollbackTests
 
         Assert.True(pollerReturnedDuringRollback, "the poller did not time out while the rollback ran");
         Assert.Null(transfer.Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), RegistrationIds), Times.Once);
+        fixture.Rollback.Verify(value => value.RollbackUnannounced(It.IsAny<Player>()), Times.Once);
         Assert.Equal(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
         Assert.Empty(fixture.SentToOthers);
         Assert.Equal(0, fixture.Queue.Count);
@@ -80,7 +170,7 @@ public class CreateCharacterStateRollbackTests
         using var shortTimeout = GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1), ShortTimeout);
 
         Assert.Null(fixture.TransferHeroOnWorker().Join());
-        fixture.Rollback.Verify(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()), Times.Never);
+        fixture.Rollback.Verify(value => value.RollbackAnnounced(It.IsAny<Player>()), Times.Never);
         Assert.NotEqual(ConnectionState.ShutdownRequested, fixture.Peer.ConnectionState);
 
         fixture.Pump();
@@ -152,17 +242,20 @@ public class CreateCharacterStateRollbackTests
 
             var heroInterface = new Mock<IHeroInterface>();
             heroInterface.Setup(value => value.ServerUnpackHero(It.IsAny<byte[]>())).Returns(hero);
-            var handles = new PlayerRegistrationHandles(1, 2, 3, 4, 5, 6, 7, 8, 9);
+            var handles = new PlayerRegistrationHandles(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
             heroInterface.Setup(value => value.TryGetRegistrationHandles(hero, out handles)).Returns(!handleCaptureFails);
             heroInterface.Setup(value => value.SetupServerHero(hero)).Throws(new InvalidOperationException("setup failed"));
 
             playerManager.Setup(value => value.AddPlayer(It.IsAny<Player>()))
                 .Callback<Player>(player => createdPlayer = player)
                 .Returns(true);
+            playerManager.Setup(value => value.TrySetPeer(It.IsAny<Player>(), Peer)).Returns(true);
             playerManager.Setup(value => value.RemovePlayer(It.IsAny<Player>())).Returns(true);
-            Rollback.Setup(value => value.CaptureRegistrationIds(It.IsAny<Player>())).Returns(RegistrationIds);
-            Rollback.Setup(value => value.Rollback(It.IsAny<Player>(), It.IsAny<string[]>()))
+            Rollback.Setup(value => value.RollbackUnannounced(It.IsAny<Player>()))
                 .Callback(() => DuringRollback?.Invoke());
+            Rollback.Setup(value => value.RollbackAnnounced(It.IsAny<Player>()))
+                .Callback(() => DuringRollback?.Invoke())
+                .Returns(RegistrationIds);
 
             var network = new Mock<INetwork>();
             network.Setup(value => value.SendAllBut(It.IsAny<NetPeer>(), It.IsAny<IMessage>()))
@@ -203,7 +296,7 @@ public class CreateCharacterStateRollbackTests
         {
             Assert.NotNull(createdPlayer);
             playerManager.Verify(value => value.RemovePlayer(createdPlayer!), Times.Once);
-            Rollback.Verify(value => value.Rollback(createdPlayer!, RegistrationIds), Times.Once);
+            Rollback.Verify(value => value.RollbackAnnounced(createdPlayer!), Times.Once);
             Assert.Equal(ConnectionState.ShutdownRequested, Peer.ConnectionState);
             Assert.Collection(
                 SentToOthers,

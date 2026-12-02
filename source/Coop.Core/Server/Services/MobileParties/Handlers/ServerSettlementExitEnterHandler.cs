@@ -152,16 +152,19 @@ public class ServerSettlementExitEnterHandler : IHandler
             Logger.Debug("SettlementEncounterRecovery phase=approve branch=validated-entry partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
                 payload.PartyId, payload.SettlementId);
 #endif
-            network.Send(peer, new NetworkStartSettlementEncounter(payload));
-
             // Vanilla starts under-siege and under-raid encounters outside the settlement.
-            if (settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid)) return;
+            bool startsOutside = settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid);
+            if (!startsOutside)
+            {
+                network.SendAllBut(peer, new NetworkPartyEnterSettlement(
+                    payload.SettlementId,
+                    payload.PartyId));
 
-            network.SendAllBut(peer, new NetworkPartyEnterSettlement(
-                payload.SettlementId,
-                payload.PartyId));
+                settlementInterface.PartyEnterSettlement(mobileParty, settlement);
+            }
 
-            settlementInterface.PartyEnterSettlement(mobileParty, settlement);
+            // The approval opens the client's town menu, whose Set sail option reads the fleet the entry anchored, so it goes last
+            network.Send(peer, new NetworkStartSettlementEncounter(payload));
         }, context: nameof(NetworkRequestStartSettlementEncounter));
     }
 
@@ -231,7 +234,8 @@ public class ServerSettlementExitEnterHandler : IHandler
                 return;
             }
 
-            LeaveSettlementMapEvent(mobileParty);
+            LeaveRaidDefenderMapEvent(mobileParty);
+            LeaveHideoutMapEvent(mobileParty);
 
             // Vanilla disembarks before leaving, otherwise leaving at sea resets the anchor
             if (payload.LeaveType == SettlementLeaveType.Disembark && leftSettlement != null)
@@ -267,17 +271,19 @@ public class ServerSettlementExitEnterHandler : IHandler
         }, context: nameof(NetworkRequestEndSettlementEncounter));
     }
 
-    private void LeaveSettlementMapEvent(MobileParty mobileParty)
+    private void LeaveRaidDefenderMapEvent(MobileParty mobileParty)
     {
-        var party = mobileParty?.Party;
-        var mapEvent = party?.MapEvent;
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         // Detach a leaving village defender before the settlement reply closes its menus.
-        if (mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized && party.MapEventSide == mapEvent.DefenderSide)
-        {
+        if (mapEvent.IsLiveRaid() && party.MapEventSide == mapEvent.DefenderSide)
             messageBroker.Publish(this, new PlayerLeaveBattleAttempted(party, finishLocalMenus: false));
-            return;
-        }
+    }
 
+    private void LeaveHideoutMapEvent(MobileParty mobileParty)
+    {
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         if (mapEvent?.EventType != MapEvent.BattleTypes.Hideout) return;
 
         foreach (var player in playerManager.Players)

@@ -92,21 +92,16 @@ public class PlayerPartyRestorerTests
         var player = new Player("Controller", "Hero_Saved", "MobileParty_Stale", "Clan_Stale", "Character_Stale");
         player.CrimeRatings["Kingdom_empire_s"] = 40f;
         var objectManager = new Mock<IObjectManager>();
-        Hero resolvedHero = hero;
         MobileParty missingParty = null;
         string partyId = "MobileParty_Recovered";
         string clanId = "Clan_Recovered";
         string characterId = "Character_Recovered";
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out resolvedHero))
-            .Returns(true);
+        SetupPlayerIdentityLookups(objectManager, player, hero, clanId, characterId);
         objectManager
             .Setup(manager => manager.TryGetObject(player.MobilePartyId, out missingParty))
             .Returns(false);
         objectManager.Setup(manager => manager.TryGetId(party, out partyId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
         var autoRegistryFactory = new Mock<IAutoRegistryFactory>(MockBehavior.Strict);
 
         var restorer = new PlayerPartyRestorer(
@@ -129,6 +124,64 @@ public class PlayerPartyRestorerTests
         Assert.Same(hero, party.LeaderHero);
     }
 
+    [Theory]
+    // A saved row can name the hero and party by their short ids. The restored registration uses the ids they
+    // are registered under, whether the hero is alive or dead and waiting for heir selection.
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TryRestore_RowNamedByShortIds_UsesTheRegisteredIds(bool heroIsDead)
+    {
+        var (hero, party, _, _) = CreatePlayerGraph();
+        if (heroIsDead) hero._heroState = Hero.CharacterStates.Dead;
+        var registered = new Player("Controller", "Hero_Saved", "MobileParty_Saved", "Clan_Saved", "Character_Saved");
+        var objectManager = CreateRegisteredPlayerObjectManager(registered, hero);
+        Assert.True(objectManager.AddExisting(registered.MobilePartyId, party));
+        var player = new Player(registered.ControllerId, "Saved", "Saved", registered.ClanId,
+            registered.CharacterObjectId)
+        {
+            PlatformName = "Saved name"
+        };
+        player.CrimeRatings["Kingdom_empire_s"] = 40f;
+        player.MapTrackedControllerIds.Add("TrackedController");
+        var restorer = new PlayerPartyRestorer(
+            objectManager,
+            Mock.Of<IAutoRegistryFactory>(),
+            () => Array.Empty<MobileParty>(),
+            _ => throw new InvalidOperationException("The saved party should be kept"),
+            _ => throw new InvalidOperationException("No recovery party was created"));
+
+        Assert.True(restorer.TryRestore(player, out var restored));
+
+        Assert.Equal(registered.HeroId, restored.HeroId);
+        Assert.Equal(registered.MobilePartyId, restored.MobilePartyId);
+        Assert.Equal(registered.ClanId, restored.OriginalClanId);
+        Assert.Equal("Saved name", restored.PlatformName);
+        Assert.Equal(40f, restored.CrimeRatings["Kingdom_empire_s"]);
+        Assert.Equal(new[] { "TrackedController" }, restored.MapTrackedControllerIds);
+    }
+
+    [Theory]
+    // A dead hero waiting for heir selection keeps a party vanilla handed to a companion, but not one another saved
+    // player's hero owns now. A living hero keeps only a party it owns.
+    [InlineData(false, "Hero", true)]
+    [InlineData(false, "Companion", false)]
+    [InlineData(true, "Hero", true)]
+    [InlineData(true, "Companion", true)]
+    [InlineData(true, "OtherPlayer", false)]
+    public void KeepsParty_PartyOwner_DecidesWhetherTheRowKeepsIt(bool heroIsDead, string owner, bool expected)
+    {
+        var (hero, party, _, _) = CreatePlayerGraph();
+        if (heroIsDead) hero._heroState = Hero.CharacterStates.Dead;
+        var otherPlayerHero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
+        var companion = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
+        var ownerComponent = new LordPartyComponent(owner switch { "Hero" => hero, "OtherPlayer" => otherPlayerHero, _ => companion }, null, null);
+        ownerComponent.MobileParty = party;
+        party._partyComponent = ownerComponent;
+        var restorer = new PlayerPartyRestorer(Mock.Of<IObjectManager>(), Mock.Of<IAutoRegistryFactory>());
+
+        Assert.Equal(expected, restorer.KeepsParty(hero, party, new[] { hero, otherPlayerHero }));
+    }
+
     [Fact]
     public void TryRestore_MissingCaptiveParty_CreatesParkedLeaderlessRecoveryParty()
     {
@@ -146,21 +199,16 @@ public class PlayerPartyRestorerTests
 
         var player = new Player("Controller", "Hero_Saved", "MobileParty_Missing", "Clan_Saved", "Character_Saved");
         var objectManager = new Mock<IObjectManager>();
-        Hero resolvedHero = hero;
         MobileParty missingParty = null;
         string partyId = "MobileParty_Recovered";
         string clanId = "Clan_Saved";
         string characterId = "Character_Saved";
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out resolvedHero))
-            .Returns(true);
+        SetupPlayerIdentityLookups(objectManager, player, hero, clanId, characterId);
         objectManager
             .Setup(manager => manager.TryGetObject(player.MobilePartyId, out missingParty))
             .Returns(false);
         objectManager.Setup(manager => manager.TryGetId(party, out partyId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
         var autoRegistryFactory = new Mock<IAutoRegistryFactory>();
         var registrationOrder = new List<string>();
         autoRegistryFactory
@@ -305,6 +353,54 @@ public class PlayerPartyRestorerTests
     }
 
     [Fact]
+    public void TryRestore_RestoreThrowsAfterCreatingRecoveryParty_RemovesRecoveryPartyAndRethrows()
+    {
+        var (hero, party, clan, _) = CreatePlayerGraph();
+        // A clan whose lord cache is broken makes vanilla OnLordAdded throw once the recovery party is registered
+        clan._aliveLordsCache = null;
+        var player = new Player("Controller", "Hero_Saved", "MobileParty_Missing", "Clan_Saved", "Character_Saved");
+        var objectManager = CreateRegisteredPlayerObjectManager(player, hero);
+        var autoRegistryFactory = new Mock<IAutoRegistryFactory>();
+        autoRegistryFactory
+            .Setup(factory => factory.RegisterAll())
+            .Callback(() => Assert.True(objectManager.AddExisting("MobileParty_Recovered", party)));
+        var removed = new List<MobileParty>();
+
+        var restorer = new PlayerPartyRestorer(
+            objectManager,
+            autoRegistryFactory.Object,
+            () => Array.Empty<MobileParty>(),
+            _ => party,
+            removed.Add);
+
+        Assert.ThrowsAny<Exception>(() => restorer.TryRestore(player, out _));
+
+        Assert.Equal(new[] { party }, removed);
+    }
+
+    [Fact]
+    public void TryRestore_RestoreThrowsIntoTheSavedParty_KeepsThePartyAndRethrows()
+    {
+        var (hero, party, clan, _) = CreatePlayerGraph();
+        clan._aliveLordsCache = null;
+        var player = new Player("Controller", "Hero_Saved", "MobileParty_Saved", "Clan_Saved", "Character_Saved");
+        var objectManager = CreateRegisteredPlayerObjectManager(player, hero);
+        Assert.True(objectManager.AddExisting(player.MobilePartyId, party));
+        var removed = new List<MobileParty>();
+
+        var restorer = new PlayerPartyRestorer(
+            objectManager,
+            Mock.Of<IAutoRegistryFactory>(),
+            () => Array.Empty<MobileParty>(),
+            _ => null,
+            removed.Add);
+
+        Assert.ThrowsAny<Exception>(() => restorer.TryRestore(player, out _));
+
+        Assert.Empty(removed);
+    }
+
+    [Fact]
     public void TryRestore_NullPartyComponentBacklink_RepairsBacklink()
     {
         var (hero, party, _, _) = CreatePlayerGraph();
@@ -353,18 +449,13 @@ public class PlayerPartyRestorerTests
 
         var player = new Player("Controller", "Hero_Saved", "MobileParty_Stale", "Clan_Saved", "Character_Saved");
         var objectManager = new Mock<IObjectManager>();
-        Hero resolvedHero = hero;
         MobileParty missingParty = null;
         string clanId = "Clan_Saved";
         string characterId = "Character_Saved";
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out resolvedHero))
-            .Returns(true);
+        SetupPlayerIdentityLookups(objectManager, player, hero, clanId, characterId);
         objectManager
             .Setup(manager => manager.TryGetObject(player.MobilePartyId, out missingParty))
             .Returns(false);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
 
         var createCalled = false;
         var restorer = new PlayerPartyRestorer(
@@ -413,41 +504,45 @@ public class PlayerPartyRestorerTests
         return (hero, party, clan, character);
     }
 
+    private static void SetupPlayerIdentityLookups(
+        Mock<IObjectManager> objectManager,
+        Player player,
+        Hero hero,
+        string clanId,
+        string characterId)
+    {
+        string heroId = player.HeroId;
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(heroId, out hero)).Returns(true);
+        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero, out heroId)).Returns(true);
+        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
+        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
+    }
+
     private static Mock<IObjectManager> CreateObjectManager(Player player, Hero hero, MobileParty party)
     {
         var objectManager = new Mock<IObjectManager>();
-        Hero resolvedHero = hero;
         MobileParty resolvedParty = party;
         string partyId = player.MobilePartyId;
         string clanId = player.ClanId;
         string characterId = player.CharacterObjectId;
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out resolvedHero))
-            .Returns(true);
+        SetupPlayerIdentityLookups(objectManager, player, hero, clanId, characterId);
         objectManager
             .Setup(manager => manager.TryGetObject(player.MobilePartyId, out resolvedParty))
             .Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
         return objectManager;
     }
 
     private static Mock<IObjectManager> CreateMissingPartyObjectManager(Player player, Hero hero)
     {
         var objectManager = new Mock<IObjectManager>();
-        Hero resolvedHero = hero;
         MobileParty missingParty = null!;
         string clanId = player.ClanId;
         string characterId = player.CharacterObjectId;
-        objectManager
-            .Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out resolvedHero))
-            .Returns(true);
+        SetupPlayerIdentityLookups(objectManager, player, hero, clanId, characterId);
         objectManager
             .Setup(manager => manager.TryGetObject(player.MobilePartyId, out missingParty))
             .Returns(false);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.Clan, out clanId)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetIdWithLogging(hero.CharacterObject, out characterId)).Returns(true);
         EnableRegistrationTransactions(objectManager);
         return objectManager;
     }
