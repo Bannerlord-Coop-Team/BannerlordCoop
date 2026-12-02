@@ -1,6 +1,11 @@
 ﻿#if DEBUG
+using Common.Messaging;
+using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
+using Missions.Battles;
 using Missions.Messages;
+using TaleWorlds.Engine;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Naval;
@@ -45,5 +50,34 @@ internal class NavalWeaponStateProbePatch
     /// <summary>Records the received state without assigning the copy's simulator State.</summary>
     private static void Postfix(MissionObject weapon, BattleShipWeaponState state) =>
         Mission.Current?.GetMissionBehavior<NavalWeaponProbe>()?.AppliedState(weapon, state);
+}
+/// <summary>Counts the authority's captured projectiles alongside successful replays.</summary>
+[HarmonyPatch(typeof(BattleShipWeaponReplicator), "Handle_SiegeWeaponFired")]
+[HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
+internal class NavalWeaponCaptureProbePatch
+{
+    private static void Postfix(MessagePayload<SiegeWeaponFired> payload)
+    {
+        if (payload.What?.Weapon != null)
+            Mission.Current?.GetMissionBehavior<NavalWeaponProbe>()?.CapturedShot(payload.What.Weapon);
+    }
+}
+
+/// <summary>Counts actual one-shot sound calls, including calls made while muted.</summary>
+[HarmonyPatch(typeof(SoundManager), nameof(SoundManager.StartOneShotEventWithIndex))]
+[HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
+internal class NavalWeaponSoundProbePatch
+{
+    private static void Postfix(int index, in Vec3 position) =>
+        Mission.Current?.GetMissionBehavior<NavalWeaponProbe>()?.FireSound(index, in position);
+}
+
+/// <summary>Records outgoing state construction. The benchmark also measures the actual serialized sends.</summary>
+[HarmonyPatch(typeof(NetworkShipWeaponState), MethodType.Constructor)]
+[HarmonyPatchCategory(NavalMissionModule.PatchCategory)]
+internal class NavalWeaponStateSendProbePatch
+{
+    private static void Postfix(NetworkShipWeaponState __instance) =>
+        Mission.Current?.GetMissionBehavior<NavalWeaponProbe>()?.SentState(__instance);
 }
 #endif

@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Serilog;
 using System;
 using System.Linq;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Naval;
@@ -76,21 +77,98 @@ public sealed class NavalWeaponProbe : MissionLogic, INavalWeaponProbe
         float time = clock.WrittenTime / 10f;
         if (!InWindow(time) || time - last < 0.05f) return;
         last = time;
+        var component = controller.MissionComponent;
+        var agents = Mission.Current.Agents.Where(agent => agent.IsHuman && agent.IsActive())
+            .Select(agent =>
+            {
+                component.AgentRegistry.TryGetAgentInfo(agent, out var info);
+                component.ShipRegistry.TryGetByFormation(agent.Formation, out var ship);
+                return new
+                {
+                    agentId = info?.AgentId,
+                    shipId = ship?.ShipId,
+                    agent = agent.Character?.StringId,
+                    agentIndex = agent.Index,
+                    health = agent.Health,
+                    channel0 = ReadAction(agent, 0),
+                    channel1 = ReadAction(agent, 1),
+                };
+            }).ToArray();
+        Log("agents", new { instance = controller.Session.InstanceId, timeS = time, agents });
+        Log("hull_hp", new { timeS = time, hulls = component.ShipRegistry.Ships
+            .Where(ship => ship.Hull is MissionShip hull && !hull.IsRemoved)
+            .Select(ship => new { ship.ShipId, ship.CurrentAuthority, hp = ((MissionShip)ship.Hull).HitPoints }).ToArray() });
         foreach (var ship in controller.MissionComponent.ShipRegistry.Ships)
         {
             if (ship.Hull is not MissionShip hull || hull.IsRemoved || !hull.GameEntity.IsValid) continue;
             var weapon = hull.ShipSiegeWeapon;
             if (weapon == null || !weapon.GameEntity.IsValid) continue;
             samples++;
+            var bolt = weapon.Projectile;
             Log("sample", new { identity = Identity(ship, time), weaponId = weapon.Id.Id,
                 yawRad = weapon.CurrentDirection, pitchRad = weapon.CurrentReleaseAngle,
                 targetYawRad = weapon.TargetDirection, targetPitchRad = weapon.TargetReleaseAngle,
                 ammo = weapon.AmmoCount, localState = weapon.State.ToString(),
+                loadedBoltVisible = bolt != null && bolt.GameEntity.IsValid ? (bool?)bolt.GameEntity.GetVisibilityExcludeParents() : null,
+                gunner = weapon.PilotAgent == null ? (int?)null : weapon.PilotAgent.Index,
                 animations = weapon.SkeletonOwnerObjects?.Select((skeleton, index) => skeleton == null ? null : new {
                     index, animation = skeleton.GameEntity.Skeleton.GetAnimationIndexAtChannel(0),
                     progress = skeleton.GameEntity.Skeleton.GetAnimationParameterAtChannel(0),
                     paused = skeleton.GameEntity.IsSkeletonAnimationPaused() }).ToArray() });
         }
+    }
+
+    private static object ReadAction(Agent agent, int channel) =>
+        new { name = agent.GetCurrentAction(channel).GetName(), type = agent.GetCurrentActionType(channel).ToString(),
+            progress = agent.GetCurrentActionProgress(channel) };
+
+    /// <summary>Records the projectile capture the authority just published.</summary>
+    internal void CapturedShot(MissionObject weapon)
+    {
+        float time = clock.WrittenTime / 10f;
+        if (!InWindow(time)) return;
+        var ship = controller.MissionComponent.ShipRegistry.Ships.FirstOrDefault(value =>
+            value.Hull is MissionShip hull && hull.ShipSiegeWeapon == weapon);
+        if (ship == null || ship.CurrentAuthority != controller.Session.OwnControllerId) return;
+        events++;
+        Log("event", new { identity = Identity(ship, time), sequence = events, name = "shot_captured" });
+    }
+
+    /// <summary>Counts a completed fire sound call at the matching weapon's position.</summary>
+    internal void FireSound(int index, in Vec3 position)
+    {
+        float time = clock.WrittenTime / 10f;
+        if (!InWindow(time)) return;
+        foreach (var ship in controller.MissionComponent.ShipRegistry.Ships)
+        {
+            var weapon = (ship.Hull as MissionShip)?.ShipSiegeWeapon;
+            if (weapon == null || !weapon.GameEntity.IsValid || weapon.FireSoundIndex != index ||
+                weapon.GameEntity.GetGlobalFrame().origin.DistanceSquared(position) > 0.0001f) continue;
+
+            events++;
+            Log("event", new { identity = Identity(ship, time), sequence = events, name = "fire_sound" });
+            return;
+        }
+    }
+
+    /// <summary>Records the exact aim, reserve and phase in the owner's outgoing state.</summary>
+    internal void SentState(NetworkShipWeaponState message)
+    {
+        float time = clock.WrittenTime / 10f;
+        if (!InWindow(time) || !controller.MissionComponent.ShipRegistry.TryGet(message.ShipId, out var ship)) return;
+        events++;
+        Log("event", new { identity = Identity(ship, time), sequence = events, name = "state_sent", message.Revision,
+            state = ((RangedSiegeWeapon.WeaponState)message.State.WeaponState).ToString(), ammo = message.State.AmmoCount,
+            targetYawRad = message.State.Direction, targetPitchRad = message.State.ReleaseAngle });
+    }
+
+    /// <summary>Marks the scripted trigger for matching its release and reload across clients.</summary>
+    internal void ManualFire(NetworkShipInfo ship)
+    {
+        float time = clock.WrittenTime / 10f;
+        if (!InWindow(time)) return;
+        events++;
+        Log("event", new { identity = Identity(ship, time), sequence = events, name = "manual_fire" });
     }
 
     /// <summary>Records a successful replay against its stable hull identity, including launches without effects.</summary>
