@@ -1199,6 +1199,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             Assert.Equal(0f, guard.Action1Progress);
             Assert.Equal(0UL, guard.Action1Flag);
             Assert.Null(guard.Action1Speed);
+            context.Network.NetworkSentPackets.Packets.Clear();
 
             mirror.Action1Index = 203;
             mirror.Action1Stage = Agent.ActionStage.DefendParry;
@@ -1221,6 +1222,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             settledRefresh = Assert.IsType<AgentActionPacket>(
                 Assert.Single(context.Network.DirectPacketSends).Packet);
             Assert.Equal(ActionIndexCache.act_none.Index, Assert.Single(settledRefresh.Actions).Action1Index);
+            context.Network.NetworkSentPackets.Packets.Clear();
 
             mirror.MovementFlags = Agent.MovementControlFlag.None;
             context.Component.AgentActionHandler.PollActions();
