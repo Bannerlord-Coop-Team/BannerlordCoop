@@ -347,7 +347,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
         {
             var playerManager = Server.Resolve<IPlayerManager>();
             Assert.True(playerManager.AddPlayer(player));
-            playerManager.SetPeer(player.ControllerId, owner.NetPeer);
+            playerManager.TrySetPeer(player, owner.NetPeer);
         });
 
         owner.Call(() =>

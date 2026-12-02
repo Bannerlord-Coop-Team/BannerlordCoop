@@ -165,8 +165,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.True(Server.ObjectManager.TryGetId(hero, out var heroId));
 
             var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(playerManager.AddPlayer(new Player("wreckage_looter", heroId, null, null, null)));
-            playerManager.SetPeer("wreckage_looter", owner.NetPeer);
+            var player = new Player("wreckage_looter", heroId, null, null, null);
+            Assert.True(playerManager.AddPlayer(player));
+            playerManager.TrySetPeer(player, owner.NetPeer);
         });
 
         BattleWreckageCampaignBehavior? clientBehavior = null;
@@ -265,8 +266,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             goldBefore = hero.Gold;
             Assert.True(Server.ObjectManager.TryGetId(hero, out var heroId));
             var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(playerManager.AddPlayer(new Player("hideout_finder", heroId, null, null, null)));
-            playerManager.SetPeer("hideout_finder", owner.NetPeer);
+            var player = new Player("hideout_finder", heroId, null, null, null);
+            Assert.True(playerManager.AddPlayer(player));
+            playerManager.TrySetPeer(player, owner.NetPeer);
 
             var encounter = new BattleWreckageEncounter(hero, battleWreckage) { IsInvestigating = true };
             Server.Resolve<IBattleWreckageEncounterTracker>().AddEncounter(encounter);
@@ -604,8 +606,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.True(Server.ObjectManager.TryGetId(hero.PartyBelongedTo, out partyId));
 
             var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(playerManager.AddPlayer(new Player("wreckage_investigator", heroId, partyId, null, null)));
-            playerManager.SetPeer("wreckage_investigator", owner.NetPeer);
+            var player = new Player("wreckage_investigator", heroId, partyId, null, null);
+            Assert.True(playerManager.AddPlayer(player));
+            playerManager.TrySetPeer(player, owner.NetPeer);
         });
 
         BattleWreckageCampaignBehavior? clientBehavior = null;
