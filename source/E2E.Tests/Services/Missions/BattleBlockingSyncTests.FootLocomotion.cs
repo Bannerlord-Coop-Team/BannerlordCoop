@@ -63,13 +63,21 @@ public partial class BattleBlockingSyncTests
             });
     }
 
-    public enum FootReleaseDelivery { Overtaken, Buffered, BufferedAfterNativeResumes, BufferedAfterGuardReactionRestarts }
+    public enum FootReleaseDelivery
+    {
+        Overtaken,
+        Buffered,
+        BufferedAfterNativeResumes,
+        BufferedAfterGuardReactionRestarts,
+        BufferedDuringDefendParry,
+    }
 
     [Theory]
     [InlineData(FootReleaseDelivery.Overtaken)]
     [InlineData(FootReleaseDelivery.Buffered)]
     [InlineData(FootReleaseDelivery.BufferedAfterNativeResumes)]
     [InlineData(FootReleaseDelivery.BufferedAfterGuardReactionRestarts)]
+    [InlineData(FootReleaseDelivery.BufferedDuringDefendParry)]
     public void FootActionPackets_LateExitPreservesCurrentStanceAndNativeActions(FootReleaseDelivery delivery)
     {
         RunFootActionDelivery(1,
@@ -113,6 +121,11 @@ public partial class BattleBlockingSyncTests
                         SetFootAction(mirror, 1, 1002, Agent.ActionCodeType.Idle);
                     if (delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts)
                         SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.BlockedMelee);
+                    if (delivery == FootReleaseDelivery.BufferedDuringDefendParry)
+                    {
+                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.DefendLeft1h);
+                        mirror.Action1Stage = Agent.ActionStage.DefendParry;
+                    }
                 }
                 handler.ApplyRemoteGuardStates();
 
@@ -120,6 +133,7 @@ public partial class BattleBlockingSyncTests
                 {
                     FootReleaseDelivery.BufferedAfterNativeResumes => 1002,
                     FootReleaseDelivery.BufferedAfterGuardReactionRestarts => 1500,
+                    FootReleaseDelivery.BufferedDuringDefendParry => 1500,
                     _ => -1,
                 };
                 Assert.Equal(expectedAction, agent.GetCurrentAction(1).Index);

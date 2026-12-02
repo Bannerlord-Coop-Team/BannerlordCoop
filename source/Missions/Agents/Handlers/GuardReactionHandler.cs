@@ -561,7 +561,7 @@ public class GuardReactionHandler : IGuardReactionHandler
         return false;
     }
 
-    private static bool IsGuardReaction(
+    internal static bool IsGuardReaction(
         Agent agent,
         int channel)
     {

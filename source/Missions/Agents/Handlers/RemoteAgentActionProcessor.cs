@@ -1011,7 +1011,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         int appliedIndex = action.Index.Value;
         // A guard reaction can restart independently with the same index.
         if (agent.GetCurrentAction(channel).Index != appliedIndex
-            || AgentActionData.IsGuardReactionAction(agent.GetCurrentActionType(channel)))
+            || GuardReactionHandler.IsGuardReaction(agent, channel))
         {
             action.ForgetIfMatches(appliedIndex);
             return;
@@ -1352,8 +1352,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (channel < 0 || channel > 1) return;
 
         ref ActionOverride actionOverride = ref (channel == 0 ? ref state.Channel0Override : ref state.Channel1Override);
-        if (actionOverride.IsReleasePending
-            && AgentActionData.IsGuardReactionAction(agent.GetCurrentActionType(channel)))
+        if (actionOverride.IsReleasePending && GuardReactionHandler.IsGuardReaction(agent, channel))
         {
             return;
         }
