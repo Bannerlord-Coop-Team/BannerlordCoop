@@ -49,7 +49,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             var harmony = new Harmony($"{nameof(PollActions_RangedSiegeOtherActions_SendEntryTransitionsAndClear)}.{Guid.NewGuid()}");
             var target = AccessTools.Method(typeof(AgentActionData), "GetActionNameWithCode");
             harmony.Patch(target, postfix: new HarmonyMethod(
-                typeof(BattleBlockingSyncTests), nameof(ReadRangedSiegeActionName)));
+                typeof(BattleBlockingSyncTests), nameof(ReadBattleActionName)));
             try
             {
                 var agentId = Guid.NewGuid();
@@ -109,7 +109,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
         });
     }
 
-    private static void ReadRangedSiegeActionName(int actionCode, ref string __result)
+    private static void ReadBattleActionName(int actionCode, ref string __result)
     {
         __result = actionCode switch
         {
@@ -126,6 +126,108 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             1002 => "act_idle",
             _ => __result,
         };
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FootActionPackets_ReleaseOnlyTheReplicatedOverride(bool bufferExit, bool nativeAlreadyResumed)
+    {
+        using var fixture = new MissionEngineFixture();
+        EnvironmentInstance owner = Clients.First();
+        EnvironmentInstance observer = Clients.Last();
+        SetControllerId(owner, "owner");
+        SetControllerId(observer, "observer");
+        var agentId = Guid.NewGuid();
+        byte[][] payloads = Array.Empty<byte[]>();
+        var harmony = new Harmony($"{nameof(FootActionPackets_ReleaseOnlyTheReplicatedOverride)}.{Guid.NewGuid()}");
+        var target = AccessTools.Method(typeof(AgentActionData), "GetActionNameWithCode");
+        harmony.Patch(target, postfix: new HarmonyMethod(
+            typeof(BattleBlockingSyncTests), nameof(ReadBattleActionName)));
+        try
+        {
+            owner.Call(() =>
+            {
+                var context = new BlockingSyncContext(fixture, owner);
+                SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
+                mirror.Action0Index = 1001;
+                mirror.Action0Progress = 0.7f;
+                mirror.Action0CodeType = Agent.ActionCodeType.Other;
+                mirror.Action1Index = 1500;
+                mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
+                mirror.MovementFlags = Agent.MovementControlFlag.Forward;
+                context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+
+                mirror.Action1Index = 1001;
+                mirror.Action1CodeType = Agent.ActionCodeType.Other;
+                context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+
+                mirror.MovementFlags |= Agent.MovementControlFlag.DefendBlock;
+                context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+
+                payloads = context.Network.SerializedPacketSends
+                    .Where(send => send.Packet is AgentActionPacket)
+                    .Select(send => send.Payload)
+                    .ToArray();
+                Assert.Equal(3, payloads.Length);
+            });
+
+            observer.Call(() =>
+            {
+                var context = new BlockingSyncContext(fixture, observer);
+                SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent mirror);
+                mirror.Action0Index = 1002;
+                mirror.Action0Progress = 0.4f;
+                mirror.MovementFlags = Agent.MovementControlFlag.Forward;
+                var serializer = observer.Resolve<ICommonSerializer>();
+                AgentActionPacket[] packets = payloads
+                    .Select(bytes => Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(bytes)))
+                    .ToArray();
+
+                AgentActionData attack = Assert.Single(packets[0].Actions);
+                Assert.Equal(-1, attack.Action0Index);
+                Assert.Equal(0f, attack.Action0Progress);
+                Assert.Equal(0u, attack.MovementFlag);
+                context.Component.AgentActionHandler.HandlePacket(null, packets[0]);
+                Assert.Equal(1500, mirror.Action1Index);
+                Assert.Equal(1002, mirror.Action0Index);
+                Assert.Equal(0.4f, mirror.Action0Progress);
+
+                mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
+                mirror.RejectSetActionChannelWithoutIgnorePriority = true;
+                mirror.EventControlFlags = Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick;
+                if (bufferExit)
+                {
+                    mirror.IsActive = false;
+                    context.Component.AgentActionHandler.HandlePacket(null, packets[1]);
+                    context.Component.AgentActionHandler.HandlePacket(null, packets[2]);
+                    Assert.Equal(1500, mirror.Action1Index);
+                    mirror.IsActive = true;
+                    if (nativeAlreadyResumed)
+                    {
+                        mirror.Action1Index = 1002;
+                        mirror.Action1CodeType = Agent.ActionCodeType.Idle;
+                    }
+                }
+                else
+                {
+                    // An update sent on the direct route can overtake the exit that went through the relay.
+                    context.Component.AgentActionHandler.HandlePacket(null, packets[2]);
+                    context.Component.AgentActionHandler.HandlePacket(null, packets[1]);
+                }
+                context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+                Assert.Equal(nativeAlreadyResumed ? 1002 : -1, mirror.Action1Index);
+                Assert.Equal(1002, mirror.Action0Index);
+                Assert.Equal(nativeAlreadyResumed ? 1 : 2, mirror.SetActionChannelCalls);
+                Assert.Equal(Agent.MovementControlFlag.Forward | Agent.MovementControlFlag.DefendBlock, mirror.MovementFlags);
+                Assert.Equal(Agent.EventControlFlag.Stand | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+            });
+        }
+        finally
+        {
+            harmony.Unpatch(target, HarmonyPatchType.All, harmony.Id);
+        }
     }
 
     [Fact]

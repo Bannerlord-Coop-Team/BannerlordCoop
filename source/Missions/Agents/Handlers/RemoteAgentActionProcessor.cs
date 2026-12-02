@@ -60,6 +60,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private sealed class RemoteAgentActionState
     {
         public RemoteGuardState RetainedGuard;
+        public AgentActionData.AppliedActionChannels AppliedActions;
         public RemoteActionSequence? LastSequence;
         public Dictionary<string, RemoteAction> PendingByController;
         public MigratedActionAuthority? MigratedAuthority;
@@ -832,9 +833,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (removePendingBeforeApply)
             RemovePendingRemoteAction(agentId, action);
 
-        _agentStates.TryGetValue(
-            agentId,
-            out RemoteAgentActionState existingState);
+        RemoteAgentActionState existingState = GetOrCreateAgentState(agentId);
         int guardActionChannel =
             GetGuardActionChannel(action.Data);
         ActionIndexCache guardAction = guardActionChannel == 0
@@ -845,7 +844,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         bool hasMountedGuardPresentation =
             action.Data.IsPlayerControlled
             && GetMountedGuardPresentationChannel(action.Data) >= 0;
-        RemoteGuardState previousGuard = existingState?.RetainedGuard;
+        RemoteGuardState previousGuard = existingState.RetainedGuard;
         MountedGuardRearmPhase mountedGuardRearm =
             GetMountedGuardRearmPhase(
                 agent,
@@ -861,6 +860,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             action.Data.Apply(
                 agent,
                 agentVisualActionAccessor,
+                ref existingState.AppliedActions,
                 suppressMountedGuardActionTransition:
                     mountedGuardRearm != MountedGuardRearmPhase.None,
                 neutralizeMountedGuardDirection:

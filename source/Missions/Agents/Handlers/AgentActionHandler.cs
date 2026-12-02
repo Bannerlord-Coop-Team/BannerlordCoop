@@ -559,7 +559,8 @@ public class AgentActionHandler : IAgentActionHandler
             guardReactionChannel,
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
-            equipment);
+            equipment,
+            GetFootLocomotionChannels(agent, actionChannels));
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -633,7 +634,12 @@ public class AgentActionHandler : IAgentActionHandler
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,
-                        new AgentActionData(agent, actionChannels, defendFlags, guardMode).WithPilotSeat(pilotSeat),
+                        new AgentActionData(
+                            agent,
+                            actionChannels,
+                            defendFlags,
+                            guardMode,
+                            footLocomotion: GetFootLocomotionChannels(agent, actionChannels)).WithPilotSeat(pilotSeat),
                         catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
@@ -798,6 +804,29 @@ public class AgentActionHandler : IAgentActionHandler
         if (_disposed) return;
 
         remoteActionProcessor.Receive((AgentActionPacket)packet);
+    }
+
+    private AgentActionData.FootLocomotionChannels GetFootLocomotionChannels(
+        Agent agent,
+        AgentActionData.ActionChannels actionChannels)
+    {
+        if (!agent.IsHuman
+            || agent.HasMount
+            || locationAuthorityState.IsCoopLocationMissionActive
+            || agent.CurrentlyUsedGameObject != null
+            || agent.CrouchMode
+            || (agent.EventControlFlags & (Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand)) != 0)
+        {
+            return AgentActionData.FootLocomotionChannels.None;
+        }
+
+        // Carry the native state on later updates too, so a delayed combat exit can't leave a pose stuck.
+        var channels = AgentActionData.FootLocomotionChannels.None;
+        if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel0))
+            channels |= AgentActionData.FootLocomotionChannels.Channel0;
+        if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel1))
+            channels |= AgentActionData.FootLocomotionChannels.Channel1;
+        return channels;
     }
 
     private static bool CanPublishActionSpeed(

@@ -18,6 +18,22 @@ namespace Missions.Agents.Packets
         internal const Agent.MovementControlFlag DefendMovementFlagsMask =
             Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock;
 
+        /// <summary>Which ordinary foot channels are driven by movement.</summary>
+        [Flags]
+        internal enum FootLocomotionChannels : byte
+        {
+            None = 0,
+            Channel0 = 32,
+            Channel1 = 64,
+        }
+
+        /// <summary>The last animation override successfully installed on each receiving channel.</summary>
+        internal struct AppliedActionChannels
+        {
+            public int? Channel0;
+            public int? Channel1;
+        }
+
         /// <summary>The action index and type captured for one channel.</summary>
         internal readonly struct ActionChannel
         {
@@ -77,6 +93,21 @@ namespace Missions.Agents.Packets
         internal static bool IsOrderGestureAction(int actionCode) =>
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
+
+        internal static bool IsOrdinaryFootLocomotion(ActionChannel action)
+        {
+            if (action.Type == Agent.ActionCodeType.Idle)
+                return true;
+            if (action.Type != Agent.ActionCodeType.Other)
+                return false;
+            if (action.Index == ActionIndexCache.act_none.Index)
+                return true;
+
+            string actionName = GetActionNameWithCode(action.Index);
+            return actionName?.StartsWith("act_walk_", StringComparison.Ordinal) == true
+                || actionName?.StartsWith("act_run_", StringComparison.Ordinal) == true
+                || actionName == "act_idle";
+        }
 
         private static string ReadNativeActionName(int actionCode)
         {
@@ -445,16 +476,18 @@ namespace Missions.Agents.Packets
             ActionChannels actionChannels,
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
-            int guardReactionChannel = -1)
+            int guardReactionChannel = -1,
+            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None)
             : this(
                 agent,
                 actionChannels,
                 defendFlags,
                 guardMode,
                 guardReactionChannel,
-                GetCurrentActionSpeed(agent, 0),
-                GetCurrentActionSpeed(agent, 1),
-                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null)
+                (footLocomotion & FootLocomotionChannels.Channel0) == 0 ? GetCurrentActionSpeed(agent, 0) : (float?)null,
+                (footLocomotion & FootLocomotionChannels.Channel1) == 0 ? GetCurrentActionSpeed(agent, 1) : (float?)null,
+                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
+                footLocomotion)
         {
         }
 
@@ -467,7 +500,8 @@ namespace Missions.Agents.Packets
             int guardReactionChannel,
             float? action0Speed,
             float? action1Speed,
-            AgentEquipmentData? capturedEquipment)
+            AgentEquipmentData? capturedEquipment,
+            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -485,23 +519,26 @@ namespace Missions.Agents.Packets
                 }
             }
 
-            Agent.MovementControlFlag movementFlags = agent.MovementFlags;
-            movementFlags &= ~DefendMovementFlagsMask;
-            movementFlags |= defendFlags;
-
-            MovementFlag = (uint)movementFlags;
+            StateFlags = (byte)footLocomotion;
+            MovementFlag = (uint)GetDefendMovementFlags(defendFlags);
             EventFlag = (uint)agent.EventControlFlags;
             CrouchMode = agent.CrouchMode;
             GuardState = ToWireGuardState(guardMode);
 
-            Action0Index = actionChannels.Channel0.Index;
-            Action0Progress = agent.GetCurrentActionProgress(0);
-            Action0Flag = (ulong)agent.GetCurrentAnimationFlag(0);
-            Action0Speed = action0Speed;
-            Action1IndexWire = actionChannels.Channel1.Index + 1;
-            Action1Progress = agent.GetCurrentActionProgress(1);
-            Action1Flag = (ulong)agent.GetCurrentAnimationFlag(1);
-            Action1Speed = action1Speed;
+            if (HasAction0)
+            {
+                Action0IndexWire = actionChannels.Channel0.Index;
+                Action0Progress = agent.GetCurrentActionProgress(0);
+                Action0Flag = (ulong)agent.GetCurrentAnimationFlag(0);
+                Action0Speed = action0Speed;
+            }
+            if (HasAction1)
+            {
+                Action1IndexWire = actionChannels.Channel1.Index + 1;
+                Action1Progress = agent.GetCurrentActionProgress(1);
+                Action1Flag = (ulong)agent.GetCurrentAnimationFlag(1);
+                Action1Speed = action1Speed;
+            }
             int validGuardReactionChannel =
                 guardReactionChannel >= 0
                 && guardReactionChannel <= 1
@@ -524,14 +561,23 @@ namespace Missions.Agents.Packets
             IsPlayerControlled = isPlayerControlled;
         }
 
-        public void Apply(
+        internal void Apply(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
+            ref AppliedActionChannels appliedActions,
             bool suppressMountedGuardActionTransition = false,
             bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
-            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag;
+            Agent.EventControlFlag eventFlags = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
+            if ((!HasAction0 || !HasAction1)
+                && !CrouchMode
+                && (agent.CrouchMode || (eventFlags & Agent.EventControlFlag.Crouch) != 0))
+            {
+                // Ordinary foot snapshots are standing. Let the native input tick restore that stance.
+                eventFlags = (eventFlags & ~Agent.EventControlFlag.Crouch) | Agent.EventControlFlag.Stand;
+            }
+            agent.EventControlFlags = eventFlags;
             if (neutralizeMountedGuardDirection)
             {
                 movementFlags &=
@@ -540,33 +586,52 @@ namespace Missions.Agents.Packets
             // Apply held input before action transitions so an explicit guard direction remains the final native command.
             ApplyDefendMovementFlags(agent, movementFlags);
 
-            ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
+            ApplyActionChannels(agent, visualActionAccessor, ref appliedActions, suppressMountedGuardActionTransition);
         }
 
         internal void ApplyActionChannels(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
+            ref AppliedActionChannels appliedActions,
             bool suppressMountedGuardActionTransition = false)
         {
-            // Install action transitions, but let an unchanged native action advance on its local timeline.
-            ApplyActionChannel(
-                agent,
-                visualActionAccessor,
-                channel: 0,
-                Action0Index,
-                Action0Progress,
-                Action0Flag,
-                Action0Speed,
-                suppressMountedGuardActionTransition);
-            ApplyActionChannel(
-                agent,
-                visualActionAccessor,
-                channel: 1,
-                Action1Index,
-                Action1Progress,
-                Action1Flag,
-                Action1Speed,
-                suppressMountedGuardActionTransition);
+            // A native channel clears only the override we installed and then lets the engine select the pose.
+            if (HasAction0 || HasAppliedAction(agent, 0, ref appliedActions.Channel0))
+            {
+                ApplyActionChannel(
+                    agent,
+                    visualActionAccessor,
+                    channel: 0,
+                    Action0Index,
+                    Action0Progress,
+                    Action0Flag,
+                    Action0Speed,
+                    ref appliedActions.Channel0,
+                    suppressMountedGuardActionTransition);
+            }
+            if (HasAction1 || HasAppliedAction(agent, 1, ref appliedActions.Channel1))
+            {
+                ApplyActionChannel(
+                    agent,
+                    visualActionAccessor,
+                    channel: 1,
+                    Action1Index,
+                    Action1Progress,
+                    Action1Flag,
+                    Action1Speed,
+                    ref appliedActions.Channel1,
+                    suppressMountedGuardActionTransition);
+            }
+        }
+
+        private static bool HasAppliedAction(Agent agent, int channel, ref int? appliedIndex)
+        {
+            if (!appliedIndex.HasValue) return false;
+            if (agent.GetCurrentAction(channel).Index == appliedIndex.Value) return true;
+
+            // The engine already moved on. Avoid clearing a newer native animation.
+            appliedIndex = null;
+            return false;
         }
 
         private void ApplyActionChannel(
@@ -577,6 +642,7 @@ namespace Missions.Agents.Packets
             float actionProgress,
             ulong actionFlag,
             float? actionSpeed,
+            ref int? appliedIndex,
             bool suppressMountedGuardActionTransition)
         {
             bool suppressTransition =
@@ -634,13 +700,16 @@ namespace Missions.Agents.Packets
                 actionFlags,
                 "action-packet");
 #endif
-            agent.SetActionChannel(
+            if (agent.SetActionChannel(
                 channel,
                 action,
                 ignorePriority: forceGuardDirectionTransition || action == ActionIndexCache.act_none,
                 additionalFlags: actionFlags,
                 actionSpeed: resolvedActionSpeed,
-                startProgress: actionProgress);
+                startProgress: actionProgress))
+            {
+                appliedIndex = action == ActionIndexCache.act_none ? (int?)null : action.Index;
+            }
         }
 
         // Agent exposes only a speed setter, so read the rendered channel through its publicized skeleton API.
@@ -805,8 +874,9 @@ namespace Missions.Agents.Packets
         public float Action0Progress { get; }
         [ProtoMember(2)]
         public ulong Action0Flag { get; }
-        [ProtoMember(3)]
-        public int Action0Index { get; }
+        [ProtoMember(3, Name = nameof(Action0Index))]
+        private int Action0IndexWire { get; }
+        public int Action0Index => HasAction0 ? Action0IndexWire : ActionIndexCache.act_none.Index;
         [ProtoMember(4)]
         public float Action1Progress { get; }
         [ProtoMember(5)]
@@ -862,6 +932,9 @@ namespace Missions.Agents.Packets
             snapshot.Equipment = equipment;
             return snapshot;
         }
+
+        private bool HasAction0 => !HasFlag((byte)FootLocomotionChannels.Channel0);
+        private bool HasAction1 => !HasFlag((byte)FootLocomotionChannels.Channel1);
 
         [ProtoIgnore]
         public bool CrouchMode
