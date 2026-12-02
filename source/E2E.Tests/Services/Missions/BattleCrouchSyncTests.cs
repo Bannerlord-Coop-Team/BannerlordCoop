@@ -1,4 +1,4 @@
-﻿using Common.Util;
+﻿using Common;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using Missions;
@@ -14,8 +14,10 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
 {
     public BattleCrouchSyncTests(ITestOutputHelper output) : base(output) { }
 
-    [Fact]
-    public void CrouchAndStandWithoutAnActionChangeReachTheObserver()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CrouchAndStandWithoutAnActionChangeReachTheObserver(bool dismountArrivesLate)
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -33,6 +35,7 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             var component = observer.Resolve<ICoopMissionComponent>();
             Agent puppet = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
                 .Controller(AgentControllerType.None));
+            if (dismountArrivesLate) mission.SpawnMount(puppet);
             Assert.True(component.AgentRegistry.TryRegisterAgent("owner", agentId, puppet));
             Assert.True(AgentMirror.TryGet(puppet, out puppetMirror));
         });
@@ -62,9 +65,22 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
                 actions.PollActionsAfterNativeTick();
                 Assert.Single(sent.GetPackets<AgentActionPacket>());
             });
+            if (crouching && dismountArrivesLate)
+            {
+                observer.Call(() =>
+                {
+                    GameThread.Run(() => { }, blocking: true);
+                    Assert.NotNull(puppetMirror.MountAgent);
+                    Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
+                });
+                owner.Call(() => owner.Resolve<ICoopMissionComponent>().AgentMovementHandler.PollMovement(0f));
+            }
+
             observer.Call(() =>
             {
                 GameThread.Run(() => { }, blocking: true);
+                observer.Resolve<ICoopMissionComponent>().AgentActionHandler.ApplyRemoteGuardStates();
+                Assert.Null(puppetMirror.MountAgent);
                 Assert.Equal(expected, puppetMirror.EventControlFlags);
                 // The headless agent does not run the native tick that consumes this event.
                 puppetMirror.CrouchMode = crouching;

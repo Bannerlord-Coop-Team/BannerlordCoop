@@ -21,7 +21,7 @@ namespace Missions.Agents.Packets
             Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand;
 
         internal static bool CaptureCrouchMode(Agent agent) =>
-            agent.IsHuman && !agent.HasMount && agent.CrouchMode;
+            agent.IsHuman && !agent.HasMount && agent.CrouchMode && !agent.IsInWater();
 
         /// <summary>The action index and type captured for one channel.</summary>
         internal readonly struct ActionChannel

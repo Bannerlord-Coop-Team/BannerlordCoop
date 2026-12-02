@@ -794,6 +794,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         Agent agent = info.Agent;
         if (agent == null || agent.Mission != Mission.Current || !agent.IsActive())
             return RemoteActionApplyResult.AgentNotReady;
+        // The action stream can beat the movement update that dismounts the puppet.
+        if (action.Data.CrouchMode && (agent.HasMount || agent.IsInWater()))
+            return RemoteActionApplyResult.AgentNotReady;
 
         SetPendingPilotSeat(agentId, GetOrCreateAgentState(agentId), null);
         if (action.Data.EquipmentRevision > 0)
