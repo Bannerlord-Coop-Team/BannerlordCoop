@@ -129,6 +129,10 @@ public class AgentActionPacketSerializationTests
             Assert.Equal(new[] { 1, 0 }, result["locomotionChannelCounts"]!.Values<int>());
             // Tag and varint for index and flags, plus tag and fixed32 for progress and speed.
             Assert.Equal(new[] { 15, 0 }, result["locomotionChannelBytes"]!.Values<int>());
+            JToken action = Assert.Single(Assert.IsType<JArray>(result["sentActions"]));
+            Assert.Equal(packet.AgentIds[0], action.Value<Guid>("agentId"));
+            Assert.Equal("act_run_forward_unarmed", action["channel0"]!.Value<string>("name"));
+            Assert.Equal(15, action["channel0"]!.Value<int>("bytes"));
         }
         finally
         {

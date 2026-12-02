@@ -66,7 +66,8 @@ agents. A sampled hit or stagger is visible in the channel data even when a peer
 callback. Align the two timelines using `startUtc` and their elapsed milliseconds.
 
 The trace also stores action packet totals and the actual protobuf field bytes for the named on-foot locomotion
-snapshots sent by that process. These channel totals omit packet framing and empty actions. For counts and rates
+snapshots sent by that process. `sentActions` shows each selected agent's transmitted channel bytes, guard state,
+equipment revision and sequence at its send time. The channel totals omit packet framing and empty actions. For counts and rates
 by message type, including movement and received packets, start a benchmark window over the same exercise and
 read `MessageTraffic`. Reject a trace with `truncated` or a nonempty `packetReadError`.
 
