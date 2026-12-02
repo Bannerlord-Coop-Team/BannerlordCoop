@@ -7,9 +7,6 @@ using TaleWorlds.Library;
 
 namespace GameInterface.Services.BattleWreckages;
 
-/// <summary>
-/// Server side wreckage encounters keyed by player hero
-/// </summary>
 public interface IBattleWreckageEncounterTracker : IGameAbstraction
 {
     IReadOnlyList<BattleWreckageEncounter> Encounters { get; }

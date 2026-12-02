@@ -125,7 +125,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         behavior._encounteredBattleWreckage = isInterrupted ? battleWreckage : null;
         behavior._requiredInvestigationDuration = requiredInvestigationDuration;
 
-        // Vanilla holds the party and opens the wreckage, remains or blocking menu
         behavior.SetCurrentEncounteredBattleWreckage(battleWreckage);
 
         // A new investigation rolls its own duration in vanilla, and the server's is the one its interrupt math uses
@@ -232,7 +231,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             GameMenu.ExitToLast();
         }
 
-        // Roster writes are patched, and these rosters are the client's own copy of the server's results
         using (new AllowedThread())
         {
             behavior._lootedItems.Clear();
@@ -269,7 +267,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             Campaign.Current.VisualTrackerManager.RegisterObject(foundHideout);
         }
 
-        // Roster writes are patched, and these rosters are the client's own copy of the server's results
         using (new AllowedThread())
         {
             troopRosterInterface.UpdateWithData(behavior._lootedTroops, lootedTroops, mainHero: null);
@@ -453,7 +450,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
                 // A hideout hidden before the roll and visible after it is the one the roll revealed, which the client pins
                 var foundHideout = hiddenHideouts.FirstOrDefault(hideout => hideout.Settlement.IsVisible)?.Settlement;
 
-                // Only what the roll writes goes back to the encounter
                 encounter.OverriddenConsequenceId = behavior._currentOverriddenConsequenceId;
                 encounter.RecoverTroopCountsToAdd = behavior._recoverTroopCountsToAdd;
                 encounter.RequiredInvestigationDuration = behavior._requiredInvestigationDuration;

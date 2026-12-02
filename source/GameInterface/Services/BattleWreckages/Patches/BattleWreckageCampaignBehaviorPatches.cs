@@ -98,7 +98,6 @@ internal class BattleWreckageCampaignBehaviorPatches
     [HarmonyPrefix]
     public static bool LeaveWreckageEncounterPrefix(BattleWreckageCampaignBehavior __instance, BattleWreckageCampaignBehavior.WreckageLeaveReason reason)
     {
-        // Server side calls for leaving wreckage encounters are handled in BattleWreckageCampaignBehaviorInterface.LeaveWreckageEncounter
         if (ModInformation.IsServer) return false;
 
         var message = new RequestLeaveWreckageEncounter(Hero.MainHero, reason);
@@ -124,7 +123,6 @@ internal class BattleWreckageCampaignBehaviorPatches
     [HarmonyPrefix]
     public static bool SelectWreckageConsequencesPrefix(BattleWreckageCampaignBehavior __instance)
     {
-        // Consequences are rolled server side in BattleWreckageCampaignBehaviorInterface.SelectWreckageConsequences
         if (ModInformation.IsServer) return false;
 
         var message = new RequestSelectWreckageConsequences(Hero.MainHero);
@@ -137,7 +135,6 @@ internal class BattleWreckageCampaignBehaviorPatches
     [HarmonyPrefix]
     public static bool RecoverTroopsAcceptConsequencePrefix(BattleWreckageCampaignBehavior __instance)
     {
-        // Server side acceptance is handled in BattleWreckageCampaignBehaviorInterface.AcceptRecoverTroops
         if (ModInformation.IsServer) return false;
 
         var message = new RequestAcceptRecoverTroops(Hero.MainHero);

@@ -18,7 +18,6 @@ internal class BattleWreckageCampaignObjectManagerPatches
     [HarmonyPostfix]
     public static void AddWreckagePostfix(BattleWreckage battleWreckage)
     {
-        // Clients add wreckages in BattleWreckageCampaignBehaviorInterface.AddWreckageToMap
         if (ModInformation.IsClient) return;
 
         MessageBroker.Instance.Publish(battleWreckage, new BattleWreckageAdded(battleWreckage));

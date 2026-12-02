@@ -225,13 +225,12 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            // A missed lookup only loses the hideout pin, the results still show
             Settlement foundHideout = null;
             if (data.FoundHideoutId != null) objectManager.TryGetObjectWithLogging(data.FoundHideoutId, out foundHideout);
 
             battleWreckageCampaignBehaviorInterface.ShowWreckageInvestigationResults(
                 data.LootedTroops,
-                data.LootedItems ?? Array.Empty<ItemRosterElement>(), // An empty item array arrives as null
+                data.LootedItems ?? Array.Empty<ItemRosterElement>(),
                 data.ConsequenceExplanations,
                 data.LootedGoldAmount,
                 foundHideout);

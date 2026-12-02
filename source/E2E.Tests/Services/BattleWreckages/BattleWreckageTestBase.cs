@@ -15,9 +15,6 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.BattleWreckages;
 
-/// <summary>
-/// The environment and server side setup shared by the battle wreckage tests.
-/// </summary>
 public abstract class BattleWreckageTestBase : IDisposable
 {
     protected BattleWreckageTestBase(ITestOutputHelper output)

@@ -18,9 +18,9 @@ using TaleWorlds.Library;
 namespace GameInterface.Services.BattleWreckages.Commands;
 
 /// <summary>
-/// Debug commands for live testing battle wreckages. State-changing commands run on the server, which is authoritative
-/// and replicates to clients. For example, <c>coop.debug.wreckage.create "Player Name" Normal</c> on the server puts a
-/// Normal wreckage on that player's party, then <c>coop.debug.wreckage.client_state</c> on that client shows what it holds.
+/// Debug commands for live testing battle wreckages. For example, <c>coop.debug.wreckage.create "Player Name" Normal</c>
+/// on the server puts a Normal wreckage on that player's party, then <c>coop.debug.wreckage.client_state</c> on that
+/// client shows what it holds.
 /// </summary>
 public class BattleWreckageDebugCommand
 {
