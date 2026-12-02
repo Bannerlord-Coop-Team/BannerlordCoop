@@ -155,6 +155,11 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
             result = "Save name must contain 1 through 64 letters, digits, underscores, or hyphens.";
             return false;
         }
+        if (joinAdmission.IsEmptyStopPending)
+        {
+            result = "The server is already saving for an empty stop.";
+            return false;
+        }
         if (Phase == ServerShutdownPhase.Draining || Phase == ServerShutdownPhase.Saving)
         {
             result = "The shutdown is already disconnecting players and saving.";

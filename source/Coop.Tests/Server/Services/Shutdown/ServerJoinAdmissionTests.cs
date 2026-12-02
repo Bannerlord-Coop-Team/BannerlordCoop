@@ -513,6 +513,8 @@ public class ServerJoinAdmissionTests
 
         public bool IsOpen => admission.IsOpen;
 
+        public bool IsEmptyStopPending => admission.IsEmptyStopPending;
+
         public void Open() => admission.Open();
 
         public void Close()

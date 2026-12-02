@@ -2,7 +2,8 @@
 
 namespace Common.Commands;
 
-/// <summary>Delivers a deferred command result on the game thread, before the operation can exit the host.</summary>
+/// <summary>Delivers a deferred command result before the operation can exit the host.</summary>
+/// <remarks>Use on the game thread. Both methods can invoke observers synchronously.</remarks>
 public sealed class CoopCommandCompletion
 {
     private CoopCommandResult result;

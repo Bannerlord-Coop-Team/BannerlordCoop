@@ -10,13 +10,16 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
     private readonly IServerJoinAdmission admission;
     private readonly IConnectionCollection connections;
     private readonly ISavedServerStop host;
+    private readonly IServerShutdownCoordinator shutdown;
     private readonly string run = Guid.NewGuid().ToString("N");
 
-    public StopIfEmptyCommand(IServerJoinAdmission admission, IConnectionCollection connections, ISavedServerStop host)
+    public StopIfEmptyCommand(IServerJoinAdmission admission, IConnectionCollection connections, ISavedServerStop host,
+        IServerShutdownCoordinator shutdown)
     {
         this.admission = admission;
         this.connections = connections;
         this.host = host;
+        this.shutdown = shutdown;
     }
 
     public string Prefix => "coop.hosting";
@@ -27,7 +30,10 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        // The network poll thread finishes any already-admitted registration before the snapshot.
+        if (shutdown.Phase is ServerShutdownPhase.Countdown or ServerShutdownPhase.Draining or ServerShutdownPhase.Saving)
+            return new CoopCommandResult(false, "A server restart is already scheduled.", "command_failed");
+
+        // PlayerConnected adds to the roster synchronously inside TryAdmit on the poll thread.
         if (!host.IsServing || !admission.TryCloseForEmptyStop())
             return new CoopCommandResult(false, "Server is not accepting joins.", "command_failed");
 
@@ -40,14 +46,19 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
             var completion = new CoopCommandCompletion();
             acceptedStop = host.TryRequestSavedExit(saved =>
             {
-                if (!saved) admission.ReleaseEmptyStop();
-                completion.Complete(saved
-                    ? new CoopCommandResult(true, $"saved run={run} peers=0")
-                    : new CoopCommandResult(false, $"save_failed run={run} peers=0", "command_failed"));
+                if (!saved)
+                {
+                    admission.ReleaseEmptyStop();
+                    completion.Complete(new CoopCommandResult(false, $"save_failed run={run} peers=0", "command_failed"));
+                    return;
+                }
+
+                completion.Complete(new CoopCommandResult(true, $"saved run={run} peers=0"));
             });
-            return acceptedStop
-                ? new CoopCommandResult($"stopping run={run} peers=0", completion)
-                : new CoopCommandResult(false, "The dedicated host refused the shutdown save.", "command_failed");
+            if (!acceptedStop)
+                return new CoopCommandResult(false, "The dedicated host refused the shutdown save.", "command_failed");
+
+            return new CoopCommandResult($"stopping run={run} peers=0", completion);
         }
         finally
         {

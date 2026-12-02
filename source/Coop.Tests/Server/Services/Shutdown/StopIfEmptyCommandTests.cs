@@ -16,6 +16,7 @@ public class StopIfEmptyCommandTests
     private readonly ServerJoinAdmission admission = new();
     private readonly Mock<IConnectionCollection> connections = new();
     private readonly Mock<ISavedServerStop> host = new();
+    private readonly Mock<IServerShutdownCoordinator> shutdown = new();
     private readonly StopIfEmptyCommand command;
     private Action<bool>? finishSave;
     private bool serving = true;
@@ -40,7 +41,7 @@ public class StopIfEmptyCommandTests
             serving = false;
             return true;
         });
-        command = new StopIfEmptyCommand(admission, connections.Object, host.Object);
+        command = new StopIfEmptyCommand(admission, connections.Object, host.Object, shutdown.Object);
     }
 
     [Fact]
@@ -60,20 +61,16 @@ public class StopIfEmptyCommandTests
         Assert.Equal($"stopping {run} peers=0", stopping.Output);
         CoopCommandResult? completion = null;
         stopping.Completion.Observe(result => completion = result);
-        admission.Open(); // A concurrent countdown cancellation owns only its own fence.
         Assert.False(admission.TryAdmit(() => Assert.Fail("Join admitted during save")));
         Assert.Null(completion);
         Assert.False(Execute().Succeeded);
         Assert.Equal(1, saves);
 
-        admission.Close(); // A countdown is now holding admission when the async save fails.
         serving = true;
         finishSave!(false);
         Assert.NotNull(completion);
         Assert.False(completion.Succeeded);
         Assert.Equal($"save_failed {run} peers=0", completion.Output);
-        Assert.False(admission.IsOpen);
-        admission.Open();
         Assert.True(admission.IsOpen);
     }
 
@@ -83,6 +80,12 @@ public class StopIfEmptyCommandTests
         using var registering = new ManualResetEventSlim();
         using var releaseRegistration = new ManualResetEventSlim();
         using var commandStarted = new ManualResetEventSlim();
+        using var snapshotRead = new ManualResetEventSlim();
+        connections.Setup(c => c.GetSnapshot()).Returns(() =>
+        {
+            snapshotRead.Set();
+            return peers;
+        });
         var registration = Task.Factory.StartNew(() => admission.TryAdmit(() =>
         {
             registering.Set();
@@ -91,6 +94,7 @@ public class StopIfEmptyCommandTests
         }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         Task<CoopCommandResult> stop;
+        bool readBeforeRegistrationFinished;
         try
         {
             Assert.True(registering.Wait(TimeSpan.FromSeconds(5)));
@@ -101,7 +105,7 @@ public class StopIfEmptyCommandTests
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(commandStarted.Wait(TimeSpan.FromSeconds(5)));
             await Task.WhenAny(stop, Task.Delay(300));
-            Assert.False(stop.IsCompleted);
+            readBeforeRegistrationFinished = snapshotRead.IsSet;
         }
         finally
         {
@@ -109,7 +113,18 @@ public class StopIfEmptyCommandTests
         }
         Assert.True(await registration.WaitAsync(TimeSpan.FromSeconds(5)));
         var result = await stop.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(readBeforeRegistrationFinished, "The command read the roster while registration held admission.");
         Assert.Matches("^occupied run=[0-9a-f]{32} peers=1$", result.Output);
+        Assert.Equal(0, saves);
+    }
+
+    [Fact]
+    public void CountdownWithOpenJoinsKeepsOwnershipOfShutdown()
+    {
+        shutdown.SetupGet(value => value.Phase).Returns(ServerShutdownPhase.Countdown);
+
+        Assert.False(Execute().Succeeded);
+        Assert.True(admission.IsOpen);
         Assert.Equal(0, saves);
     }
 
