@@ -905,6 +905,7 @@ namespace Missions.Agents.Packets
             return snapshot;
         }
 
+        // An omitted channel returns to native movement. A present act_none is an explicit clear.
         internal bool HasAction0 => !HasFlag((byte)FootLocomotionChannels.Channel0);
         internal bool HasAction1 => !HasFlag((byte)FootLocomotionChannels.Channel1);
 

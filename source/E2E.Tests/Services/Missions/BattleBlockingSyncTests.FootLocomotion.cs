@@ -1,11 +1,11 @@
 ﻿using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
 using Missions.Agents.Handlers;
 using Missions.Agents.Packets;
+using Missions.Messages;
 using System;
 using System.Linq;
 using TaleWorlds.Core;
@@ -16,20 +16,34 @@ namespace E2E.Tests.Services.Missions;
 
 public partial class BattleBlockingSyncTests
 {
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void FootActionPackets_ReturnChannelToMovementAfterTheExit(bool rejectRelease, bool superseded)
+    public enum FootReleaseInterruption
     {
-        int combatChannel = rejectRelease ? 1 : 0;
+        None,
+        RejectedUntilNativeTick,
+        NewerExplicitSnapshot,
+        NewAuthority,
+        RepeatedNativeSnapshots,
+    }
+
+    [Theory]
+    [InlineData(0, Agent.ActionCodeType.ReadyMelee, FootReleaseInterruption.None)]
+    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.RejectedUntilNativeTick)]
+    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewerExplicitSnapshot)]
+    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewAuthority)]
+    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.RepeatedNativeSnapshots)]
+    public void FootActionPackets_ReturnChannelToMovementAfterTheExit(
+        int combatChannel, Agent.ActionCodeType poseType, FootReleaseInterruption interruption)
+    {
+        bool rejectRelease = interruption != FootReleaseInterruption.None;
+        bool superseded = interruption == FootReleaseInterruption.NewerExplicitSnapshot;
+        bool transferred = interruption == FootReleaseInterruption.NewAuthority;
+        bool repeatedSnapshots = interruption == FootReleaseInterruption.RepeatedNativeSnapshots;
         RunFootActionDelivery(combatChannel,
             (handler, mirror) =>
             {
                 // The untyped pose rides with the stance change and must get its own handoff on exit.
-                var poseType = rejectRelease ? Agent.ActionCodeType.Other : Agent.ActionCodeType.ReadyMelee;
                 SetFootAction(mirror, combatChannel, 1500, poseType);
-                mirror.CrouchMode = rejectRelease;
+                mirror.CrouchMode = poseType == Agent.ActionCodeType.Other;
                 handler.PollActionsAfterNativeTick();
 
                 SetFootAction(mirror, combatChannel, 1001, Agent.ActionCodeType.Other);
@@ -41,10 +55,18 @@ public partial class BattleBlockingSyncTests
                     mirror.CrouchMode = false;
                     handler.PollActionsAfterNativeTick();
                 }
+                if (repeatedSnapshots)
+                {
+                    mirror.CrouchMode = false;
+                    handler.PollActionsAfterNativeTick();
+                    mirror.CrouchMode = true;
+                    handler.PollActionsAfterNativeTick();
+                }
             },
-            (handler, agent, mirror, packets) =>
+            (context, agent, mirror, packets) =>
             {
-                Assert.Equal(superseded ? 3 : 2, packets.Length);
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(repeatedSnapshots ? 4 : superseded ? 3 : 2, packets.Length);
                 handler.HandlePacket(null, packets[0]);
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
                 mirror.SetActionChannelResult = !rejectRelease;
@@ -53,13 +75,22 @@ public partial class BattleBlockingSyncTests
                 if (rejectRelease)
                 {
                     Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
+                    if (repeatedSnapshots)
+                    {
+                        handler.HandlePacket(null, packets[2]);
+                        handler.HandlePacket(null, packets[3]);
+                    }
+                    Assert.Equal(2, mirror.SetActionChannelCalls);
                     mirror.SetActionChannelResult = true;
                     if (superseded)
                         handler.HandlePacket(null, packets[2]);
+                    if (transferred)
+                        Assert.True(context.Registry.TryTransferAuthority("new-owner", Assert.Single(packets[0].AgentIds)));
                     handler.ReplayRemoteGuardReactions();
                 }
-                Assert.Equal(superseded ? 1500 : -1, agent.GetCurrentAction(combatChannel).Index);
-                Assert.Equal(rejectRelease && !superseded ? 3 : 2, mirror.SetActionChannelCalls);
+                bool shouldRelease = !superseded && !transferred;
+                Assert.Equal(shouldRelease ? -1 : 1500, agent.GetCurrentAction(combatChannel).Index);
+                Assert.Equal(rejectRelease && shouldRelease ? 3 : 2, mirror.SetActionChannelCalls);
             });
     }
 
@@ -70,6 +101,7 @@ public partial class BattleBlockingSyncTests
         BufferedAfterNativeResumes,
         BufferedAfterGuardReactionRestarts,
         BufferedDuringDefendParry,
+        BufferedGuardReleaseRejected,
     }
 
     [Theory]
@@ -78,26 +110,39 @@ public partial class BattleBlockingSyncTests
     [InlineData(FootReleaseDelivery.BufferedAfterNativeResumes)]
     [InlineData(FootReleaseDelivery.BufferedAfterGuardReactionRestarts)]
     [InlineData(FootReleaseDelivery.BufferedDuringDefendParry)]
+    [InlineData(FootReleaseDelivery.BufferedGuardReleaseRejected)]
     public void FootActionPackets_LateExitPreservesCurrentStanceAndNativeActions(FootReleaseDelivery delivery)
     {
+        bool retainsGuard = delivery is FootReleaseDelivery.BufferedAfterGuardReactionRestarts
+            or FootReleaseDelivery.BufferedDuringDefendParry or FootReleaseDelivery.BufferedGuardReleaseRejected;
         RunFootActionDelivery(1,
             (handler, mirror) =>
             {
-                SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.ReadyMelee);
+                SetFootAction(mirror, 1, 1500, retainsGuard ? Agent.ActionCodeType.DefendLeft1h : Agent.ActionCodeType.ReadyMelee);
+                if (retainsGuard)
+                {
+                    mirror.MovementFlags |= Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
+                    mirror.GuardMode = Agent.GuardMode.Left;
+                }
                 handler.PollActionsAfterNativeTick();
+                mirror.MovementFlags = Agent.MovementControlFlag.Forward;
+                mirror.GuardMode = Agent.GuardMode.None;
                 SetFootAction(mirror, 1, 1001, Agent.ActionCodeType.Other);
                 mirror.CrouchMode = true;
                 handler.PollActionsAfterNativeTick();
                 mirror.CrouchMode = false;
                 handler.PollActionsAfterNativeTick();
             },
-            (handler, agent, mirror, packets) =>
+            (context, agent, mirror, packets) =>
             {
+                var handler = context.Component.AgentActionHandler;
                 Assert.Equal(3, packets.Length);
                 AgentActionPacket attackPacket = packets[0];
                 AgentActionPacket crouchExitPacket = packets[1];
                 AgentActionPacket standPacket = packets[2];
                 handler.HandlePacket(null, attackPacket);
+                if (retainsGuard)
+                    Assert.Equal(1, Assert.Single(attackPacket.Actions).GuardActionChannel);
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
 
                 mirror.EventControlFlags = Agent.EventControlFlag.Kick | Agent.EventControlFlag.Crouch;
@@ -120,14 +165,24 @@ public partial class BattleBlockingSyncTests
                     if (delivery == FootReleaseDelivery.BufferedAfterNativeResumes)
                         SetFootAction(mirror, 1, 1002, Agent.ActionCodeType.Idle);
                     if (delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts)
-                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.BlockedMelee);
+                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.BlockedMelee, progress: 0.6f);
                     if (delivery == FootReleaseDelivery.BufferedDuringDefendParry)
                     {
-                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.DefendLeft1h);
+                        SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.DefendLeft1h, progress: 0.6f);
                         mirror.Action1Stage = Agent.ActionStage.DefendParry;
                     }
                 }
+                bool rejectsGuardRelease = delivery == FootReleaseDelivery.BufferedGuardReleaseRejected;
+                mirror.SetActionChannelResult = !rejectsGuardRelease;
                 handler.ApplyRemoteGuardStates();
+                if (rejectsGuardRelease)
+                {
+                    Assert.Equal(1500, mirror.Action1Index);
+                    Assert.Equal(2, mirror.SetActionChannelCalls);
+                    mirror.SetActionChannelResult = true;
+                    handler.ReplayRemoteGuardReactions();
+                    Assert.Equal(0.4f, mirror.LastSetActionBlendInPeriod);
+                }
 
                 int expectedAction = delivery switch
                 {
@@ -137,7 +192,9 @@ public partial class BattleBlockingSyncTests
                     _ => -1,
                 };
                 Assert.Equal(expectedAction, agent.GetCurrentAction(1).Index);
-                Assert.Equal(expectedAction >= 0 ? 1 : 2, mirror.SetActionChannelCalls);
+                if (expectedAction == 1500)
+                    Assert.Equal(0.6f, mirror.Action1Progress);
+                Assert.Equal(rejectsGuardRelease ? 3 : expectedAction >= 0 ? 1 : 2, mirror.SetActionChannelCalls);
                 Assert.Equal(Agent.EventControlFlag.Stand | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
             });
     }
@@ -145,7 +202,7 @@ public partial class BattleBlockingSyncTests
     private void RunFootActionDelivery(
         int combatChannel,
         Action<IAgentActionHandler, MirrorAgent> playOwner,
-        Action<IAgentActionHandler, Agent, MirrorAgent, AgentActionPacket[]> checkObserver)
+        Action<BlockingSyncContext, Agent, MirrorAgent, AgentActionPacket[]> checkObserver)
     {
         int nativeChannel = 1 - combatChannel;
         using var fixture = new MissionEngineFixture();
@@ -189,7 +246,7 @@ public partial class BattleBlockingSyncTests
                 Assert.Equal(-1, nativeChannel == 0 ? attack.Action0Index : attack.Action1Index);
                 Assert.Equal(0f, nativeChannel == 0 ? attack.Action0Progress : attack.Action1Progress);
                 Assert.Equal(0u, attack.MovementFlag);
-                checkObserver(context.Component.AgentActionHandler, agent, mirror, packets);
+                checkObserver(context, agent, mirror, packets);
                 Assert.Equal(1002, agent.GetCurrentAction(nativeChannel).Index);
                 Assert.Equal(0.4f, agent.GetCurrentActionProgress(nativeChannel));
                 Assert.Equal(Agent.MovementControlFlag.Forward, mirror.MovementFlags);
@@ -217,8 +274,10 @@ public partial class BattleBlockingSyncTests
         }
     }
 
-    [Fact]
-    public void CatchUpJoiner_CrouchedFootAgent_AppliesStanceAndReleasesTheUnicastOnlyPose()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FootCatchUp_QueuesCrouchAndReleasesTheUnicastOnlyPose(bool lostDirectRoute)
     {
         using var fixture = new MissionEngineFixture();
         EnvironmentInstance owner = Clients.First();
@@ -240,7 +299,10 @@ public partial class BattleBlockingSyncTests
             context.Network.SerializedPacketSends.Clear();
 
             SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.Other);
-            handler.CatchUpJoiner("joiner");
+            if (lostDirectRoute)
+                context.Broker.Publish(this, new MissionDirectRouteLost("joiner"));
+            else
+                handler.CatchUpJoiner("joiner");
             Assert.Equal("joiner", Assert.Single(context.Network.SerializedPacketSends).ControllerId);
 
             SetFootAction(mirror, 1, -1, Agent.ActionCodeType.Other);

@@ -436,8 +436,13 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         if (controllerId != null)
         {
+            bool wasDirectRoute = missionContext.TryGetPeer(controllerId, out NetPeer directPeer)
+                && ReferenceEquals(peer, directPeer);
             missionContext.RemovePeer(peer);
             reliableMessageBatcher.Flush(controllerId, SendReliableMessagePayload);
+            if (wasDirectRoute && missionContext.ControllersInMission.Contains(controllerId))
+                messageBroker.Publish(this, new MissionDirectRouteLost(controllerId));
+
             if (remoteSteamId != 0 && !hasRemainingSteamRoute)
             {
                 steamBridge.Disconnect(remoteSteamId);

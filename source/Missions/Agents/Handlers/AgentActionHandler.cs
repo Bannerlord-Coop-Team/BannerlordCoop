@@ -157,6 +157,7 @@ public class AgentActionHandler : IAgentActionHandler
 
         this.packetManager.RegisterPacketHandler(this);
         this.messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        this.messageBroker.Subscribe<MissionDirectRouteLost>(Handle_DirectRouteLost);
     }
 
     public PacketType PacketType => PacketType.AgentAction;
@@ -806,6 +807,12 @@ public class AgentActionHandler : IAgentActionHandler
         remoteActionProcessor.HandleBattleHostAssigned(payload.What.Assignment);
     }
 
+    private void Handle_DirectRouteLost(MessagePayload<MissionDirectRouteLost> payload)
+    {
+        // A queued direct update can be lost during failover, including the last stance or handoff.
+        CatchUpJoiner(payload.What.ControllerId);
+    }
+
     public void HandlePacket(NetPeer peer, IPacket packet)
     {
         if (_disposed) return;
@@ -1174,6 +1181,7 @@ public class AgentActionHandler : IAgentActionHandler
         _disposed = true;
 
         messageBroker.Unsubscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        messageBroker.Unsubscribe<MissionDirectRouteLost>(Handle_DirectRouteLost);
         packetManager.RemovePacketHandler(this);
         remoteActionProcessor.Dispose();
         guardReactionHandler.Dispose();
