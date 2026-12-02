@@ -31,7 +31,7 @@ public interface IAgentActionHandler : IPacketHandler, IDisposable
     /// <summary>[Game thread] Detect realized action changes after the completed native Agent tick.</summary>
     void PollActionsAfterNativeTick(float elapsedSeconds = 0f);
 
-    /// <summary>[Any thread] Send held defend and guard state for owned agents to a joining peer.</summary>
+    /// <summary>[Any thread] Send current owned actions to a joining peer or one continuing over the relay.</summary>
     void CatchUpJoiner(string controllerId);
 
     /// <summary>[Game thread] Capture and apply one-shot guard reactions before the display snapshot.</summary>
@@ -250,19 +250,13 @@ public class AgentActionHandler : IAgentActionHandler
         ref List<long> sequences)
     {
         Agent agent = info.Agent;
-        // Registered mounts are not action-synced; the rider's MountData owns their presentation.
-        bool actionSyncedAgent =
-            agent != null
-            && agent.Mission != null
-            && agent.IsActive()
-            && agent.Health > 0
-            && !agent.IsMount;
+        bool actionSyncedAgent = CanSendAction(info);
 #if DEBUG
         MissionActionDiagnostics.RecordPolledAgent(
             agent,
             actionSyncedAgent);
 #endif
-        if (!actionSyncedAgent || stationSeats?.IsOwnSeat(info.AgentId) == true) return;
+        if (!actionSyncedAgent) return;
 
         var actionChannels = new AgentActionData.ActionChannels(agent);
         _localAgentStates.TryGetValue(info.AgentId, out var state);
@@ -565,18 +559,13 @@ public class AgentActionHandler : IAgentActionHandler
             equipment,
             footLocomotion,
             crouchMode: footCrouchMode);
-        state.HasPublishedAction0 = actionData.Action0Index >= 0;
-        state.HasPublishedAction1 = actionData.Action1Index >= 0;
-        if (footCrouchMode.HasValue)
-            state.FootCrouchMode = footCrouchMode;
-        actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), ref state, catchUp: false);
-        long sequence = ++state.Sequence;
-        _localAgentStates[info.AgentId] = state;
+        var (snapshot, sequence) = PrepareActionSnapshot(
+            info, actionData.WithPilotSeat(pilotSeat), ref state, catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
 #endif
         (ids ??= new List<Guid>()).Add(info.AgentId);
-        (actions ??= new List<AgentActionData>()).Add(actionData);
+        (actions ??= new List<AgentActionData>()).Add(snapshot);
         (sequences ??= new List<long>()).Add(sequence);
     }
 
@@ -593,8 +582,7 @@ public class AgentActionHandler : IAgentActionHandler
             foreach (var info in agentRegistry.GetAgents(controllerIdProvider.ControllerId))
             {
                 Agent agent = info.Agent;
-                if (agent == null || agent.Mission == null || !agent.IsActive() || agent.Health <= 0 || agent.IsMount)
-                    continue;
+                if (!CanSendAction(info)) continue;
 
                 _localAgentStates.TryGetValue(
                     info.AgentId,
@@ -648,18 +636,11 @@ public class AgentActionHandler : IAgentActionHandler
                     guardMode,
                     footLocomotion: footLocomotion,
                     crouchMode: footCrouchMode);
-                // A unicast can add an override to release. Only a broadcast hands it back for every peer.
-                state.HasPublishedAction0 |= actionData.Action0Index >= 0;
-                state.HasPublishedAction1 |= actionData.Action1Index >= 0;
+                var (snapshot, sequence) = PrepareActionSnapshot(
+                    info, actionData.WithPilotSeat(pilotSeat), ref state, catchUp: true);
                 (ids ??= new List<Guid>()).Add(info.AgentId);
-                (actions ??= new List<AgentActionData>()).Add(
-                    PrepareEquipmentSnapshot(
-                        info,
-                        actionData.WithPilotSeat(pilotSeat),
-                        ref state,
-                        catchUp: true));
-                (sequences ??= new List<long>()).Add(++state.Sequence);
-                _localAgentStates[info.AgentId] = state;
+                (actions ??= new List<AgentActionData>()).Add(snapshot);
+                (sequences ??= new List<long>()).Add(sequence);
             }
 
             if (ids == null) return;
@@ -670,7 +651,30 @@ public class AgentActionHandler : IAgentActionHandler
                 sequences,
                 client.GetMaxUnreliablePayloadBytes(controllerId),
                 (packet, data) => client.Send(controllerId, packet, data));
-        });
+        }, context: $"Sending current actions to {controllerId}");
+    }
+
+    private bool CanSendAction(CoopAgentInfo info)
+    {
+        Agent agent = info.Agent;
+        // Mounts and manned station poses are driven by their own controllers.
+        return agent != null && agent.Mission != null && agent.IsActive() && agent.Health > 0
+            && !agent.IsMount && stationSeats?.IsOwnSeat(info.AgentId) != true;
+    }
+
+    private (AgentActionData Snapshot, long Sequence) PrepareActionSnapshot(
+        CoopAgentInfo info, AgentActionData action, ref LocalAgentActionState state, bool catchUp)
+    {
+        // A unicast can add an override to release. Only a broadcast hands it back for every peer.
+        state.HasPublishedAction0 = action.Action0Index >= 0 || (catchUp && state.HasPublishedAction0);
+        state.HasPublishedAction1 = action.Action1Index >= 0 || (catchUp && state.HasPublishedAction1);
+        if (!catchUp && action.HasFootStance)
+            state.FootCrouchMode = action.CrouchMode;
+
+        AgentActionData snapshot = PrepareEquipmentSnapshot(info, action, ref state, catchUp);
+        long sequence = ++state.Sequence;
+        _localAgentStates[info.AgentId] = state;
+        return (snapshot, sequence);
     }
 
     private AgentActionData PrepareEquipmentSnapshot(

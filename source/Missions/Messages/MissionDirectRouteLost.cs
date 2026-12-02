@@ -3,7 +3,7 @@
 namespace Missions.Messages;
 
 /// <summary>A mission member is still present after losing its direct peer route.</summary>
-internal readonly struct MissionDirectRouteLost : IEvent
+public readonly struct MissionDirectRouteLost : IEvent
 {
     public readonly string ControllerId;
 

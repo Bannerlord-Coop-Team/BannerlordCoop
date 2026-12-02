@@ -184,6 +184,9 @@ public partial class BattleBlockingSyncTests : MissionTestEnvironment
             mirror.GuardMode = Agent.GuardMode.Left;
             context.Component.AgentActionHandler.PollActions();
             Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+            context.Component.AgentActionHandler.CatchUpJoiner("joiner");
+            context.Broker.Publish(this, new MissionDirectRouteLost("peer"));
+            Assert.Empty(context.Network.DirectPacketSends);
 
             seated = false;
             context.Component.AgentActionHandler.PollActions();

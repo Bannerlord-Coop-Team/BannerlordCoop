@@ -570,7 +570,7 @@ namespace Missions.Agents.Packets
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             Agent.EventControlFlag eventFlags = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
-            if (HasFlag(HasFootStanceFlag))
+            if (HasFootStance)
             {
                 // Native consumes stance events on a tick, so derive the event from the latest reliable stance.
                 eventFlags &= ~StanceEvents;
@@ -908,6 +908,7 @@ namespace Missions.Agents.Packets
         // An omitted channel returns to native movement. A present act_none is an explicit clear.
         internal bool HasAction0 => !HasFlag((byte)FootLocomotionChannels.Channel0);
         internal bool HasAction1 => !HasFlag((byte)FootLocomotionChannels.Channel1);
+        internal bool HasFootStance => HasFlag(HasFootStanceFlag);
 
         [ProtoIgnore]
         public bool CrouchMode

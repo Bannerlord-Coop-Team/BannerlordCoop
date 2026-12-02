@@ -524,7 +524,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void MapPeer(string controllerId, LiteNetLib.NetPeer peer) { }
 
-        public void RemovePeer(LiteNetLib.NetPeer peer) { }
+        public bool RemovePeer(LiteNetLib.NetPeer peer) => false;
 
         public bool TryGetPeer(string controllerId, out LiteNetLib.NetPeer netPeer)
         {

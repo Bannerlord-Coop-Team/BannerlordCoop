@@ -16,7 +16,8 @@ public interface IMissionContext : IDisposable
 {
     IReadOnlyCollection<string> ControllersInMission { get; }
     void MapPeer(string controllerId, NetPeer peer);
-    void RemovePeer(NetPeer peer);
+    /// <summary>Removes the mapping and reports whether the controller is still in the mission.</summary>
+    bool RemovePeer(NetPeer peer);
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
 
     /// <summary>
@@ -120,15 +121,15 @@ public class MissionContext : IMissionContext, IHandler
         }
     }
 
-    public void RemovePeer(NetPeer peer)
+    public bool RemovePeer(NetPeer peer)
     {
         lock(gate)
         {
-            if (peerToId.TryGetValue(peer, out var controllerId))
-            {
-                peerToId.Remove(peer);
-                idToPeer.Remove(controllerId);
-            }
+            if (!peerToId.TryGetValue(peer, out var controllerId)) return false;
+
+            peerToId.Remove(peer);
+            idToPeer.Remove(controllerId);
+            return controllersInMission.Contains(controllerId);
         }
     }
 

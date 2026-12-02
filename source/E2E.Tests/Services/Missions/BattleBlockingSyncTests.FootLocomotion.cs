@@ -23,6 +23,7 @@ public partial class BattleBlockingSyncTests
         NewerExplicitSnapshot,
         NewAuthority,
         RepeatedNativeSnapshots,
+        ExhaustedRetries,
     }
 
     [Theory]
@@ -31,6 +32,7 @@ public partial class BattleBlockingSyncTests
     [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewerExplicitSnapshot)]
     [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.NewAuthority)]
     [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.RepeatedNativeSnapshots)]
+    [InlineData(1, Agent.ActionCodeType.Other, FootReleaseInterruption.ExhaustedRetries)]
     public void FootActionPackets_ReturnChannelToMovementAfterTheExit(
         int combatChannel, Agent.ActionCodeType poseType, FootReleaseInterruption interruption)
     {
@@ -72,6 +74,15 @@ public partial class BattleBlockingSyncTests
                 mirror.SetActionChannelResult = !rejectRelease;
                 handler.HandlePacket(null, packets[1]);
 
+                if (interruption == FootReleaseInterruption.ExhaustedRetries)
+                {
+                    for (int tick = 0; tick < 5; tick++)
+                        handler.ReplayRemoteGuardReactions();
+                    Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
+                    Assert.Equal(4, mirror.SetActionChannelCalls);
+                    return;
+                }
+
                 if (rejectRelease)
                 {
                     Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
@@ -97,6 +108,7 @@ public partial class BattleBlockingSyncTests
     public enum FootReleaseDelivery
     {
         Overtaken,
+        CrouchAndStandBeforeNativeTick,
         Buffered,
         BufferedAfterNativeResumes,
         BufferedAfterGuardReactionRestarts,
@@ -106,6 +118,7 @@ public partial class BattleBlockingSyncTests
 
     [Theory]
     [InlineData(FootReleaseDelivery.Overtaken)]
+    [InlineData(FootReleaseDelivery.CrouchAndStandBeforeNativeTick)]
     [InlineData(FootReleaseDelivery.Buffered)]
     [InlineData(FootReleaseDelivery.BufferedAfterNativeResumes)]
     [InlineData(FootReleaseDelivery.BufferedAfterGuardReactionRestarts)]
@@ -145,11 +158,18 @@ public partial class BattleBlockingSyncTests
                     Assert.Equal(1, Assert.Single(attackPacket.Actions).GuardActionChannel);
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
 
-                mirror.EventControlFlags = Agent.EventControlFlag.Kick | Agent.EventControlFlag.Crouch;
-                mirror.CrouchMode = true;
+                mirror.EventControlFlags = Agent.EventControlFlag.Kick;
+                bool nativeStillStanding = delivery == FootReleaseDelivery.CrouchAndStandBeforeNativeTick;
+                mirror.CrouchMode = !nativeStillStanding;
                 Assert.True(Assert.Single(crouchExitPacket.Actions).CrouchMode);
                 Assert.False(Assert.Single(standPacket.Actions).CrouchMode);
-                if (delivery == FootReleaseDelivery.Overtaken)
+                if (nativeStillStanding)
+                {
+                    handler.HandlePacket(null, crouchExitPacket);
+                    Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+                    handler.HandlePacket(null, standPacket);
+                }
+                else if (delivery == FootReleaseDelivery.Overtaken)
                 {
                     // A direct update can overtake the exit sent through the relay.
                     handler.HandlePacket(null, standPacket);
@@ -184,18 +204,22 @@ public partial class BattleBlockingSyncTests
                     Assert.Equal(0.4f, mirror.LastSetActionBlendInPeriod);
                 }
 
-                int expectedAction = delivery switch
+                var (expectedAction, expectedWrites) = delivery switch
                 {
-                    FootReleaseDelivery.BufferedAfterNativeResumes => 1002,
-                    FootReleaseDelivery.BufferedAfterGuardReactionRestarts => 1500,
-                    FootReleaseDelivery.BufferedDuringDefendParry => 1500,
-                    _ => -1,
+                    FootReleaseDelivery.BufferedAfterNativeResumes => (1002, 1),
+                    FootReleaseDelivery.BufferedAfterGuardReactionRestarts => (1500, 1),
+                    FootReleaseDelivery.BufferedDuringDefendParry => (1500, 1),
+                    FootReleaseDelivery.BufferedGuardReleaseRejected => (-1, 3),
+                    _ => (-1, 2),
                 };
                 Assert.Equal(expectedAction, agent.GetCurrentAction(1).Index);
                 if (expectedAction == 1500)
                     Assert.Equal(0.6f, mirror.Action1Progress);
-                Assert.Equal(rejectsGuardRelease ? 3 : expectedAction >= 0 ? 1 : 2, mirror.SetActionChannelCalls);
-                Assert.Equal(Agent.EventControlFlag.Stand | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
+                Assert.Equal(expectedWrites, mirror.SetActionChannelCalls);
+                var expectedEvents = Agent.EventControlFlag.Kick;
+                if (!nativeStillStanding)
+                    expectedEvents |= Agent.EventControlFlag.Stand;
+                Assert.Equal(expectedEvents, mirror.EventControlFlags);
             });
     }
 
@@ -242,6 +266,7 @@ public partial class BattleBlockingSyncTests
                     .Select(bytes => Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(bytes)))
                     .ToArray();
 
+                Assert.NotEmpty(packets);
                 AgentActionData attack = Assert.Single(packets[0].Actions);
                 Assert.Equal(-1, nativeChannel == 0 ? attack.Action0Index : attack.Action1Index);
                 Assert.Equal(0f, nativeChannel == 0 ? attack.Action0Progress : attack.Action1Progress);

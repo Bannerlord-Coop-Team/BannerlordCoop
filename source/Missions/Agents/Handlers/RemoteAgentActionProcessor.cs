@@ -90,7 +90,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && (EquipmentByAuthority == null || EquipmentByAuthority.Count == 0);
     }
 
-    internal struct ActionOverride
+    private struct ActionOverride
     {
         private int releaseAttemptsRemaining;
         public int? Index { get; private set; }
@@ -127,6 +127,12 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         public void ForgetIfMatches(int releasedIndex)
         {
             if (Index == releasedIndex)
+                this = default;
+        }
+
+        public void ObserveCurrentAction(int currentIndex, bool guardReaction)
+        {
+            if (Index != currentIndex || guardReaction)
                 this = default;
         }
     }
@@ -917,9 +923,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     mountedGuardRearm == MountedGuardRearmPhase.NeutralInput
                     || mountedGuardRearm == MountedGuardRearmPhase.NeutralInputObserved);
         }
-        // Retained guard cleanup chooses the blend before a handoff attempts to release its channel.
-        bool startsChannel0Release = existingState.Channel0Override.ObserveSnapshot(action.Data.HasAction0);
-        bool startsChannel1Release = existingState.Channel1Override.ObserveSnapshot(action.Data.HasAction1);
         bool retainsGuard = action.Data.DefendFlags != Agent.MovementControlFlag.None
             || AgentActionData.IsGuardMode(action.Data.GuardMode)
             || (hasMountedGuardPresentation
@@ -957,6 +960,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
             SetPendingPilotSeat(agentId, GetOrCreateAgentState(agentId), action);
+        // Mark handoffs before guard cleanup so the pending clear uses the guard release blend.
+        bool startsChannel0Release = existingState.Channel0Override.ObserveSnapshot(action.Data.HasAction0);
+        bool startsChannel1Release = existingState.Channel1Override.ObserveSnapshot(action.Data.HasAction1);
         UpdateRemoteGuardState(
             agentId,
             appliedGuardState,
@@ -971,13 +977,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             _pendingFootReleaseAgentIds.Remove(agentId);
 
         return RemoteActionApplyResult.Applied;
-    }
-
-    private static bool TryReleaseFootChannels(Guid agentId, Agent agent, RemoteAgentActionState state)
-    {
-        TryReleaseFootChannel(agentId, agent, 0, ref state.Channel0Override);
-        TryReleaseFootChannel(agentId, agent, 1, ref state.Channel1Override);
-        return state.Channel0Override.IsReleasePending || state.Channel1Override.IsReleasePending;
     }
 
     private void RetryFootChannelReleases()
@@ -1012,7 +1011,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && info.Agent != null && info.Agent.Mission == Mission.Current && info.Agent.IsActive()
             && IsAppliedActionAuthorityCurrent(info, latest.ControllerId, latest.BattleHostEpoch, latest.AuthorityRevision))
         {
-            return !TryReleaseFootChannels(agentId, info.Agent, state);
+            TryReleaseFootChannel(agentId, info.Agent, 0, ref state.Channel0Override);
+            TryReleaseFootChannel(agentId, info.Agent, 1, ref state.Channel1Override);
+            return !state.Channel0Override.IsReleasePending && !state.Channel1Override.IsReleasePending;
         }
 
         state.Channel0Override.CancelRelease();
@@ -1029,14 +1030,12 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     {
         if (!action.IsReleasePending) return;
 
-        int appliedIndex = action.Index.Value;
         // A guard reaction can restart independently with the same index.
-        if (agent.GetCurrentAction(channel).Index != appliedIndex
-            || GuardReactionHandler.IsGuardReaction(agent, channel))
-        {
-            action.ForgetIfMatches(appliedIndex);
-            return;
-        }
+        action.ObserveCurrentAction(agent.GetCurrentAction(channel).Index,
+            GuardReactionHandler.IsGuardReaction(agent, channel));
+        if (!action.IsReleasePending) return;
+
+        int appliedIndex = action.Index.Value;
 #if DEBUG
         MissionActionDiagnostics.RecordExternalActionCommand(agentId, agent, channel,
             ActionIndexCache.act_none.Index, startProgress: 0f,

@@ -436,13 +436,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         if (controllerId != null)
         {
-            bool wasDirectRoute = missionContext.TryGetPeer(controllerId, out NetPeer directPeer)
-                && ReferenceEquals(peer, directPeer);
-            missionContext.RemovePeer(peer);
-            reliableMessageBatcher.Flush(controllerId, SendReliableMessagePayload);
-            if (wasDirectRoute && missionContext.ControllersInMission.Contains(controllerId))
-                messageBroker.Publish(this, new MissionDirectRouteLost(controllerId));
-
+            FlushAfterDirectDisconnect(controllerId, missionContext.RemovePeer(peer));
             if (remoteSteamId != 0 && !hasRemainingSteamRoute)
             {
                 steamBridge.Disconnect(remoteSteamId);
@@ -817,13 +811,22 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 
         foreach (var (controllerId, trackedPeers) in disconnectedControllers)
         {
+            bool memberLostRoute = false;
             foreach (var (peer, mapped) in trackedPeers)
             {
-                if (mapped) missionContext.RemovePeer(peer);
+                if (mapped && missionContext.RemovePeer(peer))
+                    memberLostRoute = true;
             }
-            reliableMessageBatcher.Flush(controllerId, SendReliableMessagePayload);
+            FlushAfterDirectDisconnect(controllerId, memberLostRoute);
             foreach (var (peer, _) in trackedPeers) netManager.DisconnectPeer(peer);
         }
+    }
+
+    private void FlushAfterDirectDisconnect(string controllerId, bool memberLostRoute)
+    {
+        reliableMessageBatcher.Flush(controllerId, SendReliableMessagePayload);
+        if (memberLostRoute)
+            messageBroker.Publish(this, new MissionDirectRouteLost(controllerId));
     }
 
     private bool HasTrackedPeer(string controllerId)
