@@ -90,25 +90,9 @@ namespace Missions.Agents.Packets
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
 
-        internal static bool IsOrdinaryFootLocomotion(ActionChannel action)
-        {
-            if (action.Type == Agent.ActionCodeType.Idle)
-                return true;
-            if (action.Type != Agent.ActionCodeType.Other)
-                return false;
-            if (action.Index == ActionIndexCache.act_none.Index)
-                return true;
-
-            return IsOrdinaryFootLocomotionName(GetActionNameWithCode(action.Index));
-        }
-
-        internal static bool IsOrdinaryFootLocomotionName(string actionName) =>
-            actionName?.StartsWith("act_walk_", StringComparison.Ordinal) == true
-            || actionName?.StartsWith("act_run_", StringComparison.Ordinal) == true
-            || actionName?.StartsWith("act_crouch_walk_", StringComparison.Ordinal) == true
-            || actionName?.StartsWith("act_crouch_run_", StringComparison.Ordinal) == true
-            || actionName?.StartsWith("act_crouch_turn_", StringComparison.Ordinal) == true
-            || actionName == "act_idle";
+        internal static bool HasFootLocomotionName(int actionCode) =>
+            actionCode >= 0
+            && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsFootLocomotion == true;
 
         private static string ReadNativeActionName(int actionCode)
         {
@@ -573,11 +557,16 @@ namespace Missions.Agents.Packets
             bool suppressMountedGuardActionTransition = false,
             bool neutralizeMountedGuardDirection = false)
         {
-            ApplyInputs(agent, neutralizeMountedGuardDirection);
-            ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
+            Apply(agent, visualActionAccessor, null, suppressMountedGuardActionTransition,
+                neutralizeMountedGuardDirection);
         }
 
-        internal void ApplyInputs(Agent agent, bool neutralizeMountedGuardDirection)
+        internal void Apply(
+            Agent agent,
+            IAgentVisualActionAccessor visualActionAccessor,
+            Action<int, int> onActionApplied,
+            bool suppressMountedGuardActionTransition,
+            bool neutralizeMountedGuardDirection)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             Agent.EventControlFlag eventFlags = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
@@ -596,25 +585,29 @@ namespace Missions.Agents.Packets
             }
             // Apply held input before action transitions so an explicit guard direction remains the final native command.
             ApplyDefendMovementFlags(agent, movementFlags);
+            ApplyActionChannels(agent, visualActionAccessor, onActionApplied, suppressMountedGuardActionTransition);
         }
 
-        internal (int? Channel0, int? Channel1) ApplyActionChannels(
+        /// <summary>Reports each native write as it succeeds, including explicit clears to act_none.</summary>
+        internal void ApplyActionChannels(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
+            Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition = false)
         {
-            int? channel0 = HasAction0
-                ? ApplyActionChannel(agent, visualActionAccessor, 0,
-                    Action0Index, Action0Progress, Action0Flag, Action0Speed, suppressMountedGuardActionTransition)
-                : null;
-            int? channel1 = HasAction1
-                ? ApplyActionChannel(agent, visualActionAccessor, 1,
-                    Action1Index, Action1Progress, Action1Flag, Action1Speed, suppressMountedGuardActionTransition)
-                : null;
-            return (channel0, channel1);
+            if (HasAction0)
+            {
+                ApplyActionChannel(agent, visualActionAccessor, 0, Action0Index, Action0Progress, Action0Flag,
+                    Action0Speed, onActionApplied, suppressMountedGuardActionTransition);
+            }
+            if (HasAction1)
+            {
+                ApplyActionChannel(agent, visualActionAccessor, 1, Action1Index, Action1Progress, Action1Flag,
+                    Action1Speed, onActionApplied, suppressMountedGuardActionTransition);
+            }
         }
 
-        private int? ApplyActionChannel(
+        private void ApplyActionChannel(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
             int channel,
@@ -622,6 +615,7 @@ namespace Missions.Agents.Packets
             float actionProgress,
             ulong actionFlag,
             float? actionSpeed,
+            Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition)
         {
             bool suppressTransition =
@@ -629,7 +623,7 @@ namespace Missions.Agents.Packets
                 || (suppressMountedGuardActionTransition
                     && GuardActionChannel == channel)
                 || ShouldPreserveCurrentGuardReaction(agent, channel);
-            if (suppressTransition) return null;
+            if (suppressTransition) return;
 
             float resolvedActionSpeed = actionSpeed ?? 1f;
             if (!NeedsActionTransition(
@@ -647,7 +641,7 @@ namespace Missions.Agents.Packets
                 {
                     agent.SetCurrentActionSpeed(channel, resolvedActionSpeed);
                 }
-                return null;
+                return;
             }
 
             if (!TryResolveActionTransition(
@@ -656,7 +650,7 @@ namespace Missions.Agents.Packets
                     actionIndex,
                     out ActionIndexCache action))
             {
-                return null;
+                return;
             }
 
             bool forceGuardDirectionTransition =
@@ -686,7 +680,8 @@ namespace Missions.Agents.Packets
                 additionalFlags: actionFlags,
                 actionSpeed: resolvedActionSpeed,
                 startProgress: actionProgress);
-            return applied ? action.Index : (int?)null;
+            if (applied)
+                onActionApplied?.Invoke(channel, action.Index);
         }
 
         // Agent exposes only a speed setter, so read the rendered channel through its publicized skeleton API.
