@@ -51,12 +51,6 @@ public interface IPlayerManager
     bool TryGetPeer(string controllerId, out NetPeer peer);
 
     /// <summary>
-    /// Resolves the currently associated peer of the player whose hero has the given network id. Reads only the
-    /// registrations, so it doesn't need the game thread.
-    /// </summary>
-    bool TryGetPeerOfHero(string heroId, out NetPeer peer);
-
-    /// <summary>
     /// Removes a peer's association, for example, on disconnect. The Player
     /// registration is untouched, only the live peer link is dropped.
     /// </summary>
@@ -344,19 +338,6 @@ public class PlayerManager : IPlayerManager
         lock (registrySync)
         {
             return controllerToPeer.TryGetValue(controllerId, out peer);
-        }
-    }
-
-    /// <inheritdoc cref="IPlayerManager.TryGetPeerOfHero(string, out NetPeer)"/>
-    public bool TryGetPeerOfHero(string heroId, out NetPeer peer)
-    {
-        peer = null;
-        if (string.IsNullOrEmpty(heroId)) return false;
-
-        lock (registrySync)
-        {
-            var player = _players.Values.FirstOrDefault(registered => registered.HeroId == heroId);
-            return player != null && controllerToPeer.TryGetValue(player.ControllerId, out peer);
         }
     }
 
