@@ -10,8 +10,10 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>Regression coverage for death-message serialization.</summary>
 public class NetworkBattleAgentDiedSerializationTests
 {
-    [Fact]
-    public void NetworkBattleAgentDied_RoundTripsAffectorAndDeathMetadata()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NetworkBattleAgentDied_RoundTripsAffectorAndDeathMetadata(bool hasKillingBlow)
     {
         var agentId = Guid.NewGuid();
         var affectorAgentId = Guid.NewGuid();
@@ -21,7 +23,7 @@ public class NetworkBattleAgentDiedSerializationTests
             affectorAgentId,
             inflictedDamage: 93,
             victimBodyPart: BoneBodyPartType.Head,
-            deathAction: 456);
+            hasKillingBlow);
 
         using var stream = new MemoryStream();
         Serializer.Serialize(stream, original);
@@ -34,6 +36,6 @@ public class NetworkBattleAgentDiedSerializationTests
         Assert.Equal(affectorAgentId, result.AffectorAgentId);
         Assert.Equal(93, result.InflictedDamage);
         Assert.Equal(BoneBodyPartType.Head, result.VictimBodyPart);
-        Assert.Equal(456, result.DeathAction);
+        Assert.Equal(hasKillingBlow, result.HasKillingBlow);
     }
 }

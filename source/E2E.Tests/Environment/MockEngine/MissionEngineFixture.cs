@@ -890,13 +890,7 @@ public sealed class MissionEngineFixture : IDisposable
             victim.WasKilled = removedState == AgentState.Killed;
             NativeAgentFields.SyncHealth(__instance, victim);
             NativeAgentFields.MarkRemoved(__instance, removedState);
-            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, victim.DeathAction, 0);
-            if (BattleSpawnGate.TryGetReplicatedDeath(__instance, out _, out var killingBlow))
-            {
-                removedBlow = killingBlow;
-                if (killingBlow.IsValid)
-                    victim.DeathAction = killingBlow.DeathAction;
-            }
+            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0);
             if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == __instance)
                 horse.RiderAgent = null;
             victim.MountAgent = null;
@@ -1064,7 +1058,6 @@ public sealed class MissionEngineFixture : IDisposable
         m.Health = 0f;
         m.IsActive = false;
         m.WasKilled = isKilled;
-        m.DeathAction = actionIndex.Index;
         return false;
     }
 

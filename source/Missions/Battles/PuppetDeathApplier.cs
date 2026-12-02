@@ -64,12 +64,12 @@ public class PuppetDeathApplier : IPuppetDeathApplier
     {
         Logger.Information(
             "[BattleDeath] Received death broadcast: agentId={AgentId} wounded={Wounded} " +
-            "affectorAgentId={AffectorAgentId} damage={Damage} deathAction={DeathAction}",
+            "affectorAgentId={AffectorAgentId} damage={Damage} hasKillingBlow={HasKillingBlow}",
             payload.What.AgentId,
             payload.What.Wounded,
             payload.What.AffectorAgentId,
             payload.What.InflictedDamage,
-            payload.What.DeathAction);
+            payload.What.HasKillingBlow);
 
         GameThread.RunSafe(() =>
         {
@@ -158,8 +158,9 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             }
 
             var blow = CreateReplicatedBlow(death, affectorAgent?.Index ?? -1);
-            var killingBlow = death.DeathAction >= 0
-                ? CreateReplicatedKillingBlow(blow, death.DeathAction)
+            // The kill feed needs the original damage, before the replay blow is made lethal.
+            var killingBlow = death.HasKillingBlow
+                ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0)
                 : default;
             // HandleBlow ignores zero-damage blows even when an active agent already has zero health.
             blow.InflictedDamage = Math.Max(1, Math.Max(blow.InflictedDamage, (int)Math.Ceiling(agent.Health)));
@@ -217,7 +218,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             Logger.Information(
                 "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
                 "agentIndex={AgentIndex} wounded={Wounded} affectorAgentId={AffectorAgentId} " +
-                "damage={Damage} deathAction={DeathAction} healthBefore={HealthBefore:0.0} " +
+                "damage={Damage} hasKillingBlow={HasKillingBlow} healthBefore={HealthBefore:0.0} " +
                 "healthAfter={HealthAfter:0.0} activeBefore={ActiveBefore} activeAfter={ActiveAfter} " +
                 "mortalityBefore={MortalityBefore} mortalityAfter={MortalityAfter} " +
                 "disableDying={DisableDying} missionMode={MissionMode} deregistered={Deregistered}",
@@ -227,7 +228,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 death.Wounded,
                 death.AffectorAgentId,
                 appliedDamage,
-                death.DeathAction,
+                death.HasKillingBlow,
                 healthBefore,
                 healthAfter,
                 activeBefore,
@@ -301,10 +302,5 @@ public class PuppetDeathApplier : IPuppetDeathApplier
         // Death broadcasts carry no weapon. Slot zero makes vanilla dereference a mount's missing equipment.
         blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = -1;
         return blow;
-    }
-
-    private static KillingBlow CreateReplicatedKillingBlow(Blow blow, int deathAction)
-    {
-        return new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction, 0);
     }
 }

@@ -68,7 +68,8 @@ public class AgentDeathReporter : IAgentDeathReporter
         if (BattleSpawnGate.IsReplicatedDeath(affectedAgent)) return;
         if (agentState != AgentState.Killed && agentState != AgentState.Unconscious) return;
 
-        var deathAction = killingBlow.IsValid ? killingBlow.DeathAction : -1;
+        // Keep the same kill-feed context that was indicated by a nonnegative action index.
+        bool hasKillingBlow = killingBlow.IsValid && killingBlow.DeathAction >= 0;
 
         messageBroker.Publish(affectedAgent,
             new BattleAgentDied(
@@ -77,7 +78,7 @@ public class AgentDeathReporter : IAgentDeathReporter
                 agentState == AgentState.Unconscious,
                 killingBlow.InflictedDamage,
                 killingBlow.VictimBodyPart,
-                deathAction));
+                hasKillingBlow));
     }
 
     private void Handle_BattleAgentDied(MessagePayload<BattleAgentDied> payload)
@@ -115,7 +116,7 @@ public class AgentDeathReporter : IAgentDeathReporter
                 affectorAgentId,
                 payload.What.InflictedDamage,
                 payload.What.VictimBodyPart,
-                payload.What.DeathAction));
+                payload.What.HasKillingBlow));
 
             // Owner-authoritative casualty: tell the server to account this troop's death/wound against its
             // map-event party roster. The server-side mission accounting is suppressed during a coop battle

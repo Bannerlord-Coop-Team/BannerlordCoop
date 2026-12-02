@@ -2,13 +2,15 @@
 using System.Linq;
 using Common.Messaging;
 using E2E.Tests.Environment.MockEngine;
-using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.UI.Patches;
 using Missions;
 using Missions.Agents;
 using Missions.Battles;
 using Missions.Messages;
 using Moq;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
@@ -21,9 +23,10 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
     public BattleDeathMirrorTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OwnedDeath_ReplicatesAffectorAndDeathAction_WhenLocalDeathGuardClears(bool rejectUntilNextTick)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(bool rejectUntilNextTick, bool hasKillingBlow)
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -36,80 +39,102 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
         var affectorId = Guid.NewGuid();
         Agent ownerVictim = null!, ownerAffector = null!, peerVictim = null!, peerAffector = null!;
         CoopBattleController ownerController = null!, peerController = null!;
+        Blow replayedBlow = default;
+        KillingBlow displayedBlow = default;
+        Agent displayedAffector = null!;
+        int replayedBlows = 0;
 
-        peer.Call(() =>
+        BattleSpawnGate.BeginBattle(missionInstanceId);
+        try
         {
-            var mock = CreateConnectedMission(fixture, peer, missionInstanceId);
-            mock.Shell.DisableDying = rejectUntilNextTick;
-            peerController = peer.Resolve<CoopBattleController>();
-            var registry = peer.Resolve<INetworkAgentRegistry>();
-            BasicCharacterObject character = Game.Current.PlayerTroop;
-            peerVictim = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
-            peerAffector = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
-            Assert.True(registry.TryRegisterAgent("owner", victimId, peerVictim));
-            Assert.True(registry.TryRegisterAgent("peer", affectorId, peerAffector));
-        });
-
-        owner.Call(() =>
-        {
-            var mock = CreateConnectedMission(fixture, owner, missionInstanceId);
-            ownerController = owner.Resolve<CoopBattleController>();
-            var registry = owner.Resolve<INetworkAgentRegistry>();
-            BasicCharacterObject character = Game.Current.PlayerTroop;
-            ownerVictim = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
-            ownerAffector = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
-            Assert.True(registry.TryRegisterAgent("owner", victimId, ownerVictim));
-            Assert.True(registry.TryRegisterAgent("peer", affectorId, ownerAffector));
-
-            var blow = new Blow(ownerAffector.Index)
-            {
-                InflictedDamage = 87,
-                DamageType = DamageTypes.Pierce,
-                VictimBodyPart = BoneBodyPartType.Head,
-            };
-            owner.Resolve<IMessageBroker>().Publish(this,
-                new BattleAgentDied(
-                    ownerVictim,
-                    ownerAffector,
-                    wounded: false,
-                    blow.InflictedDamage,
-                    blow.VictimBodyPart,
-                    deathAction: 321));
-        });
-
-        var message = Assert.Single(peer.InternalMessages.GetMessages<NetworkBattleAgentDied>());
-        Assert.Equal(victimId, message.AgentId);
-        Assert.Equal(affectorId, message.AffectorAgentId);
-        Assert.Equal(321, message.DeathAction);
-        Assert.Equal(87, message.InflictedDamage);
-        Assert.Equal(BoneBodyPartType.Head, message.VictimBodyPart);
-
-        Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
-        if (rejectUntilNextTick)
-        {
-            Assert.True(victimMirror.IsActive);
-            Assert.Equal(100f, victimMirror.Health);
             peer.Call(() =>
             {
-                Assert.True(peer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(victimId, out _));
-                victimMirror.Mission.DisableDying = false;
-                peerController.OnMissionTick(0f);
+                var mock = CreateConnectedMission(fixture, peer, missionInstanceId);
+                mock.Shell.DisableDying = rejectUntilNextTick;
+                peerController = peer.Resolve<CoopBattleController>();
+                var registry = peer.Resolve<INetworkAgentRegistry>();
+                BasicCharacterObject character = Game.Current.PlayerTroop;
+                peerVictim = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+                peerAffector = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
+                Assert.True(registry.TryRegisterAgent("owner", victimId, peerVictim));
+                Assert.True(registry.TryRegisterAgent("peer", affectorId, peerAffector));
+                mock.RegisteredBlow = (victim, blow) =>
+                {
+                    replayedBlows++;
+                    replayedBlow = blow;
+                    displayedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0);
+                    ReplicatedDeathKillFeedPatch.Prefix(victim, ref displayedAffector, ref displayedBlow);
+                };
             });
+
+            owner.Call(() =>
+            {
+                var mock = CreateConnectedMission(fixture, owner, missionInstanceId);
+                ownerController = owner.Resolve<CoopBattleController>();
+                var registry = owner.Resolve<INetworkAgentRegistry>();
+                BasicCharacterObject character = Game.Current.PlayerTroop;
+                ownerVictim = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
+                ownerAffector = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+                Assert.True(registry.TryRegisterAgent("owner", victimId, ownerVictim));
+                Assert.True(registry.TryRegisterAgent("peer", affectorId, ownerAffector));
+
+                var blow = new Blow(ownerAffector.Index)
+                {
+                    InflictedDamage = 87,
+                    DamageType = DamageTypes.Pierce,
+                    VictimBodyPart = BoneBodyPartType.Head,
+                };
+                var killingBlow = hasKillingBlow ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, 321, 0) : default;
+                ownerController.OnAgentRemoved(ownerVictim, ownerAffector, AgentState.Killed, killingBlow);
+            });
+
+            var message = Assert.Single(peer.InternalMessages.GetMessages<NetworkBattleAgentDied>());
+            Assert.Equal(victimId, message.AgentId);
+            Assert.Equal(affectorId, message.AffectorAgentId);
+            Assert.Equal(hasKillingBlow, message.HasKillingBlow);
+            Assert.Equal(hasKillingBlow ? 87 : 0, message.InflictedDamage);
+            Assert.Equal(hasKillingBlow ? BoneBodyPartType.Head : default, message.VictimBodyPart);
+
+            Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
+            if (rejectUntilNextTick)
+            {
+                Assert.True(victimMirror.IsActive);
+                Assert.Equal(100f, victimMirror.Health);
+                peer.Call(() =>
+                {
+                    Assert.True(peer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(victimId, out _));
+                    victimMirror.Mission.DisableDying = false;
+                    peerController.OnMissionTick(0f);
+                });
+            }
+            Assert.False(victimMirror.IsActive);
+            Assert.True(victimMirror.WasKilled);
+            Assert.Equal(1, replayedBlows);
+            Assert.Equal(peerAffector.Index, replayedBlow.OwnerId);
+            Assert.Equal(100, replayedBlow.InflictedDamage);
+            Assert.Equal(message.VictimBodyPart, replayedBlow.VictimBodyPart);
+            Assert.Same(peerAffector, displayedAffector);
+            Assert.True(displayedBlow.IsValid);
+            Assert.Equal(-1, displayedBlow.DeathAction);
+            Assert.Equal(hasKillingBlow ? 87 : 100, displayedBlow.InflictedDamage);
+            if (hasKillingBlow)
+                Assert.True(displayedBlow.IsHeadShot());
+
+            peer.Call(() =>
+            {
+                var registry = peer.Resolve<INetworkAgentRegistry>();
+                Assert.False(registry.TryGetAgentInfo(victimId, out _));
+                Assert.True(registry.TryGetAgentInfo(affectorId, out var affectorInfo));
+                Assert.Same(peerAffector, affectorInfo.Agent);
+            });
+
+            GC.KeepAlive(ownerController);
+            GC.KeepAlive(peerController);
         }
-        Assert.False(victimMirror.IsActive);
-        Assert.True(victimMirror.WasKilled);
-        Assert.Equal(321, victimMirror.DeathAction);
-
-        peer.Call(() =>
+        finally
         {
-            var registry = peer.Resolve<INetworkAgentRegistry>();
-            Assert.False(registry.TryGetAgentInfo(victimId, out _));
-            Assert.True(registry.TryGetAgentInfo(affectorId, out var affectorInfo));
-            Assert.Same(peerAffector, affectorInfo.Agent);
-        });
-
-        GC.KeepAlive(ownerController);
-        GC.KeepAlive(peerController);
+            BattleSpawnGate.EndBattle();
+        }
     }
 
     [Fact]
@@ -139,15 +164,15 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     Guid.NewGuid(),
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Neck,
-                    deathAction: 222));
+                    hasKillingBlow: true));
 
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
+            Assert.Equal(-1, mock.LastRegisteredBlow.OwnerId);
         });
 
         Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
         Assert.False(victimMirror.IsActive);
         Assert.False(victimMirror.WasKilled);
-        Assert.Equal(222, victimMirror.DeathAction);
 
         GC.KeepAlive(peerController);
     }
@@ -183,17 +208,17 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     affectorId,
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Chest,
-                    deathAction: 3587));
+                    hasKillingBlow: true));
 
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
             Assert.True(registry.TryGetAgentInfo(affectorId, out var affectorInfo));
             Assert.Same(peerMount, affectorInfo.Agent);
+            Assert.Equal(peerMount.Index, mock.LastRegisteredBlow.OwnerId);
         });
 
         Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
         Assert.False(victimMirror.IsActive);
         Assert.False(victimMirror.WasKilled);
-        Assert.Equal(3587, victimMirror.DeathAction);
 
         GC.KeepAlive(peerController);
     }
@@ -232,7 +257,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             mock.Shell._missionMode = mode;
             victim.SetMortalityState(mortality);
             var death = new NetworkBattleAgentDied(
-                victimId, wounded, Guid.Empty, 100, BoneBodyPartType.Head, 456);
+                victimId, wounded, Guid.Empty, 100, BoneBodyPartType.Head, hasKillingBlow: true);
 
             int registeredBlows = 0;
             mock.RegisteredBlow = (_, _) => registeredBlows++;
@@ -256,7 +281,6 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
 
             Assert.False(mirror.IsActive);
             Assert.Equal(!wounded, mirror.WasKilled);
-            Assert.Equal(456, mirror.DeathAction);
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
             Assert.Null(casualties.GetOrDefault(victimId).MapEventPartyId);
 
@@ -300,11 +324,11 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
 
             broker.Publish(this, new NetworkBattleAgentDied(
-                victimId, wounded, Guid.Empty, 0, BoneBodyPartType.Head, 456));
+                victimId, wounded, Guid.Empty, 0, default, hasKillingBlow: false));
 
             Assert.False(mirror.IsActive);
             Assert.Equal(!wounded, mirror.WasKilled);
-            Assert.Equal(456, mirror.DeathAction);
+            Assert.Equal(1, mock.LastRegisteredBlow.InflictedDamage);
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
         });
     }
@@ -337,7 +361,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     Guid.Empty,
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Head,
-                    deathAction: 456));
+                    hasKillingBlow: true));
 
             applier.DrainPendingDeaths();
 
@@ -351,6 +375,5 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
         Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
         Assert.False(victimMirror.IsActive);
         Assert.True(victimMirror.WasKilled);
-        Assert.Equal(456, victimMirror.DeathAction);
     }
 }

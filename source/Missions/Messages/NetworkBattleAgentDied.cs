@@ -23,8 +23,9 @@ public class NetworkBattleAgentDied : IEvent
     public readonly int InflictedDamage;
     [ProtoMember(5)]
     public readonly BoneBodyPartType VictimBodyPart;
-    [ProtoMember(6)]
-    public readonly int DeathAction;
+    // Field 6 previously carried the death action index.
+    [ProtoMember(7)]
+    public readonly bool HasKillingBlow;
 
     public NetworkBattleAgentDied(
         Guid agentId,
@@ -32,13 +33,13 @@ public class NetworkBattleAgentDied : IEvent
         Guid affectorAgentId,
         int inflictedDamage,
         BoneBodyPartType victimBodyPart,
-        int deathAction)
+        bool hasKillingBlow)
     {
         AgentId = agentId;
         Wounded = wounded;
         AffectorAgentId = affectorAgentId;
         InflictedDamage = inflictedDamage;
         VictimBodyPart = victimBodyPart;
-        DeathAction = deathAction;
+        HasKillingBlow = hasKillingBlow;
     }
 }

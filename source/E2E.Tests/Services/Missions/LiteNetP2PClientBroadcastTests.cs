@@ -123,7 +123,7 @@ public class LiteNetP2PClientBroadcastTests
             Guid.Empty,
             inflictedDamage: value,
             BoneBodyPartType.Head,
-            deathAction: value);
+            hasKillingBlow: true);
     }
 
     /// <summary>Counts <see cref="Serialize"/> calls and forwards everything to a real serializer.</summary>
