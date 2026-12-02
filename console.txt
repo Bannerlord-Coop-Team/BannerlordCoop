@@ -1,0 +1,18 @@
+Coop: f45255d05c6255390fba04723fef29deb396fe09
+DedicatedServer: d32452209e4e63b2c1f8e92e656cc1e98dc019cc
+Command: coop.hosting.stop_if_empty
+occupied run=9589a084573348b983db0fe65bcf06aa peers=1
+phase=Idle joins=open defaultSave=prlive-danustica
+stopping run=9589a084573348b983db0fe65bcf06aa peers=0
+ACK elapsed: 18 ms
+[DedicatedServer] shutdown save started
+Client connection rejected for loopback: the server is restarting
+Client rejection code: 2
+[DedicatedServer] shutdown save: world saved to 'prlive-danustica.sav' (1155 ms)
+saved run=9589a084573348b983db0fe65bcf06aa peers=0
+Process exit code: 0
+Campaign SHA-256: 5894418784842E3619EA6F81F370306E741934B232FCC6CFB478642D6AC01CEA
+Session JSON SHA-256: 6CA95987E0446290AA5A06B9FFBA0D40012D82EBB7AF2A02D8704AF2A1DB4F8C
+
+Earlier attempt only: D: queue below 10 and disk time below 1,000% for 120 seconds, with 13 GiB free RAM required.
+Observed peak queue 1.05 and peak disk time 104.93%. The main-menu screenshot step timed out after the client disconnected.
