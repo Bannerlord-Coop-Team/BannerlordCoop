@@ -216,7 +216,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
                 var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero, out _);
+                campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero);
 
                 // Act, vanilla's own tick, which the prefix replaces with the interface's tracker-aware loop
                 behavior.OnHourlyTick();

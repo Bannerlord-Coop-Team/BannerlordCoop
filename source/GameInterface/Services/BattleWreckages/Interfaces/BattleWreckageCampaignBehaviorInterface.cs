@@ -16,7 +16,7 @@ namespace GameInterface.Services.BattleWreckages.Interfaces;
 public interface IBattleWreckageCampaignBehaviorInterface : IGameAbstraction
 {
     /// <summary>[Server] Starts or resumes the player's investigation, unless another player holds the wreckage.</summary>
-    WreckageEncounterStartResult StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero, out CampaignTime requiredInvestigationDuration);
+    WreckageEncounterStart StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero);
 
     /// <summary>[Server] Destroys idle wreckages and expires stale interrupts.</summary>
     void OnHourlyTick();
@@ -61,11 +61,9 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         this.messageBroker = messageBroker;
     }
 
-    public WreckageEncounterStartResult StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero, out CampaignTime requiredInvestigationDuration)
+    public WreckageEncounterStart StartWreckageEncounter(BattleWreckage battleWreckage, Hero mainHero)
     {
-        requiredInvestigationDuration = CampaignTime.Zero;
-
-        if (!TryTakeWreckage(battleWreckage, mainHero)) return WreckageEncounterStartResult.Denied;
+        if (!TryTakeWreckage(battleWreckage, mainHero)) return WreckageEncounterStart.Denied();
 
         encounterTracker.TryGetEncounter(mainHero, out var encounter);
 
@@ -74,7 +72,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         if (encounter?.Phase == BattleWreckageEncounterPhase.ResultsSent)
         {
             LeaveWreckageEncounter(mainHero, WreckageLeaveReason.InvestigationCompleted);
-            if (encounter.BattleWreckage == battleWreckage) return WreckageEncounterStartResult.NotStarted;
+            if (encounter.BattleWreckage == battleWreckage) return WreckageEncounterStart.NotStarted();
 
             encounter = null;
         }
@@ -85,7 +83,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         {
             if (!investigationInterface.TryGetInvestigationDuration(battleWreckage, mainHero, out var rolledDuration))
             {
-                return WreckageEncounterStartResult.NotStarted;
+                return WreckageEncounterStart.NotStarted();
             }
 
             encounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
@@ -95,9 +93,10 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         encounter.Start(CampaignTime.Now);
-        requiredInvestigationDuration = encounter.RequiredInvestigationDuration;
 
-        return isResumed ? WreckageEncounterStartResult.Resumed : WreckageEncounterStartResult.Started;
+        return isResumed
+            ? WreckageEncounterStart.Resumed(encounter.RequiredInvestigationDuration)
+            : WreckageEncounterStart.Started(encounter.RequiredInvestigationDuration);
     }
 
     public void OnHourlyTick()

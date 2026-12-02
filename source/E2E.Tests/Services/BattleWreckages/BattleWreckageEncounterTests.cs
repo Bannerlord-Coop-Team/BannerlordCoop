@@ -294,14 +294,14 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var mainParty = Campaign.Current.MainParty;
 
             // Act
-            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out var requiredInvestigationDuration);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero);
 
             // Assert
-            Assert.Equal(WreckageEncounterStartResult.Started, result);
+            Assert.Equal(WreckageEncounterStartResult.Started, result.Result);
             Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
             Assert.Same(battleWreckage, encounter.BattleWreckage);
             Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
-            Assert.Equal(encounter.RequiredInvestigationDuration, requiredInvestigationDuration);
+            Assert.Equal(encounter.RequiredInvestigationDuration, result.RequiredInvestigationDuration);
 
             // A small wreckage's base duration is 10 to 20 hours, and roguery takes off up to half of it
             Assert.InRange(encounter.RequiredInvestigationDuration.ToHours, 5, 20);
@@ -333,14 +333,14 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
             // The interrupted player keeps the wreckage so they can come back and resume
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero, out _);
+            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero);
             campaignBehaviorInterface.LeaveWreckageEncounter(firstHero, BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted);
 
             // Act
-            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
+            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
 
             // Assert
-            Assert.Equal(WreckageEncounterStartResult.Denied, result);
+            Assert.Equal(WreckageEncounterStartResult.Denied, result.Result);
             Assert.False(encounterTracker.TryGetEncounter(secondHero, out _));
 
             Assert.True(encounterTracker.TryGetEncounter(firstHero, out var firstEncounter));
@@ -364,7 +364,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.NotNull(hero);
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out _);
+            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero);
 
             // Act, vanilla's own handler, a party nobody tracks is attacked first, then the investigator
             behavior.OnPartyEncounter(investigatorParty.Party, attackerParty.Party);
@@ -420,10 +420,10 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             behavior.OnPartyEncounter(attackerParty.Party, hero.PartyBelongedTo.Party);
             // An interrupt here would close the encounter and clear the loot the client is still taking
             Assert.Empty(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
-            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero, out _);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero);
 
             // Assert
-            Assert.Equal(WreckageEncounterStartResult.NotStarted, result);
+            Assert.Equal(WreckageEncounterStartResult.NotStarted, result.Result);
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted, left.Reason);
             Assert.False(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out _));
@@ -470,13 +470,13 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             SendNothingFoundResults(firstWreckage, hero);
 
             // Act
-            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(secondWreckage, hero, out _);
+            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(secondWreckage, hero);
 
             // Assert, replacing the encounter would drop the paid-out wreckage uninvestigated
             Assert.True(firstWreckage.IsInvestigated);
             var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
             Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted, left.Reason);
-            Assert.Equal(WreckageEncounterStartResult.Started, result);
+            Assert.Equal(WreckageEncounterStartResult.Started, result.Result);
             Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
             Assert.Same(secondWreckage, encounter.BattleWreckage);
         });
@@ -588,8 +588,8 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
                 var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-                campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var rolledDuration);
-                campaignBehaviorInterface.StartWreckageEncounter(otherBattleWreckage, connectedHero, out _);
+                var rolledDuration = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero).RequiredInvestigationDuration;
+                campaignBehaviorInterface.StartWreckageEncounter(otherBattleWreckage, connectedHero);
                 Assert.True(encounterTracker.TryGetEncounter(hero, out var encounter));
                 Assert.True(encounterTracker.TryGetEncounter(connectedHero, out var connectedEncounter));
                 var connectedStartTime = connectedEncounter.InvestigationStartTime;
@@ -616,9 +616,9 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
                 Assert.Equal(remainingDuration, encounter.RequiredInvestigationDuration);
 
                 // Coming back resumes it
-                var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero, out var resumedDuration);
-                Assert.Equal(WreckageEncounterStartResult.Resumed, result);
-                Assert.Equal(remainingDuration, resumedDuration);
+                var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, hero);
+                Assert.Equal(WreckageEncounterStartResult.Resumed, result.Result);
+                Assert.Equal(remainingDuration, result.RequiredInvestigationDuration);
             });
         }
         finally
@@ -642,16 +642,16 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var campaignBehaviorInterface = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>();
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
-            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, offlineHero, out _);
+            campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, offlineHero);
             campaignBehaviorInterface.OnPlayerDisconnected();
             Assert.True(encounterTracker.TryGetEncounter(offlineHero, out var offlineEncounter));
             Assert.Equal(BattleWreckageEncounterPhase.Interrupted, offlineEncounter.Phase);
 
             // Act
-            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
+            var result = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
 
             // Assert, the second player starts fresh and the offline player's investigation ends
-            Assert.Equal(WreckageEncounterStartResult.Started, result);
+            Assert.Equal(WreckageEncounterStartResult.Started, result.Result);
             Assert.False(encounterTracker.TryGetEncounter(offlineHero, out _));
             Assert.True(encounterTracker.TryGetEncounter(secondHero, out var encounter));
             Assert.Same(battleWreckage, encounter.BattleWreckage);
@@ -682,12 +682,12 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             var encounterTracker = Server.Resolve<IBattleWreckageEncounterTracker>();
 
             // Act
-            var firstResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero, out _);
-            var secondResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero, out _);
+            var firstResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, firstHero);
+            var secondResult = campaignBehaviorInterface.StartWreckageEncounter(battleWreckage, secondHero);
 
             // Assert
-            Assert.Equal(WreckageEncounterStartResult.Started, firstResult);
-            Assert.Equal(WreckageEncounterStartResult.Started, secondResult);
+            Assert.Equal(WreckageEncounterStartResult.Started, firstResult.Result);
+            Assert.Equal(WreckageEncounterStartResult.Started, secondResult.Result);
             Assert.True(encounterTracker.TryGetEncounter(firstHero, out _));
             Assert.True(encounterTracker.TryGetEncounter(secondHero, out _));
         });

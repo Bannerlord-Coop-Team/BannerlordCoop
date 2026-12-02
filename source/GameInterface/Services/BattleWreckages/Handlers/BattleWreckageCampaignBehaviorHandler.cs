@@ -110,16 +110,19 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
 
-            var result = battleWreckageCampaignBehaviorInterface.StartWreckageEncounter(battleWreckage, mainHero, out var requiredInvestigationDuration);
-            switch (result)
+            var start = battleWreckageCampaignBehaviorInterface.StartWreckageEncounter(battleWreckage, mainHero);
+            switch (start.Result)
             {
+                case WreckageEncounterStartResult.NotStarted:
+                    // A finished investigation already closed the client through its leave
+                    break;
                 case WreckageEncounterStartResult.Denied:
                     network.Send(peer, new NetworkDenyWreckageEncounter());
                     break;
                 case WreckageEncounterStartResult.Started:
                 case WreckageEncounterStartResult.Resumed:
-                    var isInterrupted = result == WreckageEncounterStartResult.Resumed;
-                    network.Send(peer, new NetworkOpenWreckageEncounter(data.BattleWreckageId, isInterrupted, requiredInvestigationDuration));
+                    var isInterrupted = start.Result == WreckageEncounterStartResult.Resumed;
+                    network.Send(peer, new NetworkOpenWreckageEncounter(data.BattleWreckageId, isInterrupted, start.RequiredInvestigationDuration));
                     break;
             }
         });
