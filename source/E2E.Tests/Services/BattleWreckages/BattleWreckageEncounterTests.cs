@@ -348,30 +348,6 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
     }
 
     [Fact]
-    public void DisconnectedPlayer_OnTheLootScreens_FinishesTheirInvestigation()
-    {
-        // Arrange
-        var battleWreckageId = CreateServerWreckage();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-            var hero = CreateDisconnectedPlayerLeader("loot_screen_leaver");
-            SendNothingFoundResults(battleWreckage, hero);
-
-            // Act
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().OnPlayerDisconnected();
-
-            // Assert, kept as interrupted it would never expire, and coming back would roll and pay out again
-            Assert.False(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out _));
-            Assert.True(battleWreckage.IsInvestigated);
-            Assert.DoesNotContain(battleWreckage, Campaign.Current.Wreckages);
-            var left = Assert.Single(Server.InternalMessages.GetMessages<WreckageEncounterLeft>());
-            Assert.Equal(BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted, left.Reason);
-        });
-    }
-
-    [Fact]
     public void ServerStart_AfterAnAttackOnTheLootScreens_FinishesWithoutASecondRoll()
     {
         // Arrange

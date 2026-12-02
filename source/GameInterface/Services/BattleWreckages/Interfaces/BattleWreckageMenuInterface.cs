@@ -88,11 +88,13 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
 
         // The server already did the world half. LeaveWithoutInvestigation has no world case in vanilla,
         // and the time left PlayerInterrupted works out is replaced by the server's on the next open
+        var localReason = BattleWreckageEncounter.IsKeptAfterLeave(reason)
+            ? WreckageLeaveReason.PlayerInterrupted
+            : WreckageLeaveReason.LeaveWithoutInvestigation;
+
         using (new AllowedThread())
         {
-            behavior.LeaveWreckageEncounter(BattleWreckageEncounter.IsKeptAfterLeave(reason)
-                ? WreckageLeaveReason.PlayerInterrupted
-                : WreckageLeaveReason.LeaveWithoutInvestigation);
+            behavior.LeaveWreckageEncounter(localReason);
         }
     }
 

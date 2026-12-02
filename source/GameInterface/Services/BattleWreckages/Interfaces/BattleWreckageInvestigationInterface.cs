@@ -32,7 +32,7 @@ public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigation
     {
         var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
-        using (new BattleWreckageEncounterScope(behavior, encounter))
+        using (var scope = new BattleWreckageEncounterScope(behavior, encounter))
         {
             // Vanilla GainGoldConsequence can reveal one of these and pin it, which on the server pins it on the server's own map
             var hiddenHideouts = Hideout.All.Where(hideout => !hideout.Settlement.IsVisible).ToList();
@@ -52,9 +52,9 @@ public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigation
             var foundHideout = hiddenHideouts.FirstOrDefault(hideout => hideout.Settlement.IsVisible)?.Settlement;
 
             return WreckageInvestigationOutcome.Results(
-                behavior._lootedTroops,
-                behavior._lootedItems,
-                behavior._consequenceExplanations,
+                scope.LootedTroops,
+                scope.LootedItems,
+                scope.ConsequenceExplanations,
                 behavior._lootedGoldAmount,
                 foundHideout);
         }

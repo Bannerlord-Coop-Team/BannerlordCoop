@@ -328,6 +328,7 @@ public class MobilePartyBehaviorSnapshotTests
         Assert.True(created, failure);
         Assert.Same(battleWreckage, party.Ai.AiBehaviorInteractable);
         Assert.Equal(isLive ? "Created_2" : null, state.Behavior.InteractablePointId);
+        Assert.Equal(isLive, state.Behavior.IsInteractableWreckage);
     }
 
     [Fact]

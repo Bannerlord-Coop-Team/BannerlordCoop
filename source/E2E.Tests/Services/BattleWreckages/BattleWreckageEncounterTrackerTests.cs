@@ -1,8 +1,5 @@
-﻿using Common.Util;
-using GameInterface.Services.BattleWreckages;
-using GameInterface.Services.BattleWreckages.Data;
+﻿using GameInterface.Services.BattleWreckages;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using Xunit.Abstractions;
 
@@ -14,9 +11,6 @@ namespace E2E.Tests.Services.BattleWreckages;
 /// </summary>
 public class BattleWreckageEncounterTrackerTests : BattleWreckageTestBase
 {
-    // Non-zero, because a zero LastInteractionTime means the encounter was never interrupted
-    private static readonly CampaignTime StartTime = new CampaignTime(1_000_000_000L);
-
     private readonly BattleWreckageEncounterTracker tracker = new BattleWreckageEncounterTracker();
 
     public BattleWreckageEncounterTrackerTests(ITestOutputHelper output) : base(output)
@@ -28,9 +22,9 @@ public class BattleWreckageEncounterTrackerTests : BattleWreckageTestBase
     {
         Server.Call(() =>
         {
-            var expired = CreateRunningEncounter();
-            var recent = CreateRunningEncounter();
-            var running = CreateRunningEncounter();
+            var expired = CreateRunningEncounter(requiredHours: 10);
+            var recent = CreateRunningEncounter(requiredHours: 10);
+            var running = CreateRunningEncounter(requiredHours: 10);
             tracker.AddEncounter(expired);
             tracker.AddEncounter(recent);
             tracker.AddEncounter(running);
@@ -41,15 +35,5 @@ public class BattleWreckageEncounterTrackerTests : BattleWreckageTestBase
 
             Assert.Same(expired, Assert.Single(tracker.GetExpiredEncounters(now)));
         });
-    }
-
-    private static BattleWreckageEncounter CreateRunningEncounter()
-    {
-        var encounter = new BattleWreckageEncounter(
-            ObjectHelper.SkipConstructor<Hero>(),
-            ObjectHelper.SkipConstructor<BattleWreckage>(),
-            CampaignTime.Hours(10));
-        encounter.Start(StartTime);
-        return encounter;
     }
 }

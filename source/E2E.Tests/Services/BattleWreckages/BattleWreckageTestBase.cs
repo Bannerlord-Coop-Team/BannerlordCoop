@@ -1,6 +1,8 @@
-﻿using E2E.Tests.Environment;
+﻿using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Services.BattleWreckages.Data;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
@@ -17,6 +19,9 @@ namespace E2E.Tests.Services.BattleWreckages;
 
 public abstract class BattleWreckageTestBase : IDisposable
 {
+    // Non-zero, because a zero LastInteractionTime means the encounter was never interrupted
+    protected static readonly CampaignTime StartTime = new CampaignTime(1_000_000_000L);
+
     protected BattleWreckageTestBase(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
@@ -58,6 +63,16 @@ public abstract class BattleWreckageTestBase : IDisposable
         var behavior = new BattleWreckageCampaignBehavior();
         Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { behavior }));
         return behavior;
+    }
+
+    protected static BattleWreckageEncounter CreateRunningEncounter(float requiredHours)
+    {
+        var encounter = new BattleWreckageEncounter(
+            ObjectHelper.SkipConstructor<Hero>(),
+            ObjectHelper.SkipConstructor<BattleWreckage>(),
+            CampaignTime.Hours(requiredHours));
+        encounter.Start(StartTime);
+        return encounter;
     }
 
     // The party's own leader, since attacks look the encounter up by LeaderHero

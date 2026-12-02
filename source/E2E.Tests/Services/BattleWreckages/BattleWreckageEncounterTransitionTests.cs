@@ -1,7 +1,5 @@
-﻿using Common.Util;
-using GameInterface.Services.BattleWreckages.Data;
+﻿using GameInterface.Services.BattleWreckages.Data;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.BattleWreckages;
 using Xunit.Abstractions;
 using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
@@ -13,8 +11,6 @@ namespace E2E.Tests.Services.BattleWreckages;
 /// </summary>
 public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
 {
-    private static readonly CampaignTime StartTime = new CampaignTime(1_000_000_000L);
-
     public BattleWreckageEncounterTransitionTests(ITestOutputHelper output) : base(output)
     {
     }
@@ -85,15 +81,5 @@ public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
 
             Assert.Equal(WreckageLeaveReason.InvestigationCompleted, encounter.GetEffectiveLeaveReason(requested));
         });
-    }
-
-    private static BattleWreckageEncounter CreateRunningEncounter(float requiredHours)
-    {
-        var encounter = new BattleWreckageEncounter(
-            ObjectHelper.SkipConstructor<Hero>(),
-            ObjectHelper.SkipConstructor<BattleWreckage>(),
-            CampaignTime.Hours(requiredHours));
-        encounter.Start(StartTime);
-        return encounter;
     }
 }

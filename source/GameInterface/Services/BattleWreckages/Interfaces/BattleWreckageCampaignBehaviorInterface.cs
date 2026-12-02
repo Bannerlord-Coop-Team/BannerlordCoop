@@ -223,7 +223,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         {
             if (!playerManager.IsOwnerOfHeroDisconnected(encounter.Hero)) continue;
 
-            // An interrupted encounter keeps the time it has left, interrupting it again would count from CampaignTime.Zero
+            // Its client already closed when it was interrupted, so it needs no second leave message
             if (encounter.Phase == BattleWreckageEncounterPhase.Interrupted) continue;
 
             // Kept like being attacked mid investigation so the player resumes on reconnect, one on the loot screens finishes instead

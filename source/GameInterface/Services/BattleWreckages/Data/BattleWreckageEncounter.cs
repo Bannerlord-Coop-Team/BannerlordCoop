@@ -1,5 +1,6 @@
 ﻿using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.Library;
 using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
@@ -49,12 +50,22 @@ public class BattleWreckageEncounter
     /// </summary>
     public void Interrupt(CampaignTime now)
     {
+        // Interrupting again would count from CampaignTime.Zero, cutting the time left and pushing back the expiry
+        if (Phase != BattleWreckageEncounterPhase.Investigating) return;
+
         var elapsed = now - InvestigationStartTime;
         var remainingHours = MathF.Max(1f, (float)(RequiredInvestigationDuration.ToHours - elapsed.ToHours));
         RequiredInvestigationDuration = CampaignTime.Hours(remainingHours);
         LastInteractionTime = now;
         Phase = BattleWreckageEncounterPhase.Interrupted;
         InvestigationStartTime = CampaignTime.Zero;
+    }
+
+    // Like vanilla's hourly check, a never interrupted encounter has a zero LastInteractionTime and doesn't expire
+    public bool HasExpired(CampaignTime now)
+    {
+        return LastInteractionTime != CampaignTime.Zero &&
+            (now - LastInteractionTime).ToHours > BattleWreckageCampaignBehavior.InterruptedSnapshotExpiryAsHours;
     }
 
     // The roll is already paid out, so however the encounter ends it finishes the investigation, as the results menu would

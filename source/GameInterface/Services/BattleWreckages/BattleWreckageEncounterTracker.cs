@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 
 namespace GameInterface.Services.BattleWreckages;
 
@@ -69,10 +68,6 @@ public class BattleWreckageEncounterTracker : IBattleWreckageEncounterTracker
 
     public IReadOnlyList<BattleWreckageEncounter> GetExpiredEncounters(CampaignTime now)
     {
-        // A zero LastInteractionTime means the encounter was never interrupted
-        return encounters.Values
-            .Where(encounter => encounter.LastInteractionTime != CampaignTime.Zero &&
-                (now - encounter.LastInteractionTime).ToHours > BattleWreckageCampaignBehavior.InterruptedSnapshotExpiryAsHours)
-            .ToList();
+        return encounters.Values.Where(encounter => encounter.HasExpired(now)).ToList();
     }
 }

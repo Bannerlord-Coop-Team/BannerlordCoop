@@ -33,11 +33,16 @@ internal sealed class BattleWreckageEncounterScope : IDisposable
         behaviorLootedItems = behavior._lootedItems;
         behaviorLootedTroops = behavior._lootedTroops;
         behaviorConsequenceExplanations = behavior._consequenceExplanations;
-        behavior._lootedItems = new ItemRoster();
-        behavior._lootedTroops = new TroopRoster();
-        behavior._consequenceExplanations = new List<TextObject>();
+        behavior._lootedItems = LootedItems;
+        behavior._lootedTroops = LootedTroops;
+        behavior._consequenceExplanations = ConsequenceExplanations;
         behavior._lootedGoldAmount = 0;
     }
+
+    // What the roll loots, still readable after Dispose hands the host's own rosters back
+    public ItemRoster LootedItems { get; } = new ItemRoster();
+    public TroopRoster LootedTroops { get; } = new TroopRoster();
+    public List<TextObject> ConsequenceExplanations { get; } = new List<TextObject>();
 
     public BattleWreckageEncounterScope(BattleWreckageCampaignBehavior behavior, BattleWreckageEncounter encounter)
         : this(behavior, encounter.Hero, encounter.BattleWreckage)
