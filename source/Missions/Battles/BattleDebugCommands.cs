@@ -20,6 +20,9 @@ using LiteNetLib;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+#if DEBUG
+using System.IO;
+#endif
 using System.Linq;
 using System.Text;
 using TaleWorlds.CampaignSystem;
@@ -188,14 +191,14 @@ internal static class BattleDebugCommands
 
         public string Prefix => "coop.debug.battle";
         public string Name => "siege_interaction_request";
-        public string Description => "Routes one ordinary use press to a defender's real client.";
+        public string Description => "Routes native siege interaction input to the controlling client.";
         public CoopCommandSide Side => CoopCommandSide.Server;
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("controller_id", "Connected defender controller."),
+            new ExpectedArgs("controller_id", "Connected siege participant."),
             new ExpectedArgs("request_id", "Unique native input request."),
             new ExpectedArgs("machine_id", "Native mission object id from dump_machines."),
-            new ExpectedArgs("action", "capture, prepare-arrows, dismount, stage, approach, aim, watch, use, fire, attack, stop or restore."),
+            new ExpectedArgs("action", "Native siege input or a ladder fixture action."),
             new ExpectedArgs("standing_point", "Existing standing point index.", isRequired: false)
         };
 
@@ -213,8 +216,9 @@ internal static class BattleDebugCommands
             if ((args.Count != 4 && args.Count != 5) || string.IsNullOrWhiteSpace(args[1]) ||
                 !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int machineId))
                 return Failed("Expected controller_id, unique request_id, machine_id, action and optional standing_point.");
-            int standingPoint = 0;
-            if ((args[3] != "capture" && args[3] != "dismount" && args[3] != "stage" && args[3] != "approach" && args[3] != "aim" && args[3] != "watch" && args[3] != "arm-use" && args[3] != "arm-stop" && args[3] != "use" &&
+            bool ladderAction = LadderEvidenceActions.IsLadderAction(args[3]);
+            int standingPoint = ladderAction ? -1 : 0;
+            if ((!ladderAction && args[3] != "capture" && args[3] != "dismount" && args[3] != "stage" && args[3] != "approach" && args[3] != "aim" && args[3] != "watch" && args[3] != "arm-use" && args[3] != "arm-stop" && args[3] != "use" &&
                  args[3] != "fire" && args[3] != "attack" && args[3] != "stop" && args[3] != "restore" &&
                  args[3] != "handler-use" && args[3] != "handler-stop" && args[3] != "handler-fire" && args[3] != "handler-reload" &&
                  args[3] != "prepare-arrows" && args[3] != "handler-throw") ||
@@ -224,9 +228,11 @@ internal static class BattleDebugCommands
                 !players.TryGetPeer(args[0], out var peer) || peer == null || peer.ConnectionState != ConnectionState.Connected ||
                 !players.TryGetPlayer(peer, out var boundPlayer) || !ReferenceEquals(player, boundPlayer) ||
                 !objects.TryGetObject<MobileParty>(player.MobilePartyId, out var party) ||
-                party.MapEvent?.IsSiegeAssault != true || party.MapEventSide?.MissionSide != BattleSideEnum.Defender ||
+                party.MapEvent?.IsSiegeAssault != true ||
+                (!ladderAction && party.MapEventSide?.MissionSide != BattleSideEnum.Defender) ||
                 !objects.TryGetId(party.MapEvent, out string mapEventId))
-                return Failed("The controller must be a connected defender in the active siege assault.");
+                return Failed(ladderAction ? "The controller must be a connected participant in the active siege assault." :
+                    "The controller must be a connected defender in the active siege assault.");
             network.Send(peer, new NetworkSiegeInteractionDebugRequest(mapEventId, args[0], args[1], machineId, args[3], standingPoint));
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
             {
@@ -1063,13 +1069,15 @@ internal static class BattleDebugCommands
 
         public string Name => "animation_trace";
 
-        public string Description => "Runs the animation trace debug operation.";
+        public string Description => "Traces battle animations, optionally writing exact samples for selected agents to a file.";
 
         public CoopCommandSide Side => CoopCommandSide.Both;
 
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("action", "The action.", true),
+            new ExpectedArgs("action", "start, snapshot, stop or status."),
+            new ExpectedArgs("evidence_file", "An absolute, new JSON file for start only.", false),
+            new ExpectedArgs("agent_ids", "Comma-separated network agent IDs for the evidence file.", false),
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -1077,7 +1085,26 @@ internal static class BattleDebugCommands
             switch (args[0].ToLowerInvariant())
             {
                 case "start":
-                    MissionActionDiagnostics.StartAnimationTrace();
+                    if (args.Count == 1)
+                    {
+                        MissionActionDiagnostics.StartAnimationTrace();
+                        return Succeeded("Battle animation trace is ON.");
+                    }
+                    if (args.Count != 3 || Mission.Current == null || !Path.IsPathRooted(args[1]))
+                        return Failed("Evidence tracing requires an active mission, an absolute file path and agent IDs.");
+                    string path = Path.GetFullPath(args[1]);
+                    if (!Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path))
+                        return Failed("The evidence file must be new and in an existing folder.");
+                    string[] requestedIds = args[2].Split(',');
+                    if (requestedIds.Length > MissionAnimationEvidence.MaximumAgents)
+                        return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
+                    var agentIds = new Guid[requestedIds.Length];
+                    for (int i = 0; i < requestedIds.Length; i++)
+                    {
+                        if (!Guid.TryParse(requestedIds[i], out agentIds[i]) || agentIds[i] == Guid.Empty)
+                            return Failed("Each selected agent needs a network GUID.");
+                    }
+                    MissionActionDiagnostics.StartAnimationTrace(path, agentIds);
                     return Succeeded("Battle animation trace is ON.");
                 case "snapshot":
                     return Succeeded("BATTLE_ANIMATION_TRACE " +
