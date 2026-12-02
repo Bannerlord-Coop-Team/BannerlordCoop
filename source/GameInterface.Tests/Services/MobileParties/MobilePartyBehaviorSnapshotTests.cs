@@ -7,6 +7,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -108,6 +109,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party, target),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -143,6 +145,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -175,6 +178,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -209,6 +213,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -243,6 +248,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -277,6 +283,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -290,6 +297,37 @@ public class MobilePartyBehaviorSnapshotTests
             state,
             party.MoveTargetPoint,
             party.DesiredAiNavigationType);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryCreateJoinState_WreckageInteractable_KeptOnlyWhileLive(bool isLive)
+    {
+        var party = CreateParty();
+        var battleWreckage = ObjectHelper.SkipConstructor<BattleWreckage>();
+        party.Ai.AiBehaviorInteractable = battleWreckage;
+
+        var objectManager = new Mock<IObjectManager>();
+        string partyId = "MobileParty_Created_1";
+        string battleWreckageId = "BattleWreckage_Created_2";
+        objectManager.Setup(m => m.TryGetId(party, out partyId)).Returns(true);
+        objectManager.Setup(m => m.TryGetId(battleWreckage, out battleWreckageId)).Returns(true);
+
+        var snapshot = new MobilePartyBehaviorSnapshot(objectManager.Object);
+
+        bool created = TryCreateJoinStateWithCampaign(
+            snapshot,
+            party,
+            LiveParties(party),
+            LiveSettlements(),
+            isLive ? LiveWreckages(battleWreckage) : LiveWreckages(),
+            out MobilePartyJoinState state,
+            out string failure);
+
+        Assert.True(created, failure);
+        Assert.Same(battleWreckage, party.Ai.AiBehaviorInteractable);
+        Assert.Equal(isLive ? "Created_2" : null, state.Behavior.InteractablePointId);
     }
 
     [Fact]
@@ -316,6 +354,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure);
 
@@ -340,6 +379,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out _,
             out string failure);
 
@@ -363,6 +403,7 @@ public class MobilePartyBehaviorSnapshotTests
             serverParty,
             LiveParties(serverParty),
             LiveSettlements(),
+            LiveWreckages(),
             out MobilePartyJoinState state,
             out string failure), failure);
         AssertPartyTargetsUnchanged(serverParty, removedServerTarget);
@@ -690,6 +731,7 @@ public class MobilePartyBehaviorSnapshotTests
             party,
             LiveParties(party),
             LiveSettlements(),
+            LiveWreckages(),
             out _,
             out string failure);
 
@@ -781,6 +823,7 @@ public class MobilePartyBehaviorSnapshotTests
         MobileParty party,
         ISet<MobileParty> liveParties,
         ISet<Settlement> liveSettlements,
+        ISet<BattleWreckage> liveWreckages,
         out MobilePartyJoinState state,
         out string failure)
     {
@@ -792,6 +835,7 @@ public class MobilePartyBehaviorSnapshotTests
                 party,
                 liveParties,
                 liveSettlements,
+                liveWreckages,
                 out state,
                 out failure);
         }
@@ -804,4 +848,6 @@ public class MobilePartyBehaviorSnapshotTests
     private static HashSet<MobileParty> LiveParties(params MobileParty[] parties) => new(parties);
 
     private static HashSet<Settlement> LiveSettlements(params Settlement[] settlements) => new(settlements);
+
+    private static HashSet<BattleWreckage> LiveWreckages(params BattleWreckage[] wreckages) => new(wreckages);
 }

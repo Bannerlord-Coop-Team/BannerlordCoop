@@ -2,6 +2,14 @@
 
 namespace GameInterface.Services.BattleWreckages.Data;
 
+public enum WreckageEncounterStartResult
+{
+    NotStarted,
+    Started,
+    Resumed,
+    Denied,
+}
+
 /// <summary>
 /// How a start request went, with the investigation time the client loads when the encounter started or resumed
 /// </summary>

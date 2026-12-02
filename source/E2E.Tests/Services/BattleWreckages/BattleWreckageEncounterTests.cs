@@ -91,7 +91,7 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
     }
 
     [Fact]
-    public void ClientSelect_LoadsDecisionThenResultsOnTheClient()
+    public void ClientSelect_DecisionResultsAndLeave_LoadOnClientAndRestoreHostState()
     {
         // Arrange
         var battleWreckageId = CreateServerWreckage();
@@ -277,38 +277,6 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
             Assert.Equal(lootedItemCount, clientBehavior._lootedItems.GetItemNumber(DefaultItems.Grain));
             Assert.True(owner.ObjectManager.TryGetObject<Settlement>(hideoutId, out var hideout));
             Assert.True(Campaign.Current.VisualTrackerManager.CheckTracked(hideout));
-        });
-    }
-
-    [Fact]
-    public void ServerStart_NewWreckage_TracksEncounterWithVanillaDuration()
-    {
-        // Arrange
-        var battleWreckageId = CreateServerWreckage();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
-            var behavior = AddBattleWreckageBehavior();
-            var hero = CreatePartyLeader();
-            var mainParty = Campaign.Current.MainParty;
-
-            // Act
-            var result = Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(battleWreckage, hero);
-
-            // Assert
-            Assert.Equal(WreckageEncounterStartResult.Started, result.Result);
-            Assert.True(Server.Resolve<IBattleWreckageEncounterTracker>().TryGetEncounter(hero, out var encounter));
-            Assert.Same(battleWreckage, encounter.BattleWreckage);
-            Assert.Equal(BattleWreckageEncounterPhase.Investigating, encounter.Phase);
-            Assert.Equal(encounter.RequiredInvestigationDuration, result.RequiredInvestigationDuration);
-
-            // A small wreckage's base duration is 10 to 20 hours, and roguery takes off up to half of it
-            Assert.InRange(encounter.RequiredInvestigationDuration.ToHours, 5, 20);
-
-            // The substitution scope and the borrowed encountered wreckage are both put back
-            Assert.Same(mainParty, Campaign.Current.MainParty);
-            Assert.Null(behavior._encounteredBattleWreckage);
         });
     }
 

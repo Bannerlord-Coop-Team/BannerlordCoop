@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using GameInterface.Policies;
 using GameInterface.Services.BattleWreckages.Interfaces;
 using GameInterface.Services.BattleWreckages.Messages;
 using GameInterface.Services.MapEvents;
@@ -97,6 +98,7 @@ internal class BattleWreckageCampaignBehaviorPatches
     public static bool LeaveWreckageEncounterPrefix(BattleWreckageCampaignBehavior __instance, BattleWreckageCampaignBehavior.WreckageLeaveReason reason)
     {
         if (ModInformation.IsServer) return false;
+        if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
         var message = new RequestLeaveWreckageEncounter(Hero.MainHero, reason);
         MessageBroker.Instance.Publish(__instance, message);

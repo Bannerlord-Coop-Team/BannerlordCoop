@@ -25,6 +25,7 @@ public interface IMobilePartyBehaviorSnapshot
         MobileParty party,
         ISet<MobileParty> liveParties,
         ISet<Settlement> liveSettlements,
+        ISet<BattleWreckage> liveWreckages,
         out MobilePartyJoinState state,
         out string failure);
     bool TryApply(MobileParty party, PartyBehaviorUpdateData data, out IInteractablePoint interactable);
@@ -132,11 +133,12 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         MobileParty party,
         ISet<MobileParty> liveParties,
         ISet<Settlement> liveSettlements,
+        ISet<BattleWreckage> liveWreckages,
         out MobilePartyJoinState state,
         out string failure)
     {
         state = default;
-        if (liveParties == null || liveSettlements == null)
+        if (liveParties == null || liveSettlements == null || liveWreckages == null)
             return FailCreation("live campaign objects are unavailable", out failure);
 
         PartyBehaviorUpdateData behavior;
@@ -144,6 +146,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
             party,
             liveParties,
             liveSettlements,
+            liveWreckages,
             out string invalidReferences))
         {
             if (!TryGetCompactId(party, out string partyId))
@@ -222,6 +225,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         MobileParty party,
         ISet<MobileParty> liveParties,
         ISet<Settlement> liveSettlements,
+        ISet<BattleWreckage> liveWreckages,
         out string references)
     {
         references = null;
@@ -231,7 +235,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         IInteractablePoint interactable = party.Ai.AiBehaviorInteractable;
         if (interactable != null &&
             (!TryGetInteractableReference(interactable, out _, out _) ||
-             !IsLiveInteractable(interactable, liveParties, liveSettlements)))
+             !IsLiveInteractable(interactable, liveParties, liveSettlements, liveWreckages)))
         {
             invalidReferences.Add(nameof(MobilePartyAi.AiBehaviorInteractable));
         }
@@ -280,6 +284,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
             data,
             null,
             null,
+            null,
             logLookupFailures: true,
             out ResolvedBehaviorUpdate resolved,
             out _))
@@ -325,6 +330,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         }
 
         var liveSettlements = new HashSet<Settlement>(settlements);
+        var liveWreckages = new HashSet<BattleWreckage>(objectManager.Wreckages);
         var seenParties = new HashSet<MobileParty>();
         var resolved = new ResolvedBehaviorUpdate[states.Length];
 
@@ -352,6 +358,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
                 behavior,
                 liveParties,
                 liveSettlements,
+                liveWreckages,
                 logLookupFailures: false,
                 out resolved[i],
                 out string failure))
@@ -420,6 +427,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         PartyBehaviorUpdateData data,
         HashSet<MobileParty> liveParties,
         HashSet<Settlement> liveSettlements,
+        HashSet<BattleWreckage> liveWreckages,
         bool logLookupFailures,
         out ResolvedBehaviorUpdate resolved,
         out string failure)
@@ -446,7 +454,7 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
             return FailPreparation($"target party '{data.TargetPartyId}' is not live", out failure);
         if (liveParties != null && moveTargetParty != null && !liveParties.Contains(moveTargetParty))
             return FailPreparation($"move target party '{data.MoveTargetPartyId}' is not live", out failure);
-        if (liveParties != null && !IsLiveInteractable(interactable, liveParties, liveSettlements))
+        if (liveParties != null && !IsLiveInteractable(interactable, liveParties, liveSettlements, liveWreckages))
             return FailPreparation($"interactable '{data.InteractablePointId}' is not live", out failure);
 
         if (liveSettlements != null &&
@@ -475,13 +483,14 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
     private static bool IsLiveInteractable(
         IInteractablePoint interactable,
         ISet<MobileParty> liveParties,
-        ISet<Settlement> liveSettlements)
+        ISet<Settlement> liveSettlements,
+        ISet<BattleWreckage> liveWreckages)
     {
         if (interactable == null) return true;
         if (interactable is AnchorPoint anchor)
             return anchor.Owner != null && liveParties.Contains(anchor.Owner);
         if (interactable is BattleWreckage battleWreckage)
-            return Campaign.Current.Wreckages.Contains(battleWreckage);
+            return liveWreckages.Contains(battleWreckage);
         if (interactable is PartyBase partyBase)
         {
             if (partyBase.MobileParty != null) return liveParties.Contains(partyBase.MobileParty);

@@ -1,13 +1,11 @@
-﻿using Common.Logging;
-using Common.Util;
+﻿using Common.Util;
+using GameInterface.Services.BattleWreckages.Data;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.TroopRosters.Interfaces;
-using Serilog;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.Roster;
@@ -47,8 +45,6 @@ public interface IBattleWreckageMenuInterface : IGameAbstraction
 
 public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<BattleWreckageMenuInterface>();
-
     private readonly ITroopRosterInterface troopRosterInterface;
 
     public BattleWreckageMenuInterface(ITroopRosterInterface troopRosterInterface)
@@ -68,7 +64,7 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
 
     public void OpenWreckageEncounter(BattleWreckage battleWreckage, bool isInterrupted, CampaignTime requiredInvestigationDuration)
     {
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
         // Vanilla works out a resume from the kept wreckage, so the server's answer is loaded into it first,
         // along with the remaining time the resume menu shows
@@ -88,33 +84,16 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
 
     public void CloseWreckageEncounter(WreckageLeaveReason reason)
     {
-        // The server marks the wreckage investigated, removes it and disorganises the party
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
-        if (PlayerEncounter.Current == null && Campaign.Current.CurrentMenuContext != null)
-        {
-            GameMenu.ExitToLast();
-        }
-
+        // The server already did the world half. LeaveWithoutInvestigation has no world case in vanilla,
+        // and the time left PlayerInterrupted works out is replaced by the server's on the next open
         using (new AllowedThread())
         {
-            behavior._lootedItems.Clear();
-            behavior._lootedTroops.Clear();
+            behavior.LeaveWreckageEncounter(BattleWreckageEncounter.IsKeptAfterLeave(reason)
+                ? WreckageLeaveReason.PlayerInterrupted
+                : WreckageLeaveReason.LeaveWithoutInvestigation);
         }
-
-        behavior._playerInvestigationStartTime = CampaignTime.Zero;
-        behavior._selectedConsequences.Clear();
-        behavior._lootedGoldAmount = 0;
-        behavior._consequenceExplanations.Clear();
-
-        // An interrupted investigation keeps its wreckage so it can resume, and the open loads the server's time left
-        if (reason == WreckageLeaveReason.PlayerInterrupted) return;
-
-        behavior._encounteredBattleWreckage = null;
-        behavior._recoverTroopCountsToAdd = 0;
-        behavior._requiredInvestigationDuration = CampaignTime.Zero;
-        behavior._currentOverriddenConsequenceId = string.Empty;
-        behavior._isOverriddenConsequenceAccepted = false;
     }
 
     public void ShowWreckageInvestigationResults(
@@ -124,7 +103,7 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
         int lootedGoldAmount,
         Settlement foundHideout)
     {
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
         // The rest of vanilla GainGoldConsequence's hideout reveal, IsVisible is synced and the spotted notification is relayed
         if (foundHideout != null)
@@ -153,7 +132,7 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
 
     public void ShowRecoverTroopsDecision(int recoverTroopCount, CampaignTime requiredInvestigationDuration)
     {
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
         // Vanilla's wreckage menu reads the override id to resume an interrupted recovery
         behavior._currentOverriddenConsequenceId = BattleWreckageCampaignBehavior.RecoverTroopsConsequenceId;
@@ -161,14 +140,5 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
         behavior._requiredInvestigationDuration = requiredInvestigationDuration;
 
         GameMenu.SwitchToMenu(BattleWreckageCampaignBehavior.MenuIdRecoverTroopsDecision);
-    }
-
-    private bool TryGetBattleWreckageBehavior(out BattleWreckageCampaignBehavior battleWreckageBehavior)
-    {
-        battleWreckageBehavior = Campaign.Current?.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
-        if (battleWreckageBehavior != null) return true;
-
-        Logger.Debug("Skipping battle wreckage menu update because the campaign behavior is unavailable");
-        return false;
     }
 }

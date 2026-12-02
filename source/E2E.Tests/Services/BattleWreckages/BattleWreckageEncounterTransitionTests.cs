@@ -87,17 +87,6 @@ public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
         });
     }
 
-    [Theory]
-    [InlineData(WreckageLeaveReason.PlayerInterrupted, true)]
-    [InlineData(WreckageLeaveReason.LeaveWithoutInvestigation, false)]
-    [InlineData(WreckageLeaveReason.AbandonInvestigation, false)]
-    [InlineData(WreckageLeaveReason.InvestigationCompleted, false)]
-    [InlineData(WreckageLeaveReason.WreckageExpired, false)]
-    public void IsKeptAfterLeave_OnlyKeepsAnInterruptedInvestigation(WreckageLeaveReason reason, bool isKept)
-    {
-        Assert.Equal(isKept, BattleWreckageEncounter.IsKeptAfterLeave(reason));
-    }
-
     private static BattleWreckageEncounter CreateRunningEncounter(float requiredHours)
     {
         var encounter = new BattleWreckageEncounter(

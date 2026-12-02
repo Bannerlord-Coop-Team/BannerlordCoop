@@ -14,14 +14,6 @@ public enum BattleWreckageEncounterPhase
     ResultsSent,
 }
 
-public enum WreckageEncounterStartResult
-{
-    NotStarted,
-    Started,
-    Resumed,
-    Denied,
-}
-
 /// <summary>
 /// One player's copy of the encounter state vanilla keeps on BattleWreckageCampaignBehavior for the single main hero
 /// </summary>

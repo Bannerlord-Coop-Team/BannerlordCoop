@@ -81,11 +81,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         var isResumed = encounter != null && encounter.BattleWreckage == battleWreckage;
         if (!isResumed)
         {
-            if (!investigationInterface.TryGetInvestigationDuration(battleWreckage, mainHero, out var rolledDuration))
-            {
-                return WreckageEncounterStart.NotStarted();
-            }
-
+            var rolledDuration = investigationInterface.GetInvestigationDuration(battleWreckage, mainHero);
             encounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
 
             // Replaces any encounter at another wreckage, like vanilla switching _encounteredBattleWreckage
@@ -192,7 +188,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         var outcome = investigationInterface.RollConsequences(encounter);
-        if (outcome == null) return null;
 
         if (outcome.IsRecoverTroopsDecision)
         {
@@ -244,7 +239,8 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         if (isRemains) return true;
 
         var holders = encounterTracker.GetHolders(battleWreckage, except: mainHero);
-        if (holders.Any(holder => !playerManager.IsOwnerOfHeroDisconnected(holder.Hero))) return false;
+        var isHeldByConnectedPlayer = holders.Any(holder => !playerManager.IsOwnerOfHeroDisconnected(holder.Hero));
+        if (isHeldByConnectedPlayer) return false;
 
         // A disconnected player's interrupted investigation ends early so whoever comes next can take the wreckage
         foreach (var holder in holders)

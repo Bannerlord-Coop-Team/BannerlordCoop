@@ -1,6 +1,4 @@
-﻿using Common.Logging;
-using GameInterface.Services.BattleWreckages.Data;
-using Serilog;
+﻿using GameInterface.Services.BattleWreckages.Data;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
@@ -12,32 +10,27 @@ namespace GameInterface.Services.BattleWreckages.Interfaces;
 public interface IBattleWreckageInvestigationInterface : IGameAbstraction
 {
     /// <summary>[Server] Vanilla's investigation time for the hero's party at the wreckage.</summary>
-    bool TryGetInvestigationDuration(BattleWreckage battleWreckage, Hero hero, out CampaignTime requiredInvestigationDuration);
+    CampaignTime GetInvestigationDuration(BattleWreckage battleWreckage, Hero hero);
 
-    /// <summary>[Server] Runs vanilla's consequence roll for the encounter, null when the behavior is unavailable.</summary>
+    /// <summary>[Server] Runs vanilla's consequence roll for the encounter.</summary>
     WreckageInvestigationOutcome RollConsequences(BattleWreckageEncounter encounter);
 }
 
 public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigationInterface
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<BattleWreckageInvestigationInterface>();
-
-    public bool TryGetInvestigationDuration(BattleWreckage battleWreckage, Hero hero, out CampaignTime requiredInvestigationDuration)
+    public CampaignTime GetInvestigationDuration(BattleWreckage battleWreckage, Hero hero)
     {
-        requiredInvestigationDuration = CampaignTime.Zero;
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return false;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
         using (new BattleWreckageEncounterScope(behavior, hero, battleWreckage))
         {
-            requiredInvestigationDuration = CampaignTime.Hours(behavior.GetWreckageInvestigationDuration(isInterruptedWreckage: false).ResultNumber);
+            return CampaignTime.Hours(behavior.GetWreckageInvestigationDuration(isInterruptedWreckage: false).ResultNumber);
         }
-
-        return true;
     }
 
     public WreckageInvestigationOutcome RollConsequences(BattleWreckageEncounter encounter)
     {
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return null;
+        var behavior = Campaign.Current.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
 
         using (new BattleWreckageEncounterScope(behavior, encounter))
         {
@@ -65,14 +58,5 @@ public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigation
                 behavior._lootedGoldAmount,
                 foundHideout);
         }
-    }
-
-    private bool TryGetBattleWreckageBehavior(out BattleWreckageCampaignBehavior battleWreckageBehavior)
-    {
-        battleWreckageBehavior = Campaign.Current?.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
-        if (battleWreckageBehavior != null) return true;
-
-        Logger.Debug("Skipping battle wreckage investigation because the campaign behavior is unavailable");
-        return false;
     }
 }
