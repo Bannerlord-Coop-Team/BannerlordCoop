@@ -641,12 +641,11 @@ public class BattleWreckageEncounterTests : BattleWreckageTestBase
         });
         owner.PumpGameThread();
 
-        // Assert, the client keeps the wreckage and the time left, which is all of it while test time is pinned
+        // Assert, the client keeps the wreckage to resume
         owner.Call(() =>
         {
             Assert.True(owner.ObjectManager.TryGetObject<BattleWreckage>(battleWreckageId, out var battleWreckage));
             Assert.Same(battleWreckage, clientBehavior!._encounteredBattleWreckage);
-            Assert.Equal(rolledDuration, clientBehavior._requiredInvestigationDuration);
         });
 
         // Act, coming back resumes. A small wreckage never rolls 3 hours, so the client can only show it from the server

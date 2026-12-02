@@ -8,15 +8,10 @@ public readonly struct WreckageEncounterLeft : IEvent
 {
     public readonly Hero MainHero;
     public readonly BattleWreckageCampaignBehavior.WreckageLeaveReason Reason;
-    public readonly CampaignTime RequiredInvestigationDuration;
 
-    public WreckageEncounterLeft(
-        Hero mainHero,
-        BattleWreckageCampaignBehavior.WreckageLeaveReason reason,
-        CampaignTime requiredInvestigationDuration)
+    public WreckageEncounterLeft(Hero mainHero, BattleWreckageCampaignBehavior.WreckageLeaveReason reason)
     {
         MainHero = mainHero;
         Reason = reason;
-        RequiredInvestigationDuration = requiredInvestigationDuration;
     }
 }

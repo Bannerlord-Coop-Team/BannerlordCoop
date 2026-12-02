@@ -37,9 +37,7 @@ public interface IBattleWreckageCampaignBehaviorInterface : IGameAbstraction
     void OnPartyEncounter(PartyBase attackerParty, PartyBase defenderParty);
     void OnHeroPrisonerTakenEvent(Hero hero);
     void LeaveWreckageEncounter(Hero mainHero, BattleWreckageCampaignBehavior.WreckageLeaveReason reason);
-    void CloseWreckageEncounter(
-        BattleWreckageCampaignBehavior.WreckageLeaveReason reason,
-        CampaignTime requiredInvestigationDuration);
+    void CloseWreckageEncounter(BattleWreckageCampaignBehavior.WreckageLeaveReason reason);
     void ShowWreckageInvestigationResults(
         TroopRosterData lootedTroops,
         IEnumerable<ItemRosterElement> lootedItems,
@@ -193,8 +191,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             reason = BattleWreckageCampaignBehavior.WreckageLeaveReason.InvestigationCompleted;
         }
 
-        var requiredInvestigationDuration = CampaignTime.Zero;
-
         // World half of vanilla LeaveWreckageEncounter
         switch (reason)
         {
@@ -213,7 +209,6 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
                 break;
             case BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted:
                 encounterTracker.Interrupt(encounter, CampaignTime.Now);
-                requiredInvestigationDuration = encounter.RequiredInvestigationDuration;
                 break;
         }
 
@@ -223,13 +218,11 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             encounterTracker.RemoveEncounter(mainHero);
         }
 
-        var message = new WreckageEncounterLeft(mainHero, reason, requiredInvestigationDuration);
+        var message = new WreckageEncounterLeft(mainHero, reason);
         messageBroker.Publish(this, message);
     }
 
-    public void CloseWreckageEncounter(
-        BattleWreckageCampaignBehavior.WreckageLeaveReason reason,
-        CampaignTime requiredInvestigationDuration)
+    public void CloseWreckageEncounter(BattleWreckageCampaignBehavior.WreckageLeaveReason reason)
     {
         // Local half of vanilla LeaveWreckageEncounter, the server marks the wreckage investigated, removes it and disorganises the party
         if (!TryGetBattleWreckageBehavior(out var behavior)) return;
@@ -250,14 +243,13 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         behavior._selectedConsequences.Clear();
         behavior._lootedGoldAmount = 0;
         behavior._consequenceExplanations.Clear();
-        // Zero unless interrupted, when it's the time left that the server worked out
-        behavior._requiredInvestigationDuration = requiredInvestigationDuration;
 
-        // An interrupted investigation keeps its wreckage so it can resume
+        // An interrupted investigation keeps its wreckage so it can resume, and the open loads the server's time left
         if (reason == BattleWreckageCampaignBehavior.WreckageLeaveReason.PlayerInterrupted) return;
 
         behavior._encounteredBattleWreckage = null;
         behavior._recoverTroopCountsToAdd = 0;
+        behavior._requiredInvestigationDuration = CampaignTime.Zero;
         behavior._currentOverriddenConsequenceId = string.Empty;
         behavior._isOverriddenConsequenceAccepted = false;
     }

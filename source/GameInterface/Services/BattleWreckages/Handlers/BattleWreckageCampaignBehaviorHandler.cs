@@ -187,7 +187,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         if (!playerManager.TryGetPlayer(data.MainHero, out var player)) return;
         if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
 
-        network.Send(peer, new NetworkCloseWreckageEncounter(data.Reason, data.RequiredInvestigationDuration));
+        network.Send(peer, new NetworkCloseWreckageEncounter(data.Reason));
     }
 
     private void Handle_NetworkCloseWreckageEncounter(MessagePayload<NetworkCloseWreckageEncounter> obj)
@@ -196,7 +196,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            battleWreckageCampaignBehaviorInterface.CloseWreckageEncounter(data.Reason, data.RequiredInvestigationDuration);
+            battleWreckageCampaignBehaviorInterface.CloseWreckageEncounter(data.Reason);
         });
     }
 
