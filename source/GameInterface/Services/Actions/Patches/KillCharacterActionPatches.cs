@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
@@ -166,13 +167,15 @@ internal class KillCharacterActionPatches
         return false;
     }
 
-    // DisableExecutionCampaignBehavior turns vanilla's charge off until #3851 tracks feuds per player, so every
-    // player execution is charged here, and no feud is started.
+    // Vanilla charges this in OnPlayerExecutedHero for Hero.MainHero, so a player's execution is charged here, once per blood feud.
+    // It runs before DestroyClanAction, which unregisters the victim's clan and so would hide an existing feud with it from OnHeroKilled.
     private static void ApplyExecutionTraitPenalty(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail actionDetail)
     {
         if (actionDetail != KillCharacterAction.KillCharacterActionDetail.Executed) return;
         if (victim.Clan == null || killer?.Clan == null) return;
         if (!killer.IsPlayerHero()) return;
+        if (!ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface)) return;
+        if (playerClanInterface.HasBloodFeud(killer.Clan, victim.Clan)) return;
 
         using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
         {
