@@ -161,9 +161,10 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
 
                 mirror.Action1Index = 1001;
                 mirror.Action1CodeType = Agent.ActionCodeType.Other;
+                mirror.CrouchMode = true;
                 context.Component.AgentActionHandler.PollActionsAfterNativeTick();
 
-                mirror.MovementFlags |= Agent.MovementControlFlag.DefendBlock;
+                mirror.CrouchMode = false;
                 context.Component.AgentActionHandler.PollActionsAfterNativeTick();
 
                 payloads = context.Network.SerializedPacketSends
@@ -196,7 +197,11 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
 
                 mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
-                mirror.EventControlFlags = Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick;
+                mirror.EventControlFlags = Agent.EventControlFlag.Kick;
+                mirror.CrouchMode = true;
+                mirror.EventControlFlags |= Agent.EventControlFlag.Crouch;
+                Assert.True(Assert.Single(packets[1].Actions).CrouchMode);
+                Assert.False(Assert.Single(packets[2].Actions).CrouchMode);
                 if (bufferExit)
                 {
                     mirror.IsActive = false;
@@ -220,7 +225,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 Assert.Equal(nativeAlreadyResumed ? 1002 : -1, mirror.Action1Index);
                 Assert.Equal(1002, mirror.Action0Index);
                 Assert.Equal(nativeAlreadyResumed ? 1 : 2, mirror.SetActionChannelCalls);
-                Assert.Equal(Agent.MovementControlFlag.Forward | Agent.MovementControlFlag.DefendBlock, mirror.MovementFlags);
+                Assert.Equal(Agent.MovementControlFlag.Forward, mirror.MovementFlags);
                 Assert.Equal(Agent.EventControlFlag.Stand | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
             });
         }

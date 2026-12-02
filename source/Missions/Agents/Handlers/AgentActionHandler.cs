@@ -119,6 +119,7 @@ public class AgentActionHandler : IAgentActionHandler
         public bool Action0WasDefending;
         public bool Action1WasDefending;
         public bool IsMounted;
+        public bool? FootCrouchMode;
         public bool IsPlayerControlled;
         public bool HasAction0DefendingAction;
         public bool HasAction1DefendingAction;
@@ -282,6 +283,12 @@ public class AgentActionHandler : IAgentActionHandler
                 || state.BroadcastEquipmentRevision != state.EquipmentRevision);
         bool isPlayerControlled =
             agent.Controller == AgentControllerType.Player;
+        bool nativeFootLocomotion = UsesNativeFootLocomotion(agent);
+        bool? footCrouchMode = nativeFootLocomotion ? agent.CrouchMode : (bool?)null;
+        bool stanceChanged = footCrouchMode.HasValue
+            && (hadState && state.FootCrouchMode.HasValue
+                ? state.FootCrouchMode != footCrouchMode
+                : footCrouchMode.Value);
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -428,7 +435,8 @@ public class AgentActionHandler : IAgentActionHandler
             && !guardedMountStateChanged
             && !guardedControllerRoleChanged
             && !equipmentChanged
-            && !pilotSeatChanged)
+            && !pilotSeatChanged
+            && !stanceChanged)
         {
             if (hadState)
             {
@@ -436,6 +444,7 @@ public class AgentActionHandler : IAgentActionHandler
                 state.HasAction0PublishedSpeed &= publishAction0Speed;
                 state.HasAction1PublishedSpeed &= publishAction1Speed;
                 state.ActionGuardMode = actionGuardMode;
+                state.FootCrouchMode = footCrouchMode;
                 _localAgentStates[info.AgentId] = state;
             }
             return;
@@ -502,7 +511,8 @@ public class AgentActionHandler : IAgentActionHandler
             || guardedControllerRoleChanged
             || discreteActionChanged
             || equipmentChanged
-            || pilotSeatChanged;
+            || pilotSeatChanged
+            || stanceChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
@@ -528,6 +538,7 @@ public class AgentActionHandler : IAgentActionHandler
         state.Action0WasDefending = action0Defending;
         state.Action1WasDefending = action1Defending;
         state.IsMounted = agent.HasMount;
+        state.FootCrouchMode = footCrouchMode;
         state.IsPlayerControlled = isPlayerControlled;
         UpdateDefendingAction(
             actionChannels.Channel0,
@@ -560,7 +571,8 @@ public class AgentActionHandler : IAgentActionHandler
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
             equipment,
-            GetFootLocomotionChannels(agent, actionChannels));
+            GetFootLocomotionChannels(actionChannels, nativeFootLocomotion),
+            crouchMode: footCrouchMode);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -623,10 +635,13 @@ public class AgentActionHandler : IAgentActionHandler
                     && agent.CurrentlyUsedGameObject == null
                     && (actionChannels.Channel0.Index != ActionIndexCache.act_none.Index
                         || actionChannels.Channel1.Index != ActionIndexCache.act_none.Index);
+                bool nativeFootLocomotion = UsesNativeFootLocomotion(agent);
+                bool? footCrouchMode = nativeFootLocomotion ? agent.CrouchMode : (bool?)null;
                 if (defendFlags == Agent.MovementControlFlag.None
                     && !AgentActionData.IsGuardMode(guardMode)
                     && !locationAmbient
                     && !pilotSeat.HasValue
+                    && footCrouchMode != true
                     && !AgentEquipmentData.TryCapture(agent, out _))
                     continue;
 
@@ -639,7 +654,8 @@ public class AgentActionHandler : IAgentActionHandler
                             actionChannels,
                             defendFlags,
                             guardMode,
-                            footLocomotion: GetFootLocomotionChannels(agent, actionChannels)).WithPilotSeat(pilotSeat),
+                            footLocomotion: GetFootLocomotionChannels(actionChannels, nativeFootLocomotion),
+                            crouchMode: footCrouchMode).WithPilotSeat(pilotSeat),
                         catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
@@ -806,22 +822,20 @@ public class AgentActionHandler : IAgentActionHandler
         remoteActionProcessor.Receive((AgentActionPacket)packet);
     }
 
-    private AgentActionData.FootLocomotionChannels GetFootLocomotionChannels(
-        Agent agent,
-        AgentActionData.ActionChannels actionChannels)
+    private bool UsesNativeFootLocomotion(Agent agent) =>
+        agent.IsHuman
+        && !agent.HasMount
+        && !locationAuthorityState.IsCoopLocationMissionActive
+        && agent.CurrentlyUsedGameObject == null;
+
+    private static AgentActionData.FootLocomotionChannels GetFootLocomotionChannels(
+        AgentActionData.ActionChannels actionChannels,
+        bool nativeFootLocomotion)
     {
-        if (!agent.IsHuman
-            || agent.HasMount
-            || locationAuthorityState.IsCoopLocationMissionActive
-            || agent.CurrentlyUsedGameObject != null
-            || agent.CrouchMode
-            || (agent.EventControlFlags & (Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand)) != 0)
-        {
-            return AgentActionData.FootLocomotionChannels.None;
-        }
+        if (!nativeFootLocomotion) return AgentActionData.FootLocomotionChannels.None;
 
         // Carry the native state on later updates too, so a delayed combat exit can't leave a pose stuck.
-        var channels = AgentActionData.FootLocomotionChannels.None;
+        var channels = AgentActionData.FootLocomotionChannels.Stance;
         if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel0))
             channels |= AgentActionData.FootLocomotionChannels.Channel0;
         if (AgentActionData.IsOrdinaryFootLocomotion(actionChannels.Channel1))

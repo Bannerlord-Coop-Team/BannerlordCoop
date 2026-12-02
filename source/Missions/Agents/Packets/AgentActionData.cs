@@ -18,13 +18,14 @@ namespace Missions.Agents.Packets
         internal const Agent.MovementControlFlag DefendMovementFlagsMask =
             Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock;
 
-        /// <summary>Which ordinary foot channels are driven by movement.</summary>
+        /// <summary>Which foot channels use native locomotion and whether the stance is authoritative.</summary>
         [Flags]
         internal enum FootLocomotionChannels : byte
         {
             None = 0,
             Channel0 = 32,
             Channel1 = 64,
+            Stance = 128,
         }
 
         /// <summary>The last animation override successfully installed on each receiving channel.</summary>
@@ -106,6 +107,9 @@ namespace Missions.Agents.Packets
             string actionName = GetActionNameWithCode(action.Index);
             return actionName?.StartsWith("act_walk_", StringComparison.Ordinal) == true
                 || actionName?.StartsWith("act_run_", StringComparison.Ordinal) == true
+                || actionName?.StartsWith("act_crouch_walk_", StringComparison.Ordinal) == true
+                || actionName?.StartsWith("act_crouch_run_", StringComparison.Ordinal) == true
+                || actionName?.StartsWith("act_crouch_turn_", StringComparison.Ordinal) == true
                 || actionName == "act_idle";
         }
 
@@ -477,7 +481,8 @@ namespace Missions.Agents.Packets
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
             int guardReactionChannel = -1,
-            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None)
+            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
+            bool? crouchMode = null)
             : this(
                 agent,
                 actionChannels,
@@ -487,7 +492,8 @@ namespace Missions.Agents.Packets
                 (footLocomotion & FootLocomotionChannels.Channel0) == 0 ? GetCurrentActionSpeed(agent, 0) : (float?)null,
                 (footLocomotion & FootLocomotionChannels.Channel1) == 0 ? GetCurrentActionSpeed(agent, 1) : (float?)null,
                 AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
-                footLocomotion)
+                footLocomotion,
+                crouchMode)
         {
         }
 
@@ -501,7 +507,8 @@ namespace Missions.Agents.Packets
             float? action0Speed,
             float? action1Speed,
             AgentEquipmentData? capturedEquipment,
-            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None)
+            FootLocomotionChannels footLocomotion = FootLocomotionChannels.None,
+            bool? crouchMode = null)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -522,7 +529,7 @@ namespace Missions.Agents.Packets
             StateFlags = (byte)footLocomotion;
             MovementFlag = (uint)GetDefendMovementFlags(defendFlags);
             EventFlag = (uint)agent.EventControlFlags;
-            CrouchMode = agent.CrouchMode;
+            CrouchMode = crouchMode ?? agent.CrouchMode;
             GuardState = ToWireGuardState(guardMode);
 
             if (HasAction0)
@@ -570,12 +577,12 @@ namespace Missions.Agents.Packets
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             Agent.EventControlFlag eventFlags = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
-            if ((!HasAction0 || !HasAction1)
-                && !CrouchMode
-                && (agent.CrouchMode || (eventFlags & Agent.EventControlFlag.Crouch) != 0))
+            if (HasFlag((byte)FootLocomotionChannels.Stance))
             {
-                // Ordinary foot snapshots are standing. Let the native input tick restore that stance.
-                eventFlags = (eventFlags & ~Agent.EventControlFlag.Crouch) | Agent.EventControlFlag.Stand;
+                // Native consumes stance events on a tick, so derive the event from the latest reliable stance.
+                eventFlags &= ~(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand);
+                if (agent.CrouchMode != CrouchMode)
+                    eventFlags |= CrouchMode ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
             }
             agent.EventControlFlags = eventFlags;
             if (neutralizeMountedGuardDirection)
