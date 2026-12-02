@@ -23,6 +23,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     private readonly INetwork network;
     private readonly IPlayerManager playerManager;
     private readonly IBattleWreckageCampaignBehaviorInterface battleWreckageCampaignBehaviorInterface;
+    private readonly IBattleWreckageMenuInterface battleWreckageMenuInterface;
     private readonly ITroopRosterInterface troopRosterInterface;
 
     public BattleWreckageCampaignBehaviorHandler(
@@ -31,6 +32,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         INetwork network,
         IPlayerManager playerManager,
         IBattleWreckageCampaignBehaviorInterface battleWreckageCampaignBehaviorInterface,
+        IBattleWreckageMenuInterface battleWreckageMenuInterface,
         ITroopRosterInterface troopRosterInterface)
     {
         this.messageBroker = messageBroker;
@@ -38,6 +40,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         this.network = network;
         this.playerManager = playerManager;
         this.battleWreckageCampaignBehaviorInterface = battleWreckageCampaignBehaviorInterface;
+        this.battleWreckageMenuInterface = battleWreckageMenuInterface;
         this.troopRosterInterface = troopRosterInterface;
 
         messageBroker.Subscribe<RequestStartWreckageEncounter>(Handle_RequestStartWreckageEncounter);
@@ -137,7 +140,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
 
-            battleWreckageCampaignBehaviorInterface.OpenWreckageEncounter(battleWreckage, data.IsInterrupted, data.RequiredInvestigationDuration);
+            battleWreckageMenuInterface.OpenWreckageEncounter(battleWreckage, data.IsInterrupted, data.RequiredInvestigationDuration);
         });
     }
 
@@ -153,7 +156,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
     {
         GameThread.RunSafe(() =>
         {
-            battleWreckageCampaignBehaviorInterface.ShowWreckageEncounterDenied();
+            battleWreckageMenuInterface.ShowWreckageEncounterDenied();
         });
     }
 
@@ -196,7 +199,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            battleWreckageCampaignBehaviorInterface.CloseWreckageEncounter(data.Reason);
+            battleWreckageMenuInterface.CloseWreckageEncounter(data.Reason);
         });
     }
 
@@ -228,7 +231,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
             Settlement foundHideout = null;
             if (data.FoundHideoutId != null) objectManager.TryGetObjectWithLogging(data.FoundHideoutId, out foundHideout);
 
-            battleWreckageCampaignBehaviorInterface.ShowWreckageInvestigationResults(
+            battleWreckageMenuInterface.ShowWreckageInvestigationResults(
                 data.LootedTroops,
                 data.LootedItems ?? Array.Empty<ItemRosterElement>(),
                 data.ConsequenceExplanations,
@@ -273,7 +276,7 @@ internal class BattleWreckageCampaignBehaviorHandler : IHandler
 
         GameThread.RunSafe(() =>
         {
-            battleWreckageCampaignBehaviorInterface.ShowRecoverTroopsDecision(data.RecoverTroopCount, data.RequiredInvestigationDuration);
+            battleWreckageMenuInterface.ShowRecoverTroopsDecision(data.RecoverTroopCount, data.RequiredInvestigationDuration);
         });
     }
 
