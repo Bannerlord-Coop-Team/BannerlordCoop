@@ -101,24 +101,34 @@ public class BattleShipWeaponReplicatorTests
         var adjustedAim = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.WaitingBeforeReloading, 5);
         var reloading = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Reloading, 5);
         var loaded = new BattleShipWeaponState(0.3f, 0.1f, (int)RangedSiegeWeapon.WeaponState.Idle, 4);
-        harness.Engine.SetupSequence(e => e.ReadWeaponState(own.Weapon))
-            .Returns(shooting)
-            .Returns(waiting)
-            .Returns(waiting)
-            .Returns(beforeReloading)
-            .Returns(adjustedAim)
-            .Returns(reloading)
-            .Returns(loaded);
 
-        harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
-        harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
-        harness.Replicator.Tick(BattleShipWeaponReplicator.KeyframeSeconds);
-        for (int tick = 0; tick < 4; tick++)
-            harness.Replicator.Tick(BattleShipWeaponReplicator.SendIntervalSeconds);
+        const float sendInterval = BattleShipWeaponReplicator.SendIntervalSeconds;
+        var samples = new (BattleShipWeaponState State, float Elapsed, int SentCount)[]
+        {
+            (shooting, sendInterval, 1),
+            (waiting, sendInterval, 1),
+            (waiting, BattleShipWeaponReplicator.KeyframeSeconds, 2),
+            (beforeReloading, sendInterval, 2),
+            (adjustedAim, sendInterval, 3),
+            (reloading, sendInterval, 4),
+            (loaded, sendInterval, 5),
+        };
+        BattleShipWeaponState sampled = null;
+        harness.Engine.Setup(e => e.ReadWeaponState(own.Weapon)).Returns(() => sampled);
+        foreach (var (state, elapsed, sentCount) in samples)
+        {
+            sampled = state;
+            harness.Replicator.Tick(elapsed);
+            Assert.Equal(sentCount, harness.Sent<NetworkShipWeaponState>().Count);
+        }
 
         var sent = harness.Sent<NetworkShipWeaponState>();
-        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading, loaded }, sent.Select(message => message.State));
+        Assert.Equal(new[] { shooting, waiting, adjustedAim, reloading, loaded }.Select(WireFields),
+            sent.Select(message => WireFields(message.State)));
         Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, sent.Select(message => message.Revision));
+
+        static (int Phase, float Direction, float ReleaseAngle, int Ammo) WireFields(BattleShipWeaponState state) =>
+            (state.WeaponState, state.Direction, state.ReleaseAngle, state.AmmoCount);
     }
 
     // S18 A2: a received shot and the reload state it caused wait for the naval tick, then apply in that order, so the state's

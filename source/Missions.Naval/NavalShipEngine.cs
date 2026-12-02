@@ -979,9 +979,9 @@ public class NavalShipEngine : INavalShipEngine
         SiegeMissionAuthorityGate.SetRemoteAim(siegeWeapon.Id.Id, state.Direction, state.ReleaseAngle);
         siegeWeapon.SetAmmo(state.AmmoCount);
         copyWeaponStates.Remember(weapon, state);
-        if (previous != null && previous.WeaponState == state.WeaponState) return;
 
-        var weaponState = (RangedSiegeWeapon.WeaponState)state.WeaponState;
+        var weaponState = state.PresentationState;
+        if (previous?.PresentationState == weaponState) return;
         weaponPresentation.PlayWeaponStateAnimation(siegeWeapon, weaponState);
         ShowLoadedProjectile(siegeWeapon,
             weaponState == RangedSiegeWeapon.WeaponState.Idle || weaponState == RangedSiegeWeapon.WeaponState.WaitingBeforeIdle);
