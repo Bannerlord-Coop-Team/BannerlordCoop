@@ -26,7 +26,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(bool rejectUntilNextTick, bool hasKillingBlow)
+    public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(bool rejectUntilNextTick, bool hasKillFeedContext)
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -58,13 +58,21 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                 peerAffector = mock.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
                 Assert.True(registry.TryRegisterAgent("owner", victimId, peerVictim));
                 Assert.True(registry.TryRegisterAgent("peer", affectorId, peerAffector));
-                mock.RegisteredBlow = (victim, blow) =>
+                mock.RegisteredBlow = (_, blow) =>
                 {
                     replayedBlows++;
                     replayedBlow = blow;
-                    displayedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0);
-                    ReplicatedDeathKillFeedPatch.Prefix(victim, ref displayedAffector, ref displayedBlow);
                 };
+                var killFeed = new Mock<MissionBehavior>();
+                killFeed.Setup(behavior => behavior.OnAgentRemoved(
+                        peerVictim, It.IsAny<Agent>(), AgentState.Killed, It.IsAny<KillingBlow>()))
+                    .Callback((Agent victim, Agent affector, AgentState _, KillingBlow killingBlow) =>
+                    {
+                        displayedAffector = affector;
+                        displayedBlow = killingBlow;
+                        ReplicatedDeathKillFeedPatch.Prefix(victim, ref displayedAffector, ref displayedBlow);
+                    });
+                mock.Shell.MissionBehaviors.Add(killFeed.Object);
             });
 
             owner.Call(() =>
@@ -84,16 +92,16 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     DamageType = DamageTypes.Pierce,
                     VictimBodyPart = BoneBodyPartType.Head,
                 };
-                var killingBlow = hasKillingBlow ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, 321, 0) : default;
+                var killingBlow = hasKillFeedContext ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, 321, 0) : default;
                 ownerController.OnAgentRemoved(ownerVictim, ownerAffector, AgentState.Killed, killingBlow);
             });
 
             var message = Assert.Single(peer.InternalMessages.GetMessages<NetworkBattleAgentDied>());
             Assert.Equal(victimId, message.AgentId);
             Assert.Equal(affectorId, message.AffectorAgentId);
-            Assert.Equal(hasKillingBlow, message.HasKillingBlow);
-            Assert.Equal(hasKillingBlow ? 87 : 0, message.InflictedDamage);
-            Assert.Equal(hasKillingBlow ? BoneBodyPartType.Head : default, message.VictimBodyPart);
+            Assert.Equal(hasKillFeedContext, message.HasKillFeedContext);
+            Assert.Equal(hasKillFeedContext ? 87 : 0, message.InflictedDamage);
+            Assert.Equal(hasKillFeedContext ? BoneBodyPartType.Head : default, message.VictimBodyPart);
 
             Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
             if (rejectUntilNextTick)
@@ -116,8 +124,8 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.Same(peerAffector, displayedAffector);
             Assert.True(displayedBlow.IsValid);
             Assert.Equal(-1, displayedBlow.DeathAction);
-            Assert.Equal(hasKillingBlow ? 87 : 100, displayedBlow.InflictedDamage);
-            if (hasKillingBlow)
+            Assert.Equal(hasKillFeedContext ? 87 : 100, displayedBlow.InflictedDamage);
+            if (hasKillFeedContext)
                 Assert.True(displayedBlow.IsHeadShot());
 
             peer.Call(() =>
@@ -164,7 +172,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     Guid.NewGuid(),
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Neck,
-                    hasKillingBlow: true));
+                    hasKillFeedContext: true));
 
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
             Assert.Equal(-1, mock.LastRegisteredBlow.OwnerId);
@@ -208,7 +216,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     affectorId,
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Chest,
-                    hasKillingBlow: true));
+                    hasKillFeedContext: true));
 
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
             Assert.True(registry.TryGetAgentInfo(affectorId, out var affectorInfo));
@@ -257,7 +265,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             mock.Shell._missionMode = mode;
             victim.SetMortalityState(mortality);
             var death = new NetworkBattleAgentDied(
-                victimId, wounded, Guid.Empty, 100, BoneBodyPartType.Head, hasKillingBlow: true);
+                victimId, wounded, Guid.Empty, 100, BoneBodyPartType.Head, hasKillFeedContext: true);
 
             int registeredBlows = 0;
             mock.RegisteredBlow = (_, _) => registeredBlows++;
@@ -324,7 +332,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
 
             broker.Publish(this, new NetworkBattleAgentDied(
-                victimId, wounded, Guid.Empty, 0, default, hasKillingBlow: false));
+                victimId, wounded, Guid.Empty, 0, default, hasKillFeedContext: false));
 
             Assert.False(mirror.IsActive);
             Assert.Equal(!wounded, mirror.WasKilled);
@@ -361,7 +369,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                     Guid.Empty,
                     inflictedDamage: 100,
                     victimBodyPart: BoneBodyPartType.Head,
-                    hasKillingBlow: true));
+                    hasKillFeedContext: true));
 
             applier.DrainPendingDeaths();
 

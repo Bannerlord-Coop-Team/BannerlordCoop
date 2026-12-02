@@ -1051,7 +1051,7 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Agent_MakeDead(Agent __instance, bool isKilled, ActionIndexCache actionIndex)
+    private static bool Agent_MakeDead(Agent __instance, bool isKilled)
     {
         // A killed agent is gone: mirror it dead+inactive so death-broadcast paths are assertable.
         if (!AgentMirror.TryGet(__instance, out var m)) return true;

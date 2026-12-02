@@ -159,7 +159,7 @@ public class LiteNetP2PClientTests
                 Guid.Empty,
                 inflictedDamage: 1,
                 BoneBodyPartType.Head,
-                hasKillingBlow: true)));
+                hasKillFeedContext: true)));
         Assert.True(batcher.SendEntered.Wait(TimeSpan.FromSeconds(5)));
 
         Task promotion = Task.Run(() => client.OnPeerConnected(peer));

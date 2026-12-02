@@ -24,8 +24,9 @@ public class NetworkBattleAgentDied : IEvent
     [ProtoMember(5)]
     public readonly BoneBodyPartType VictimBodyPart;
     // Field 6 previously carried the death action index.
+    // True supplies the owner's damage and body part to the kill feed. False keeps the local blow.
     [ProtoMember(7)]
-    public readonly bool HasKillingBlow;
+    public readonly bool HasKillFeedContext;
 
     public NetworkBattleAgentDied(
         Guid agentId,
@@ -33,13 +34,13 @@ public class NetworkBattleAgentDied : IEvent
         Guid affectorAgentId,
         int inflictedDamage,
         BoneBodyPartType victimBodyPart,
-        bool hasKillingBlow)
+        bool hasKillFeedContext)
     {
         AgentId = agentId;
         Wounded = wounded;
         AffectorAgentId = affectorAgentId;
         InflictedDamage = inflictedDamage;
         VictimBodyPart = victimBodyPart;
-        HasKillingBlow = hasKillingBlow;
+        HasKillFeedContext = hasKillFeedContext;
     }
 }

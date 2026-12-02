@@ -13,7 +13,7 @@ public class NetworkBattleAgentDiedSerializationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NetworkBattleAgentDied_RoundTripsAffectorAndDeathMetadata(bool hasKillingBlow)
+    public void NetworkBattleAgentDied_RoundTripsAffectorAndDeathMetadata(bool hasKillFeedContext)
     {
         var agentId = Guid.NewGuid();
         var affectorAgentId = Guid.NewGuid();
@@ -23,7 +23,7 @@ public class NetworkBattleAgentDiedSerializationTests
             affectorAgentId,
             inflictedDamage: 93,
             victimBodyPart: BoneBodyPartType.Head,
-            hasKillingBlow);
+            hasKillFeedContext);
 
         using var stream = new MemoryStream();
         Serializer.Serialize(stream, original);
@@ -36,6 +36,6 @@ public class NetworkBattleAgentDiedSerializationTests
         Assert.Equal(affectorAgentId, result.AffectorAgentId);
         Assert.Equal(93, result.InflictedDamage);
         Assert.Equal(BoneBodyPartType.Head, result.VictimBodyPart);
-        Assert.Equal(hasKillingBlow, result.HasKillingBlow);
+        Assert.Equal(hasKillFeedContext, result.HasKillFeedContext);
     }
 }

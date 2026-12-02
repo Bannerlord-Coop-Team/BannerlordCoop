@@ -141,8 +141,8 @@ public class BattleMessageBatchingTests
             new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
 
-        client.Send(controllerId, CreateDeath(CreateGuid(10), 10));
-        client.Send(controllerId, CreateDeath(CreateGuid(11), 11));
+        client.Send(controllerId, CreateDeath(CreateGuid(10)));
+        client.Send(controllerId, CreateDeath(CreateGuid(11)));
         Assert.Equal(0, peer.GetPacketsCountInReliableQueue(0, ordered: true));
 
         client.FlushPendingMessages();
@@ -269,7 +269,7 @@ public class BattleMessageBatchingTests
                     attackerId,
                     inflictedDamage: (index % 100) + 1,
                     BoneBodyPartType.Head,
-                    hasKillingBlow: true);
+                    hasKillFeedContext: true);
         }
     }
 
@@ -281,7 +281,7 @@ public class BattleMessageBatchingTests
             Guid.Empty,
             inflictedDamage: 1,
             BoneBodyPartType.Head,
-            hasKillingBlow: true);
+            hasKillFeedContext: true);
     }
 
     private static Guid CreateGuid(int value)
