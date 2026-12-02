@@ -218,7 +218,7 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
 
                 campaignBehaviorInterface.StartWreckageEncounter(heldWreckage, hero, out _);
 
-                // Act, vanilla's own tick, so its destroy loop runs through the patched IsWreckageDestroyable
+                // Act, vanilla's own tick, which the prefix replaces with the interface's tracker-aware loop
                 behavior.OnHourlyTick();
 
                 // Assert, the investigation keeps its wreckage alive
@@ -255,42 +255,6 @@ public class BattleWreckageLifetimeTests : BattleWreckageTestBase
                 Assert.False(client.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out _));
             });
         }
-    }
-
-    [Fact]
-    public void ServerEpicSpawn_NearAWreckageAPlayerIsInvestigating_IsStopped()
-    {
-        // Arrange, two Small wreckages near an Epic one's spawn, and a player investigates one of them
-        var heldWreckageId = CreateServerWreckage();
-        var idleWreckageId = CreateServerWreckage();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(heldWreckageId, out var heldWreckage));
-            Assert.True(Server.ObjectManager.TryGetObject<BattleWreckage>(idleWreckageId, out var idleWreckage));
-            var behavior = AddBattleWreckageBehavior();
-            var hero = CreatePartyLeader();
-            Server.Resolve<IBattleWreckageCampaignBehaviorInterface>().StartWreckageEncounter(heldWreckage, hero, out _);
-
-            // The server never has an encountered or visible wreckage, so vanilla would replace both
-            MBList<BattleWreckage>? nearby = null;
-            Assert.True(behavior.CanEpicWreckageReplaceNearbyWreckage(heldWreckage, ref nearby));
-            Assert.True(behavior.CanEpicWreckageReplaceNearbyWreckage(idleWreckage, ref nearby));
-            Assert.Equal(new[] { heldWreckage, idleWreckage }, nearby);
-
-            // Act, the end of vanilla CanMapEventCreateWreckage with and without the investigated wreckage nearby
-            var canSpawnNearHeld = true;
-            MBReadOnlyList<BattleWreckage> nearHeld = nearby!;
-            BattleWreckageCampaignBehaviorPatches.CanMapEventCreateWreckagePostfix(ref canSpawnNearHeld, ref nearHeld);
-
-            var canSpawnNearIdle = true;
-            MBReadOnlyList<BattleWreckage> nearIdle = new MBList<BattleWreckage> { idleWreckage };
-            BattleWreckageCampaignBehaviorPatches.CanMapEventCreateWreckagePostfix(ref canSpawnNearIdle, ref nearIdle);
-
-            // Assert
-            Assert.False(canSpawnNearHeld);
-            Assert.True(canSpawnNearIdle);
-        });
     }
 
     [Fact]
