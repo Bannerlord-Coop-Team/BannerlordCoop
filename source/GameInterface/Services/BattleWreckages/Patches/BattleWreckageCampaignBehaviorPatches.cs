@@ -122,7 +122,8 @@ internal class BattleWreckageCampaignBehaviorPatches
     [HarmonyPrefix]
     public static bool SelectWreckageConsequencesPrefix(BattleWreckageCampaignBehavior __instance)
     {
-        if (ModInformation.IsServer) return false;
+        // The server only reaches it through IBattleWreckageInvestigationInterface.RollConsequences
+        if (ModInformation.IsServer) return true;
 
         var message = new RequestSelectWreckageConsequences(Hero.MainHero);
         MessageBroker.Instance.Publish(__instance, message);
@@ -141,5 +142,22 @@ internal class BattleWreckageCampaignBehaviorPatches
 
         // Vanilla still sets the client's local start time and switches to the wait menu, the server copy in the tracker is authoritative
         return true;
+    }
+}
+
+[HarmonyPatch(typeof(GameMenu))]
+internal class BattleWreckageRollMenuPatches
+{
+    /// <summary>
+    /// Vanilla's consequence roll ends in a menu switch, which the server has no menu for
+    /// </summary>
+    [HarmonyPatch(nameof(GameMenu.SwitchToMenu))]
+    [HarmonyPrefix]
+    public static bool SwitchToMenuPrefix()
+    {
+        if (ModInformation.IsClient) return true;
+        if (!ContainerProvider.TryResolve<IBattleWreckageInvestigationInterface>(out var investigationInterface)) return true;
+
+        return !investigationInterface.IsRollingConsequences;
     }
 }

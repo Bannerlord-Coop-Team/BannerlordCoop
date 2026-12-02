@@ -2,22 +2,13 @@
 using Common.Messaging;
 using GameInterface.Services.BattleWreckages.Data;
 using GameInterface.Services.BattleWreckages.Messages;
-using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Players;
 using Serilog;
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.BattleWreckages;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem.Roster;
-using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Core;
-using TaleWorlds.Library;
-using TaleWorlds.Localization;
 using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
 namespace GameInterface.Services.BattleWreckages.Interfaces;
@@ -39,15 +30,18 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
     private static readonly ILogger Logger = LogManager.GetLogger<BattleWreckageCampaignBehaviorInterface>();
 
     private readonly IBattleWreckageEncounterTracker encounterTracker;
+    private readonly IBattleWreckageInvestigationInterface investigationInterface;
     private readonly IPlayerManager playerManager;
     private readonly IMessageBroker messageBroker;
 
     public BattleWreckageCampaignBehaviorInterface(
         IBattleWreckageEncounterTracker encounterTracker,
+        IBattleWreckageInvestigationInterface investigationInterface,
         IPlayerManager playerManager,
         IMessageBroker messageBroker)
     {
         this.encounterTracker = encounterTracker;
+        this.investigationInterface = investigationInterface;
         this.playerManager = playerManager;
         this.messageBroker = messageBroker;
     }
@@ -72,9 +66,9 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         var isInterrupted = encounter != null && encounter.BattleWreckage == battleWreckage;
         if (!isInterrupted)
         {
-            if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+            if (!investigationInterface.TryGetInvestigationDuration(battleWreckage, mainHero, out var rolledDuration)) return;
 
-            encounter = new BattleWreckageEncounter(mainHero, battleWreckage, GetInvestigationDuration(behavior, battleWreckage, mainHero));
+            encounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
 
             // Replaces any encounter at another wreckage, like vanilla switching _encounteredBattleWreckage
             encounterTracker.AddEncounter(encounter);
@@ -183,17 +177,31 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             return;
         }
 
-        if (!TryGetBattleWreckageBehavior(out var behavior)) return;
+        var outcome = investigationInterface.RollConsequences(encounter);
+        if (outcome == null) return;
 
-        if (!TryRollResults(behavior, encounter, out var results))
+        if (outcome.IsRecoverTroopsDecision)
         {
-            var decision = new RecoverTroopsDecisionRequired(mainHero, encounter.RecoverTroopCountsToAdd, encounter.RequiredInvestigationDuration);
-            messageBroker.Publish(this, decision);
+            encounter.RequireRecoverTroopsDecision(outcome.OverriddenConsequenceId, outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration);
+            messageBroker.Publish(this, new RecoverTroopsDecisionRequired(mainHero, outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration));
             return;
         }
 
         encounter.MarkResultsSent();
-        ApplyWreckageInvestigationResults(results);
+
+        // Server half of vanilla ApplyWreckageInvestigationResults, the client gets the rest with the results
+        if (outcome.LootedGoldAmount > 0)
+        {
+            GiveGoldAction.ApplyBetweenCharacters(null, mainHero, outcome.LootedGoldAmount, disableNotification: true);
+        }
+
+        messageBroker.Publish(this, new WreckageInvestigationResultsApplied(
+            mainHero,
+            outcome.LootedTroops,
+            outcome.LootedItems,
+            outcome.ConsequenceExplanations,
+            outcome.LootedGoldAmount,
+            outcome.FoundHideout));
     }
 
     public void AcceptRecoverTroops(Hero mainHero)
@@ -251,170 +259,5 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         }
 
         return true;
-    }
-
-    // Server half of vanilla ApplyWreckageInvestigationResults, sent along with the roll so the client
-    // can open its results screens straight away
-    private void ApplyWreckageInvestigationResults(WreckageInvestigationResultsApplied results)
-    {
-        if (results.LootedGoldAmount > 0)
-        {
-            GiveGoldAction.ApplyBetweenCharacters(null, results.MainHero, results.LootedGoldAmount, disableNotification: true);
-        }
-
-        messageBroker.Publish(this, results);
-    }
-
-    // Vanilla GetWreckageInvestigationDuration reads the encountered wreckage, MainHero and MainParty, which the server
-    // doesn't have, so the player's wreckage and party stand in while it runs
-    private static CampaignTime GetInvestigationDuration(BattleWreckageCampaignBehavior behavior, BattleWreckage battleWreckage, Hero mainHero)
-    {
-        using (new MainHeroSubstitutionScope(mainHero, mainHero.PartyBelongedTo))
-        {
-            behavior._encounteredBattleWreckage = battleWreckage;
-            try
-            {
-                return CampaignTime.Hours(behavior.GetWreckageInvestigationDuration(isInterruptedWreckage: false).ResultNumber);
-            }
-            finally
-            {
-                behavior._encounteredBattleWreckage = null;
-            }
-        }
-    }
-
-    // Vanilla consequences roll into the behavior's single player fields and read MainParty and MainHero, so the player's
-    // encounter stands in for them while they run. Returns false when recover troops was rolled and the player has to decide first,
-    // with the troop count and rescue time left on the encounter rather than in the results
-    private static bool TryRollResults(
-        BattleWreckageCampaignBehavior behavior,
-        BattleWreckageEncounter encounter,
-        out WreckageInvestigationResultsApplied results)
-    {
-        using (new MainHeroSubstitutionScope(encounter.Hero, encounter.Hero.PartyBelongedTo))
-        {
-            behavior._encounteredBattleWreckage = encounter.BattleWreckage;
-            behavior._currentOverriddenConsequenceId = encounter.OverriddenConsequenceId;
-            behavior._isOverriddenConsequenceAccepted = encounter.IsOverriddenConsequenceAccepted;
-            behavior._recoverTroopCountsToAdd = encounter.RecoverTroopCountsToAdd;
-            behavior._requiredInvestigationDuration = encounter.RequiredInvestigationDuration;
-
-            // Plain rosters aren't registered, so the loot stays off the network until the results message sends it
-            var behaviorLootedItems = behavior._lootedItems;
-            var behaviorLootedTroops = behavior._lootedTroops;
-            var behaviorConsequenceExplanations = behavior._consequenceExplanations;
-            behavior._lootedItems = new ItemRoster();
-            behavior._lootedTroops = new TroopRoster();
-            behavior._consequenceExplanations = new List<TextObject>();
-            behavior._lootedGoldAmount = 0;
-
-            // Vanilla GainGoldConsequence can reveal one of these and pin it, which on the server pins it on the server's own map
-            var hiddenHideouts = Hideout.All.Where(hideout => !hideout.Settlement.IsVisible).ToList();
-
-            try
-            {
-                var hasResults = TryRollWreckageConsequences(behavior);
-
-                // A hideout hidden before the roll and visible after it is the one the roll revealed, which the client pins
-                var foundHideout = hiddenHideouts.FirstOrDefault(hideout => hideout.Settlement.IsVisible)?.Settlement;
-
-                if (!hasResults)
-                {
-                    encounter.RequireRecoverTroopsDecision(
-                        behavior._currentOverriddenConsequenceId,
-                        behavior._recoverTroopCountsToAdd,
-                        behavior._requiredInvestigationDuration);
-                }
-
-                results = new WreckageInvestigationResultsApplied(
-                    encounter.Hero,
-                    behavior._lootedTroops,
-                    behavior._lootedItems,
-                    behavior._consequenceExplanations,
-                    behavior._lootedGoldAmount,
-                    foundHideout);
-
-                return hasResults;
-            }
-            finally
-            {
-                // The host never encounters a wreckage itself, and these fields go into the server's save
-                behavior._encounteredBattleWreckage = null;
-                behavior._currentOverriddenConsequenceId = string.Empty;
-                behavior._isOverriddenConsequenceAccepted = false;
-                behavior._recoverTroopCountsToAdd = 0;
-                behavior._requiredInvestigationDuration = CampaignTime.Zero;
-                behavior._lootedItems = behaviorLootedItems;
-                behavior._lootedTroops = behaviorLootedTroops;
-                behavior._consequenceExplanations = behaviorConsequenceExplanations;
-                behavior._lootedGoldAmount = 0;
-                behavior._selectedConsequences.Clear();
-            }
-        }
-    }
-
-    // Vanilla SelectWreckageConsequences without its menu switches, which stop campaign time on the server.
-    // Returns false when recover troops was rolled and the player has to decide on it first
-    private static bool TryRollWreckageConsequences(BattleWreckageCampaignBehavior behavior)
-    {
-        var isOverridden = !string.IsNullOrEmpty(behavior._currentOverriddenConsequenceId);
-        if (isOverridden && behavior._isOverriddenConsequenceAccepted)
-        {
-            behavior._selectedConsequences.Add(behavior.FindConsequenceWithId(behavior._currentOverriddenConsequenceId));
-        }
-
-        behavior._wreckageConsequences.Shuffle();
-        foreach (var consequence in behavior._wreckageConsequences)
-        {
-            if (consequence.Chance <= 0f) continue;
-            if (consequence.CanOverride && isOverridden) continue;
-            if (consequence.Condition != null && !consequence.Condition(behavior._encounteredBattleWreckage)) continue;
-            if (MBRandom.RandomFloat >= consequence.Chance) continue;
-
-            if (consequence.CanOverride)
-            {
-                // Recover troops is vanilla's only overriding consequence, and its Consequence would switch to the
-                // decision menu, so only the calculation runs here
-                behavior._selectedConsequences.Clear();
-                behavior._currentOverriddenConsequenceId = consequence.StringId;
-                CalculateRecoverTroopsDecision(behavior);
-                return false;
-            }
-
-            behavior._selectedConsequences.Add(consequence);
-        }
-
-        if (behavior._selectedConsequences.Count == 0)
-        {
-            behavior._selectedConsequences.Add(behavior.FindConsequenceWithId(BattleWreckageCampaignBehavior.NothingFoundConsequenceId));
-        }
-
-        behavior.InvokeSelectedConsequences();
-        return true;
-    }
-
-    // Vanilla CalculateAndShowRecoverTroopsDecision without its menu switch
-    private static void CalculateRecoverTroopsDecision(BattleWreckageCampaignBehavior behavior)
-    {
-        var (minTroopCount, maxTroopCount) = behavior.GetEffectiveWreckageTypeForConsequence() switch
-        {
-            BattleWreckage.WreckageType.Epic => (10, 15),
-            BattleWreckage.WreckageType.Normal => (5, 10),
-            _ => (2, 5),
-        };
-
-        var recoverTroopCount = MBRandom.RandomInt(minTroopCount, maxTroopCount);
-        var effectiveTroopCount = behavior.GetEffectiveTroopCountToRecover(recoverTroopCount);
-        behavior._recoverTroopCountsToAdd = recoverTroopCount;
-        behavior._requiredInvestigationDuration = CampaignTime.Hours(Math.Max(2, effectiveTroopCount));
-    }
-
-    private bool TryGetBattleWreckageBehavior(out BattleWreckageCampaignBehavior battleWreckageBehavior)
-    {
-        battleWreckageBehavior = Campaign.Current?.GetCampaignBehavior<BattleWreckageCampaignBehavior>();
-        if (battleWreckageBehavior != null) return true;
-
-        Logger.Debug("Skipping battle wreckage update because the campaign behavior is unavailable");
-        return false;
     }
 }
