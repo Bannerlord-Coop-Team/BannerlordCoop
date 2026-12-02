@@ -62,6 +62,10 @@ it once the user agrees:
   lets the companion go out when the owner's gold dropped after the dialog. (#3834)
 - **Don't be stricter than vanilla.** A server check vanilla doesn't have (a 120 skill companion when vanilla only
   checks the roster) rejects every client accept. Copy vanilla's condition exactly. (#3795)
+- **The owner's checks can run before the server's grant arrives.** When the owner starts the quest and the server
+  hands out the goods after the branch, vanilla's hourly tick on the owner reads the roster before the update lands
+  and logs the goods as lost. Hold such checks until the grant reaches the owner's party, like
+  `ArtOfTradeLoanTracker`. (#3948)
 
 ### Persistence and rejoin
 
@@ -107,3 +111,8 @@ it once the user agrees:
   the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
   server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
+- **World-event replay already suppresses local quest endings.** `IsClientEndingOutsideReplay` drops endings
+  when a client applies a world event under `AllowedThread`. To test a quest listener's own gate, check a side
+  effect it blocks, such as the crime request that vanilla `OnTimedOut` would send during ending replay. (#3948)
+- **Build a test giver's issue through `QuestScenario`'s issue factory.** Writing a quest issue over the scenario's
+  own issue runs `OnIssueCreatedForHero` twice with two issues. Pass a factory like `HeadmanNeedsGrainTests` does. (#3948)
