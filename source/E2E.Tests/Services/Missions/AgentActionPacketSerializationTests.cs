@@ -2,6 +2,12 @@
 using Common.Serialization;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
+#if DEBUG
+using HarmonyLib;
+using Missions.Diagnostics;
+using Newtonsoft.Json.Linq;
+using System.IO;
+#endif
 using GameInterface.Surrogates;
 using Missions.Agents.Packets;
 using System;
@@ -93,6 +99,52 @@ public class AgentActionPacketSerializationTests
         // act_none (-1) shifts to the omitted default; action 0 costs a tag and a one-byte value.
         Assert.Equal(actingBytes - 2, idleBytes);
     }
+
+#if DEBUG
+    [Fact]
+    public void AnimationEvidence_CountsSerializedFootLocomotionFields()
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent agent = CreateAgent(out MirrorAgent mirror);
+        mirror.Action0Index = 1401;
+        mirror.Action0Progress = 0.25f;
+        mirror.Action0Flags = (AnimFlags)1;
+        mirror.Action1Index = 1402;
+        mirror.Action1Progress = 0.1f;
+        AgentActionPacket packet = Packet(new AgentActionData(agent));
+        byte[] payload = serializer.Serialize(packet);
+        string path = Path.Combine(Path.GetTempPath(), $"coop-animation-{Guid.NewGuid():N}.json");
+        var harmony = new Harmony($"{nameof(AnimationEvidence_CountsSerializedFootLocomotionFields)}.{Guid.NewGuid()}");
+        var target = AccessTools.Method(typeof(AgentActionData), "GetActionNameWithCode");
+        harmony.Patch(target, postfix: new HarmonyMethod(
+            typeof(AgentActionPacketSerializationTests), nameof(ReadAnimationEvidenceActionName)));
+        try
+        {
+            var evidence = new MissionAnimationEvidence(Mission.Current, path, packet.AgentIds);
+            evidence.RecordSent(packet, payload);
+            JObject result = JObject.Parse(File.ReadAllText(evidence.Write()));
+
+            Assert.Equal(JTokenType.Null, result["packetReadError"]!.Type);
+            Assert.Equal(payload.Length, result.Value<int>("sentActionPacketBytes"));
+            Assert.Equal(new[] { 1, 0 }, result["locomotionChannelCounts"]!.Values<int>());
+            // Tag and varint for index and flags, plus tag and fixed32 for progress and speed.
+            Assert.Equal(new[] { 15, 0 }, result["locomotionChannelBytes"]!.Values<int>());
+        }
+        finally
+        {
+            harmony.Unpatch(target, HarmonyPatchType.All, harmony.Id);
+            File.Delete(path);
+        }
+    }
+
+    private static void ReadAnimationEvidenceActionName(int actionCode, ref string __result)
+    {
+        if (actionCode == 1401)
+            __result = "act_run_forward_unarmed";
+        else if (actionCode == 1402)
+            __result = "act_ready_slashright_onehanded";
+    }
+#endif
 
     [Theory]
     [InlineData(EquipmentIndex.None, EquipmentIndex.None)]
