@@ -3,11 +3,12 @@ using GameInterface.Services.BattleWreckages.Data;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using Xunit.Abstractions;
+using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
 namespace E2E.Tests.Services.BattleWreckages;
 
 /// <summary>
-/// The phase and time rules of one player's wreckage encounter. CampaignTime's hour length comes from a running
+/// The phase, time and leave rules of one player's wreckage encounter. CampaignTime's hour length comes from a running
 /// campaign, so these run in the E2E environment, with explicit times and no clock patch.
 /// </summary>
 public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
@@ -66,6 +67,35 @@ public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
             Assert.Equal(6, encounter.RequiredInvestigationDuration.ToHours, 3);
             Assert.Equal(interruptedAt, encounter.LastInteractionTime);
         });
+    }
+
+    // A resume after the results would roll and pay out again, so any leave finishes the investigation instead
+    [Theory]
+    [InlineData(WreckageLeaveReason.PlayerInterrupted)]
+    [InlineData(WreckageLeaveReason.AbandonInvestigation)]
+    [InlineData(WreckageLeaveReason.WreckageExpired)]
+    public void GetEffectiveLeaveReason_AfterTheResults_FinishesTheInvestigation(WreckageLeaveReason requested)
+    {
+        Server.Call(() =>
+        {
+            var encounter = CreateRunningEncounter(requiredHours: 10);
+            Assert.Equal(requested, encounter.GetEffectiveLeaveReason(requested));
+
+            encounter.MarkResultsSent();
+
+            Assert.Equal(WreckageLeaveReason.InvestigationCompleted, encounter.GetEffectiveLeaveReason(requested));
+        });
+    }
+
+    [Theory]
+    [InlineData(WreckageLeaveReason.PlayerInterrupted, true)]
+    [InlineData(WreckageLeaveReason.LeaveWithoutInvestigation, false)]
+    [InlineData(WreckageLeaveReason.AbandonInvestigation, false)]
+    [InlineData(WreckageLeaveReason.InvestigationCompleted, false)]
+    [InlineData(WreckageLeaveReason.WreckageExpired, false)]
+    public void IsKeptAfterLeave_OnlyKeepsAnInterruptedInvestigation(WreckageLeaveReason reason, bool isKept)
+    {
+        Assert.Equal(isKept, BattleWreckageEncounter.IsKeptAfterLeave(reason));
     }
 
     private static BattleWreckageEncounter CreateRunningEncounter(float requiredHours)

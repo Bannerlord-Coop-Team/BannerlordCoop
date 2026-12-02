@@ -146,10 +146,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
             return;
         }
 
-        // The roll is already paid out, so however the encounter ends it finishes the investigation, as the results menu would
-        var effectiveReason = encounter.Phase == BattleWreckageEncounterPhase.ResultsSent
-            ? WreckageLeaveReason.InvestigationCompleted
-            : reason;
+        var effectiveReason = encounter.GetEffectiveLeaveReason(reason);
 
         switch (effectiveReason)
         {
@@ -171,8 +168,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
                 break;
         }
 
-        // An interrupted investigation keeps its encounter so it can resume
-        if (effectiveReason != WreckageLeaveReason.PlayerInterrupted)
+        if (!BattleWreckageEncounter.IsKeptAfterLeave(effectiveReason))
         {
             encounterTracker.RemoveEncounter(mainHero);
         }
@@ -233,17 +229,10 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         {
             if (!playerManager.IsOwnerOfHeroDisconnected(encounter.Hero)) continue;
 
-            // A player who leaves on the loot screens never reaches the results menu that finishes the investigation
-            if (encounter.Phase == BattleWreckageEncounterPhase.ResultsSent)
-            {
-                LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.InvestigationCompleted);
-                continue;
-            }
-
             // An interrupted encounter keeps the time it has left, interrupting it again would count from CampaignTime.Zero
-            if (encounter.Phase != BattleWreckageEncounterPhase.Investigating) continue;
+            if (encounter.Phase == BattleWreckageEncounterPhase.Interrupted) continue;
 
-            // Kept like being attacked mid investigation, so the player resumes on reconnect until it expires
+            // Kept like being attacked mid investigation so the player resumes on reconnect, one on the loot screens finishes instead
             LeaveWreckageEncounter(encounter.Hero, WreckageLeaveReason.PlayerInterrupted);
         }
     }

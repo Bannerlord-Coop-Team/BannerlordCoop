@@ -1,6 +1,7 @@
 ﻿using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.Library;
+using WreckageLeaveReason = TaleWorlds.CampaignSystem.CampaignBehaviors.BattleWreckageCampaignBehavior.WreckageLeaveReason;
 
 namespace GameInterface.Services.BattleWreckages.Data;
 
@@ -62,6 +63,18 @@ public class BattleWreckageEncounter
         LastInteractionTime = now;
         Phase = BattleWreckageEncounterPhase.Interrupted;
         InvestigationStartTime = CampaignTime.Zero;
+    }
+
+    // The roll is already paid out, so however the encounter ends it finishes the investigation, as the results menu would
+    public WreckageLeaveReason GetEffectiveLeaveReason(WreckageLeaveReason requested)
+    {
+        return Phase == BattleWreckageEncounterPhase.ResultsSent ? WreckageLeaveReason.InvestigationCompleted : requested;
+    }
+
+    // An interrupted investigation keeps its encounter so it can resume
+    public static bool IsKeptAfterLeave(WreckageLeaveReason reason)
+    {
+        return reason == WreckageLeaveReason.PlayerInterrupted;
     }
 
     public void MarkResultsSent()
