@@ -58,8 +58,9 @@ public class ExecutionCampaignBehaviorInterfaceTests : MapEventTestBase
     [Fact]
     public void PlayerExecutingAnotherPlayerClansMember_PenalizesOnlyTheExecutingLeader()
     {
-        var (playerAId, _) = CreatePlayerClan("PlayerA", connect: true);
+        // The victim's clan registers first, so only the executing clan's rank puts it first
         var (playerBId, clanBId) = CreatePlayerClan("PlayerB");
+        var (playerAId, _) = CreatePlayerClan("PlayerA", connect: true);
         var victimId = CreateClanHero(clanBId);
         var allyClanId = CreateClan();
         var allyLeaderId = CreateClanHero(allyClanId, leads: true);

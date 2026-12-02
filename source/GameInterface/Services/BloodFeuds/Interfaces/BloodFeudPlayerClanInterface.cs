@@ -1,6 +1,4 @@
-﻿using Common.Messaging;
-using Common.Network;
-using GameInterface.Services.BloodFeuds.Data;
+﻿using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
@@ -14,7 +12,7 @@ using TaleWorlds.CampaignSystem.Party;
 namespace GameInterface.Services.BloodFeuds.Interfaces;
 
 /// <summary>
-/// Groups the players by their current clan, answers the feud and execution questions asked about player clans, and sends to their players.
+/// Groups the players by their current clan and answers the feud and execution questions asked about player clans.
 /// A listener builds the grouping once with <see cref="GroupPlayersByCurrentClan"/> and passes it, the overloads without it build their own.
 /// </summary>
 public interface IBloodFeudPlayerClanInterface : IGameAbstraction
@@ -25,8 +23,6 @@ public interface IBloodFeudPlayerClanInterface : IGameAbstraction
     bool HasBloodFeud(BloodFeudPlayerClans playerClans, Clan playerClan, Clan clan);
     bool HasBloodFeudWithAnyPlayer(Clan clan);
     bool CanBeExecutedAutomatically(BloodFeudPlayerClans playerClans, PartyBase captorParty, Hero prisoner);
-    void SendToClan(BloodFeudPlayerClan playerClan, IMessage message);
-    void SendToPlayer(Player player, IMessage message);
 }
 
 internal class BloodFeudPlayerClanInterface : IBloodFeudPlayerClanInterface
@@ -34,14 +30,12 @@ internal class BloodFeudPlayerClanInterface : IBloodFeudPlayerClanInterface
     private readonly ISessionBloodFeudPlayerDataInterface store;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
-    private readonly INetwork network;
 
-    public BloodFeudPlayerClanInterface(ISessionBloodFeudPlayerDataInterface store, IObjectManager objectManager, IPlayerManager playerManager, INetwork network)
+    public BloodFeudPlayerClanInterface(ISessionBloodFeudPlayerDataInterface store, IObjectManager objectManager, IPlayerManager playerManager)
     {
         this.store = store;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
-        this.network = network;
     }
 
     public BloodFeudPlayerClans GroupPlayersByCurrentClan()
@@ -93,21 +87,6 @@ internal class BloodFeudPlayerClanInterface : IBloodFeudPlayerClanInterface
     public bool CanBeExecutedAutomatically(BloodFeudPlayerClans playerClans, PartyBase captorParty, Hero prisoner)
     {
         return HeroExecutionRules.IsExecutable(prisoner, out _) && !IsHeldByPlayers(playerClans, captorParty, prisoner);
-    }
-
-    public void SendToClan(BloodFeudPlayerClan playerClan, IMessage message)
-    {
-        foreach (var player in playerClan.Players)
-        {
-            SendToPlayer(player, message);
-        }
-    }
-
-    public void SendToPlayer(Player player, IMessage message)
-    {
-        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
-
-        network.Send(peer, message);
     }
 
     // Players decide on captives they hold or their clan's dungeons hold, and between two player clans nothing is executed automatically

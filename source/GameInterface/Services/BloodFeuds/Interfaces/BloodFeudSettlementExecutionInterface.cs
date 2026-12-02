@@ -2,6 +2,7 @@
 using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players.Interfaces;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -29,12 +30,18 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
     private readonly ISessionBloodFeudPlayerDataInterface store;
     private readonly IBloodFeudPlayerClanInterface playerClanInterface;
     private readonly IObjectManager objectManager;
+    private readonly IPlayerMessageInterface playerMessageInterface;
 
-    public BloodFeudSettlementExecutionInterface(ISessionBloodFeudPlayerDataInterface store, IBloodFeudPlayerClanInterface playerClanInterface, IObjectManager objectManager)
+    public BloodFeudSettlementExecutionInterface(
+        ISessionBloodFeudPlayerDataInterface store,
+        IBloodFeudPlayerClanInterface playerClanInterface,
+        IObjectManager objectManager,
+        IPlayerMessageInterface playerMessageInterface)
     {
         this.store = store;
         this.playerClanInterface = playerClanInterface;
         this.objectManager = objectManager;
+        this.playerMessageInterface = playerMessageInterface;
     }
 
     // The pending clan keeps the countdown while it still can, otherwise a feuded clan that owns the prison starts one
@@ -145,7 +152,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
 
         store.AddPendingSettlementExecution(clanMemberId, new PendingSettlementExecution(capturerClanId, executionDateTicks));
 
-        playerClanInterface.SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionStarted(clanMemberId, capturerClanId, settlementId, executionDateTicks));
+        playerMessageInterface.Send(playerClan.Players, new NetworkNotifyBloodFeudSettlementExecutionStarted(clanMemberId, capturerClanId, settlementId, executionDateTicks));
     }
 
     // The clan the hero was in when the countdown ran hears about it, if players are still in it
@@ -155,7 +162,7 @@ internal class BloodFeudSettlementExecutionInterface : IBloodFeudSettlementExecu
 
         if (playerClans.TryGet(clan, out var playerClan))
         {
-            playerClanInterface.SendToClan(playerClan, new NetworkNotifyBloodFeudSettlementExecutionCancelled(clanMemberId, capturerClanId));
+            playerMessageInterface.Send(playerClan.Players, new NetworkNotifyBloodFeudSettlementExecutionCancelled(clanMemberId, capturerClanId));
         }
     }
 }
