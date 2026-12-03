@@ -148,13 +148,7 @@ internal class MobilePartyBehaviorHandler : IHandler
                     return;
 
                 if (ModInformation.IsClient && data.ForcePosition)
-                {
                     party.ApplyForcedPosition(data.PartyPosition, data.IsCurrentlyAtSea);
-
-                    // Port menu options read the sea state and the anchor, which a server port entry docks before forcing the position
-                    if (party == MobileParty.MainParty)
-                        menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
-                }
 
                 // A party spawned at sea or one whose transition only ran on the server has no local transition to get there
                 if (ModInformation.IsClient && !data.ForcePosition && !party.IsControlledByThisInstance() &&
@@ -188,6 +182,10 @@ internal class MobilePartyBehaviorHandler : IHandler
                             data.PartyPosition))
                         party.Position = data.PartyPosition;
                 }
+
+                // Menu options read the sea state and the anchor, so refresh after every forced position, not only a sea state flip
+                if (ModInformation.IsClient && data.ForcePosition && party == MobileParty.MainParty)
+                    menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
             }
 
             if (ModInformation.IsServer)

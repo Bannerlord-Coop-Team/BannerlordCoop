@@ -1,6 +1,5 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
-using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.AnchorPoints.Patches;
 using GameInterface.Services.Settlements.Interfaces;
@@ -12,7 +11,6 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit;
 using Xunit.Abstractions;
@@ -88,13 +86,13 @@ public class AnchorPointMenuRefreshTests : IDisposable
         var client = environment.Clients.First();
         var partyId = environment.CreateRegisteredObject<MobileParty>();
         var townId = environment.CreateRegisteredObject<Settlement>();
-        var hullId = environment.CreateRegisteredObject<ShipHull>();
-        SeedPortTownAndHull(townId, hullId);
+        var shipId = environment.CreateRegisteredObject<Ship>();
+        SeedPortTown(townId);
 
         server.Call(() =>
         {
             var party = server.GetRegisteredObject<MobileParty>(partyId);
-            ChangeShipOwnerAction.ApplyByProduction(party.Party, new Ship(server.GetRegisteredObject<ShipHull>(hullId)));
+            ChangeShipOwnerAction.ApplyByProduction(party.Party, server.GetRegisteredObject<Ship>(shipId));
             // The party sails in, so the port entry docks its fleet at the town
             party._isCurrentlyAtSea = true;
         });
@@ -105,7 +103,8 @@ public class AnchorPointMenuRefreshTests : IDisposable
         var dockedAtRefresh = new List<bool>();
         client.Call(() =>
         {
-            var party = OpenMainPartyMenu(client, partyId, handler.Object);
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
+            MainPartyMenu.Open(party, handler.Object);
             // The client started its own encounter, which already put its party ashore
             party._isCurrentlyAtSea = false;
             var town = client.GetRegisteredObject<Settlement>(townId);
@@ -128,8 +127,8 @@ public class AnchorPointMenuRefreshTests : IDisposable
         Assert.True(dockedAtRefresh.Last());
     }
 
-    /// <summary>Gives the town a port and the hull a ship template on every instance, as template data every machine loads the same.</summary>
-    private void SeedPortTownAndHull(string townId, string hullId)
+    /// <summary>Gives the town a port on every instance, as template data every machine loads the same.</summary>
+    private void SeedPortTown(string townId)
     {
         foreach (var instance in environment.Clients.Append(environment.Server))
         {
@@ -139,10 +138,6 @@ public class AnchorPointMenuRefreshTests : IDisposable
                 using (new AllowedThread())
                     town.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Town>());
                 town.SetPortPosition(PortPosition);
-                // The Ship constructor walks the slot table, which NREs when null, and starts the ship at MaxHitPoints
-                var hull = instance.GetRegisteredObject<ShipHull>(hullId);
-                hull.MaxHitPoints = 100;
-                hull.AvailableSlots = new Dictionary<string, ShipSlot>().GetReadOnlyDictionary();
             });
         }
     }
@@ -179,22 +174,11 @@ public class AnchorPointMenuRefreshTests : IDisposable
     {
         var client = environment.Clients.First();
 
-        client.Call(() => act(OpenMainPartyMenu(client, partyId, handler).Anchor));
-    }
-
-    /// <summary>Call inside client.Call. Makes the party the client's main party and opens a menu bound to the handler.</summary>
-    private static MobileParty OpenMainPartyMenu(EnvironmentInstance client, string partyId, IMenuContextHandler handler)
-    {
-        Assert.True(client.ObjectManager.TryGetObject(partyId, out MobileParty party));
-        Campaign.Current.MainParty = party;
-
-        var states = Game.Current.GameStateManager;
-        var map = states.CreateState<MapState>();
-        states._gameStates.Add(map);
-        map._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
-        map._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
-        map._menuContext.Handler = handler;
-
-        return party;
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
+            MainPartyMenu.Open(party, handler);
+            act(party.Anchor);
+        });
     }
 }
