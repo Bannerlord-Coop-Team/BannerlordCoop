@@ -16,7 +16,6 @@ public class WreckageInvestigationOutcome
     }
 
     public bool IsRecoverTroopsDecision { get; private set; }
-    public string OverriddenConsequenceId { get; private set; }
     public int RecoverTroopCount { get; private set; }
     public CampaignTime RequiredInvestigationDuration { get; private set; }
 
@@ -28,14 +27,12 @@ public class WreckageInvestigationOutcome
     public Settlement FoundHideout { get; private set; }
 
     public static WreckageInvestigationOutcome RecoverTroopsDecision(
-        string overriddenConsequenceId,
         int recoverTroopCount,
         CampaignTime requiredInvestigationDuration)
     {
         return new WreckageInvestigationOutcome
         {
             IsRecoverTroopsDecision = true,
-            OverriddenConsequenceId = overriddenConsequenceId,
             RecoverTroopCount = recoverTroopCount,
             RequiredInvestigationDuration = requiredInvestigationDuration,
         };

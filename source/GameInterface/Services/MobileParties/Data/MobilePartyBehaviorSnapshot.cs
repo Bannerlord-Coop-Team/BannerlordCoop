@@ -282,9 +282,9 @@ public sealed partial class MobilePartyBehaviorSnapshot : IMobilePartyBehaviorSn
         if (!TryPrepare(
             party,
             data,
-            null,
-            null,
-            null,
+            liveParties: null,
+            liveSettlements: null,
+            liveWreckages: null,
             logLookupFailures: true,
             out ResolvedBehaviorUpdate resolved,
             out _))

@@ -7,7 +7,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.LogEntries;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -19,9 +18,6 @@ namespace GameInterface.Services.BattleWreckages.Interfaces;
 
 public interface IBattleWreckageMenuInterface : IGameAbstraction
 {
-    /// <summary>[Client] The end of vanilla BattleWreckage.CreateWreckage, which never runs on a client.</summary>
-    void AddWreckageToMap(BattleWreckage battleWreckage);
-
     /// <summary>[Client] Opens the wreckage menu with the server's investigation time.</summary>
     void OpenWreckageEncounter(BattleWreckage battleWreckage, bool isInterrupted, CampaignTime requiredInvestigationDuration);
 
@@ -50,16 +46,6 @@ public class BattleWreckageMenuInterface : IBattleWreckageMenuInterface
     public BattleWreckageMenuInterface(ITroopRosterInterface troopRosterInterface)
     {
         this.troopRosterInterface = troopRosterInterface;
-    }
-
-    public void AddWreckageToMap(BattleWreckage battleWreckage)
-    {
-        using (new AllowedThread())
-        {
-            Campaign.Current.CampaignObjectManager.AddWreckage(battleWreckage);
-            CampaignEventDispatcher.Instance.OnMapInteractableCreated(battleWreckage);
-            LogEntry.AddLogEntry(new WreckageCreatedLogEntry(battleWreckage));
-        }
     }
 
     public void OpenWreckageEncounter(BattleWreckage battleWreckage, bool isInterrupted, CampaignTime requiredInvestigationDuration)

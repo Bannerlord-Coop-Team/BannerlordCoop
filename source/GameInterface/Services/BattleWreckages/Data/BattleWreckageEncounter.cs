@@ -86,9 +86,9 @@ public class BattleWreckageEncounter
     }
 
     // The next roll skips the overriding consequence, and applies it too once the player accepts
-    public void RequireRecoverTroopsDecision(string overriddenConsequenceId, int recoverTroopCount, CampaignTime requiredInvestigationDuration)
+    public void RequireRecoverTroopsDecision(int recoverTroopCount, CampaignTime requiredInvestigationDuration)
     {
-        OverriddenConsequenceId = overriddenConsequenceId;
+        OverriddenConsequenceId = BattleWreckageCampaignBehavior.RecoverTroopsConsequenceId;
         RecoverTroopCountsToAdd = recoverTroopCount;
         RequiredInvestigationDuration = requiredInvestigationDuration;
     }

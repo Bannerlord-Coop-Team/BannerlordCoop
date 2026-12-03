@@ -13,18 +13,18 @@ internal class BattleWreckageHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
     private readonly INetwork network;
-    private readonly IBattleWreckageMenuInterface battleWreckageMenuInterface;
+    private readonly IBattleWreckageInterface battleWreckageInterface;
 
     public BattleWreckageHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
-        IBattleWreckageMenuInterface battleWreckageMenuInterface)
+        IBattleWreckageInterface battleWreckageInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
-        this.battleWreckageMenuInterface = battleWreckageMenuInterface;
+        this.battleWreckageInterface = battleWreckageInterface;
 
         messageBroker.Subscribe<BattleWreckageAdded>(Handle_BattleWreckageAdded);
         messageBroker.Subscribe<NetworkAddBattleWreckage>(Handle_NetworkAddBattleWreckage);
@@ -51,7 +51,7 @@ internal class BattleWreckageHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<BattleWreckage>(data.BattleWreckageId, out var battleWreckage)) return;
 
-            battleWreckageMenuInterface.AddWreckageToMap(battleWreckage);
+            battleWreckageInterface.AddWreckageToMap(battleWreckage);
         });
     }
 }

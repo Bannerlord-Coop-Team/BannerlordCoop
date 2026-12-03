@@ -43,7 +43,6 @@ public class BattleWreckageInvestigationInterface : IBattleWreckageInvestigation
             if (behavior._selectedConsequences.Count == 0)
             {
                 return WreckageInvestigationOutcome.RecoverTroopsDecision(
-                    behavior._currentOverriddenConsequenceId,
                     behavior._recoverTroopCountsToAdd,
                     behavior._requiredInvestigationDuration);
             }

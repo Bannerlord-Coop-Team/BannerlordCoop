@@ -65,21 +65,19 @@ public class BattleWreckageEncounterTransitionTests : BattleWreckageTestBase
         });
     }
 
-    // A resume after the results would roll and pay out again, so any leave finishes the investigation instead
-    [Theory]
-    [InlineData(WreckageLeaveReason.PlayerInterrupted)]
-    [InlineData(WreckageLeaveReason.AbandonInvestigation)]
-    [InlineData(WreckageLeaveReason.WreckageExpired)]
-    public void GetEffectiveLeaveReason_AfterTheResults_FinishesTheInvestigation(WreckageLeaveReason requested)
+    // A resume after the results would roll and pay out again, so an interrupt on the loot screens, like a disconnect,
+    // finishes the investigation instead
+    [Fact]
+    public void GetEffectiveLeaveReason_InterruptedAfterTheResults_FinishesTheInvestigation()
     {
         Server.Call(() =>
         {
             var encounter = CreateRunningEncounter(requiredHours: 10);
-            Assert.Equal(requested, encounter.GetEffectiveLeaveReason(requested));
+            Assert.Equal(WreckageLeaveReason.PlayerInterrupted, encounter.GetEffectiveLeaveReason(WreckageLeaveReason.PlayerInterrupted));
 
             encounter.MarkResultsSent();
 
-            Assert.Equal(WreckageLeaveReason.InvestigationCompleted, encounter.GetEffectiveLeaveReason(requested));
+            Assert.Equal(WreckageLeaveReason.InvestigationCompleted, encounter.GetEffectiveLeaveReason(WreckageLeaveReason.PlayerInterrupted));
         });
     }
 }

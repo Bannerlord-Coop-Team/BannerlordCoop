@@ -73,26 +73,22 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
         {
             LeaveWreckageEncounter(mainHero, WreckageLeaveReason.InvestigationCompleted);
             if (encounter.BattleWreckage == battleWreckage) return WreckageEncounterStart.NotStarted();
-
-            encounter = null;
         }
-
-        // Server half of vanilla SetCurrentEncounteredBattleWreckage, returning to the interrupted wreckage resumes its remaining time
-        var isResumed = encounter != null && encounter.BattleWreckage == battleWreckage;
-        if (!isResumed)
+        else if (encounter?.BattleWreckage == battleWreckage)
         {
-            var rolledDuration = investigationInterface.GetInvestigationDuration(battleWreckage, mainHero);
-            encounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
-
-            // Replaces any encounter at another wreckage, like vanilla switching _encounteredBattleWreckage
-            encounterTracker.AddEncounter(encounter);
+            // Server half of vanilla SetCurrentEncounteredBattleWreckage, returning to the interrupted wreckage resumes its remaining time
+            encounter.Start(CampaignTime.Now);
+            return WreckageEncounterStart.Resumed(encounter.RequiredInvestigationDuration);
         }
 
-        encounter.Start(CampaignTime.Now);
+        var rolledDuration = investigationInterface.GetInvestigationDuration(battleWreckage, mainHero);
+        var newEncounter = new BattleWreckageEncounter(mainHero, battleWreckage, rolledDuration);
 
-        return isResumed
-            ? WreckageEncounterStart.Resumed(encounter.RequiredInvestigationDuration)
-            : WreckageEncounterStart.Started(encounter.RequiredInvestigationDuration);
+        // Replaces any encounter at another wreckage, like vanilla switching _encounteredBattleWreckage
+        encounterTracker.AddEncounter(newEncounter);
+        newEncounter.Start(CampaignTime.Now);
+
+        return WreckageEncounterStart.Started(newEncounter.RequiredInvestigationDuration);
     }
 
     public void OnHourlyTick()
@@ -191,7 +187,7 @@ public class BattleWreckageCampaignBehaviorInterface : IBattleWreckageCampaignBe
 
         if (outcome.IsRecoverTroopsDecision)
         {
-            encounter.RequireRecoverTroopsDecision(outcome.OverriddenConsequenceId, outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration);
+            encounter.RequireRecoverTroopsDecision(outcome.RecoverTroopCount, outcome.RequiredInvestigationDuration);
             return outcome;
         }
 
