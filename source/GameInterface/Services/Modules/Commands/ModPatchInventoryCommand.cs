@@ -1,5 +1,4 @@
-﻿using Common;
-using Common.Commands;
+﻿using Common.Commands;
 using Common.Logging;
 using Newtonsoft.Json;
 using System;
@@ -37,16 +36,8 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
         var report = inventory.Build(modules);
 
         // Named after this process's own log, so two clients on one install don't overwrite each other's report.
-        var log = logFile.Path ?? Path.GetFullPath($"Coop_{(ModInformation.IsServer ? "server" : "client")}.log");
-        var path = Path.ChangeExtension(log, null) + "_mod_patches.json";
-        try
-        {
-            File.WriteAllText(path, JsonConvert.SerializeObject(report, Formatting.Indented));
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            return new CoopCommandResult(false, $"Could not write {path}: {e.Message}", "command_failed");
-        }
+        var path = Path.ChangeExtension(logFile.Path, null) + "_mod_patches.json";
+        File.WriteAllText(path, JsonConvert.SerializeObject(report, Formatting.Indented));
 
         var shared = report.PatchedMethods.Count(method => method.SharedWithCoop);
         return new CoopCommandResult(true,

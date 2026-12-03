@@ -27,39 +27,37 @@ public class ModPatchInventory : IModPatchInventory
         string ModuleOf(Assembly assembly)
         {
             // AutoSync compiles Coop's sync patches at runtime into an assembly with no file.
-            if (assembly == AutoSyncPatcher.Assembly) assembly = typeof(ModPatchInventory).Assembly;
-            if (assembly.IsDynamic || string.IsNullOrEmpty(assembly.Location)) return null;
-            var location = Path.GetFullPath(assembly.Location);
+            var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
+            if (source.IsDynamic || string.IsNullOrEmpty(source.Location)) return null;
+            var location = Path.GetFullPath(source.Location);
             return folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
         }
 
-        IEnumerable<PatchEntry> Entries(string kind, IEnumerable<Patch> patches) => patches.Select(patch => new PatchEntry
+        IEnumerable<PatchEntry> Entries(string kind, IEnumerable<Patch> patches) => patches.Select(patch =>
         {
-            Kind = kind,
-            Module = ModuleOf(patch.PatchMethod.Module.Assembly),
-            Assembly = patch.PatchMethod.Module.Assembly.GetName().Name,
-            Owner = patch.owner,
-            Priority = patch.priority,
-            Method = patch.PatchMethod.FullDescription(),
+            var assembly = patch.PatchMethod.Module.Assembly;
+            return new PatchEntry
+            {
+                Kind = kind,
+                Module = ModuleOf(assembly),
+                Assembly = assembly.GetName().Name,
+                Owner = patch.owner,
+                Priority = patch.priority,
+                Method = patch.PatchMethod.FullDescription(),
+            };
         });
 
         var report = new ModPatchReport();
-        var loaded = AppDomain.CurrentDomain.GetAssemblies()
-            .Select(assembly => (Name: assembly.GetName(), Module: ModuleOf(assembly)))
-            .Where(assembly => assembly.Module != null)
-            .ToList();
-        foreach (var module in modules)
+        var byModule = AppDomain.CurrentDomain.GetAssemblies().ToLookup(ModuleOf, assembly => assembly.GetName());
+        report.Modules.AddRange(modules.Select(module => new ModuleEntry
         {
-            report.Modules.Add(new ModuleEntry
-            {
-                Id = module.Id,
-                Version = module.Version,
-                Assemblies = loaded.Where(assembly => assembly.Module == module.Id)
-                    .Select(assembly => $"{assembly.Name.Name} {assembly.Name.Version}")
-                    .OrderBy(name => name, StringComparer.Ordinal)
-                    .ToList(),
-            });
-        }
+            Id = module.Id,
+            Version = module.Version,
+            Assemblies = byModule[module.Id]
+                .Select(name => $"{name.Name} {name.Version}")
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList(),
+        }));
 
         // Coop is whichever module this assembly was loaded from, so a renamed module folder is still found.
         var coop = ModuleOf(typeof(ModPatchInventory).Assembly);

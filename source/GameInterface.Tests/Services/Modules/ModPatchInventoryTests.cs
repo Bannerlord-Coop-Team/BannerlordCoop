@@ -10,7 +10,7 @@ namespace GameInterface.Tests.Services.Modules;
 public class ModPatchInventoryTests
 {
     [Fact]
-    public void Build_ListsAPatchUnderTheModuleItsAssemblyWasLoadedFrom()
+    public void Build_ListsPatchesAndAssembliesUnderTheModuleTheyLoadedFrom()
     {
         var harmony = new Harmony("coop.tests.mod_patch_inventory");
         var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(Target));
