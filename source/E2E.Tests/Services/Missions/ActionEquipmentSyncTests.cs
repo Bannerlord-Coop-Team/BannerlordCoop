@@ -209,6 +209,35 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void StandWhileEquipmentIsPending_CancelsDeferredCrouch()
+    {
+        RunScenario(context =>
+        {
+            Agent owner = context.Spawn("owner", out MirrorAgent ownerMirror, out _);
+            Agent puppet = context.Spawn("owner", out MirrorAgent puppetMirror, out Guid id);
+            context.Mission.SpawnMount(puppet);
+
+            ownerMirror.CrouchMode = true;
+            context.Receive(Packet(owner, id, 1));
+            Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
+
+            ownerMirror.CrouchMode = false;
+            ownerMirror.Equipment[EquipmentIndex.Weapon1] = Weapon("picked_up_sword");
+            ownerMirror.PrimaryWieldedItemIndex = EquipmentIndex.Weapon1;
+            context.Receive(Packet(owner, id, 2));
+
+            puppet.MountAgent = null;
+            context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+            Assert.Equal(EquipmentIndex.None, puppetMirror.PrimaryWieldedItemIndex);
+            Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
+
+            puppetMirror.Equipment[EquipmentIndex.Weapon1] = ownerMirror.Equipment[EquipmentIndex.Weapon1];
+            context.Component.AgentActionHandler.ApplyRemoteGuardStates();
+            Assert.Equal(EquipmentIndex.Weapon1, puppetMirror.PrimaryWieldedItemIndex);
+        });
+    }
+
+    [Fact]
     public void WrongAuthority_DoesNotApplyEquipmentOrAction()
     {
         RunScenario(context =>

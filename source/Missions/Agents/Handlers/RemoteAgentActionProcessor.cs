@@ -62,7 +62,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     {
         public RemoteGuardState RetainedGuard;
         public RemoteActionSequence? LastSequence;
-        // A pending stance belongs to the authority recorded in LastSequence.
+        // Stance can advance while the rest of an action waits for equipment.
+        public RemoteActionSequence? LastStanceSequence;
         public bool? PendingCrouchMode;
         public Dictionary<string, RemoteAction> PendingByController;
         public MigratedActionAuthority? MigratedAuthority;
@@ -75,6 +76,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && PilotSeat == null
             && !PendingPilotSeat.HasValue
             && !LastSequence.HasValue
+            && !LastStanceSequence.HasValue
             && (PendingByController == null || PendingByController.Count == 0)
             && !MigratedAuthority.HasValue
             && (EquipmentByAuthority == null || EquipmentByAuthority.Count == 0);
@@ -231,17 +233,18 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         public readonly long Sequence;
         public readonly int BattleHostEpoch;
 
-        public RemoteActionSequence(
-            string controllerId,
-            long sequence,
-            int battleHostEpoch,
-            long authorityRevision)
+        public RemoteActionSequence(RemoteAction action)
         {
-            AuthorityRevision = authorityRevision;
-            ControllerId = controllerId;
-            Sequence = sequence;
-            BattleHostEpoch = battleHostEpoch;
+            AuthorityRevision = action.Data.AuthorityRevision;
+            ControllerId = action.ControllerId;
+            Sequence = action.Sequence;
+            BattleHostEpoch = action.BattleHostEpoch;
         }
+
+        public bool IsAtOrAfter(RemoteAction action) =>
+            ControllerId == action.ControllerId && BattleHostEpoch == action.BattleHostEpoch
+            && (AuthorityRevision > action.Data.AuthorityRevision
+                || (AuthorityRevision == action.Data.AuthorityRevision && Sequence >= action.Sequence));
     }
 
     public RemoteAgentActionProcessor(
@@ -800,10 +803,11 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (agent == null || agent.Mission != Mission.Current || !agent.IsActive())
             return RemoteActionApplyResult.AgentNotReady;
 
-        SetPendingPilotSeat(agentId, GetOrCreateAgentState(agentId), null);
+        RemoteAgentActionState state = GetOrCreateAgentState(agentId);
+        ApplyRemoteStance(agentId, state, agent, action);
+        SetPendingPilotSeat(agentId, state, null);
         if (action.Data.EquipmentRevision > 0)
         {
-            RemoteAgentActionState state = GetOrCreateAgentState(agentId);
             if (state.EquipmentByAuthority == null
                 || !state.EquipmentByAuthority.TryGetValue(
                     (action.ControllerId, action.BattleHostEpoch > 0), out EquipmentBaseline baseline)
@@ -836,9 +840,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (removePendingBeforeApply)
             RemovePendingRemoteAction(agentId, action);
 
-        _agentStates.TryGetValue(
-            agentId,
-            out RemoteAgentActionState existingState);
         int guardActionChannel =
             GetGuardActionChannel(action.Data);
         ActionIndexCache guardAction = guardActionChannel == 0
@@ -849,21 +850,19 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         bool hasMountedGuardPresentation =
             action.Data.IsPlayerControlled
             && GetMountedGuardPresentationChannel(action.Data) >= 0;
-        RemoteGuardState previousGuard = existingState?.RetainedGuard;
+        RemoteGuardState previousGuard = state.RetainedGuard;
         MountedGuardRearmPhase mountedGuardRearm =
             GetMountedGuardRearmPhase(
                 agent,
                 action.Data,
                 guardActionChannel,
                 previousGuard);
-        bool stanceApplied;
 #if DEBUG
         using (MissionActionDiagnostics.MeasureRemoteApply(
                    agentId,
                    action.Sequence))
 #endif
         {
-            stanceApplied = AgentActionData.TryApplyStance(agent, action.Data.CrouchMode);
             action.Data.Apply(
                 agent,
                 agentVisualActionAccessor,
@@ -908,14 +907,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         {
             appliedGuardState.HasGuardCommand = false;
         }
-        RemoteAgentActionState appliedState = GetOrCreateAgentState(agentId);
-        appliedState.LastSequence = new RemoteActionSequence(
-            action.ControllerId, action.Sequence, action.BattleHostEpoch, action.Data.AuthorityRevision);
-        // Stance can wait for movement without holding up the rest of the action snapshot.
-        SetPendingStance(agentId, appliedState, stanceApplied ? (bool?)null : action.Data.CrouchMode);
+        state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
-            SetPendingPilotSeat(agentId, appliedState, action);
+            SetPendingPilotSeat(agentId, state, action);
         UpdateRemoteGuardState(
             agentId,
             appliedGuardState,
@@ -1380,12 +1375,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private bool IsStaleRemoteAction(Guid agentId, RemoteAction action)
     {
         return _agentStates.TryGetValue(agentId, out RemoteAgentActionState state)
-            && state.LastSequence.HasValue
-            && state.LastSequence.Value.ControllerId == action.ControllerId
-            && state.LastSequence.Value.BattleHostEpoch == action.BattleHostEpoch
-            && (state.LastSequence.Value.AuthorityRevision > action.Data.AuthorityRevision
-                || (state.LastSequence.Value.AuthorityRevision == action.Data.AuthorityRevision
-                    && state.LastSequence.Value.Sequence >= action.Sequence));
+            && state.LastSequence?.IsAtOrAfter(action) == true;
     }
 
     private bool HasPendingRemoteActionAtOrAfter(
@@ -1401,6 +1391,16 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && (pending.Data.AuthorityRevision > action.Data.AuthorityRevision
                 || (pending.Data.AuthorityRevision == action.Data.AuthorityRevision
                     && pending.Sequence >= action.Sequence));
+    }
+
+    private void ApplyRemoteStance(Guid agentId, RemoteAgentActionState state, Agent agent, RemoteAction action)
+    {
+        if (state.LastStanceSequence?.IsAtOrAfter(action) == true) return;
+
+        bool crouching = action.Data.CrouchMode;
+        bool applied = AgentActionData.TryApplyStance(agent, crouching);
+        state.LastStanceSequence = new RemoteActionSequence(action);
+        SetPendingStance(agentId, state, applied ? (bool?)null : crouching);
     }
 
     private void SetPendingStance(Guid agentId, RemoteAgentActionState state, bool? crouchMode)
@@ -1424,7 +1424,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             foreach (Guid agentId in _pendingStanceAgentIds)
             {
                 RemoteAgentActionState state = _agentStates[agentId];
-                RemoteActionSequence sequence = state.LastSequence.Value;
+                RemoteActionSequence sequence = state.LastStanceSequence.Value;
                 if (agentRegistry.TryGetAgentInfo(agentId, out var info)
                     && !agentRegistry.IsLocallyControlled(agentId)
                     && info.Agent is Agent agent && agent.Mission == Mission.Current && agent.IsActive()
