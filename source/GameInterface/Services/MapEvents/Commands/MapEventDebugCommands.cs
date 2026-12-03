@@ -206,8 +206,23 @@ public class MapEventDebugCommands
         public CampaignVec2 OriginalPosition;
     }
 
+#if DEBUG
+    // The native spawn bookkeeping needs a home settlement for each looter party.
+    private static MobileParty CreateBattleRewardEnemyParty(
+        string id, Clan clan, BanditPartyComponent component, Settlement looterHome, CampaignVec2 position)
+    {
+        if (looterHome != null)
+            return BanditPartyComponent.CreateLooterParty(id, clan, looterHome, isBossParty: false, pt: null, position);
+
+        return BanditPartyComponent.CreateBanditParty(id, clan, component.Hideout, isBossParty: false, pt: null, position);
+    }
+#endif
+
     private sealed class BattleRewardFixture
     {
+#if DEBUG
+        public Settlement LooterHome;
+#endif
         public BattleRewardPlayerSnapshot Initiator;
         public BattleRewardPlayerSnapshot LateJoiner;
         public Army Army;
@@ -1509,7 +1524,11 @@ public class MapEventDebugCommands
         {
             new ExpectedArgs("initiator_controller_id", "The initiator controller id.", true),
             new ExpectedArgs("late_joiner_controller_id", "The late joiner controller id.", true),
+#if DEBUG
+            new ExpectedArgs("mode", "Optional army or looters fixture mode.", false),
+#else
             new ExpectedArgs("army", "The army.", false),
+#endif
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -1517,9 +1536,16 @@ public class MapEventDebugCommands
             if (ModInformation.IsClient)
                 return Failed("Run this command on the server.");
 
+#if DEBUG
+            bool createArmy = args.Count == 3 && string.Equals(args[2], "army", StringComparison.OrdinalIgnoreCase);
+            bool useLooters = args.Count == 3 && string.Equals(args[2], "looters", StringComparison.OrdinalIgnoreCase);
+            if (args.Count == 3 && !createArmy && !useLooters)
+                return Failed("Fixture mode must be 'army' or 'looters'.");
+#else
             bool createArmy = args.Count == 3;
             if (createArmy && !string.Equals(args[2], "army", StringComparison.OrdinalIgnoreCase))
                 return Failed("army must be the literal value 'army' when supplied.");
+#endif
 
             if (args[0] == args[1])
                 return Failed("The initiator and late joiner must be different players.");
@@ -1569,12 +1595,22 @@ public class MapEventDebugCommands
                 party.IsBandit &&
                 party.ActualClan != null &&
                 party.PartyComponent is BanditPartyComponent &&
+#if DEBUG
+                party.MemberRoster.TotalManCount > 0 &&
+                (!useLooters || (FactionHelper.IsLooterFaction(party.ActualClan) &&
+                    party.MemberRoster.GetTroopRoster().Any(troop => troop.Character.StringId == "looter"))));
+#else
                 party.MemberRoster.TotalManCount > 0);
+#endif
             if (referenceBandit == null)
                 return Failed("No active bandit party is available as a fixture template.");
 
             var banditTroop = referenceBandit.MemberRoster.GetTroopRoster()
+#if DEBUG
+                .Where(element => !element.Character.IsHero && (!useLooters || element.Character.StringId == "looter"))
+#else
                 .Where(element => !element.Character.IsHero)
+#endif
                 .OrderByDescending(element => element.Number)
                 .Select(element => element.Character)
                 .FirstOrDefault();
@@ -1586,6 +1622,9 @@ public class MapEventDebugCommands
                 Initiator = initiator,
                 LateJoiner = lateJoiner,
                 BanditTroop = banditTroop,
+#if DEBUG
+                LooterHome = useLooters ? danustica : null,
+#endif
             };
             battleRewardFixture = fixture;
 
@@ -1642,6 +1681,14 @@ public class MapEventDebugCommands
                 }
 
                 var banditComponent = (BanditPartyComponent)referenceBandit.PartyComponent;
+#if DEBUG
+                fixture.BanditParty = CreateBattleRewardEnemyParty(
+                    $"debug_2308_reward_bandits_{Guid.NewGuid():N}",
+                    referenceBandit.ActualClan,
+                    banditComponent,
+                    fixture.LooterHome,
+                    new CampaignVec2(new Vec2(fixturePosition.X - 0.4f, fixturePosition.Y), isOnLand: true));
+#else
                 fixture.BanditParty = BanditPartyComponent.CreateBanditParty(
                     $"debug_2308_reward_bandits_{Guid.NewGuid():N}",
                     referenceBandit.ActualClan,
@@ -1649,6 +1696,7 @@ public class MapEventDebugCommands
                     isBossParty: false,
                     pt: null,
                     new CampaignVec2(new Vec2(fixturePosition.X - 0.4f, fixturePosition.Y), isOnLand: true));
+#endif
                 fixture.BanditParty.MemberRoster.AddToCounts(banditTroop, 30);
                 fixture.BanditParty.PrisonRoster.AddToCounts(banditTroop, 120);
                 fixture.BanditParty.ItemRoster.AddToCounts(DefaultItems.Grain, 600);
@@ -1736,6 +1784,16 @@ public class MapEventDebugCommands
             if (banditSide == null || banditComponent == null || fixture.BanditTroop == null)
                 return Failed("The fixture bandit side is no longer available.");
 
+#if DEBUG
+            fixture.ReinforcementParty = CreateBattleRewardEnemyParty(
+                $"debug_2423_reward_reinforcement_{Guid.NewGuid():N}",
+                fixture.BanditParty.ActualClan,
+                banditComponent,
+                fixture.LooterHome,
+                new CampaignVec2(
+                    new Vec2(fixture.FixturePosition.X - 0.6f, fixture.FixturePosition.Y),
+                    isOnLand: true));
+#else
             fixture.ReinforcementParty = BanditPartyComponent.CreateBanditParty(
                 $"debug_2423_reward_reinforcement_{Guid.NewGuid():N}",
                 fixture.BanditParty.ActualClan,
@@ -1745,6 +1803,7 @@ public class MapEventDebugCommands
                 new CampaignVec2(
                     new Vec2(fixture.FixturePosition.X - 0.6f, fixture.FixturePosition.Y),
                     isOnLand: true));
+#endif
             fixture.ReinforcementParty.MemberRoster.AddToCounts(fixture.BanditTroop, 12);
             fixture.ReinforcementParty.SetMoveModeHold();
             fixture.ReinforcementParty.Party.MapEventSide = banditSide;

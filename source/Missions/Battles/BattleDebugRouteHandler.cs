@@ -1,6 +1,9 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+#if DEBUG
+using GameInterface;
+#endif
 using GameInterface.Services.GameDebug.Messages;
 using Serilog;
 using System;
@@ -48,6 +51,22 @@ internal class BattleDebugRouteHandler : IHandler
             var enemySide = payload.What.Side ?? (playerTeam.Side == BattleSideEnum.Attacker
                 ? BattleSideEnum.Defender
                 : BattleSideEnum.Attacker);
+#if DEBUG
+            if (payload.What.PanicAgentId != Guid.Empty)
+            {
+                if (ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)
+                    && registry.TryGetAgentInfo(payload.What.PanicAgentId, out var info)
+                    && controller.Session.IsOwn(info.CurrentAuthority)
+                    && info.Agent is Agent agent && agent.IsActive() && agent.IsHuman && agent.IsAIControlled
+                    && !agent.IsRunningAway && agent.Formation != null && agent.Team?.Side == enemySide)
+                {
+                    mission.OnAgentPanicked(agent);
+                    Logger.Information("[BattleDebug] Queued native morale panic for {AgentId} in {MapEventId}",
+                        info.AgentId, payload.What.MapEventId);
+                }
+                return;
+            }
+#endif
             if ((enemySide != BattleSideEnum.Attacker && enemySide != BattleSideEnum.Defender) ||
                 payload.What.EnemiesToLeaveFighting < 0) return;
             var enemies = mission.Agents
