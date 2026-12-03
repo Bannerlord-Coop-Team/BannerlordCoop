@@ -5,12 +5,15 @@ using E2E.Tests.Environment.Instance;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.Players;
+using Missions.Messages;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -40,7 +43,7 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
-            if (invalidSender == "stale-connection") players.SetPeer("owner", NetPeerExtensions.CreatePeer());
+            if (invalidSender == "stale-connection") players.BindRegisteredPeer("owner", NetPeerExtensions.CreateConnectedPeer());
             if (invalidSender == "disconnected") players.ClearPeer(owner.NetPeer);
             if (invalidSender == "missing-sender") sender = this;
             if (invalidSender == "unknown-peer") sender = NetPeerExtensions.CreatePeer();
@@ -55,7 +58,7 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
 
         Server.Call(() =>
         {
-            Server.Resolve<IPlayerManager>().SetPeer("owner", owner.NetPeer);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", owner.NetPeer);
         });
         if (invalidSender == "not-entered" || invalidSender == "departed") EnterBattle(owner, battleId);
 
@@ -70,9 +73,9 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
         var owner = Clients.ElementAt(1);
         var report = HealthReport(battleId, partyId, entries, routedHealth: 1f);
         Server.SimulateMessage(owner.NetPeer, report, markGameThread: false);
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer("owner", NetPeerExtensions.CreatePeer()));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", NetPeerExtensions.CreateConnectedPeer()));
         Server.PumpGameThread();
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer("owner", owner.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", owner.NetPeer));
 
         SendHealth(owner, HealthReport(battleId, partyId, entries, routedHealth: null));
         AssertRebuiltHealth(battleId, partyId, entries, routedHealth: null);
@@ -179,10 +182,10 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
             new Dictionary<int, float> { [entries[0].Seed] = 37f }, 0, snapshotId: id);
         SendHealth(holder, Reply(Guid.NewGuid()));
         SendHealth(owner, Reply(request.SnapshotId));
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(holderId, NetPeerExtensions.CreatePeer()));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(holderId, NetPeerExtensions.CreateConnectedPeer()));
         SendHealth(holder, Reply(request.SnapshotId));
         Assert.Equal(reserveCount, Server.NetworkSentMessages.GetMessageCount<NetworkBattleTroopReserve>());
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(holderId, holder.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(holderId, holder.NetPeer));
         SendHealth(holder, Reply(request.SnapshotId));
         Assert.True(Server.NetworkSentMessages.GetMessageCount<NetworkBattleTroopReserve>() > reserveCount);
         Server.Call(() =>
@@ -205,6 +208,52 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
             Assert.Equal(37f, current.Single(entry => entry.CharacterId == entries[0].CharacterId).Health);
             Assert.Equal(64f, current.Single(entry => entry.CharacterId == entries[1].CharacterId).Health);
         });
+    }
+
+    // R41a fix-loop C2: at sea the host that reported its result stays host when it leaves, so nobody is left to answer the
+    // health snapshot a withdrawal waits on from it. Its departure completes that withdrawal, and a later entrant's grant is
+    // not held behind it.
+    [Fact]
+    public void KeptNavalHostLeaving_CompletesTheWithdrawalWaitingOnIt_AndTheNextGrantGoesOut()
+    {
+        var (battleId, _) = SetupCoopBattle("host", "owner", "successor");
+        var host = Clients.First();
+        var owner = Clients.ElementAt(1);
+        var successor = Clients.ElementAt(2);
+        string partyId = null;
+        Server.Call(() =>
+        {
+            // The owner is offline when the host is elected, so the host's grant takes its party.
+            var players = Server.Resolve<IPlayerManager>();
+            players.BindRegisteredPeer("host", host.NetPeer);
+            players.BindRegisteredPeer("successor", successor.NetPeer);
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battleId);
+            mapEvent.Position = new CampaignVec2(Vec2.Zero, isOnLand: false);
+            var party = mapEvent.DefenderSide.Parties[0];
+            party.Party.MemberRoster.Clear();
+            party.Party.MemberRoster.AddToCounts(Server.CreateRegisteredObject<CharacterObject>("owner_troop"), 2);
+            party.Update();
+            Assert.True(Server.ObjectManager.TryGetId(party, out partyId));
+        }, MapEventDisabledMethods);
+        EnterBattle(host, battleId);
+        EnterBattle(successor, battleId);
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("owner", owner.NetPeer));
+        EnterBattle(owner, battleId);
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
+            new BattleResolvedStateRecorded(battleId, BattleState.DefenderVictory)));
+        DepartBattle("owner", battleId, wasRetreat: true);
+        var request = Server.NetworkSentMessages.GetMessages<NetworkRequestBattleTroopHealth>().Last();
+        Assert.Contains(partyId, request.PartyIds);
+
+        DepartBattle("host", battleId, wasRetreat: true);
+
+        AssertHost(Server, battleId, "host", "successor");
+        Assert.Contains(Server.NetworkSentMessages.GetMessages<NetworkBattleTroopHealthCollected>(),
+            collected => collected.PartyIds.Contains(partyId));
+        int reserveCount = Server.NetworkSentMessages.GetMessageCount<NetworkBattleTroopReserve>();
+        EnterBattle(owner, battleId);
+        Assert.True(Server.NetworkSentMessages.GetMessageCount<NetworkBattleTroopReserve>() > reserveCount,
+            "the returner's grant waited on a withdrawal the kept host can never answer");
     }
 
     [Fact]
@@ -237,9 +286,9 @@ public class BattleTroopHealthAuthorizationTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
-            players.SetPeer("host", Clients.First().NetPeer);
-            players.SetPeer("owner", Clients.ElementAt(1).NetPeer);
-            if (successor) players.SetPeer("successor", Clients.ElementAt(2).NetPeer);
+            players.BindRegisteredPeer("host", Clients.First().NetPeer);
+            players.BindRegisteredPeer("owner", Clients.ElementAt(1).NetPeer);
+            if (successor) players.BindRegisteredPeer("successor", Clients.ElementAt(2).NetPeer);
             var mapEvent = Server.GetRegisteredObject<MapEvent>(battleId);
             var party = hostParty ? mapEvent.AttackerSide.Parties[0] : mapEvent.DefenderSide.Parties[0];
             if (aiParty)

@@ -1,4 +1,5 @@
-﻿using Autofac;
+﻿using Common;
+using Autofac;
 using Common.Messaging;
 using Common.Network;
 using Common.Serialization;
@@ -16,6 +17,7 @@ using GameInterface.Tests.Services.Issues;
 using Missions;
 using Missions.Agents.Handlers;
 using Missions.Battles;
+using Missions.Services.Network;
 using Xunit.Abstractions;
 using MockServerTelemetryUploader = Coop.IntegrationTests.Environment.Mock.MockServerTelemetryUploader;
 
@@ -38,14 +40,17 @@ public class TestEnvironment
     private readonly MeshNetworkRouter meshOrchestrator;
 
     private readonly bool registerGameInterface;
+    private readonly Action<ContainerBuilder>? configureDependencies;
 
     /// <summary>
     /// Constructor for TestEnvironment
     /// </summary>
     /// <param name="numClients">Number of clients to create, defaults to 2 clients</param>
-    public TestEnvironment(ITestOutputHelper output, int numClients = 2, bool registerGameInterface = false)
+    public TestEnvironment(ITestOutputHelper output, int numClients = 2, bool registerGameInterface = false,
+        Action<ContainerBuilder>? configureDependencies = null)
     {
         this.registerGameInterface = registerGameInterface;
+        this.configureDependencies = configureDependencies;
         meshOrchestrator = new MeshNetworkRouter(meshScheduler);
 
         Server = CreateServer(output);
@@ -78,7 +83,8 @@ public class TestEnvironment
 
         AddSharedDependencies(builder);
 
-        container = builder.Build();
+        configureDependencies?.Invoke(builder);
+        container = BuildWithNavalServices(builder);
 
         var instance = container.Resolve<ClientInstance>()!;
 
@@ -102,13 +108,29 @@ public class TestEnvironment
             .As<IBattlesFoughtUploader>()
             .SingleInstance();
 
-        container = builder.Build();
+        configureDependencies?.Invoke(builder);
+        container = BuildWithNavalServices(builder);
 
         var instance = container.Resolve<ServerInstance>()!;
 
         networkOrchestrator.AddServer(instance);
 
         return instance;
+    }
+
+    // Naval sync is tested here with fakes, so the modules register it; the flag goes back for the run itself.
+    private static IContainer BuildWithNavalServices(ContainerBuilder builder)
+    {
+        bool previous = ModInformation.IsNavalEnabled;
+        ModInformation.IsNavalEnabled = true;
+        try
+        {
+            return builder.Build();
+        }
+        finally
+        {
+            ModInformation.IsNavalEnabled = previous;
+        }
     }
 
     private ContainerBuilder AddSharedDependencies(ContainerBuilder builder)

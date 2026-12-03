@@ -13,6 +13,7 @@ using Missions.Agents.Handlers;
 using Missions.Agents.Messages;
 using Missions.Battles;
 using Missions.Messages;
+using Missions.Agents.Packets;
 using Missions.Services.Network;
 using Moq;
 using TaleWorlds.Core;
@@ -48,7 +49,7 @@ public class BattleMessageBatchingTests
         var messagePacketHandler = new Mock<IMessagePacketHandler>();
         var controllerIdProvider = new Mock<IControllerIdProvider>();
         var steamBridge = new Mock<ISteamMissionBridge>();
-        var compressor = new MovementPacketCompressor(serializer);
+        var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
         var damageDataMapper = new BattleDamageDataMapper();
         var relayedPackets = new List<RelayPacket>();
         relayNetwork
@@ -77,16 +78,15 @@ public class BattleMessageBatchingTests
             client.Send(controllerId, message);
         }
 
-        Assert.True(
-            logicalPayloads.Max(payload => payload.Length) < ReliableMessageBatcher<string>.DefaultBudgetBytes,
-            $"payload sizes: min={logicalPayloads.Min(payload => payload.Length)} " +
-            $"max={logicalPayloads.Max(payload => payload.Length)} " +
-            $"average={logicalPayloads.Average(payload => payload.Length):F1}");
         Assert.True(relayedPackets.Count < logicalMessageCount);
 
         client.FlushPendingMessages();
 
         Assert.InRange(relayedPackets.Count, 1, 63);
+        // Batches stay within one datagram on the relay hop, so none of them fragments.
+        Assert.All(
+            relayedPackets,
+            packet => Assert.InRange(serializer.Serialize(packet).Length, 1, LiteNetP2PClient.SafeSinglePacketBytes));
         Assert.All(
             relayedPackets,
             packet => Assert.Equal(LiteNetLib.DeliveryMethod.ReliableOrdered, packet.DeliveryMethod));
@@ -138,7 +138,7 @@ public class BattleMessageBatchingTests
             messagePacketHandler.Object,
             controllerIdProvider.Object,
             steamBridge.Object,
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
 
         client.Send(controllerId, CreateDeath(CreateGuid(10), 10));
@@ -186,7 +186,7 @@ public class BattleMessageBatchingTests
             messagePacketHandler,
             controllerIdProvider.Object,
             steamBridge.Object,
-            new MovementPacketCompressor(serializer),
+            new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
             new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
         NetPeer peer = NetPeerExtensions.CreatePeer(99);
         Guid first = CreateGuid(1);

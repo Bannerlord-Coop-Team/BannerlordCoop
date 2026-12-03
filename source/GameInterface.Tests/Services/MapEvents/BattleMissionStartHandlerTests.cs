@@ -1,12 +1,23 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.MapEvents.Handlers;
 using TaleWorlds.Core;
+using GameInterface.Services.SiegeEvents;
+using Moq;
 using Xunit;
 
 namespace GameInterface.Tests.Services.MapEvents;
 
 public class BattleMissionStartHandlerTests
 {
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void IsNavalBattleAdmitted_RequiresNavalDlcOnlyForNavalMapEvents(bool isNaval, bool navalEnabled, bool expected)
+    {
+        Assert.Equal(expected, BattleMissionStartHandler.IsNavalBattleAdmitted(isNaval, navalEnabled));
+    }
+
     [Fact]
     public void GetOrCreateMissionInitializerSnapshot_ReusesFirstBattleInitializer()
     {
@@ -18,7 +29,7 @@ public class BattleMissionStartHandlerTests
             null!,
             null!,
             null!,
-            null!);
+            null!, null!, Mock.Of<ISiegeKeepRoster>());
 
         var initial = new MissionInitializerRecord("battle_terrain_026")
         {

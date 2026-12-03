@@ -26,14 +26,30 @@ it once the user agrees:
 
 - **Check how a world event reaches the quest.** The server's mirror quest is never started, so its own vanilla
   listeners never fire there. Check `QuestWorldEventRelayPatches` for the listener first. If it's missing, ask
-  before adding a framework relay. `LordWantsRivalCapturedWorldEventPatches` is the per-quest fallback. (#3810)
+  before adding a framework relay. Hero death and coercion map events are shared relays; only forcing supplies
+  or volunteers are relayed for `OnMapEventStarted`. A differently named listener, such as `OnPrisonerTaken`,
+  still needs a per-quest dispatch. (#3810)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
   like `HeroAddPowerPatch` in `HeroFieldPatches.cs`.
+- **Scope a player with their registered party.** Native `TakePrisonerAction` takes the hero out of their party
+  before it raises `OnHeroPrisonerTaken`, so `PartyBelongedTo` is null there and a vanilla `MobileParty.MainParty`
+  check reads the server's. `IOutcomeDispatcher.RunAsOwners` swaps in `IIssueOwnerResolver.TryResolveOwnerParty`, use
+  it too when a quest builds its own `MainHeroSubstitutionScope`. (#3951)
 
 ### Server authority
 
+- **Guard repeated behavior orders.** Before an hourly tick issues a party order, compare the party's current
+  behavior to the intended behavior. Reissuing the same order can reset progress and resend state. See
+  `SetRaidBehaviorIfNeeded`. (#3797)
+- **Keep one writer for troop journals.** When a quest sends troop mission progress and return entries from the
+  server, implement `IServerTroopJournalDescriptor`. The shared client tick then clears local effects when due
+  and leaves the journal to the server snapshot. (#3797)
+- **Cancellation must keep the troop owner's context.** `IssueCancellationCoordinator` holds a blocked
+  cancellation until that owner has a party and the troops can return, then retries hourly. Do not let vanilla
+  queue those troops globally or persist the session's pending set. The generic cancel dispatch leaves an
+  ongoing quest to finalize its issue once through `OnQuestCompleted`.
 - **Ownership is not enough to accept an ending.** A request sent from a stale dialog or a double-click can arrive
   when the game state no longer allows it. Check the game state vanilla's condition checks on the server:
   `LordWantsRivalCapturedFinalizationProofStrategy` only accepts a capture it recorded as a `CaptureEntitlement`
@@ -46,6 +62,10 @@ it once the user agrees:
   lets the companion go out when the owner's gold dropped after the dialog. (#3834)
 - **Don't be stricter than vanilla.** A server check vanilla doesn't have (a 120 skill companion when vanilla only
   checks the roster) rejects every client accept. Copy vanilla's condition exactly. (#3795)
+- **The owner's checks can run before the server's grant arrives.** When the owner starts the quest and the server
+  hands out the goods after the branch, vanilla's hourly tick on the owner reads the roster before the update lands
+  and logs the goods as lost. Hold such checks until the grant reaches the owner's party, like
+  `ArtOfTradeLoanTracker`. (#3948)
 
 ### Persistence and rejoin
 
@@ -58,6 +78,28 @@ it once the user agrees:
 - **Send owner-only messages to the owner's peer.** `SendAll` for a journal or state message that only the owner
   reads sends it to everyone for every issue. Look the owner up in `IIssueOwnershipRegistry`. `issue.IssueOwner`
   is the NPC giver, not the player. (#3795)
+- **Hold a removal while the player talks to the giver.** A replay that takes an issue or its quest out mid
+  conversation strands the dialog, because the lines on screen read the issue or belong to its quest and the
+  options point at them by index. Run client replays and stray quest cancels through `RunWhenNotTalkingTo`
+  on `IIssueConversationGuard`, except the owner's running quest ending, which vanilla ends mid dialog. (#4162)
+- **Queue a giver's later messages behind a held removal instead of flushing it.** Running it early so a new issue or
+  an owner change can land pulls the lines out under the dialog anyway. Apply those, and every accept, with
+  `IIssueConversationGuard.RunInOrder`, so an accept for a new issue can't arrive before the issue does. A refusal
+  that hands back sent companions stays immediate, behind a held replay they would already be cleared. (#4162)
+- **Per quest handlers apply at once.** `*PartyCreatedHandler`, `*JournalHandler`, `ScoutEnemyGarrisonsTargetsHandler`
+  and `MerchantOutlawsProgressHandler` resolve the issue by giver and id without the guard, so behind held work for
+  that giver they can miss an issue that hasn't arrived yet. Route a new one through `RunInOrder`. (#4162)
+- **Suppress journal replay echoes.** Applying a received journal change (`OnQuestLogAdded`, a `CurrentProgress`
+  update or `RemoveLog`) can send a `RequestQuestJournal` back to the server. `AllowedThread` doesn't stop it, so
+  wrap the apply in `QuestJournalReplay` too. (#3953)
+- **Reach the owner's peer through the issue.** Use `IIssueOwnerResolver.TryGetOwnerControllerId` and
+  `IPlayerManager.TryGetPeer` while the issue is registered. Startup dismissal can recover the owner from saved
+  quest state when the registry is empty. For notices vanilla raises after the issue is finalized, look up the
+  player from the branch's owner scope, as `LordsNeedsTutorProgress.NotifyReward` does. (#3951)
+- **Send the state back when a branch request is refused.** A client prefix that marks a step done before the server
+  confirms it stays stuck when the server refuses, and the step is never offered again. Send the owner's
+  authoritative journal from that branch's server handler, even on refusal, like
+  `LordsNeedsTutorFinalizationProofStrategy.RunIntroduction`. (#3951)
 
 ## Review learnings
 
@@ -65,4 +107,12 @@ it once the user agrees:
   does, or the client keeps waiting. (#3795)
 - **Reading a capture fails cleanly on truncated data.** Check lengths before `BinaryReader.ReadString()`. (#3798)
 - **Log skipped cases** in a finalization proof the way `ArmyNeedsSuppliesFinalizationProofStrategy` does. (#3795)
+- **Check a branch's rule once.** The finalization proof strategy is the only server caller of a branch method, so
+  the branch prefix returns true on the server and the strategy checks the rule and logs a refusal. If a
+  server listener already sets the flag the dialog checks, reuse that flag for the proof. (#3951)
 - **Keep `README.md` and `AGENTS.md` current** when a PR adds a registered quest or closes a known gap. (#3832)
+- **World-event replay already suppresses local quest endings.** `IsClientEndingOutsideReplay` drops endings
+  when a client applies a world event under `AllowedThread`. To test a quest listener's own gate, check a side
+  effect it blocks, such as the crime request that vanilla `OnTimedOut` would send during ending replay. (#3948)
+- **Build a test giver's issue through `QuestScenario`'s issue factory.** Writing a quest issue over the scenario's
+  own issue runs `OnIssueCreatedForHero` twice with two issues. Pass a factory like `HeadmanNeedsGrainTests` does. (#3948)

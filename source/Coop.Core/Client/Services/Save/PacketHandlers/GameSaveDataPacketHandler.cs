@@ -4,6 +4,7 @@ using Common.PacketHandlers;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Network.Packets;
 using GameInterface.Services.Alleys;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
@@ -12,8 +13,11 @@ using GameInterface.Services.Heroes;
 using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.TradeSkills;
 using GameInterface.Services.MobileParties;
+using GameInterface.Services.NavalDLC;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
+using GameInterface.Services.ViewData;
 using GameInterface.Services.Workshops;
 using LiteNetLib;
 using Serilog;
@@ -39,12 +43,17 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         this.packetManager = packetManager;
         this.messageBroker = messageBroker;
         packetManager.RegisterPacketHandler(this);
+        messageBroker.Subscribe<NetworkDisconnected>(HandleDisconnected);
     }
 
     public void Dispose()
     {
         packetManager.RemovePacketHandler(this);
+        messageBroker.Unsubscribe<NetworkDisconnected>(HandleDisconnected);
+        currentTransfer = null;
     }
+
+    private void HandleDisconnected(MessagePayload<NetworkDisconnected> payload) => currentTransfer = null;
 
     public void HandlePacket(NetPeer peer, IPacket packet)
     {
@@ -116,9 +125,14 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             completedTransfer.InventoryPlayerData,
             completedTransfer.HeroMeetingData,
             completedTransfer.AgingPlayerData,
+            completedTransfer.NavalPlayerData,
             completedTransfer.AttachmentIdMap,
             completedTransfer.ServerOptions,
-            completedTransfer.ClanFinance));
+            completedTransfer.ClanFinance,
+            completedTransfer.OrderOfBattlePlayerData,
+            completedTransfer.HeldLootShipIds,
+            completedTransfer.ViewDataPlayerData,
+            completedTransfer.BloodFeudPlayerData));
     }
 
     private sealed class PendingTransfer
@@ -141,9 +155,14 @@ internal class GameSaveDataPacketHandler : IPacketHandler
             InventoryPlayerData = firstChunk.InventoryPlayerData;
             HeroMeetingData = firstChunk.HeroMeetingData;
             AgingPlayerData = firstChunk.AgingPlayerData;
+            NavalPlayerData = firstChunk.NavalPlayerData;
             AttachmentIdMap = firstChunk.AttachmentIdMap;
             ServerOptions = firstChunk.ServerOptions;
             ClanFinance = firstChunk.ClanFinance;
+            OrderOfBattlePlayerData = firstChunk.OrderOfBattlePlayerData;
+            HeldLootShipIds = firstChunk.HeldLootShipIds;
+            ViewDataPlayerData = firstChunk.ViewDataPlayerData;
+            BloodFeudPlayerData = firstChunk.BloodFeudPlayerData;
         }
 
         public int TransferId { get; }
@@ -159,9 +178,14 @@ internal class GameSaveDataPacketHandler : IPacketHandler
         public InventoryPlayerData InventoryPlayerData { get; }
         public HeroMeetingData HeroMeetingData { get; }
         public AgingPlayerData AgingPlayerData { get; }
+        public NavalPlayerData NavalPlayerData { get; }
         public AttachmentIdMap AttachmentIdMap { get; }
         public ServerOptions ServerOptions { get; }
         public Dictionary<string, ClanFinanceSettings> ClanFinance { get; }
+        public OrderOfBattlePlayerData OrderOfBattlePlayerData { get; }
+        public string[] HeldLootShipIds { get; }
+        public ViewDataPlayerData ViewDataPlayerData { get; }
+        public BloodFeudPlayerData BloodFeudPlayerData { get; }
 
         public bool TryAdd(GameSaveDataChunkPacket chunk)
         {

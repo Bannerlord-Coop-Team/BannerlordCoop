@@ -28,7 +28,7 @@ public class ServerShutdownCoordinatorTests : IDisposable
     private readonly TestMessageBroker broker = new TestMessageBroker();
     private readonly Mock<INetwork> network = new Mock<INetwork>();
     private readonly Mock<IConnectionCollection> connections = new Mock<IConnectionCollection>();
-    private readonly Mock<IJoinPeerTerminator> terminator = new Mock<IJoinPeerTerminator>();
+    private readonly Mock<IPeerTerminator> terminator = new Mock<IPeerTerminator>();
     private readonly ServerJoinAdmission joinAdmission = new ServerJoinAdmission();
     private readonly Mock<ISaveInterface> saves = new Mock<ISaveInterface>();
     private readonly Mock<IMissionManager> missions = new Mock<IMissionManager>();
@@ -47,8 +47,8 @@ public class ServerShutdownCoordinatorTests : IDisposable
 
     public ServerShutdownCoordinatorTests()
     {
-        connections.Setup(collection => collection.GetEnumerator())
-            .Returns(() => connectionList.ToList().GetEnumerator());
+        connections.Setup(collection => collection.GetSnapshot())
+            .Returns(() => connectionList.ToArray());
         terminator.Setup(value => value.Disconnect(It.IsAny<NetPeer>(), It.IsAny<string>()))
             .Callback<NetPeer, string>((peer, reason) =>
             {

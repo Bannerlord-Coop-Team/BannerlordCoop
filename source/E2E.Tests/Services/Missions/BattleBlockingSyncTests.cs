@@ -167,6 +167,33 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void PollActions_StationOwnedAgent_SendsNoActionUntilItLeavesTheStation()
+    {
+        RunScenario("owner", context =>
+        {
+            var agentId = Guid.NewGuid();
+            SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.Player, out MirrorAgent mirror);
+            bool seated = true;
+            context.Component.AgentActionHandler.ConfigureStationSeats(new FakeShipStationSeats
+            {
+                IsSeated = id => seated && id == agentId,
+            });
+            context.Component.AgentActionHandler.PollActions();
+
+            mirror.MovementFlags = Agent.MovementControlFlag.DefendLeft;
+            mirror.GuardMode = Agent.GuardMode.Left;
+            context.Component.AgentActionHandler.PollActions();
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+
+            seated = false;
+            context.Component.AgentActionHandler.PollActions();
+
+            AgentActionPacket packet = Assert.Single(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+            Assert.Equal(agentId, Assert.Single(packet.AgentIds));
+        });
+    }
+
+    [Fact]
     public void PollActions_PreNative_EmitsOnlyMainPlayerInput()
     {
         RunScenario("owner", context =>
@@ -262,9 +289,10 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(Agent.ActionCodeType.ReleaseMelee)]
-    [InlineData(Agent.ActionCodeType.EquipUnequip)]
+    [InlineData(0, Agent.ActionCodeType.ReleaseMelee)]
+    [InlineData(1, Agent.ActionCodeType.EquipUnequip)]
     public void PollActionsAfterNativeTick_LocalAiDiscreteAction_SendsOnce(
+        int channel,
         Agent.ActionCodeType actionType)
     {
         RunScenario("owner", context =>
@@ -283,21 +311,34 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 AgentControllerType.AI,
                 out MirrorAgent aiMirror);
 
-            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            PollReadingEachActionTypeOnce(
+                aiMirror,
+                () => context.Component.AgentActionHandler.PollActionsAfterNativeTick());
             Assert.Empty(
                 context.Network.NetworkSentPackets
                     .GetPackets<AgentActionPacket>());
 
-            aiMirror.Action0Index = 1001;
-            aiMirror.Action0CodeType = actionType;
+            if (channel == 0)
+            {
+                aiMirror.Action0Index = 1001;
+                aiMirror.Action0CodeType = actionType;
+            }
+            else
+            {
+                aiMirror.Action1Index = 1001;
+                aiMirror.Action1CodeType = actionType;
+            }
 
-            context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            PollReadingEachActionTypeOnce(
+                aiMirror,
+                () => context.Component.AgentActionHandler.PollActionsAfterNativeTick());
 
             AgentActionPacket packet = Assert.Single(
                 context.Network.NetworkSentPackets
                     .GetPackets<AgentActionPacket>());
             Assert.Equal(aiId, Assert.Single(packet.AgentIds));
-            Assert.Equal(1001, Assert.Single(packet.Actions).Action0Index);
+            AgentActionData action = Assert.Single(packet.Actions);
+            Assert.Equal(1001, channel == 0 ? action.Action0Index : action.Action1Index);
             Assert.Equal(1L, Assert.Single(packet.Sequences));
 
             context.Network.NetworkSentPackets.Packets.Clear();
@@ -1761,8 +1802,10 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
         });
     }
 
-    [Fact]
-    public void LocalAuthorityTransfer_ClearsRemoteGuardBeforePolling()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LocalAuthorityTransfer_ClearsRemoteGuardBeforePolling(bool afterNativeTick)
     {
         RunScenario("owner-b", context =>
         {
@@ -1790,10 +1833,14 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
 
             Assert.True(context.Registry.TryTransferAuthority("owner-b", agentId));
             controller.OnPreMissionTick(0f);
+            Assert.Equal(Agent.GuardMode.Left, puppetMirror.GuardMode);
             Assert.Equal(
                 defendFlags,
                 AgentActionData.GetDefendMovementFlags(puppetMirror.MovementFlags));
-            context.Component.AgentActionHandler.PollActions();
+            if (afterNativeTick)
+                context.Component.AgentActionHandler.PollActionsAfterNativeTick();
+            else
+                context.Component.AgentActionHandler.PollActions();
 
             Assert.Equal(Agent.GuardMode.None, puppetMirror.GuardMode);
             Assert.Equal(

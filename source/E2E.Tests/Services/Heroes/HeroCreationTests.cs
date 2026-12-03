@@ -1,8 +1,13 @@
 ﻿using Common;
 using Common.Util;
+using Common.Messaging;
+using Coop.Core.Client.Services.Heroes.Messages;
+using Coop.Core.Server.Services.Heroes.Handlers;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes;
+using GameInterface.Services.Heroes.Messages;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -72,13 +77,13 @@ public class HeroCreationTests : IDisposable
         Hero? serverHero = null;
         CharacterObject? serverTemplate = null;
         Clan? serverClan = null;
-        const string BattleItemId = "linen";
+        // Hero equipment replicates per slot by object id, and a live game registers every ItemObject
+        string battleItemId = TestEnvironment.CreateRegisteredObject<ItemObject>();
 
         server.Call(() =>
         {
             Assert.True(ModInformation.IsServer);
-            var battleItem = MBObjectManager.Instance.GetObject<ItemObject>(BattleItemId);
-            Assert.NotNull(battleItem);
+            Assert.True(server.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var battleItem));
             var template = GameObjectCreator.CreateInitializedObject<CharacterObject>();
             using (new AllowedThread())
                 template.StringId = ConfiguredMinorFactionHeroSpawner.ConfiguredLordPrefix + "test";
@@ -109,9 +114,8 @@ public class HeroCreationTests : IDisposable
         Assert.Equal(27, serverHero.Level);
         Assert.Equal(Occupation.Lord, serverHero.Occupation);
         Assert.Same(serverTemplate!.Culture, serverHero.Culture);
-        Assert.Equal(
-            BattleItemId,
-            serverHero.BattleEquipment[EquipmentIndex.Body].Item.StringId);
+        Assert.True(server.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var serverBattleItem));
+        Assert.Same(serverBattleItem, serverHero.BattleEquipment[EquipmentIndex.Body].Item);
         Assert.True(serverHero.IsMinorFactionHero);
 
         foreach (var client in TestEnvironment.Clients)
@@ -122,10 +126,39 @@ public class HeroCreationTests : IDisposable
             Assert.Equal(27, clientHero.Level);
             Assert.Equal(Occupation.Lord, clientHero.Occupation);
             Assert.Equal(serverTemplate.Culture.StringId, clientHero.Culture.StringId);
-            Assert.Equal(
-                BattleItemId,
-                clientHero.BattleEquipment[EquipmentIndex.Body].Item.StringId);
+            Assert.True(client.ObjectManager.TryGetObject<ItemObject>(battleItemId, out var clientBattleItem));
+            Assert.Same(clientBattleItem, clientHero.BattleEquipment[EquipmentIndex.Body].Item);
             Assert.True(clientHero.IsMinorFactionHero);
+        }
+    }
+
+    [Fact]
+    public void ServerCreateChild_SyncsItsInitializedLevelToClients()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() =>
+        {
+            var template = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            template.Level = 27;
+            template.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            var clan = GameObjectCreator.CreateInitializedObject<Clan>();
+
+            // CreateChild sets level 1 in InitializeHeroFromSettings, after the hero copied the template's 27
+            serverHero = HeroCreator.CreateChild(template, Settlement.GetFirst, clan, 0);
+        });
+        Assert.Equal(1, serverHero!.Level);
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var clientHero));
+                Assert.Equal(1, clientHero.Level);
+            });
         }
     }
 
@@ -193,6 +226,154 @@ public class HeroCreationTests : IDisposable
     }
 
     [Fact]
+    public void ClientHeroStub_IsListedOnlyOnceItsCharacterObjectArrives()
+    {
+        Hero? serverHero = null;
+        WithoutClientHeroRecords(() =>
+        {
+            TestEnvironment.Server.Call(() => serverHero = new Hero());
+            foreach (var client in TestEnvironment.Clients)
+                client.PumpGameThread();
+        });
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+        var stubIds = new Dictionary<object, MBGUID>();
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var stub));
+                Assert.Null(stub.CharacterObject);
+                Assert.NotEqual(0u, stub.Id.InternalValue);
+                stubIds[client] = stub.Id;
+                // The encyclopedia and other list readers dereference CharacterObject on every listed hero
+                Assert.DoesNotContain(stub, Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes));
+            });
+        }
+
+        TestEnvironment.Server.Call(() =>
+        {
+            var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            characterObject.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            serverHero!.SetCharacterObject(characterObject);
+        });
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.NotNull(hero.CharacterObject);
+                Assert.Single(Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes), listed => listed == hero);
+                // Listing the stub must keep the id it got at creation
+                Assert.Equal(stubIds[client], hero.Id);
+            });
+        }
+    }
+
+    [Fact]
+    public void ClientHeroStub_StateChangeBeforeItsCharacterObject_StaysUnlistedUntilItArrives()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() => serverHero = new Hero());
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            using (new NativeHeroStateScope())
+            {
+                client.SimulateMessage(this, new NetworkHeroStateChanged((int)Hero.CharacterStates.Dead, heroId));
+                client.PumpGameThread();
+            }
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var stub));
+                Assert.Equal(Hero.CharacterStates.Dead, stub.HeroState);
+                // Native ChangeState lists a hero that moves from alive to dead, with or without its CharacterObject
+                Assert.DoesNotContain(stub, Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes));
+            });
+        }
+
+        TestEnvironment.Server.Call(() =>
+        {
+            var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            characterObject.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            serverHero!.SetCharacterObject(characterObject);
+        });
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.NotNull(hero.CharacterObject);
+                Assert.DoesNotContain(hero, Hero.AllAliveHeroes);
+                Assert.Single(Hero.DeadOrDisabledHeroes, listed => listed == hero);
+            });
+        }
+    }
+
+    [Fact]
+    public void ServerCreateSpecialHero_ListsTheHeroWithItsCharacterObjectOnClients()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() =>
+        {
+            var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            characterObject.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            serverHero = HeroCreator.CreateSpecialHero(characterObject);
+        });
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.NotNull(hero.CharacterObject);
+                Assert.Single(Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes), listed => listed == hero);
+            });
+        }
+    }
+
+    // Drops the field sync on the server, so only the initialization message can give clients the CharacterObject.
+    [Fact]
+    public void ServerCreateSpecialHero_WhenCharacterObjectSyncIsLost_InitializationRestoresItOnClients()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() =>
+        {
+            var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            characterObject.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            serverHero = HeroCreator.CreateSpecialHero(characterObject);
+        }, new[] { AccessTools.Method(typeof(ServerHeroFieldsHandler), "Handle", new[] { typeof(MessagePayload<CharacterObjectChanged>) }) });
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.NotNull(hero.CharacterObject);
+                Assert.Single(Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes), listed => listed == hero);
+            });
+        }
+    }
+
+    [Fact]
     public void ServerCreateBareHero_PreservesDefaultHealthOnClients()
     {
         Hero? serverHero = null;
@@ -217,10 +398,15 @@ public class HeroCreationTests : IDisposable
         Hero? serverHero2 = null;
 
         // Act
-        server.Call(() =>
+        WithoutClientHeroRecords(() =>
         {
-            serverHero1 = new Hero();
-            serverHero2 = new Hero();
+            server.Call(() =>
+            {
+                serverHero1 = new Hero();
+                serverHero2 = new Hero();
+            });
+            foreach (var client in TestEnvironment.Clients)
+                client.PumpGameThread();
         });
 
         Assert.True(server.ObjectManager.TryGetId(serverHero1!, out var heroId1));
@@ -268,6 +454,41 @@ public class HeroCreationTests : IDisposable
         foreach (var client in TestEnvironment.Clients)
         {
             Assert.False(client.ObjectManager.TryGetObject<Hero>(newHeroStringId, out var _));
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> with no Hero record in the clients' MBObjectManager, like a running campaign
+    /// where SandBoxManager drops the temporary types. The harness record would hand out ids that live clients never get
+    /// </summary>
+    private void WithoutClientHeroRecords(Action action)
+    {
+        var removed = new List<(List<MBObjectManager.IObjectTypeRecord> Records, int Index, MBObjectManager.IObjectTypeRecord Record)>();
+        try
+        {
+            foreach (var client in TestEnvironment.Clients)
+            {
+                // Every instance has its own MBObjectManager, so the server keeps its record
+                var objectManager = client.GameInstance.MBObjectManager;
+                Assert.NotSame(TestEnvironment.Server.GameInstance.MBObjectManager, objectManager);
+
+                // The harness and the campaign each register a Hero type
+                var records = objectManager.ObjectTypeRecords;
+                for (var index = records.Count - 1; index >= 0; index--)
+                {
+                    if (records[index].ObjectClass != typeof(Hero)) continue;
+                    removed.Add((records, index, records[index]));
+                    records.RemoveAt(index);
+                }
+            }
+            Assert.NotEmpty(removed);
+
+            action();
+        }
+        finally
+        {
+            foreach (var (records, index, record) in Enumerable.Reverse(removed))
+                records.Insert(index, record);
         }
     }
 }

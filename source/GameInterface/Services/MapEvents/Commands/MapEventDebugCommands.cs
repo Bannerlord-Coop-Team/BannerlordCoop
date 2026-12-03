@@ -14,6 +14,7 @@ using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Interfaces;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.Messages.Leave;
@@ -636,11 +637,18 @@ public class MapEventDebugCommands
         }
     }
 
+    // Asks the server, through the battle start coordinator, to open the main party's current battle as a mission.
     private static CoopCommandResult StartAttackMissionCore(ICoopCommandArgs args)
     {
         if (ModInformation.IsServer)
         {
             return Failed("Run this command on a client");
+        }
+
+        // R51 B4: forcing the mission open past the captivity menu fielded the captive's emptied party with no hero.
+        if (Hero.MainHero?.IsPrisoner == true)
+        {
+            return Failed("The main hero is a prisoner, so it can't start a battle");
         }
 
         var mainParty = MobileParty.MainParty;
@@ -2634,6 +2642,40 @@ public class MapEventDebugCommands
         }
     }
 
+    // coop.debug.map_event.request_finalize MapEvent_Created_45739
+    /// <summary>
+    /// Sends this client's finalize request for a map event id, including one the server already finalized, so the
+    /// server's finalized reply for an older battle can be produced while the player is in a newer one.
+    /// </summary>
+    public sealed class RequestFinalizeCoopCommand : ICoopCommand
+    {
+        private readonly INetwork network;
+
+        public RequestFinalizeCoopCommand(INetwork network)
+        {
+            this.network = network;
+        }
+
+        public string Prefix => "coop.debug.map_event";
+
+        public string Name => "request_finalize";
+
+        public string Description => "Sends a finalize request for a map event id.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("map_event_id", "The map event id.", true),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            network.SendAll(new NetworkMapEventFinalizeAttempted(args[0]));
+            return Succeeded($"Requested finalize of {args[0]}.");
+        }
+    }
+
     public sealed class EnterCurrentBattleCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.map_event";
@@ -3682,7 +3724,7 @@ public class MapEventDebugCommands
         }
     }
 
-    private static bool TryGetPlayerParty(
+    internal static bool TryGetPlayerParty(
         string controllerId,
         bool requireReady,
         out IObjectManager objectManager,
@@ -4109,14 +4151,12 @@ public class MapEventDebugCommands
             if (ModInformation.IsServer)
                 return Failed("Run this command on a client at the encounter meeting.");
 
-            if (Campaign.Current?.CurrentMenuContext?.GameMenu?.StringId != "encounter_meeting")
-                return Failed("The encounter meeting is not active.");
+            if (!ContainerProvider.TryResolve<IPlayerEncounterInterface>(out var playerEncounterInterface))
+                return Failed("Player encounter interface is unavailable.");
 
-            var conversationManager = Campaign.Current.ConversationManager;
-            if (!conversationManager.IsConversationInProgress)
-                return Failed("The encounter conversation is not active.");
+            if (!playerEncounterInterface.TryCompleteEncounterMeeting(out var failure))
+                return Failed(failure);
 
-            conversationManager.EndConversation();
             return Succeeded("Encounter meeting completed.");
         }
     }

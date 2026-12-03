@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Util;
+using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
@@ -21,12 +22,20 @@ using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.Missions.MissionLogics;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
 
 public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
 {
+    private const string RaidInstanceId = "raid";
+    private const string HostControllerId = "host";
+    private const string LighterControllerId = "lighter";
+    private const int SentrySeed = 7;
+    private const int SignalFireUsePointId = 7;
+    private const int InitialHideoutPopulation = 25;
+
     public HideoutMissionRuntimeTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -103,13 +112,13 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team)
                     .Controller(AgentControllerType.None).InitialPosition(new Vec3(20f, 30f, 2f))
                     .InitialDirection(new Vec2(0f, 1f)));
-            var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-            var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+            var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+            var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
             var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(),
                 Mock.Of<IMissionContext>(), defender, attacker, direct);
             AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mission.Shell);
             logic.Native = new PromotionController(() => { });
-            logic.Native.Apply(HideoutPhase.Camp, null, 25);
+            logic.Native.Apply(HideoutPhase.Camp, null, InitialHideoutPopulation);
             var origin = Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop &&
                 value.UniqueSeed == 101 && value.IsUnderPlayersCommand);
             try
@@ -129,8 +138,46 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             AccessTools.Method(typeof(Agent), nameof(Agent.SetAgentFlags)),
             AccessTools.Method(typeof(Agent), nameof(Agent.SetWatchState)),
             AccessTools.Method(typeof(Agent), nameof(Agent.WieldInitialWeapons)),
+            AccessTools.Method(typeof(Agent), nameof(Agent.UpdateSpawnEquipmentAndRefreshVisuals)),
         });
     }
+
+    [Fact]
+    public void NativeAmbushLoadingFinished_LeavesTheDeploymentFinishToTheCoopLogic()
+    {
+        using var fixture = new MissionEngineFixture();
+        var harmony = new Harmony($"hideout-loading-finished.{Guid.NewGuid()}");
+        harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.OnInitialSpawnCompleted)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(RecordInitialSpawnCompleted)));
+        initialSpawnCompletedCount = 0;
+        try
+        {
+            Clients.First().Call(() =>
+            {
+                var mission = fixture.CreateMission(Clients.First());
+                var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+                var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
+                var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(),
+                    Mock.Of<IMissionContext>(), defender, attacker, false);
+                var native = new CoopHideoutAmbushController(logic, new IMissionTroopSupplier[] { logic.Defender, logic.Attacker });
+                AccessTools.Field(typeof(Mission), "<MissionBehaviors>k__BackingField").SetValue(mission.Shell,
+                    new List<MissionBehavior> { native });
+                AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(native, mission.Shell);
+                try
+                {
+                    // This hook runs at the end of mission loading, after AfterStart, before the co-op
+                    // session has elected a host.
+                    mission.Shell.AfterMissionLoadingFinished();
+                    Assert.Equal(0, initialSpawnCompletedCount);
+                }
+                finally { logic.OnRemoveBehavior(); }
+            });
+        }
+        finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    private static int initialSpawnCompletedCount;
+    private static bool RecordInitialSpawnCompleted() { initialSpawnCompletedCount++; return false; }
 
     [Theory]
     [InlineData(true)]
@@ -146,8 +193,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             mock.PlayerTeam = mock.AttackerTeam;
             var allyTeam = mock.AddTeam(BattleSideEnum.Attacker);
             var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
-            var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-            var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+            var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+            var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
             var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), client.Resolve<IMessageBroker>(),
                 Mock.Of<IMissionContext>(), defender, attacker, direct);
             AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
@@ -159,7 +206,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             logic.Native = (ICoopHideoutNativeController)native;
             mock.Shell.MissionBehaviors.Add(logic);
             mock.Shell.MissionBehaviors.Add(native);
-            logic.Native.Apply(HideoutPhase.Camp, null, 25);
+            logic.Native.Apply(HideoutPhase.Camp, null, InitialHideoutPopulation);
 
             var leader = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
             var joiningHero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(allyTeam).Controller(AgentControllerType.None));
@@ -177,18 +224,143 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             logic.WithLivingLeader(() => Assert.Same(joiningHero, mock.MainAgent));
             Assert.Same(leader, mock.MainAgent);
 
-            logic.Native.Apply(HideoutPhase.Duel, guard, 25);
+            logic.Native.Apply(HideoutPhase.Duel, guard, InitialHideoutPopulation);
             Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
             Assert.False(logic.ShouldResumeBossBattle(HideoutPhase.Duel));
             if (!direct)
                 AssertNativeBattleEndUsesSpawnLogic(Assert.IsAssignableFrom<IMissionAgentSpawnLogic>(native), mock.Shell);
             Assert.Same(logic, mock.Shell.GetMissionBehavior<CoopHideoutMissionLogic>());
-            logic.Native.Apply(HideoutPhase.Camp, guard, 25);
+            logic.Native.Apply(HideoutPhase.Camp, guard, InitialHideoutPopulation);
             Assert.True(AgentMirror.TryGet(joiningHero, out var lastPlayer));
             lastPlayer.IsActive = false;
             Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
             logic.OnRemoveBehavior();
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CampPlayerHeroFalls_TroopsStillAlive_LosesTheAttackerSide(bool direct)
+    {
+        var (_, _, heroIds) = SetupCoopBattleWithHeroes("first", "second");
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(heroIds[0], out var playerHero));
+            var mock = fixture.CreateMission(client);
+            var (logic, native, attackerTeam, defenderTeam) = CreateCampHideout(mock, client.Resolve<IMessageBroker>(), direct);
+            var leader = mock.SpawnAgent(new AgentBuildData(playerHero.CharacterObject).Team(attackerTeam).Controller(AgentControllerType.Player));
+            var troop = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
+            var guard = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
+            mock.MainAgent = leader;
+            foreach (var agent in new[] { leader, troop, guard }) logic.OnAgentBuild(agent, null);
+            try
+            {
+                Assert.False(logic.IsSideDepleted(BattleSideEnum.Attacker));
+                Assert.True(AgentMirror.TryGet(leader, out var fallen));
+                fallen.IsActive = false;
+                native.OnAgentRemoved(leader, guard, AgentState.Unconscious, default);
+
+                Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
+                Assert.False(logic.IsSideDepleted(BattleSideEnum.Defender));
+                Assert.False(logic.ShouldResumeBossBattle(HideoutPhase.Camp));
+                if (!direct)
+                    AssertNativeBattleEndUsesSpawnLogic(Assert.IsAssignableFrom<IMissionAgentSpawnLogic>(native), mock.Shell);
+
+                // The last guard falling with the leader still resumes the boss fight with the troops.
+                Assert.True(AgentMirror.TryGet(guard, out var lastGuard));
+                lastGuard.IsActive = false;
+                Assert.True(logic.ShouldResumeBossBattle(HideoutPhase.Camp));
+            }
+            finally { logic.OnRemoveBehavior(); }
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CampPlayerHeroFalls_AnotherPlayersHeroStillFighting_KeepsTheAttackerSide(bool direct)
+    {
+        var (_, _, heroIds) = SetupCoopBattleWithHeroes("first", "second");
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(heroIds[0], out var playerHero));
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(heroIds[1], out var otherHero));
+            var mock = fixture.CreateMission(client);
+            var (logic, native, attackerTeam, defenderTeam) = CreateCampHideout(mock, client.Resolve<IMessageBroker>(), direct);
+            var allyTeam = mock.AddTeam(BattleSideEnum.Attacker);
+            var leader = mock.SpawnAgent(new AgentBuildData(playerHero.CharacterObject).Team(attackerTeam).Controller(AgentControllerType.Player));
+            var other = mock.SpawnAgent(new AgentBuildData(otherHero.CharacterObject).Team(allyTeam).Controller(AgentControllerType.None));
+            var troop = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
+            var guard = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
+            mock.MainAgent = leader;
+            foreach (var agent in new[] { leader, other, troop, guard }) logic.OnAgentBuild(agent, null);
+            try
+            {
+                Assert.True(AgentMirror.TryGet(leader, out var fallen));
+                fallen.IsActive = false;
+                native.OnAgentRemoved(leader, guard, AgentState.Unconscious, default);
+                Assert.False(logic.IsSideDepleted(BattleSideEnum.Attacker));
+
+                Assert.True(AgentMirror.TryGet(other, out var lastPlayer));
+                lastPlayer.IsActive = false;
+                Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
+            }
+            finally { logic.OnRemoveBehavior(); }
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CampPlayerHeroNeverSpawned_TroopsStillAlive_KeepTheAttackerSide(bool direct)
+    {
+        SetupCoopBattleWithHeroes("first", "second");
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var (logic, _, attackerTeam, defenderTeam) = CreateCampHideout(mock, client.Resolve<IMessageBroker>(), direct);
+            var troop = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.AI));
+            var guard = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
+            foreach (var agent in new[] { troop, guard }) logic.OnAgentBuild(agent, null);
+            try
+            {
+                Assert.False(logic.IsSideDepleted(BattleSideEnum.Attacker));
+                Assert.True(AgentMirror.TryGet(troop, out var lastTroop));
+                lastTroop.IsActive = false;
+                Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
+            }
+            finally { logic.OnRemoveBehavior(); }
+        });
+    }
+
+    private static (CoopHideoutMissionLogic logic, MissionLogic native, Team attackerTeam, Team defenderTeam) CreateCampHideout(
+        MockMission mock, IMessageBroker broker, bool direct, IBattleNetwork network = null, IMissionContext missionContext = null)
+    {
+        var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
+        mock.PlayerTeam = mock.AttackerTeam;
+        var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
+        var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+        var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
+        var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
+            missionContext ?? Mock.Of<IMissionContext>(), defender, attacker, direct);
+        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
+        AccessTools.Field(typeof(CoopHideoutMissionLogic), "initialized").SetValue(logic, true);
+        var suppliers = new IMissionTroopSupplier[] { logic.Defender, logic.Attacker };
+        var native = direct ? (MissionLogic)new CoopHideoutAssaultController(logic, suppliers)
+            : new CoopHideoutAmbushController(logic, suppliers);
+        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(native, mock.Shell);
+        logic.Native = (ICoopHideoutNativeController)native;
+        mock.Shell.MissionBehaviors.Add(logic);
+        mock.Shell.MissionBehaviors.Add(native);
+        logic.Native.Apply(HideoutPhase.Camp, null, InitialHideoutPopulation);
+        return (logic, native, attackerTeam, defenderTeam);
     }
 
     [Fact]
@@ -287,7 +459,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), broker,
                 Mock.Of<IMissionContext>(), defender, returning, false);
             AttachHideoutLogic(logic, mission, Mock.Of<IBattleSession>(value => value.HasInstance &&
-                !value.IsLocalHost && value.HostEpoch == 1 && value.InstanceId == "raid" && value.HostControllerId == "staying"));
+                !value.IsLocalHost && value.HostEpoch == 1 && value.InstanceId == RaidInstanceId && value.HostControllerId == "staying"));
             logic.Native = new PromotionController(() => { });
             try
             {
@@ -341,8 +513,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             {
                 var mission = fixture.CreateMission(Clients.First());
                 mission.Shell._deploymentPlan = Mock.Of<IMissionDeploymentPlan>();
-                var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-                var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+                var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+                var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
                 attacker.SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
                 defender.SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
                 var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(),
@@ -391,6 +563,52 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         finally { harmony.UnpatchAll(harmony.Id); }
     }
 
+    [Fact]
+    public void SignalFire_LitWhileASentryStillGuardsIt_CallsTheTroopsAndFadesTheSentry()
+    {
+        using var fixture = new MissionEngineFixture();
+        var harmony = new Harmony($"hideout-signal-fire.{Guid.NewGuid()}");
+        PatchAlarmFlags(harmony);
+        try
+        {
+            RunWithSceneShims(() => Clients.First().Call(() =>
+            {
+                var (logic, native, hero, sentry) = CreateSignalFireRaid(fixture, Clients.First(), Mock.Of<IMissionContext>(),
+                    isLocalHost: true, sentryGuardsFire: true);
+                // native OnObjectUsed completes the objective and awards the ghost-clear skill, neither of which the harness has
+                native._missionObjectiveLogic = new MissionObjectiveLogic();
+                native._isClearedAsGhost = false;
+                var area = native._stealthAreaData.Single();
+                var marker = area.StealthAreaMarkers.Keys.Single();
+                var reinforcedMarkers = new List<StealthAreaMarker>();
+                Mission.Current.GetMissionBehavior<CoopHideoutStealthAreaLogic>().SpawnReinforcementAllyTroopsEvent += (_, calledMarker) =>
+                {
+                    reinforcedMarkers.Add(calledMarker);
+                    return new MBList<Agent>();
+                };
+
+                native.OnObjectUsed(hero, area.StealthAreaUsePoint);
+
+                Assert.Equal(new[] { marker }, reinforcedMarkers);
+                Assert.Equal(HideoutPhase.CallingTroops, native.Phase);
+                Assert.False(sentry.IsActive());
+                // Other players fade the sentry through this seed in the next HiddenSeeds snapshot.
+                Assert.Contains(SentrySeed, (HashSet<int>)AccessTools.Field(typeof(CoopHideoutMissionLogic), "hidden").GetValue(logic));
+                logic.OnRemoveBehavior();
+            }));
+        }
+        finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    internal static StealthAreaMissionLogic.StealthAreaData SignalFireArea(StealthAreaUsePoint fire, StealthAreaMarker marker, params Agent[] sentries)
+    {
+        var area = ObjectHelper.SkipConstructor<StealthAreaMissionLogic.StealthAreaData>();
+        AccessTools.Field(typeof(StealthAreaMissionLogic.StealthAreaData), nameof(area.StealthAreaUsePoint)).SetValue(area, fire);
+        AccessTools.Field(typeof(StealthAreaMissionLogic.StealthAreaData), nameof(area.StealthAreaMarkers))
+            .SetValue(area, new Dictionary<StealthAreaMarker, List<Agent>> { [marker] = sentries.ToList() });
+        return area;
+    }
+
     private static float stealthClock;
     private static int stealthFailureCount;
     private static bool StealthMissionTime(ref float __result) { __result = stealthClock; return false; }
@@ -412,6 +630,113 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void RemoteSignalFire_TurnedDownWhileTheHostIsInCombat_CanBeLitAgain()
+    {
+        using var fixture = new MissionEngineFixture();
+        var host = Clients.First();
+        var lighter = Clients.Skip(1).First();
+        SetControllerId(host, HostControllerId);
+        SetControllerId(lighter, LighterControllerId);
+        var harmony = new Harmony($"hideout-remote-fire.{Guid.NewGuid()}");
+        PatchAlarmFlags(harmony);
+        // ReopenSignalFire's EnableStealthAreaUsePoint shows the fire's highlight entity, which a skip-constructed fire doesn't have.
+        harmony.Patch(AccessTools.Method(typeof(WeakGameEntity), nameof(WeakGameEntity.SetVisibilityExcludeParents)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(SkipNativeVisibility)));
+        alarmedAgents.Clear();
+        CoopHideoutMissionLogic hostLogic = null, lighterLogic = null;
+        try
+        {
+            RunWithSceneShims(() =>
+            {
+                CoopHideoutAmbushController hostNative = null;
+                StealthAreaUsePoint lighterFire = null;
+                Agent lighterHero = null;
+                host.Call(() =>
+                {
+                    var hostMissionContext = Mock.Of<IMissionContext>(
+                        context => context.ControllersInMission == new[] { LighterControllerId });
+                    (hostLogic, hostNative, _, var sentry) = CreateSignalFireRaid(fixture, host, hostMissionContext,
+                        isLocalHost: true, connectToMesh: true);
+                    // A sentry away from the fire has spotted someone, which native counts as combat.
+                    alarmedAgents.Add(sentry);
+                });
+                lighter.Call(() =>
+                {
+                    (lighterLogic, var lighterNative, lighterHero, _) = CreateSignalFireRaid(fixture, lighter,
+                        Mock.Of<IMissionContext>(), isLocalHost: false, connectToMesh: true);
+                    lighterFire = lighterNative._stealthAreaData.Single().StealthAreaUsePoint;
+                    // What the fire's own OnUse does before native passes the use on to the mission behaviors.
+                    lighterFire._isAlreadyUsed = true;
+                    lighterNative.OnObjectUsed(lighterHero, lighterFire);
+                });
+
+                host.Call(() => Assert.Equal(HideoutPhase.Stealth, hostNative.Phase));
+                lighter.Call(() => Assert.True(lighterFire.IsUsableByAgent(lighterHero)));
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            alarmedAgents.Clear();
+            host.Call(() => hostLogic?.OnRemoveBehavior());
+            lighter.Call(() => lighterLogic?.OnRemoveBehavior());
+        }
+    }
+
+    // A stealth raid with one signal fire and one live sentry, guarding that fire or standing elsewhere.
+    private static (CoopHideoutMissionLogic logic, CoopHideoutAmbushController native, Agent hero, Agent sentry) CreateSignalFireRaid(
+        MissionEngineFixture fixture, EnvironmentInstance client, IMissionContext missionContext, bool isLocalHost,
+        bool sentryGuardsFire = false, bool connectToMesh = false)
+    {
+        var mission = connectToMesh ? CreateConnectedMission(fixture, client, RaidInstanceId) : fixture.CreateMission(client);
+        var (logic, nativeLogic, attackerTeam, defenderTeam) = CreateCampHideout(mission, client.Resolve<IMessageBroker>(), direct: false,
+            client.Resolve<IBattleNetwork>(), missionContext);
+        var native = (CoopHideoutAmbushController)nativeLogic;
+        var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+        // Only the battle host drives sentry AI. Peers see a puppet with no AI controller.
+        var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam)
+            .Controller(isLocalHost ? AgentControllerType.AI : AgentControllerType.None)
+            .TroopOrigin(Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == SentrySeed)));
+        mission.MainAgent = hero;
+        var ownControllerId = isLocalHost ? HostControllerId : LighterControllerId;
+        var session = Mock.Of<IBattleSession>(value =>
+            value.IsLocalHost == isLocalHost &&
+            value.InstanceId == RaidInstanceId &&
+            value.HostControllerId == HostControllerId &&
+            value.OwnControllerId == ownControllerId);
+        AttachHideoutLogic(logic, mission, session);
+        var areaLogic = new CoopHideoutStealthAreaLogic();
+        areaLogic.Mission = mission.Shell;
+        mission.Shell.MissionBehaviors.Add(areaLogic);
+        mission.Shell._missionMode = MissionMode.Stealth;
+        native.Apply(HideoutPhase.Stealth, null, InitialHideoutPopulation);
+
+        // Each machine has its own copy of the scene's fire, matched by mission object id, and native's ambush
+        // controller and area logic each keep their own copy of the area's sentries.
+        var fire = ObjectHelper.SkipConstructor<StealthAreaUsePoint>();
+        fire.Id = new MissionObjectId(SignalFireUsePointId);
+        fire._isEnabled = true;
+        var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
+        var guards = sentryGuardsFire ? new[] { sentry } : Array.Empty<Agent>();
+        native._stealthAreaData.Add(SignalFireArea(fire, marker, guards));
+        areaLogic._stealthAreaData.Add(SignalFireArea(fire, marker, guards));
+        return (logic, native, hero, sentry);
+    }
+
+    // Supply alarm flags for headless agents so StealthAreaMissionLogic can read the arranged combat state.
+    private static void PatchAlarmFlags(Harmony harmony) => harmony.Patch(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.AIStateFlags)),
+        prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadTestAlarmFlags)));
+
+    private static readonly HashSet<Agent> alarmedAgents = new();
+    private static bool ReadTestAlarmFlags(Agent __instance, ref Agent.AIStateFlag __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out _)) return true;
+        __result = alarmedAgents.Contains(__instance) ? Agent.AIStateFlag.Alarmed : default;
+        return false;
+    }
+    private static bool SkipNativeVisibility() => false;
+
+    [Fact]
     public void PromotionDuringDuel_RestoresOtherPlayersBeforeResumingTheGroupFight()
     {
         using var fixture = new MissionEngineFixture();
@@ -421,8 +746,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             var team = mission.AddTeam(BattleSideEnum.Attacker);
             var player = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(Team.Invalid).Controller(AgentControllerType.None));
             mission.MainAgent = player;
-            var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-            var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
+            var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+            var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
             attacker.SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
             defender.SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
             var logic = new CoopHideoutMissionLogic(Mock.Of<IBattleNetwork>(), Mock.Of<IMessageBroker>(),
@@ -430,7 +755,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mission.Shell);
             var battle = ObjectHelper.SkipConstructor<CoopBattleController>();
             AccessTools.Field(typeof(CoopBattleController), "<Session>k__BackingField").SetValue(battle,
-                Mock.Of<IBattleSession>(value => value.HasInstance && value.IsLocalHost && value.HostEpoch == 2 && value.InstanceId == "raid"));
+                Mock.Of<IBattleSession>(value => value.HasInstance && value.IsLocalHost && value.HostEpoch == 2 && value.InstanceId == RaidInstanceId));
             AccessTools.Field(typeof(CoopHideoutMissionLogic), "battle").SetValue(logic, battle);
             AccessTools.Field(typeof(CoopHideoutMissionLogic), "initialized").SetValue(logic, true);
             AccessTools.Field(typeof(CoopHideoutMissionLogic), "deployed").SetValue(logic, true);
@@ -530,27 +855,12 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     }
 
     internal static NetworkHideoutState State(string host, int epoch, long revision, HideoutPhase phase, params int[] seeds)
-        => new("raid", host, epoch, revision, phase, 0, 0, seeds, BattleSideEnum.None, 25);
+        => new(RaidInstanceId, host, epoch, revision, phase, 0, 0, seeds, BattleSideEnum.None, InitialHideoutPopulation);
 }
 
 /// <summary>Hideout runtime rules that only need mocks and skip-ctor game objects, so no game instances.</summary>
 public sealed class HideoutMissionLogicTests
 {
-    [Fact]
-    public void AmbushReady_WaitsForThePromotedHostsExpandedDefenderReserve()
-    {
-        var attacker = new CoopTroopSupplier("raid", BattleSideEnum.Attacker, null, null);
-        var defender = new CoopTroopSupplier("raid", BattleSideEnum.Defender, null, null);
-        attacker.SetReserve(Array.Empty<PartyReserve>(), 1, 1, 1000);
-        Assert.False(CoopHideoutMissionLogic.ReservesReady(true, attacker, defender));
-        defender.SetReserve(Array.Empty<PartyReserve>(), 25, 0, 1000);
-        Assert.True(CoopHideoutMissionLogic.ReservesReady(false, attacker, defender));
-        Assert.False(CoopHideoutMissionLogic.ReservesReady(true, attacker, defender));
-        defender.SetReserve(new[] { new PartyReserve("defenders", 0,
-            Enumerable.Range(1, 25).Select(seed => new TroopReserveEntry(seed, "guard", 0)).ToArray()) }, 25, 0, 1000);
-        Assert.True(CoopHideoutMissionLogic.ReservesReady(true, attacker, defender));
-    }
-
     [Fact]
     public void NativeAmbushAfterStart_DoesNotConsumeOrSpawnBeforeMissionReadiness()
     {
@@ -604,12 +914,10 @@ public sealed class HideoutMissionLogicTests
         HideoutMissionRuntimeTests.RunWithSceneShims(() =>
         {
             var areaLogic = new CoopHideoutStealthAreaLogic();
-            var area = ObjectHelper.SkipConstructor<StealthAreaMissionLogic.StealthAreaData>();
             var marker = ObjectHelper.SkipConstructor<StealthAreaMarker>();
             var killed = ObjectHelper.SkipConstructor<Agent>();
             var surviving = ObjectHelper.SkipConstructor<Agent>();
-            AccessTools.Field(typeof(StealthAreaMissionLogic.StealthAreaData), nameof(area.StealthAreaMarkers))
-                .SetValue(area, new Dictionary<StealthAreaMarker, List<Agent>> { [marker] = new() { killed, surviving } });
+            var area = HideoutMissionRuntimeTests.SignalFireArea(null, marker, killed, surviving);
             areaLogic._stealthAreaData.Add(area);
             areaLogic.OnAgentRemoved(killed, null, AgentState.Killed, default);
             Assert.Equal(new[] { surviving }, area.StealthAreaMarkers[marker]);

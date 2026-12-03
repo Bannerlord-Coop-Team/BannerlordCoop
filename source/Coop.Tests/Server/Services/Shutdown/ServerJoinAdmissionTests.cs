@@ -27,6 +27,7 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Ships;
 using GameInterface.Services.Save.Messages;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -36,9 +37,11 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
+using Coop.Core.Common.Network;
 
 namespace Coop.Tests.Server.Services.Shutdown;
 
@@ -120,6 +123,58 @@ public class ServerJoinAdmissionTests
         Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text);
     }
 
+    // A connection check that sends no usable join data, like the tools' Check server button (FF FF).
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0x01 })]
+    [InlineData(new byte[] { 0x05, 0x00 })]
+    [InlineData(new byte[] { 0xFF, 0xFF })]
+    public void ShortJoinData_IsRejectedForThePasswordWithoutThrowing(byte[] connectData)
+    {
+        int testThread = Environment.CurrentManagedThreadId;
+        var thrown = new ConcurrentQueue<Exception>();
+        EventHandler<FirstChanceExceptionEventArgs> record = (_, args) =>
+        {
+            if (Environment.CurrentManagedThreadId == testThread) thrown.Enqueue(args.Exception);
+        };
+
+        using var cancellation = new CancellationTokenSource();
+        using var server = CreateServer(new TestMessageBroker(), new ServerJoinAdmission(), cancellation);
+        var serverListener = new EventBasedNetListener();
+        serverListener.ConnectionRequestEvent += server.OnConnectionRequest;
+        var clientListener = new EventBasedNetListener();
+        byte? rejectCode = null;
+        clientListener.PeerDisconnectedEvent += (_, info) =>
+        {
+            if (info.Reason == DisconnectReason.ConnectionRejected) rejectCode = info.AdditionalData.GetByte();
+        };
+        var serverTransport = new NetManager(serverListener);
+        var clientTransport = new NetManager(clientListener);
+
+        try
+        {
+            Assert.True(serverTransport.StartInManualMode(IPAddress.Loopback, IPAddress.IPv6Loopback, 0));
+            Assert.True(clientTransport.StartInManualMode(IPAddress.Loopback, IPAddress.IPv6Loopback, 0));
+            // Record only from the connect on: LiteNetLib's socket setup catches its own errors (IPv6 multicast
+            // throws on the Linux CI runner), and only the join path matters here.
+            AppDomain.CurrentDomain.FirstChanceException += record;
+            var data = new NetDataWriter();
+            data.Put(connectData);
+            clientTransport.Connect(new IPEndPoint(IPAddress.Loopback, serverTransport.LocalPort), data);
+
+            PumpUntil(serverTransport, clientTransport, cancellation.Token, () => rejectCode != null);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= record;
+            clientTransport.Stop();
+            serverTransport.Stop();
+        }
+
+        Assert.Equal((byte)ConnectionRejectCode.IncorrectPassword, rejectCode);
+        Assert.Empty(thrown);
+    }
+
     [Fact]
     public void TryAdmit_RegistersOnlyWhileJoinsAreOpen()
     {
@@ -153,12 +208,12 @@ public class ServerJoinAdmissionTests
         race.Register();
         // Refused inside the registration call, before any pump.
         Assert.DoesNotContain("registered", race.ServerEvents);
-        Assert.Empty(race.Connections);
+        Assert.Empty(race.Connections.GetSnapshot());
         race.PumpUntil(() => race.ClientDisconnectReason != null);
 
-        Assert.Equal(ServerShutdownCoordinator.DisconnectReason, race.ClientDisconnectReason);
+        Assert.Equal(DisconnectReasons.ServerRestarting, race.ClientDisconnectReason);
         Assert.Equal(new[] { "save queued", "disconnected" }, race.ServerEvents);
-        Assert.Empty(race.Connections);
+        Assert.Empty(race.Connections.GetSnapshot());
         Assert.Equal(ended, race.Coordinator.Phase);
     }
 
@@ -196,13 +251,13 @@ public class ServerJoinAdmissionTests
         }
         await Task.WhenAll(registration, shutdown).WaitAsync(TimeSpan.FromSeconds(5));
 
-        race.PumpUntil(() => race.ClientDisconnectReason != null && !race.Connections.Any());
+        race.PumpUntil(() => race.ClientDisconnectReason != null && race.Connections.GetSnapshot().Count == 0);
         // Starts the save if the server only saw the disconnect during the pump.
         race.Coordinator.Tick();
         race.CompleteSave();
 
         Assert.Equal(ServerShutdownPhase.Completed, race.Coordinator.Phase);
-        Assert.Equal(ServerShutdownCoordinator.DisconnectReason, race.ClientDisconnectReason);
+        Assert.Equal(DisconnectReasons.ServerRestarting, race.ClientDisconnectReason);
         Assert.Equal(new[] { "registered", "disconnected", "save queued" }, race.ServerEvents);
         GC.KeepAlive(pause);
     }
@@ -243,10 +298,11 @@ public class ServerJoinAdmissionTests
         Mock.Of<IMessagePacketHandler>(),
         Mock.Of<IConnectionMessageQueue>(),
         admission,
-        new JoinPeerTerminator(),
+        new PeerTerminator(),
         Mock.Of<IControllerIdProvider>(),
         Mock.Of<IMissionManager>(),
         new Lazy<IOverloadedPeerManager>(() => Mock.Of<IOverloadedPeerManager>()),
+        Mock.Of<IUnresponsiveBattleHostManager>(),
         Mock.Of<ISendCoalescer>(),
         new UdpBindDiagnostics(),
         Mock.Of<ICommonSerializer>(),
@@ -355,7 +411,7 @@ public class ServerJoinAdmissionTests
                 ServerBroker,
                 Mock.Of<INetwork>(),
                 Connections,
-                new JoinPeerTerminator(),
+                new PeerTerminator(),
                 Admission,
                 saves.Object,
                 Mock.Of<IMissionManager>(),
@@ -444,7 +500,8 @@ public class ServerJoinAdmissionTests
             Mock.Of<IServerOptionsProvider>(),
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
-            Mock.Of<IJoinValidationDenialLog>());
+            Mock.Of<IJoinValidationDenialLog>(),
+            Mock.Of<ILootShipHold>());
     }
 
     /// <summary>The real join admission, which also signals once a shutdown has started closing it.</summary>

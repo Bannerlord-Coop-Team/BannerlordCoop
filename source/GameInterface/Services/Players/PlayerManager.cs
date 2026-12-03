@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
@@ -20,16 +21,18 @@ public interface IPlayerManager
 {
     IReadOnlyCollection<Player> Players { get; }
 
-    /// <summary>
-    /// Adds a player to the registry. A controller id maps to exactly one player, so a
-    /// registration for a controller that already has one is refused; deregister the old one
-    /// first (<see cref="RemovePlayer"/>) when replacing it.
-    /// </summary>
-    /// <param name="player">The player to be added to the registry</param>
-    /// <returns>if the player was added to the registry</returns>
+    /// <summary>Adds a new registration; use <see cref="ReplacePlayer"/> to swap the current one.
+    /// The server also refuses to register a hero or party another player controls.</summary>
+    /// <returns>True if the registry accepted the player.</returns>
     bool AddPlayer(Player player);
+    /// <summary>Swaps a registration for its replacement.</summary>
+    /// <returns>false if <paramref name="registeredPlayer"/> is no longer the current registration, or on the server if
+    /// another registered player holds the replacement's hero or party</returns>
     bool ReplacePlayer(Player registeredPlayer, Player replacementPlayer);
     bool TryGetPlayer(string controllerId, out Player player);
+
+    /// <summary>True while <paramref name="player"/> is still its controller's registration, not removed or replaced.</summary>
+    bool IsCurrentRegistration(Player player);
 
     /// <summary>
     /// Checks whether the given game object (hero, party, clan) belongs to a registered player.
@@ -38,12 +41,9 @@ public interface IPlayerManager
     /// <returns>true if the object is player controlled</returns>
     bool Contains(object obj);
 
-    /// <summary>
-    /// Associates a connected peer with the (already registered) player behind
-    /// controllerId. Call once the peer's identity is known: on first character creation and
-    /// on every reconnect, since a rejoin gets a new NetPeer.
-    /// </summary>
-    void SetPeer(string controllerId, NetPeer peer);
+    /// <summary>Associates a connected peer with its controller's current registration.</summary>
+    /// <returns>Whether the peer was bound to the specified registration.</returns>
+    bool TrySetPeer(Player player, NetPeer peer);
 
     /// <summary>
     /// Resolves the currently associated peer for a registered controller.
@@ -51,10 +51,9 @@ public interface IPlayerManager
     bool TryGetPeer(string controllerId, out NetPeer peer);
 
     /// <summary>
-    /// Removes a peer's association, for example, on disconnect. The Player
-    /// registration is untouched, only the live peer link is dropped.
+    /// Detaches a peer and returns its former registration, or null if it was unbound.
     /// </summary>
-    void ClearPeer(NetPeer peer);
+    Player ClearPeer(NetPeer peer);
 
     /// <summary>
     /// Deletes a player's registration entirely: the Player entry, every peer link, and the
@@ -67,7 +66,7 @@ public interface IPlayerManager
     bool RemovePlayer(Player player);
 
     /// <summary>
-    /// Resolves the Player currently controlled by a connected peer.
+    /// Resolves any peer bound to a player, superseded ones too; use <see cref="TryGetCurrentPlayer(NetPeer, out Player)"/> to authorize requests.
     /// </summary>
     bool TryGetPlayer(NetPeer peer, out Player player);
 
@@ -76,10 +75,19 @@ public interface IPlayerManager
     /// </summary>
     bool TryGetCurrentController(NetPeer peer, out string controllerId);
 
+    /// <summary>Resolves a peer's current registration for authorizing requests on the game thread.
+    /// Returns false for a superseded peer.</summary>
+    bool TryGetCurrentPlayer(NetPeer peer, out Player player);
+
     /// <summary>
     /// Resolves the Player controlling the given hero.
     /// </summary>
     bool TryGetPlayer(Hero hero, out Player player);
+
+    /// <summary>
+    /// Resolves the Player controlling the given party.
+    /// </summary>
+    bool TryGetPlayer(MobileParty mobileParty, out Player player);
 
     /// <summary>
     /// Checks whether a message sender is the peer controlling the given hero, logging a warning
@@ -88,15 +96,22 @@ public interface IPlayerManager
     bool IsSenderControllingHero(object sender, string heroId);
 
     /// <summary>
+    /// Checks whether a message sender is the peer controlling the given party, logging a warning
+    /// when it isn't, so a handler can ignore a request made with a stale or wrong party id.
+    /// </summary>
+    bool IsSenderControllingParty(object sender, string mobilePartyId);
+
+    /// <summary>
     /// Resolves the hero controlled by the peer that sent a message, so a handler can check what
     /// that player may do. Reads the object registry, so call it on the game thread.
     /// </summary>
     bool TryGetSenderHero(object sender, out Hero hero);
 
-    /// <summary>
-    /// Checks whether the given player has a connected peer.
-    /// </summary>
+    /// <summary>Checks whether this registration has a current connected peer.</summary>
     bool IsConnected(Player player);
+
+    /// <summary>Gets the controller's current peer only while that peer is connected.</summary>
+    bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer);
 
     /// <summary>
     /// Checks whether the given mobileParty's owner is disconnected.
@@ -117,11 +132,11 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
-    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new();
+    private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(ReferenceComparer<NetPeer>.Instance);
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
-    // Guards _players and controllerToPeer: registrations mutate on the game thread (e.g. a
-    // player deletion) while join handlers read them on the network thread.
+    // Guards _players, controllerToPeer, the hero/party hold check, and PlayerObjects marker writes/removals:
+    // registrations mutate on the game thread (e.g. a player deletion) while join handlers read them on the network thread.
     private readonly object registrySync = new();
 
     public IReadOnlyCollection<Player> Players
@@ -178,13 +193,16 @@ public class PlayerManager : IPlayerManager
                 return false;
             }
 
-            _players.Add(player.ControllerId, player);
-        }
+            if (RefusesHeroOrPartyHeldByAnotherPlayer(player)) return false;
 
-        // Add player objects for IsPlayer extension (i.e. MobilePartyExtensions)
-        AddPlayerObject<MobileParty>(player.ControllerId, player.MobilePartyId);
-        AddPlayerObject<Hero>(player.ControllerId, player.HeroId);
-        AddPlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
+            _players.Add(player.ControllerId, player);
+
+            // Add player objects for IsPlayer extension (i.e. MobilePartyExtensions). Marked under the
+            // lock so a second registration can't pass the hold check before these markers exist.
+            AddPlayerObject<MobileParty>(player.ControllerId, player.MobilePartyId);
+            AddPlayerObject<Hero>(player.ControllerId, player.HeroId);
+            AddPlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
+        }
 
         return true;
     }
@@ -198,12 +216,11 @@ public class PlayerManager : IPlayerManager
 
         lock (registrySync)
         {
-            if (!_players.TryGetValue(registeredPlayer.ControllerId, out var current) ||
-                !ReferenceEquals(current, registeredPlayer))
-                return false;
+            if (!IsCurrentRegistration(registeredPlayer)) return false;
 
-            replacementPlayer.PlatformName = registeredPlayer.PlatformName;
-            replacementPlayer.MapTrackedControllerIds = registeredPlayer.MapTrackedControllerIds;
+            if (RefusesHeroOrPartyHeldByAnotherPlayer(replacementPlayer)) return false;
+
+            replacementPlayer.CopyMetadataFrom(registeredPlayer);
             if (ModInformation.IsServer && replacementPlayer.HeroId == registeredPlayer.HeroId)
                 replacementPlayer.CrimeRatings = registeredPlayer.CrimeRatings;
             _players[registeredPlayer.ControllerId] = replacementPlayer;
@@ -214,21 +231,54 @@ public class PlayerManager : IPlayerManager
             {
                 peerToPlayer[peer] = replacementPlayer;
             }
+
+            ReplacePlayerObject<MobileParty>(registeredPlayer.ControllerId, registeredPlayer.MobilePartyId, replacementPlayer.MobilePartyId);
+            ReplacePlayerObject<Hero>(registeredPlayer.ControllerId, registeredPlayer.HeroId, replacementPlayer.HeroId);
+            ReplacePlayerObject<Clan>(registeredPlayer.ControllerId,
+                registeredPlayer.OriginalClanId ?? registeredPlayer.ClanId,
+                replacementPlayer.OriginalClanId ?? replacementPlayer.ClanId);
         }
 
-        ReplacePlayerObject<MobileParty>(registeredPlayer.ControllerId, registeredPlayer.MobilePartyId, replacementPlayer.MobilePartyId);
-        ReplacePlayerObject<Hero>(registeredPlayer.ControllerId, registeredPlayer.HeroId, replacementPlayer.HeroId);
-        ReplacePlayerObject<Clan>(registeredPlayer.ControllerId,
-            registeredPlayer.OriginalClanId ?? registeredPlayer.ClanId,
-            replacementPlayer.OriginalClanId ?? replacementPlayer.ClanId);
         return true;
+    }
+
+    // Two controllers on one hero or party would both pass every sender check, so the server refuses it; clients mirror
+    // the server's registry. The clan is left out because a player can keep another player's clan as its original clan.
+    // Call under registrySync, so the hold check and the marker write are one step. Logs the refusal.
+    private bool RefusesHeroOrPartyHeldByAnotherPlayer(Player player)
+    {
+        if (ModInformation.IsClient) return false;
+
+        bool held = IsHeldByAnotherPlayer<Hero>(player.ControllerId, player.HeroId) ||
+            IsHeldByAnotherPlayer<MobileParty>(player.ControllerId, player.MobilePartyId);
+        if (held)
+        {
+            logger.Error(
+                "Refusing to register hero {HeroId} with party {PartyId}: another registered player already controls it",
+                player.HeroId, player.MobilePartyId);
+        }
+
+        return held;
+    }
+
+    private bool IsHeldByAnotherPlayer<T>(string controllerId, string networkId)
+    {
+        return !string.IsNullOrEmpty(networkId) &&
+            objectManager.TryGetObject<T>(networkId, out var obj) &&
+            TryGetRegisteredMarker(obj, out var control) &&
+            control.ObjectControllerId != controllerId;
+    }
+
+    private bool TryGetRegisteredMarker(object obj, out ControlledObjectInfo control)
+    {
+        return PlayerObjects.TryGetValue(obj, out control) && _players.ContainsKey(control.ObjectControllerId);
     }
 
     private void ReplacePlayerObject<T>(string controllerId, string oldId, string newId)
     {
         if (oldId == newId) return;
 
-        RemovePlayerObject<T>(oldId);
+        RemovePlayerObject<T>(controllerId, oldId);
         AddPlayerObject<T>(controllerId, newId);
     }
 
@@ -241,13 +291,14 @@ public class PlayerManager : IPlayerManager
         if (!objectManager.TryGetObjectWithLogging<T>(networkId, out var obj))
             return;
 
-        // Sets the value if it does not exist
-        if (PlayerObjects.TryGetValue(obj, out var _))
+        if (TryGetRegisteredMarker(obj, out _))
         {
             logger.Error("{objType} was already added to {field}", obj.GetType(), nameof(PlayerObjects));
             return;
         }
 
+        // Clear any marker left by a removed controller before adding the new owner.
+        PlayerObjects.Remove(obj);
         PlayerObjects.Add(obj, new ControlledObjectInfo(controllerId, controllerIdProvider));
 
         if (obj is MobileParty mobileParty)
@@ -295,6 +346,9 @@ public class PlayerManager : IPlayerManager
         }
     }
 
+    public bool IsCurrentRegistration(Player player) =>
+        TryGetPlayer(player.ControllerId, out var registered) && ReferenceEquals(registered, player);
+
     /// <inheritdoc cref="IPlayerManager.Contains(object)"/>
     public bool Contains(object obj)
     {
@@ -307,19 +361,19 @@ public class PlayerManager : IPlayerManager
         if (obj is Clan clan && clan.Leader != null && PlayerObjects.TryGetValue(clan.Leader, out info)) return true;
         return PlayerObjects.TryGetValue(obj, out info);
     }
-    public void SetPeer(string controllerId, NetPeer peer)
-    {
-        if (!TryGetPlayer(controllerId, out var player))
-        {
-            logger.Error("Cannot associate peer with unregistered controller {ControllerId}", controllerId);
-            return;
-        }
 
+    public bool TrySetPeer(Player player, NetPeer peer)
+    {
         lock (registrySync)
         {
+            // Disconnect removes the binding under this same lock. If it ran first, the peer can no longer bind.
+            if (!IsCurrentRegistration(player) || peer.ConnectionState != ConnectionState.Connected) return false;
+
             peerToPlayer[peer] = player;
-            controllerToPeer[controllerId] = peer;
+            controllerToPeer[player.ControllerId] = peer;
         }
+
+        return true;
     }
 
     public bool TryGetPeer(string controllerId, out NetPeer peer)
@@ -330,15 +384,17 @@ public class PlayerManager : IPlayerManager
         }
     }
 
-    public void ClearPeer(NetPeer peer)
+    public Player ClearPeer(NetPeer peer)
     {
         lock (registrySync)
         {
-            if (!peerToPlayer.TryRemove(peer, out var player)) return;
+            if (!peerToPlayer.TryRemove(peer, out var player)) return null;
 
             if (controllerToPeer.TryGetValue(player.ControllerId, out var currentPeer) &&
                 ReferenceEquals(currentPeer, peer))
                 controllerToPeer.Remove(player.ControllerId);
+
+            return player;
         }
     }
 
@@ -351,9 +407,7 @@ public class PlayerManager : IPlayerManager
         {
             // Match the instance, not just the controller id: a caller holding a superseded
             // Player must not deregister whoever currently holds that controller.
-            if (!_players.TryGetValue(player.ControllerId, out var registered) ||
-                !ReferenceEquals(registered, player))
-                return false;
+            if (!IsCurrentRegistration(player)) return false;
 
             _players.Remove(player.ControllerId);
             controllerToPeer.Remove(player.ControllerId);
@@ -366,21 +420,24 @@ public class PlayerManager : IPlayerManager
             {
                 peerToPlayer.TryRemove(stalePeer, out _);
             }
-        }
 
-        RemovePlayerObject<MobileParty>(player.MobilePartyId);
-        RemovePlayerObject<Hero>(player.HeroId);
-        RemovePlayerObject<Clan>(player.OriginalClanId ?? player.ClanId);
+            RemovePlayerObject<MobileParty>(player.ControllerId, player.MobilePartyId);
+            RemovePlayerObject<Hero>(player.ControllerId, player.HeroId);
+            RemovePlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
+        }
 
         return true;
     }
 
-    private void RemovePlayerObject<T>(string networkId)
+    private void RemovePlayerObject<T>(string controllerId, string networkId)
     {
         if (string.IsNullOrEmpty(networkId)) return;
 
         // The object may already be gone (e.g. a destroyed party); nothing to unmark then.
         if (!objectManager.TryGetObject<T>(networkId, out var obj)) return;
+
+        // A client can keep a registration for an object another player holds, so only unmark this controller's.
+        if (!PlayerObjects.TryGetValue(obj, out var control) || control.ObjectControllerId != controllerId) return;
 
         PlayerObjects.Remove(obj);
 
@@ -397,16 +454,30 @@ public class PlayerManager : IPlayerManager
 
     public bool TryGetCurrentController(NetPeer peer, out string controllerId)
     {
+        if (TryGetCurrentPlayer(peer, out var player))
+        {
+            controllerId = player.ControllerId;
+            return true;
+        }
+
         controllerId = null;
+        return false;
+    }
+
+    public bool TryGetCurrentPlayer(NetPeer peer, out Player player)
+    {
+        player = null;
+        if (peer == null) return false;
+
         lock (registrySync)
         {
-            if (!peerToPlayer.TryGetValue(peer, out var player) ||
-                !controllerToPeer.TryGetValue(player.ControllerId, out var currentPeer) ||
+            if (!peerToPlayer.TryGetValue(peer, out var boundPlayer) ||
+                !controllerToPeer.TryGetValue(boundPlayer.ControllerId, out var currentPeer) ||
                 !ReferenceEquals(currentPeer, peer))
                 return false;
 
-            controllerId = player.ControllerId;
-            return true;
+            // The registry entry is the source of truth, and it also fails once the controller is no longer registered
+            return _players.TryGetValue(boundPlayer.ControllerId, out player);
         }
     }
 
@@ -417,25 +488,63 @@ public class PlayerManager : IPlayerManager
             && TryGetPlayer(control.ObjectControllerId, out player);
     }
 
+    /// <inheritdoc cref="IPlayerManager.TryGetPlayer(MobileParty, out Player)"/>
+    public bool TryGetPlayer(MobileParty mobileParty, out Player player)
+    {
+        player = null;
+        return mobileParty != null && TryGetControlledObjectInfo(mobileParty, out var control)
+            && TryGetPlayer(control.ObjectControllerId, out player);
+    }
+
     public bool IsSenderControllingHero(object sender, string heroId)
     {
-        if (sender is NetPeer peer && TryGetPlayer(peer, out var player) && player.HeroId == heroId) return true;
+        if (sender is NetPeer peer && TryGetCurrentPlayer(peer, out var player) && player.HeroId == heroId) return true;
 
         logger.Warning("Ignoring a request for hero {HeroId} from a peer that does not control it", heroId);
+        return false;
+    }
+
+    public bool IsSenderControllingParty(object sender, string mobilePartyId)
+    {
+        var peer = sender as NetPeer;
+        if (!string.IsNullOrEmpty(mobilePartyId) && TryGetCurrentPlayer(peer, out var player) &&
+            player.MobilePartyId == mobilePartyId) return true;
+
+        logger.Warning("Ignoring a request for party {PartyId} from peer {PeerId}, which does not control it", mobilePartyId, peer?.Id);
         return false;
     }
 
     public bool TryGetSenderHero(object sender, out Hero hero)
     {
         hero = null;
-        return sender is NetPeer peer && TryGetPlayer(peer, out var player) &&
-            objectManager.TryGetObject(player.HeroId, out hero);
+        return sender is NetPeer peer && TryGetCurrentPlayer(peer, out var player) &&
+            objectManager.TryGetObjectWithLogging(player.HeroId, out hero);
     }
 
     public bool IsConnected(Player player)
     {
-        return peerToPlayer.Any(kvp =>
-         kvp.Value == player && kvp.Key.ConnectionState == ConnectionState.Connected);
+        lock (registrySync)
+        {
+            return IsCurrentRegistration(player) && TryGetConnectedPeerUnderLock(player.ControllerId, out _);
+        }
+    }
+
+    public bool TryGetCurrentConnectedPeer(string controllerId, out NetPeer peer)
+    {
+        lock (registrySync)
+        {
+            return TryGetConnectedPeerUnderLock(controllerId, out peer);
+        }
+    }
+
+    private bool TryGetConnectedPeerUnderLock(string controllerId, out NetPeer peer)
+    {
+        if (controllerToPeer.TryGetValue(controllerId, out peer) &&
+            peer.ConnectionState == ConnectionState.Connected)
+            return true;
+
+        peer = null;
+        return false;
     }
 
     public bool IsOwnerOfPartyDisconnected(MobileParty party) =>

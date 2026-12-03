@@ -15,6 +15,8 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.MapEventSides.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.SiegeEvents;
+using Helpers;
 using LiteNetLib;
 using Serilog;
 using System;
@@ -58,7 +60,9 @@ internal class BattleMissionStartHandler : IHandler
     private readonly IMapEventLogger mapEventLogger;
     private readonly IBattleMissionInitializerResolver missionInitializerResolver;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
+    private readonly IBattleHostRetentionPolicy retentionPolicy;
     private readonly HideoutRaidHandler hideoutRaids;
+    private readonly ISiegeKeepRoster keepRoster;
     private static long attackMissionStartSequence;
 
     // Server-side: the complete mission initializer chosen once per map event and reused for late entrants.
@@ -66,9 +70,8 @@ internal class BattleMissionStartHandler : IHandler
         new ConcurrentDictionary<string, MissionInitializerRecord>();
     private readonly Random terrainSeedRandom = new Random();
 
-    // Server-side: the siege mission inputs (wall level, wall HPs, engine lists) snapshotted once per map event,
-    // so a joiner entering mid-assault loads the same scene as the first entrant even though the campaign-side
-    // container keeps syncing. Evicted with the terrain seed when the event finalizes.
+    // Server-side: the siege mission inputs, rebuilt on each new mission claim and shared by joiners while that
+    // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
 
     public BattleMissionStartHandler(
@@ -79,6 +82,8 @@ internal class BattleMissionStartHandler : IHandler
         IMapEventLogger mapEventLogger,
         IBattleMissionInitializerResolver missionInitializerResolver,
         IBattleTroopReserveBuilder reserveBuilder,
+        IBattleHostRetentionPolicy retentionPolicy,
+        ISiegeKeepRoster keepRoster,
         HideoutRaidHandler hideoutRaids = null)
     {
         this.messageBroker = messageBroker;
@@ -88,7 +93,9 @@ internal class BattleMissionStartHandler : IHandler
         this.mapEventLogger = mapEventLogger;
         this.missionInitializerResolver = missionInitializerResolver;
         this.reserveBuilder = reserveBuilder;
+        this.retentionPolicy = retentionPolicy;
         this.hideoutRaids = hideoutRaids;
+        this.keepRoster = keepRoster;
 
         messageBroker.Subscribe<NetworkBattleStartRequest>(Handle_NetworkBattleStartRequest);
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
@@ -155,6 +162,17 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
+                // A kept naval host stays at the encounter until the server concludes the result it reported (R41a).
+                operation = "validate kept naval host";
+                if (playerManager.TryGetPlayer(requester, out var requestingPlayer)
+                    && retentionPolicy.RefusesEntry(payload.What.MapEventId, requestingPlayer.ControllerId))
+                {
+                    Logger.Information("Rejecting attack mission start for map event {MapEventId}: host {ControllerId} already reported its naval result",
+                        payload.What.MapEventId, requestingPlayer.ControllerId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
+
                 HideoutRaidState hideoutRaid = null;
                 Hero hideoutPlayerHero = null;
                 if (mapEvent.EventType == MapEvent.BattleTypes.Hideout &&
@@ -177,20 +195,28 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 operation = "validate naval battle";
-                if (mapEvent.IsNavalMapEvent)
+                if (!IsNavalBattleAdmitted(mapEvent.IsNavalMapEvent, ModInformation.IsNavalEnabled))
                 {
-                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: naval battles are disabled", payload.What.MapEventId);
+                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: naval battles need NavalDLC and the coop naval code on the server", payload.What.MapEventId);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
 
-                // The lords-hall stage is not supported: CurrentSiegeState never advances past OnTheWalls in
-                // co-op (SiegeMissionEndPatches), so this only trips on a save that carried the state in.
+                if (mapEvent.IsNavalBattleWithoutShips(attackerMobileParty))
+                {
+                    Logger.Warning("Rejecting attack mission start for map event {MapEventId}: the requesting party has no ships", payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
+
+                // A siege in the lord's hall only opens the keep for the players its locked keep roster seated.
                 // Rejected before the arbiter claim so the event stays open for auto-resolve.
                 operation = "validate siege stage";
-                if (mapEvent.IsSiegeAssault && mapEvent.MapEventSettlement?.CurrentSiegeState == Settlement.SiegeState.InTheLordsHall)
+                bool isLordsHall = mapEvent.IsSiegeKeepStage();
+                if (isLordsHall && !keepRoster.IsAdmitted(mapEvent, attackerMobileParty))
                 {
-                    Logger.Error("Rejecting siege mission for {MapEventId}: lords-hall stage is not supported", payload.What.MapEventId);
+                    Logger.Information("Rejecting keep mission for {MapEventId}: the requester has no place in a locked keep roster",
+                        payload.What.MapEventId);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
@@ -206,6 +232,24 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
+                // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
+                operation = "claim naval raid mission";
+                if (MapEventHelper.IsNavalRaid(mapEvent))
+                {
+                    if (!isNewMissionClaim)
+                    {
+                        Logger.Warning("Rejecting attack mission start for naval raid {MapEventId}: it is already claimed and naval village raids are single player", payload.What.MapEventId);
+                        network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                        return;
+                    }
+
+                    ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
+                    startAccepted = true;
+                    network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
+                    return;
+                }
+
                 mapEventLogger.DebugMapEvent(mapEvent, "Handling network attack mission attempted for map event. Making sides mission-ready and replying with mission start");
 
                 // Apply the diplomatic consequences of the client's attack (war / relation)
@@ -214,7 +258,8 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "apply attack hostile-action consequences";
                 ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
 
-                if (isNewMissionClaim)
+                // Wounded players were never seated in the keep, and they stay in the siege to see its result.
+                if (isNewMissionClaim && !isLordsHall)
                 {
                     operation = "remove wounded non-initiating players";
                     if (!RemoveWoundedNonInitiatorParties(
@@ -253,7 +298,13 @@ internal class BattleMissionStartHandler : IHandler
                           (mapEvent.IsSiegeAssault || mapEvent.IsSiegeAmbush)))
                 {
                     operation = "build siege mission snapshot";
-                    var snapshot = siegeMissionSnapshots.GetOrAdd(payload.What.MapEventId, _ => BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent));
+                    // A new claim means no mission is open, so re-read the engine and wall damage the last one wrote
+                    // back, keeping the siege kind it opened with.
+                    if (isNewMissionClaim || !siegeMissionSnapshots.TryGetValue(payload.What.MapEventId, out var snapshot))
+                    {
+                        snapshot = BuildSiegeMissionSnapshot(payload.What.MapEventId, mapEvent);
+                        siegeMissionSnapshots[payload.What.MapEventId] = snapshot;
+                    }
                     // Wounded non-initiators were removed above; the client-side eligibility check remains a fallback.
                     missionStartMessage = new NetworkStartSiegeMission(
                         snapshot.MapEventId,
@@ -263,7 +314,8 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.DefenderEngines,
                         payload.What.AttackerPartyId,
                         snapshot.SettlementId,
-                        snapshot.IsSallyOut);
+                        snapshot.IsSallyOut,
+                        isLordsHall);
                 }
                 else
                 {
@@ -280,7 +332,7 @@ internal class BattleMissionStartHandler : IHandler
                 }
 
                 operation = "snapshot mission participants";
-                var participants = GetMissionParticipants(mapEvent);
+                var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -333,12 +385,15 @@ internal class BattleMissionStartHandler : IHandler
         return mapEvent.FindMapEventParty(party.Party) != null;
     }
 
-    private IReadOnlyList<MissionParticipant> GetMissionParticipants(MapEvent mapEvent)
+    // The connected players in the map event that open the mission; a kept naval host waits for the conclusion instead,
+    // and a ship-less player in a naval battle is left out.
+    private IReadOnlyList<MissionParticipant> GetMissionParticipants(string mapEventId, MapEvent mapEvent)
     {
         var participants = new List<MissionParticipant>();
         foreach (var player in playerManager.Players)
         {
-            if (!playerManager.TryGetPeer(player.ControllerId, out var peer) ||
+            if (retentionPolicy.RefusesEntry(mapEventId, player.ControllerId) ||
+                !playerManager.TryGetPeer(player.ControllerId, out var peer) ||
                 !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) ||
                 mapEvent.FindMapEventParty(party.Party, out var side) is not MapEventParty mapEventParty ||
                 !objectManager.TryGetIdWithLogging(side, out var sideId) ||
@@ -350,6 +405,13 @@ internal class BattleMissionStartHandler : IHandler
 
             if (mapEvent.EventType == MapEvent.BattleTypes.Hideout &&
                 hideoutRaids?.IsAdmitted(mapEvent, party) != true)
+                continue;
+
+            if (mapEvent.IsNavalBattleWithoutShips(party))
+                continue;
+
+            // Walls players without a keep place watch for the result instead.
+            if (keepRoster.IsLocked(mapEvent) && !keepRoster.IsAdmitted(mapEvent, party))
                 continue;
 
             participants.Add(new MissionParticipant(
@@ -629,11 +691,19 @@ internal class BattleMissionStartHandler : IHandler
 
             // The scene is the fixed settlement scene keyed by wall level — no terrain seed on the siege
             // path. Mirrors vanilla CreateSandBoxMissionInitializerRecord; atmosphere is client-local,
-            // same tolerance as the field path.
-            string sceneName = settlement.LocationComplex.GetLocationWithId("center").GetSceneName(payload.WallLevel);
+            // same tolerance as the field path. The keep loads the lord's hall the way vanilla's hall menu does.
+            string locationId = "center";
+            string sceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(payload.WallLevel) + " siege";
+            if (payload.IsLordsHall)
+            {
+                locationId = Extensions.MapEventExtensions.LordsHallLocationId;
+                sceneLevels = "siege";
+            }
+
+            string sceneName = settlement.LocationComplex.GetLocationWithId(locationId).GetSceneName(payload.WallLevel);
             var rec = new MissionInitializerRecord(sceneName)
             {
-                SceneLevels = Campaign.Current.Models.LocationModel.GetUpgradeLevelTag(payload.WallLevel) + " siege",
+                SceneLevels = sceneLevels,
                 DamageToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
                 DamageFromPlayerToFriendsMultiplier = Campaign.Current.Models.DifficultyModel.GetPlayerTroopsReceivedDamageMultiplier(),
                 PlayingInCampaignMode = true,
@@ -641,9 +711,6 @@ internal class BattleMissionStartHandler : IHandler
                 TerrainType = (int)Campaign.Current.MapSceneWrapper.GetFaceTerrainType(MobileParty.MainParty.CurrentNavigationFace),
                 DecalAtlasGroup = 3,
             };
-
-            var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
-            var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
 
             if (BattleSpawnConfig.Enabled)
             {
@@ -656,8 +723,18 @@ internal class BattleMissionStartHandler : IHandler
             // counts and never attach the coop behaviors, so a missing launcher is a hard error.
             if (ContainerProvider.TryResolve(out ICoopSiegeBattleLauncher siegeLauncher))
             {
-                var mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
-                    attackerWeapons, defenderWeapons, payload.IsSallyOut);
+                Mission mission;
+                if (payload.IsLordsHall)
+                {
+                    mission = siegeLauncher.OpenCoopLordsHallBattle(rec);
+                }
+                else
+                {
+                    var attackerWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.AttackerEngines);
+                    var defenderWeapons = SiegeEngineStateConverter.ToMissionWeapons(payload.DefenderEngines);
+                    mission = siegeLauncher.OpenCoopSiegeBattle(rec, payload.WallHitPointRatios,
+                        attackerWeapons, defenderWeapons, payload.IsSallyOut);
+                }
                 if (mission != null)
                     spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
                 else
@@ -713,7 +790,7 @@ internal class BattleMissionStartHandler : IHandler
             return MissionSettlementResolution.Retry;
 
         using (new AllowedThread())
-            battle.MapEventSettlement = settlement;
+            battle.Component.MapEventSettlement = settlement;
         return MissionSettlementResolution.Resolved;
     }
 
@@ -785,9 +862,11 @@ internal class BattleMissionStartHandler : IHandler
                 return;
             }
 
-            if (battle.IsNavalMapEvent)
+            ICoopNavalBattleLauncher navalLauncher = null;
+            if (battle.IsNavalMapEvent && !ContainerProvider.TryResolve(out navalLauncher))
             {
-                Logger.Warning("Received {Message} for naval map event {MapEventId}, but naval battles are disabled", nameof(NetworkStartAttackMission), mapEventId);
+                Logger.Error("[BattleSync] ICoopNavalBattleLauncher unavailable (NavalDLC or the coop naval code missing); cannot open naval map event {MapEventId}", mapEventId);
+                LogAttackMissionLifecycle("naval launcher unavailable", sequence, mapEventId);
                 return;
             }
 
@@ -817,44 +896,54 @@ internal class BattleMissionStartHandler : IHandler
             // launcher lives in Missions and is resolved from the container. There is deliberately no native
             // fallback: the same unavailable container would prevent BattleMissionEntryPatch from attaching the
             // lifecycle that owns EndBattle, while the already-engaged spawn patches could corrupt native setup.
+            Mission mission;
             if (isHideout)
             {
                 if (battle.EventType != MapEvent.BattleTypes.Hideout ||
                     battle.IsFinalized || battle.BattleState != BattleState.None ||
                     !ContainerProvider.TryResolve(out ICoopHideoutMissionLauncher hideoutLauncher))
                     return;
-                var mission = hideoutLauncher.OpenCoopHideoutMission(missionInitializer, isDirectAssault);
+                mission = hideoutLauncher.OpenCoopHideoutMission(missionInitializer, isDirectAssault);
                 if (mission != null)
                 {
                     spawnGateEngaged = false;
                     MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
                 }
+                return;
+            }
+
+            if (navalLauncher != null)
+            {
+                mission = navalLauncher.OpenCoopNavalBattle(missionInitializer);
             }
             else if (ContainerProvider.TryResolve(out ICoopFieldBattleLauncher battleLauncher))
             {
-                var mission = battleLauncher.OpenCoopFieldBattle(missionInitializer);
-                if (mission != null)
-                {
-                    spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
-                    MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
-                    Logger.Information(
-                        "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
-                        sequence,
-                        mapEventId,
-                        mission.SceneName,
-                        MissionState.Current != null,
-                        Mission.Current != null);
-                }
-                else
-                {
-                    Logger.Error("[BattleSync] Coop field-battle launcher returned no mission");
-                    LogAttackMissionLifecycle("launcher returned no mission", sequence, mapEventId);
-                }
+                mission = battleLauncher.OpenCoopFieldBattle(missionInitializer);
             }
             else
             {
                 Logger.Error("[BattleSync] ICoopFieldBattleLauncher unavailable; cannot safely open the field battle mission");
                 LogAttackMissionLifecycle("launcher unavailable", sequence, mapEventId);
+                return;
+            }
+
+            if (mission != null)
+            {
+                spawnGateEngaged = false; // the attached mission lifecycle owns EndBattle from here
+                MissionStateFinalizeDiagnosticsPatch.RecordCorrelation(mission, sequence, mapEventId);
+                Logger.Information(
+                    "[BattleMissionLifecycle] Attack mission opened: sequence={Sequence} mapEvent={MapEventId} naval={IsNaval} scene={Scene} missionStatePresent={MissionStatePresent} missionPresent={MissionPresent}",
+                    sequence,
+                    mapEventId,
+                    battle.IsNavalMapEvent,
+                    mission.SceneName,
+                    MissionState.Current != null,
+                    Mission.Current != null);
+            }
+            else
+            {
+                Logger.Error("[BattleSync] Coop battle launcher returned no mission");
+                LogAttackMissionLifecycle("launcher returned no mission", sequence, mapEventId);
             }
         }
         catch (Exception e)
@@ -912,6 +1001,12 @@ internal class BattleMissionStartHandler : IHandler
     internal static void UnwindSpawnGateAfterFailedOpen(bool spawnGateEngaged)
     {
         if (spawnGateEngaged) BattleSpawnGate.EndBattle();
+    }
+
+    // A naval battle opens only where NavalDLC is enabled and the coop naval code shipped (ModInformation.IsNavalEnabled).
+    internal static bool IsNavalBattleAdmitted(bool isNavalMapEvent, bool navalEnabled)
+    {
+        return !isNavalMapEvent || navalEnabled;
     }
 
     internal static bool ShouldOpenBattleMission(bool isPlayerWounded, string localPartyId, string initiatingPartyId)

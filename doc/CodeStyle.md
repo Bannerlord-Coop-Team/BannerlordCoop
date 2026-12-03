@@ -13,6 +13,8 @@
 - **Don't invent new patterns or naming schemes.** Find how the codebase already solves the same problem and match it, reusing the existing suffixes (`*Handler`, `*Patches`, `*Registry`, `*Interface`) and mechanisms.
 - A novel concept such as a `SomeFeatureSentinel` class, or a homegrown mechanism next to an existing one, makes the code harder to navigate and gets flagged in review. If nothing existing fits, ask before introducing something new.
 - Before adding a helper, grep for an existing one of the same shape and reuse it.
+- Don't add a private method that only wraps one or two existing calls. Write the guards inline at the call site, like `if (!playerManager.IsSenderControllingParty(payload.Who, data.MobilePartyId)) return;`.
+- When several handlers need the same check, add it once to the shared service, like `IPlayerManager`, instead of a private copy in each handler.
 
 Use the existing framework for each of these instead of building a parallel one:
 
@@ -54,13 +56,22 @@ Don't add a `static` class, or a `*Gate`, that other code writes and patches rea
 - Harmony calls methods named `Prepare`, `Cleanup`, `TargetMethod` and `TargetMethods` on a patch class at patch time, with null arguments. Don't give helpers those names, because a throw there stops all patching.
 - Give each patched method one owner. A `TargetMethods` that yields every method of a type also picks up methods another class patches, so the method gets both classes' patches. Exclude them.
 - Check a patch is needed before adding it. Reviewers ask why a patch exists when the path is already blocked.
+- When a transpiler puts new code where a matched instruction was, move that instruction's labels to the first new instruction with `MoveLabelsFrom`, otherwise jumps skip the new code or the patch fails.
+- Throw when a transpiler finds an unexpected number of matches, so a changed vanilla method fails loudly.
 
 ## Validation
 
 - Don't validate inputs that are always valid, such as constructor-injected dependencies (Autofac never injects null).
 - Validate only where bad data can actually arrive, like network message contents or game state that can really be gone by the time a message applies.
+- Co-op assumes people are playing with their friends, so cheating gets dealt with in house and the mod isn't responsible for anti-cheat. Don't add validation or tests whose only justification is stopping a cheating, malicious or modified client or a forged packet. A check, including one on network message contents, is justified by an honest failure path like a double-click, race, disconnect or stale local state.
 - When a check is warranted, use the statement form `if (x == null) throw ...`, not `x ?? throw new ArgumentNullException(...)`.
 - Data and message types just assign.
+- Don't add a role check to a handler that only runs on one side. A message only clients send only reaches the server, so `ModInformation.IsServer` in its handler doesn't do anything.
+
+## Tests
+
+- Test a shared guard once, at the shared method, not again for every handler that calls it. Add a handler test only when that handler has its own logic around the guard.
+- A test has to reach the behavior it's named for. One that stops at an earlier reply only shows the request got through.
 
 ## Campaign Behaviors
 

@@ -1,4 +1,7 @@
 ﻿using Autofac;
+using Common.Network;
+using Common.PacketHandlers;
+using Common.Serialization;
 using Coop.Core.Common.Network.Packets;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.States;
@@ -10,7 +13,9 @@ using GameInterface.Services.Heroes;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Enum;
 using GameInterface.Services.Heroes.Interaces;
+using GameInterface.Services.NavalDLC;
 using GameInterface.Services.Heroes.Interfaces;
+using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
 using Moq;
@@ -23,10 +28,11 @@ namespace Coop.Tests.Server.Connections.States
 {
     public class TransferCharacterStateTests
     {
-        private readonly IConnectionLogic connectionLogic;
+        private readonly ConnectionLogic connectionLogic;
         private readonly NetPeer playerPeer;
         private readonly NetPeer differentPeer;
         private readonly ServerTestComponent serverComponent;
+        private readonly Player acknowledgedPlayer;
 
         public TransferCharacterStateTests(ITestOutputHelper output)
         {
@@ -38,14 +44,16 @@ namespace Coop.Tests.Server.Connections.States
 
             playerPeer = network.CreatePeer();
             differentPeer = network.CreatePeer();
+            container.Resolve<IConnectionMessageQueue>().RegisterPeer(playerPeer);
             connectionLogic = container.Resolve<ConnectionLogic>(new TypedParameter(typeof(NetPeer), playerPeer));
+            acknowledgedPlayer = serverComponent.BindPeerToPlayer(playerPeer);
         }
 
         [Fact]
         public void LoadMethod_TransitionState_LoadingState()
         {
             // Arrange
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.SetTransferSaveState(acknowledgedPlayer);
 
             // Act
             connectionLogic.Load();
@@ -58,11 +66,11 @@ namespace Coop.Tests.Server.Connections.States
         public void UnusedStatesMethods_DoNothing()
         {
             // Arrange
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.SetTransferSaveState(acknowledgedPlayer);
 
             // Act
             connectionLogic.CreateCharacter();
-            connectionLogic.TransferSave();
+            connectionLogic.TransferSave(acknowledgedPlayer);
             connectionLogic.EnterCampaign();
             connectionLogic.EnterMission();
 
@@ -83,6 +91,9 @@ namespace Coop.Tests.Server.Connections.States
             {
                 ["lord_6_1"] = 1351,
             };
+            var navalPlayerData = new NavalPlayerData(new(), new(), new(), new());
+            navalPlayerData.PlayerUnlockedFigureHeads["Hero_Player"] = new() { "figurehead_1" };
+            navalPlayerData.PlayerLastFigureheadLootTimes["Hero_Player"] = 2702;
             var session = new CoopSession(
                 string.Empty,
                 Array.Empty<Player>(),
@@ -94,7 +105,8 @@ namespace Coop.Tests.Server.Connections.States
                 null!,
                 null!,
                 heroMeetingData,
-                null!);
+                null!,
+                navalPlayerData);
 
             session.ClanFinance["Hero_Player"] = new ClanFinanceSettings("Clan_Coop", "Hero_Leader", 600);
             serverComponent.Container.Resolve<Mock<ICoopSessionProvider>>()
@@ -102,7 +114,7 @@ namespace Coop.Tests.Server.Connections.States
                 .Returns(session);
 
             // Act — entering the state packages the save and sends it to the joining peer.
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.TransferSave(acknowledgedPlayer);
 
             // Assert — exactly one save chunk for this tiny save, carrying the deflate-compressed
             // save data to the joining peer.
@@ -115,6 +127,8 @@ namespace Coop.Tests.Server.Connections.States
             Assert.Equal(600, packet.ClanFinance["Hero_Player"].DailyPayment);
             session.ClanFinance.Clear();
             Assert.Single(packet.ClanFinance);
+            Assert.Equal(new[] { "figurehead_1" }, packet.NavalPlayerData.PlayerUnlockedFigureHeads["Hero_Player"]);
+            Assert.Equal(2702, packet.NavalPlayerData.PlayerLastFigureheadLootTimes["Hero_Player"]);
             serverComponent.Container.Resolve<Mock<ITimeControlInterface>>()
                 .Verify(m => m.ServerSetTimeControl(It.IsAny<TimeControlEnum>()), Times.Never);
 
@@ -123,6 +137,35 @@ namespace Coop.Tests.Server.Connections.States
                 serverComponent.TestNetwork.SentPackets.TryGetValue(differentPeer.Id, out var packets) &&
                 packets.OfType<GameSaveDataChunkPacket>().Any();
             Assert.False(otherPeerGotSave);
+        }
+
+        [Fact]
+        public void EnteringState_PeerUnbound_DisconnectsWithoutTakingTheSave()
+        {
+            // A game over or deletion on the game thread unbinds the peer
+            serverComponent.Container.Resolve<Mock<IPlayerManager>>()
+                .Setup(manager => manager.TryGetCurrentPlayer(playerPeer, out It.Ref<Player>.IsAny))
+                .Returns(false);
+
+            connectionLogic.TransferSave(acknowledgedPlayer);
+
+            AssertDisconnectedWithoutTakingTheSave();
+        }
+
+        [Fact]
+        public void EnteringState_AcknowledgedPlayerReplaced_DisconnectsWithoutTakingTheSave()
+        {
+            // An heir swap replaces the registration while the peer stays bound to it
+            connectionLogic.TransferSave(new Player("BoundController", "Hero_Heir", "MobileParty_Bound", "Clan_Bound", "Character_Heir"));
+
+            AssertDisconnectedWithoutTakingTheSave();
+        }
+
+        private void AssertDisconnectedWithoutTakingTheSave()
+        {
+            serverComponent.Container.Resolve<Mock<ISaveInterface>>().Verify(save => save.SaveCurrentGame(), Times.Never);
+            Assert.Empty(serverComponent.TestNetwork.SentNetworkMessages);
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
         }
 
         [Fact]
@@ -142,7 +185,7 @@ namespace Coop.Tests.Server.Connections.States
                 })
                 .Returns(new SaveResults(true, new byte[] { 1, 2, 3 }, "12345"));
 
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.TransferSave(acknowledgedPlayer);
 
             var messages = serverComponent.TestNetwork
                 .GetPeerMessagesFromType<NetworkGameSaveStateChanged>(differentPeer)
@@ -156,7 +199,7 @@ namespace Coop.Tests.Server.Connections.States
             serverComponent.TestNetwork.FlushPendingMessagesException =
                 new InvalidOperationException("Flush failed.");
 
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.TransferSave(acknowledgedPlayer);
 
             var messages = serverComponent.TestNetwork
                 .GetPeerMessagesFromType<NetworkGameSaveStateChanged>(differentPeer)
@@ -167,25 +210,85 @@ namespace Coop.Tests.Server.Connections.States
         }
 
         [Fact]
-        public void EnteringState_SplitsLargeSaveData_IntoChunks()
+        public void EnteringState_PreservesDeflateAndChunkFramingThroughSerialization()
         {
-            // Arrange
-            byte[] data = new byte[(GameSaveDataChunkPacket.ChunkSize * 2) + 17];
-            new System.Random(42).NextBytes(data);
+            int chunkSize = GameSaveDataChunkPacket.ChunkSize;
+            byte[] data = new byte[(chunkSize * 2) + 17];
+            new Random(42).NextBytes(data);
             var saveMock = serverComponent.Container.Resolve<Mock<ISaveInterface>>();
             saveMock.Setup(m => m.SaveCurrentGame()).Returns(new SaveResults(true, data, "12345"));
 
-            // Act
-            connectionLogic.SetState<TransferSaveState>();
+            connectionLogic.TransferSave(acknowledgedPlayer);
 
-            // Assert
-            var packets = serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer).ToArray();
-            Assert.True(packets.Length > 1);
+            var serializer = serverComponent.Container.Resolve<ICommonSerializer>();
+            var packets = serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer)
+                .Select(packet => serializer.Deserialize<GameSaveDataChunkPacket>(serializer.Serialize(packet))).ToArray();
+            byte[] compressed = packets.SelectMany(packet => packet.ChunkData ?? Array.Empty<byte>()).ToArray();
+            int expectedChunkCount = Math.Max(1, (compressed.Length + chunkSize - 1) / chunkSize);
+
+            Assert.Equal(expectedChunkCount, packets.Length);
             Assert.Equal(Enumerable.Range(0, packets.Length), packets.Select(x => x.ChunkIndex));
-            Assert.All(packets, x => Assert.Equal(packets.Length, x.ChunkCount));
-            Assert.All(packets, x => Assert.True(x.ChunkData.Length <= GameSaveDataChunkPacket.ChunkSize));
+            Assert.All(packets, packet =>
+            {
+                Assert.Equal(packets[0].TransferId, packet.TransferId);
+                Assert.Equal(packets.Length, packet.ChunkCount);
+                Assert.Equal(compressed.Length, packet.CompressedSize);
+                Assert.Equal(data.Length, packet.UncompressedSize);
+            });
+            Assert.All(packets.SkipLast(1), packet => Assert.Equal(chunkSize, packet.ChunkData.Length));
+            Assert.Equal(data, SaveDataCompression.Decompress(compressed));
             Assert.Equal("12345", packets[0].CampaignID);
-            Assert.All(packets.Skip(1), x => Assert.Null(x.CampaignID));
+            Assert.All(packets.Skip(1), packet => Assert.Null(packet.CampaignID));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void InterruptedTransfer_DiscardsPostSnapshotReplayAndStopsLoading(bool peerDisconnects)
+        {
+            var context = serverComponent.Container.Resolve<ConnectionContext>();
+            var queue = context.ConnectionMessageQueue;
+            var replay = MessagePacket.Create(new NetworkGameSaveStateChanged(false),
+                serverComponent.Container.Resolve<ICommonSerializer>());
+            byte[] data = new byte[GameSaveDataChunkPacket.ChunkSize * 2];
+            new Random(42).NextBytes(data);
+            long preSnapshotBytes = -1;
+            long postSnapshotBytes = 0;
+            serverComponent.Container.Resolve<Mock<ISaveInterface>>()
+                .Setup(save => save.SaveCurrentGame())
+                .Callback(() =>
+                {
+                    queue.TryHandleBroadcast(playerPeer, replay);
+                    queue.TryGetCatchUpPendingBytes(playerPeer, out preSnapshotBytes);
+                })
+                .Returns(new SaveResults(true, data, "12345"));
+            var network = new Mock<INetwork>();
+            int attemptedChunks = 0;
+            network.Setup(value => value.SendImmediate(playerPeer, It.IsAny<IPacket>()))
+                .Callback<NetPeer, IPacket>((peer, packet) =>
+                {
+                    attemptedChunks++;
+                    if (!peerDisconnects && attemptedChunks == 2) throw new InvalidOperationException("Send failed.");
+                    queue.TryHandleBroadcast(peer, replay);
+                    queue.TryGetCatchUpPendingBytes(peer, out postSnapshotBytes);
+                    if (peerDisconnects) peer.Disconnect();
+                });
+            var logic = new Mock<IConnectionLogic>();
+            logic.SetupGet(value => value.Peer).Returns(playerPeer);
+
+            var state = new TransferSaveState(
+                logic.Object, context.MessageBroker, network.Object, context.CoopSessionProvider, context.SaveInterface,
+                queue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider, context.LootShipHold,
+                context.PlayerManager, acknowledgedPlayer);
+            state.Load();
+
+            Assert.Equal(peerDisconnects ? 1 : 2, attemptedChunks);
+            Assert.Equal(0, preSnapshotBytes);
+            Assert.True(postSnapshotBytes > 0);
+            Assert.False(queue.TryGetCatchUpPendingBytes(playerPeer, out _));
+            Assert.Equal(0, queue.FlushBatch(playerPeer).PacketsSent);
+            if (!peerDisconnects) Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+            logic.Verify(value => value.SetState<LoadingState>(), Times.Never);
         }
     }
 }

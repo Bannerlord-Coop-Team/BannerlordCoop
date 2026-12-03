@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using Autofac;
+using Common;
 using Common.Logging;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
@@ -14,6 +15,7 @@ using Coop.UI.LoadGameUI;
 using GameInterface;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
+using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Locations;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -22,6 +24,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
 using Serilog;
@@ -52,7 +55,13 @@ namespace Coop
 {
     internal class CoopMod : NoHarmonyLoader
     {
-        public static UpdateableList Updateables { get; } = new UpdateableList();
+        public static UpdateableList Updateables => UpdateablesHolder.List;
+
+        // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
+        private static class UpdateablesHolder
+        {
+            public static readonly UpdateableList List = new UpdateableList();
+        }
 
         public static CoopartiveMultiplayerExperience Coop;
 
@@ -67,6 +76,8 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
+        private IContainer mainMenuNoticesContainer;
+        private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -83,6 +94,19 @@ namespace Coop
             MBDebug.DisableLogging = false;
 
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+
+            // Runs before Coop code uses Common or 0Harmony, the runtime binds same-named files in the game folder instead of ours.
+            // Created directly because the DI container doesn't exist yet.
+            var shadowingFiles = new ShadowedAssemblyDetector().FindShadowingFiles(AppDomain.CurrentDomain.BaseDirectory);
+            if (shadowingFiles.Count > 0)
+            {
+                var message = "Coop can't start because these files in the game folder replace Coop's own copies. " +
+                    "They come from another mod or an old install, move them out and start the game again:\n" +
+                    string.Join("\n", shadowingFiles.Select(file => $"{file} ({FileVersionInfo.GetVersionInfo(file).FileVersion})"));
+                // Same type as the game's own module load error box (Module.HandleSubmoduleLoadError), 16 showed Retry and Cancel
+                TaleWorlds.Library.Debug.ShowMessageBox(message, "Coop", 256u);
+                throw new InvalidOperationException(message);
+            }
 
             // Must be called here (constructor), not in NoHarmonyLoad().
             // Module.LoadSubModules() calls all submodule constructors first, then all
@@ -127,6 +151,15 @@ namespace Coop
             
             SetupLogging();
             var moduleInfoProvider = new TaleWorldsModuleInfoProvider();
+            // The dedicated server sets this itself; without it the module validator refuses NavalDLC on either side.
+            bool navalModuleEnabled = moduleInfoProvider.GetModuleInfos()
+                .Any(module => ModInformation.IsNavalDlcModule(module.Id, module.IsDlc));
+            string navalUnsupportedReason = navalModuleEnabled
+                ? new NavalFeatureFlag().GetUnsupportedReason(System.IO.Path.GetDirectoryName(typeof(CoopMod).Assembly.Location))
+                : null;
+            if (navalUnsupportedReason != null)
+                Logger.Warning("NavalDLC is enabled but {Reason}, so NavalDLC is treated as unsupported", navalUnsupportedReason);
+            ModInformation.IsNavalEnabled = navalModuleEnabled && navalUnsupportedReason == null;
             StartupDiagnosticsSequence.Run(version =>
                 {
                     informationalVersion = version;
@@ -154,7 +187,8 @@ namespace Coop
                     new CoopOptionsStore(),
                     exception => Logger.Warning(
                         exception,
-                        "Unsupported module wwarning preference could not be saved"));
+                        "Unsupported module wwarning preference could not be saved"),
+                    new ModuleValidator());
             }
 
             if (ManagedServerConfig.IsManagedServer)
@@ -601,6 +635,25 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
+            StartMainMenuNotices();
+        }
+
+        private void StartMainMenuNotices()
+        {
+            if (isServer || mainMenuNoticesContainer != null) return;
+
+            try
+            {
+                var builder = new ContainerBuilder();
+                builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
+                mainMenuNoticesContainer = builder.Build();
+                mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
+            }
+            catch (Exception exception)
+            {
+                // The notices are optional, so a failure here must not stop the main menu from opening.
+                Logger.Error(exception, "Main menu notices could not be started");
+            }
         }
 
         public override void OnGameEnd(Game game)
@@ -618,6 +671,7 @@ namespace Coop
         {
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
+            mainMenuNoticesContainer?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
@@ -647,6 +701,7 @@ namespace Coop
             TryShowCrashReportingConsent(isAtMainMenu);
             TryShowBugReportConsent(isAtMainMenu);
             TryInitializeBugReportOverlay();
+            mainMenuNoticesOverlay?.Tick(dt);
 
             // Boot Steam services once the main menu is up, so a +connect_lobby launch resolves while joining is possible.
             if (!steamBootAttempted && isAtMainMenu)
@@ -802,8 +857,15 @@ namespace Coop
         private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
             Exception ex = (Exception)e.ExceptionObject;
-            Logger?.Fatal(ex, "Unhandled exception");
-            Logger?.Fatal(ex.StackTrace);
+            if (Logger == null)
+            {
+                // Logging isn't set up yet, so keep the exception in the boot log instead of dropping it
+                BootPatches.FileLog($"Unhandled exception before logging was set up: {ex}");
+                return;
+            }
+
+            Logger.Fatal(ex, "Unhandled exception");
+            Logger.Fatal(ex.StackTrace);
             Serilog.Log.CloseAndFlush();
         }
 

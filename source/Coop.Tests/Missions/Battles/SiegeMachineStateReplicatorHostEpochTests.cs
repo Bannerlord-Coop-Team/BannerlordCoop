@@ -52,7 +52,8 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             .Returns((string controllerId) => controllerId == "host");
         network.Setup(n => n.SendAll(It.IsAny<IMessage>())).Callback<IMessage>(sentToAll.Add);
 
-        sut = new SiegeMachineStateReplicator(network.Object, broker, session.Object, agentRegistry.Object, new HostEpochPolicy(), authority);
+        sut = new SiegeMachineStateReplicator(network.Object, broker, session.Object, agentRegistry.Object, new HostEpochPolicy(),
+            Mock.Of<IRangedSiegeWeaponPresentation>(), authority);
     }
 
     // ------------------------------------------------------------------
@@ -187,6 +188,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             joinerSession.Object,
             new Mock<INetworkAgentRegistry>().Object,
             new HostEpochPolicy(),
+            Mock.Of<IRangedSiegeWeaponPresentation>(),
             new SiegeMachineAuthorityRegistry());
 
         InvokeSetMachineAuthority(machineId, "remote-a");

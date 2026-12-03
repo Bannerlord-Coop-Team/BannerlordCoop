@@ -3,12 +3,16 @@ using Common.Logging;
 using Common.Messaging;
 using GameInterface.CoopSessionData.Messages;
 using GameInterface.Services.Alleys.Messages;
+using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Caravans.Messages;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.Inventory.Messages;
 using GameInterface.Services.Inventory.TradeSkills.Messages;
 using GameInterface.Services.MobileParties.Messages;
+using GameInterface.Services.NavalDLC.Messages;
+using GameInterface.Services.OrderOfBattle.Messages;
 using GameInterface.Services.Smithing.Messages;
+using GameInterface.Services.ViewData.Messages;
 using GameInterface.Services.Workshops.Messages;
 using Serilog;
 
@@ -52,5 +56,9 @@ internal class CoopSessionUpdateHandler : IHandler
         messageBroker.Publish(this, new InitializeClientInventoryData(session.InventoryPlayerData));
         messageBroker.Publish(this, new InitializeClientHeroMeetingData(session.HeroMeetingData));
         messageBroker.Publish(this, new InitializeClientAgingData(session.AgingPlayerData));
+        messageBroker.Publish(this, new InitializeClientNavalData(session.NavalPlayerData));
+        messageBroker.Publish(this, new InitializeClientOrderOfBattleData(session.OrderOfBattlePlayerData));
+        messageBroker.Publish(this, new InitializeClientViewData(session.ViewDataPlayerData));
+        messageBroker.Publish(this, new InitializeClientBloodFeudData(session.BloodFeudPlayerData));
     }
 }
