@@ -89,26 +89,13 @@ public class AnchorPointMenuRefreshTests : IDisposable
         var partyId = environment.CreateRegisteredObject<MobileParty>();
         var townId = environment.CreateRegisteredObject<Settlement>();
         var hullId = environment.CreateRegisteredObject<ShipHull>();
-
-        // The town, its port and the hull are template data every machine loads the same
-        foreach (var instance in environment.Clients.Append(server))
-        {
-            instance.Call(() =>
-            {
-                var town = instance.GetRegisteredObject<Settlement>(townId);
-                using (new AllowedThread())
-                    town.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Town>());
-                town.SetPortPosition(PortPosition);
-                var hull = instance.GetRegisteredObject<ShipHull>(hullId);
-                hull.MaxHitPoints = 100;
-                hull.AvailableSlots = new Dictionary<string, ShipSlot>().GetReadOnlyDictionary();
-            });
-        }
+        SeedPortTownAndHull(townId, hullId);
 
         server.Call(() =>
         {
             var party = server.GetRegisteredObject<MobileParty>(partyId);
             ChangeShipOwnerAction.ApplyByProduction(party.Party, new Ship(server.GetRegisteredObject<ShipHull>(hullId)));
+            // The party sails in, so the port entry docks its fleet at the town
             party._isCurrentlyAtSea = true;
         });
         environment.FlushCoalescer();
@@ -129,14 +116,35 @@ public class AnchorPointMenuRefreshTests : IDisposable
         server.Call(() =>
         {
             var party = server.GetRegisteredObject<MobileParty>(partyId);
-            server.Resolve<ISettlementInterface>().PartyEnterSettlement(party, server.GetRegisteredObject<Settlement>(townId));
-            Assert.True(party.Anchor.IsAtSettlement(server.GetRegisteredObject<Settlement>(townId)));
+            var town = server.GetRegisteredObject<Settlement>(townId);
+            server.Resolve<ISettlementInterface>().PartyEnterSettlement(party, town);
+            Assert.True(party.Anchor.IsAtSettlement(town));
         });
         environment.FlushCoalescer();
         client.PumpGameThread();
 
+        // Earlier refreshes can run before the anchor arrives, the requirement is that the menu ends up seeing it docked
         Assert.NotEmpty(dockedAtRefresh);
         Assert.True(dockedAtRefresh.Last());
+    }
+
+    /// <summary>Gives the town a port and the hull a ship template on every instance, as template data every machine loads the same.</summary>
+    private void SeedPortTownAndHull(string townId, string hullId)
+    {
+        foreach (var instance in environment.Clients.Append(environment.Server))
+        {
+            instance.Call(() =>
+            {
+                var town = instance.GetRegisteredObject<Settlement>(townId);
+                using (new AllowedThread())
+                    town.SetSettlementComponent(GameObjectCreator.CreateInitializedObject<Town>());
+                town.SetPortPosition(PortPosition);
+                // The Ship constructor walks the slot table, which NREs when null, and starts the ship at MaxHitPoints
+                var hull = instance.GetRegisteredObject<ShipHull>(hullId);
+                hull.MaxHitPoints = 100;
+                hull.AvailableSlots = new Dictionary<string, ShipSlot>().GetReadOnlyDictionary();
+            });
+        }
     }
 
     /// <summary>Creates a party whose fleet the server has sent on its way, replicated to the clients.</summary>

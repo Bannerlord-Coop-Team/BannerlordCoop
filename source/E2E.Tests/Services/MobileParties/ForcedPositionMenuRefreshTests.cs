@@ -1,6 +1,7 @@
 ﻿using Common.Util;
+using Common.Messaging;
 using E2E.Tests.Environment;
-using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -50,15 +51,16 @@ public class ForcedPositionMenuRefreshTests : IDisposable
         handler.Verify(h => h.OnMenuRefresh(), Times.AtLeastOnce);
     }
 
-    /// <summary>Seeds a client main party with an open menu, forces it to sea and checks the state applied.</summary>
+    /// <summary>Seeds a client main party with an open menu, has the server force it to sea and checks the client applied it.</summary>
     private void RunForcedSeaStateChange(IMenuContextHandler handler)
     {
+        var server = environment.Server;
         var client = environment.Clients.First();
         var partyId = environment.CreateRegisteredObject<MobileParty>();
 
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject(partyId, out MobileParty party));
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
             Campaign.Current.MainParty = party;
             Assert.False(party.IsCurrentlyAtSea);
 
@@ -68,9 +70,22 @@ public class ForcedPositionMenuRefreshTests : IDisposable
             map._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
             map._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
             map._menuContext.Handler = handler;
+        });
 
-            party.ApplyForcedPosition(new CampaignVec2(ForcedPosition, isOnLand: false), isCurrentlyAtSea: true);
+        // The same publish the server's port entry makes, here sending the party to sea
+        server.Call(() =>
+        {
+            var party = server.GetRegisteredObject<MobileParty>(partyId);
+            using (new AllowedThread())
+                party.Position = new CampaignVec2(ForcedPosition, isOnLand: false);
+            server.Resolve<IMessageBroker>().Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: true));
+        });
+        environment.FlushCoalescer();
+        client.PumpGameThread();
 
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
             Assert.True(party.IsCurrentlyAtSea);
             Assert.Equal(ForcedPosition, party.Position.ToVec2());
         });
