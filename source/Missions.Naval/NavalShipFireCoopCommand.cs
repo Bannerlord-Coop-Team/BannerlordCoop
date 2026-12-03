@@ -75,6 +75,12 @@ public sealed class NavalShipFireCoopCommand : ICoopCommand
         if (!SnapAim(weapon, point)) return Failed("NAVAL_FIRE weapon=" + weaponShipId + " refused: the target is out of the bolt's reach; " + checks);
 
         bool fired = weapon.Shoot();
+        if (fired)
+        {
+            var fixture = mission.GetMissionBehavior<NavalWeaponEvidenceFixture>();
+            if (fixture?.HeldWeapon == weapon) fixture.HoldAim = true;
+            mission.GetMissionBehavior<NavalWeaponProbe>()?.ManualFire(weaponInfo);
+        }
         return new CoopCommandResult(true, "NAVAL_FIRE weapon=" + weaponShipId + " target=" + targetShipId + " shot=" + fired +
             "; the bolt leaves on a later tick and goes out as a replicated shot (shipWeapons.shotsSent here, shotsReplayed on peers); " +
             checks);
@@ -109,7 +115,7 @@ public sealed class NavalShipFireCoopCommand : ICoopCommand
     }
 
     // The point vanilla's AI targets on a hull (its ShipTargetMissionObject), or the hull's origin when it has none.
-    private static Vec3 AimPointOf(MissionShip target)
+    internal static Vec3 AimPointOf(MissionShip target)
     {
         var targetObject = target.GameEntity.GetFirstScriptInFamilyDescending<ShipTargetMissionObject>();
         return targetObject != null ? targetObject.GameEntity.GlobalPosition : target.GlobalFrame.origin;

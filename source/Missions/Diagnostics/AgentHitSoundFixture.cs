@@ -21,6 +21,12 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Diagnostics;
 
+/// <summary>Places a test target on its ship authority after a dedicated-server fixture request.</summary>
+public interface INavalWeaponLineupFixture
+{
+    CoopCommandResult PlaceTarget(Guid weaponShipId);
+}
+
 public interface IAgentHitSoundFixtureHandler : IHandler
 {
     string Snapshot();
@@ -74,17 +80,28 @@ internal sealed class AgentHitSoundFixtureHandler : IAgentHitSoundFixtureHandler
     {
         Mission mission = Mission.Current;
         var session = mission?.GetMissionBehavior<CoopBattleController>()?.Session;
+        bool navalLineup = AgentHitSoundFixtureRouteCoopCommand.TryParseNavalLineup(request.Action, out Guid weapon);
         if (session == null || session.InstanceId != request.MapEventId ||
             session.OwnControllerId != request.ControllerId ||
             string.IsNullOrWhiteSpace(request.RequestId) || requests.Contains(request.RequestId) ||
-            requests.Count >= 64 || (request.Action != "begin" && request.Action != "charge"))
+            requests.Count >= 64 || (navalLineup ? !session.IsNaval : request.Action != "begin" && request.Action != "charge"))
             return;
 
         requests.Add(request.RequestId);
         ICoopCommandArgs empty = argsFactory.FromValues(Array.Empty<string>());
-        CoopCommandResult result = request.Action == "begin"
-            ? new MapEventDebugCommands.LateJoinModeBeginFieldBattleCoopCommand().ProcessCommand(empty)
-            : new BattleDebugCommands.ChargeOwnedFormationsCoopCommand().ProcessCommand(empty);
+        CoopCommandResult result;
+        if (navalLineup)
+        {
+            result = ContainerProvider.TryResolve<INavalWeaponLineupFixture>(out var lineup)
+                ? lineup.PlaceTarget(weapon)
+                : new CoopCommandResult(false, "The naval weapon fixture is unavailable.", "command_failed");
+        }
+        else
+        {
+            result = request.Action == "begin"
+                ? new MapEventDebugCommands.LateJoinModeBeginFieldBattleCoopCommand().ProcessCommand(empty)
+                : new BattleDebugCommands.ChargeOwnedFormationsCoopCommand().ProcessCommand(empty);
+        }
         lastResult = new
         {
             request.MapEventId,
@@ -106,13 +123,13 @@ public sealed class AgentHitSoundFixtureRouteCoopCommand : ICoopCommand
 
     public string Prefix => "coop.debug.battle";
     public string Name => "hit_sound_fixture_route";
-    public string Description => "Routes one field-battle fixture action from the server to its client authority.";
+    public string Description => "Routes one battle fixture action from the server to its client authority.";
     public CoopCommandSide Side => CoopCommandSide.Server;
     public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
     {
         new ExpectedArgs("controller_id", "Connected field-battle participant."),
         new ExpectedArgs("request_id", "Unique fixture request id."),
-        new ExpectedArgs("action", "begin or charge.")
+        new ExpectedArgs("action", "begin, charge, or naval-lineup/<weapon ship GUID>.")
     };
 
     public AgentHitSoundFixtureRouteCoopCommand(IPlayerManager players, IObjectManager objects,
@@ -127,8 +144,8 @@ public sealed class AgentHitSoundFixtureRouteCoopCommand : ICoopCommand
     {
         if (ModInformation.IsClient || args.Count != 3 ||
             string.IsNullOrWhiteSpace(args[1]) ||
-            (args[2] != "begin" && args[2] != "charge"))
-            return Failed("Run controller_id, unique request_id and begin or charge on the server.");
+            (args[2] != "begin" && args[2] != "charge" && !TryParseNavalLineup(args[2], out _)))
+            return Failed("Run controller_id, unique request_id and a supported fixture action on the server.");
         if (!ContainerProvider.TryResolve<IMissionMembershipRegistry>(out var membership))
             return Failed("Mission membership is unavailable on the server.");
 
@@ -148,6 +165,14 @@ public sealed class AgentHitSoundFixtureRouteCoopCommand : ICoopCommand
             status = "routed_outcome_pending", mapEventId, controllerId = args[0],
             requestId = args[1], action = args[2]
         }));
+    }
+
+    internal static bool TryParseNavalLineup(string action, out Guid weapon)
+    {
+        const string prefix = "naval-lineup/";
+        weapon = Guid.Empty;
+        return action?.StartsWith(prefix, StringComparison.Ordinal) == true &&
+            Guid.TryParseExact(action.Substring(prefix.Length), "D", out weapon);
     }
 
     private static CoopCommandResult Failed(string message) =>
