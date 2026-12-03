@@ -18,7 +18,7 @@ internal static class MapEventInitializationPatches
     [HarmonyPriority(Priority.First)]
     private static Exception Finalizer_MapEventConstructor(MapEvent __instance, Exception __exception)
     {
-        if (__exception != null && TryResolve(out var barrier)) barrier.AbortServer(__instance);
+        if (__exception != null && TryResolveServerBarrier(out var barrier)) barrier.AbortServer(__instance);
         return __exception;
     }
 
@@ -29,7 +29,7 @@ internal static class MapEventInitializationPatches
     {
         __state = false;
         if (ReferenceEquals(__instance?.MapEventSide, value) || value?.MapEvent == null ||
-            !TryResolve(out var barrier)) return;
+            !TryResolveServerBarrier(out var barrier)) return;
         barrier.SetServerPartyPending(value.MapEvent, __instance, true);
         __state = true;
     }
@@ -44,7 +44,7 @@ internal static class MapEventInitializationPatches
         Exception __exception)
     {
         if (__state && value?.Parties?.Any(party => ReferenceEquals(party?.Party, __instance)) != true &&
-            value?.MapEvent != null && TryResolve(out var barrier))
+            value?.MapEvent != null && TryResolveServerBarrier(out var barrier))
             barrier.SetServerPartyPending(value.MapEvent, __instance, false);
         return __exception;
     }
@@ -54,7 +54,7 @@ internal static class MapEventInitializationPatches
     [HarmonyPriority(Priority.First)]
     private static void Prefix_MapEventInitialize(MapEvent __instance, PartyBase attackerParty, PartyBase defenderParty)
     {
-        if (!TryResolve(out var barrier)) return;
+        if (!TryResolveServerBarrier(out var barrier)) return;
         barrier.SetServerPartyPending(__instance, attackerParty, true);
         barrier.SetServerPartyPending(__instance, defenderParty, true);
     }
@@ -64,15 +64,8 @@ internal static class MapEventInitializationPatches
     [HarmonyPriority(Priority.First)]
     private static Exception Finalizer_MapEventInitialize(MapEvent __instance, Exception __exception)
     {
-        if (__exception != null && TryResolve(out var barrier)) barrier.AbortServer(__instance);
+        if (__exception != null && TryResolveServerBarrier(out var barrier)) barrier.AbortServer(__instance);
         return __exception;
-    }
-
-    [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.AddInvolvedPartyInternal))]
-    [HarmonyPostfix]
-    private static void Postfix_MapEventAddInvolvedParty(MapEvent __instance, MapEventParty mapEventParty)
-    {
-        if (TryResolve(out var barrier)) barrier.TrackParty(__instance, mapEventParty);
     }
 
     [HarmonyPatch(typeof(MapEventManager), nameof(MapEventManager.OnMapEventCreated))]
@@ -80,10 +73,10 @@ internal static class MapEventInitializationPatches
     [HarmonyPriority(Priority.Last)]
     private static void Postfix_MapEventCreated(MapEvent mapEvent)
     {
-        if (TryResolve(out var barrier)) barrier.CommitServer(mapEvent);
+        if (TryResolveServerBarrier(out var barrier)) barrier.CommitServer(mapEvent);
     }
 
-    private static bool TryResolve(out IMapEventInitializationBarrier barrier)
+    internal static bool TryResolveServerBarrier(out IMapEventInitializationBarrier barrier)
     {
         barrier = null;
         return ModInformation.IsServer &&
