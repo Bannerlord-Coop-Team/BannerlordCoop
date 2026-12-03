@@ -29,7 +29,9 @@ public sealed class HarmonyPatchReaderTests : IClassFixture<ScannedTestAssembly>
     [InlineData(typeof(EnumeratorByMethodType), Unresolved)]
     [InlineData(typeof(TypeNamedInString), Unresolved)]
     [InlineData(typeof(TypeIsAnArray), Unresolved)]
+    [InlineData(typeof(MethodTypeIsAnArray), Unresolved)]
     [InlineData(typeof(MarkedByCategoryOnly), Game + "::Reset")]
+    [InlineData(typeof(MarkedByCustomAttribute), Unresolved)]
     [InlineData(typeof(UnmarkedClass))]
     [InlineData(typeof(ReversePatchOnly))]
     [InlineData(typeof(WithoutPatchMethods))]
@@ -58,6 +60,8 @@ public sealed class HarmonyPatchReaderTests : IClassFixture<ScannedTestAssembly>
     [InlineData(typeof(LookupOfOverloadAcrossBaseTypes), Unresolved)]
     [InlineData(typeof(DeclaredLookups), Game + "::Tick", Unresolved)]
     [InlineData(typeof(ReflectionLookups), Game + "::Update", Unresolved)]
+    [InlineData(typeof(LookupIgnoringCase), Unresolved)]
+    [InlineData(typeof(LookupOfExplicitInterfaceGetter), Unresolved)]
     [InlineData(typeof(ConstructorLookups), Game + "::.ctor", Unresolved, Game + "::.cctor")]
     [InlineData(typeof(LookupOnTypeParameter), Unresolved)]
     [InlineData(typeof(LookupPickedByCondition), Unresolved)]
@@ -97,6 +101,29 @@ public sealed class HarmonyPatchReaderTests : IClassFixture<ScannedTestAssembly>
 
         Assert.Equal("Fixture.Broken::Run", Assert.Single(sites.UnreadableBodies));
         Assert.Empty(sites.Sites);
+    }
+
+    [Theory]
+    [InlineData("base class")]
+    [InlineData("attribute")]
+    public void PatchClassThatNeedsATypeFromAMissingDllIsLeftOpen(string missing)
+    {
+        using var module = ModuleDefinition.CreateModule("Fixture", ModuleKind.Dll);
+        var elsewhere = new AssemblyNameReference("Elsewhere", new Version(1, 0, 0, 0));
+        module.AssemblyReferences.Add(elsewhere);
+        var missingType = new TypeReference("Fixture", "Missing", module, elsewhere);
+        var baseType = missing == "base class" ? missingType : module.TypeSystem.Object;
+        var type = new TypeDefinition("Fixture", "Patch", TypeAttributes.Class, baseType);
+        if (missing == "attribute")
+            type.CustomAttributes.Add(new CustomAttribute(new MethodReference(".ctor", module.TypeSystem.Void, missingType) { HasThis = true }));
+        var prefix = new MethodDefinition("Prefix", MethodAttributes.Static, module.TypeSystem.Void);
+        prefix.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+        type.Methods.Add(prefix);
+        module.Types.Add(type);
+
+        var sites = reader.Read(new[] { type });
+
+        Assert.Equal(new PatchSite("Fixture.Patch::Prefix", Target: null), Assert.Single(sites.Sites));
     }
 
     private static void AssertTargets(string[] expected, PatchSites sites)

@@ -2,13 +2,6 @@
 
 namespace CoopCompatScan;
 
-/// <summary>One place a DLL patches from. Source is the patch method, target provider or calling method, and Target the
-/// patched method, both as DeclaringType::Name. Target is null when the scan couldn't settle it.</summary>
-internal sealed record PatchSite(string Source, string? Target);
-
-/// <summary>The patch sites found in a set of types, and the methods whose bodies couldn't be decoded.</summary>
-internal sealed record PatchSites(IReadOnlyList<PatchSite> Sites, IReadOnlyList<string> UnreadableBodies);
-
 /// <summary>Reads which methods a DLL's Harmony patches target, without running any of its code. It reads each patch
 /// as one that applies, so a patch Harmony would refuse while the mod loads still counts with the target it names.</summary>
 internal interface IHarmonyPatchReader
@@ -49,12 +42,18 @@ internal sealed class HarmonyPatchReader : IHarmonyPatchReader
         var patchMethods = type.Methods.Where(IsPatchMethod).ToArray();
         if (patchMethods.Length == 0) return NoSites;
 
-        // Harmony also reads the attributes of the base types, after the class's own.
-        var holders = MemberLookup.Chain(type) ?? new List<TypeDefinition> { type };
+        // Harmony also reads the attributes of the base types, after the class's own. A base it can't read could set the target.
+        var holders = MemberLookup.Chain(type);
+        if (holders == null) return OpenSites(patchMethods);
+        var attributes = holders.SelectMany(holder => holder.CustomAttributes)
+            .Concat(patchMethods.SelectMany(method => method.CustomAttributes))
+            .Select(attribute => attribute.AttributeType)
+            .ToArray();
+        if (attributes.Any(IsCustomHarmonyAttribute)) return OpenSites(patchMethods);
         var marks = holders.SelectMany(holder => holder.CustomAttributes).Select(attribute => attribute.AttributeType.FullName).ToArray();
         if (!marks.Any(HarmonyNames.MarksPatchClass)) return NoSites;
         // [HarmonyPatchAll] patches every member of the type and never asks the providers. The scan doesn't list those members.
-        if (marks.Contains(HarmonyNames.PatchAllAttribute)) return patchMethods.Select(method => new PatchSite(Name(method), Target: null));
+        if (marks.Contains(HarmonyNames.PatchAllAttribute)) return OpenSites(patchMethods);
 
         var classTarget = holders.Aggregate(default(AttributeTarget), (target, holder) => AttributeTarget.From(holder, target));
         var methodTargets = patchMethods.Select(method => (Method: method, Target: AttributeTarget.From(method, classTarget))).ToArray();
@@ -67,6 +66,19 @@ internal sealed class HarmonyPatchReader : IHarmonyPatchReader
         var isRefused = methodTargets.Any(patch => patch.Target.NamesMember);
         var targets = isRefused || !readable.Contains(provider) ? UnknownTarget : ProvidedTargets(provider);
         return targets.Select(target => new PatchSite(Name(provider), target));
+    }
+
+    /// <summary>One site without a target for each patch method.</summary>
+    private static IEnumerable<PatchSite> OpenSites(IEnumerable<MethodDefinition> patchMethods) =>
+        patchMethods.Select(method => new PatchSite(Name(method), Target: null));
+
+    /// <summary>Harmony reads any attribute derived from its own, and one a mod derives sets its values in a constructor the
+    /// scan doesn't run. An attribute type that can't be read could be one of those.</summary>
+    private static bool IsCustomHarmonyAttribute(TypeReference attributeType)
+    {
+        if (attributeType.FullName.StartsWith("HarmonyLib.", StringComparison.Ordinal)) return false;
+        var chain = MemberLookup.Chain(attributeType);
+        return chain == null || chain.Any(type => type.FullName == HarmonyNames.BaseAttribute);
     }
 
     /// <summary>Harmony takes the static method that carries the provider's attribute, else the one with its name.</summary>
@@ -153,7 +165,7 @@ internal sealed class HarmonyPatchReader : IHarmonyPatchReader
             }
 
             // One string is the method name. Two start with a type name, which Harmony looks up while running.
-            return target with { Method = names.FirstOrDefault(), Unknown = names.Count > 1 };
+            return target with { Method = names.FirstOrDefault(), Unknown = target.Unknown || names.Count > 1 };
         }
     }
 }

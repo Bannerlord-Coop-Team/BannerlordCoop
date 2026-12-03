@@ -14,10 +14,18 @@ internal class GameBase
     public void Overloaded(int amount) { }
 
     private void Hidden() { }
+
+    private void Save() { }
+}
+
+/// <summary>Gives Game a property it implements explicitly.</summary>
+internal interface IScore
+{
+    int Score { get; }
 }
 
 /// <summary>Stands in for the game class the patch fixtures target.</summary>
-internal class Game : GameBase
+internal class Game : GameBase, IScore
 {
     public Game() { }
 
@@ -34,4 +42,8 @@ internal class Game : GameBase
     public void Reset() { }
 
     public void Overloaded() { }
+
+    public void save() { }
+
+    int IScore.Score => 0;
 }

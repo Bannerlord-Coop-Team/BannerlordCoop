@@ -23,12 +23,8 @@ internal static class MemberLookup
     {
         var type = callee.DeclaringType.FullName;
         var name = callee.Name;
-        if (type == "System.Type" && name == "GetTypeFromHandle" && arguments.Length == 1) return arguments[0];
-        // The compiler wraps a constant bool? argument in this constructor.
-        if (type == "System.Nullable`1<System.Boolean>" && name == ".ctor" && arguments.Length == 1) return arguments[0];
-
         // A lookup by a "Type:Name" string is not read, because Harmony finds that type while running.
-        if (arguments.Length < 2 || arguments[0] is not TypeValue owner || !CanDeclareMembers(owner.Reference)) return IlValue.Unknown;
+        if (arguments is not [TypeValue owner, _, ..] || !CanDeclareMembers(owner.Reference)) return IlValue.Unknown;
         if (type == HarmonyNames.AccessTools) return AccessToolsLookup(name, owner, arguments);
 
         // Type.GetMethod also finds methods on base types, so the declaring type must be looked up.
@@ -104,6 +100,8 @@ internal static class MemberLookup
 
         var chain = Chain(owner.Reference);
         if (chain == null) return null;
+        // BindingFlags.IgnoreCase can match another spelling of the name, so a filtered lookup stays open.
+        if (scope == LookupScope.WithBasesFiltered && chain.Any(type => DeclaresOtherSpelling(type, name))) return null;
         var declaring = chain.Where(type => Declares(type, name, kind)).ToArray();
         // One declaring type is the only place the lookup can land.
         if (declaring.Length <= 1) return declaring.FirstOrDefault()?.FullName;
@@ -138,6 +136,9 @@ internal static class MemberLookup
         MemberKind.Setter => type.Properties.Any(p => p.Name == name && p.SetMethod != null),
         _ => type.Methods.Any(m => m.Name == name),
     };
+
+    private static bool DeclaresOtherSpelling(TypeDefinition type, string name) =>
+        type.Methods.Any(m => m.Name != name && string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The parameter types of each member the type declares under the name.</summary>
     private static IEnumerable<string> ParameterLists(TypeDefinition type, string name, MemberKind kind)

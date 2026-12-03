@@ -55,6 +55,14 @@ internal static class TypeIsAnArray
     private static void Prefix() { }
 }
 
+/// <summary>The method's array type replaces the type on the class, and an array type has no Update.</summary>
+[HarmonyPatch(typeof(Game))]
+internal static class MethodTypeIsAnArray
+{
+    [HarmonyPatch(typeof(Game[]), nameof(Game.Update))]
+    private static void Prefix() { }
+}
+
 /// <summary>PatchAll processes a class that carries any Harmony attribute, not only HarmonyPatch.</summary>
 [HarmonyPatchCategory("late")]
 internal static class MarkedByCategoryOnly
@@ -62,6 +70,20 @@ internal static class MarkedByCategoryOnly
     [HarmonyPatch(typeof(Game), nameof(Game.Reset))]
     [HarmonyPostfix]
     private static void AfterReset() { }
+}
+
+/// <summary>A mod's own attribute derived from HarmonyPatch, which names the target in its constructor.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class UpdatePatchAttribute : HarmonyPatch
+{
+    public UpdatePatchAttribute() : base(typeof(Game), nameof(Game.Update)) { }
+}
+
+/// <summary>Harmony reads the target from the derived attribute's constructor, which the scan doesn't run.</summary>
+[UpdatePatch]
+internal static class MarkedByCustomAttribute
+{
+    private static void Prefix() { }
 }
 
 /// <summary>PatchAll skips a class without a Harmony attribute of its own.</summary>

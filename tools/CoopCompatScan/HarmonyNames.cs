@@ -19,6 +19,7 @@ internal static class HarmonyNames
     internal const string PatchAttribute = "HarmonyLib.HarmonyPatch";
     internal const string MethodType = "HarmonyLib.MethodType";
     internal const string PatchAllAttribute = "HarmonyLib.HarmonyPatchAll";
+    internal const string BaseAttribute = "HarmonyLib.HarmonyAttribute";
 
     /// <summary>The attributes derived from HarmonyAttribute. PatchAll processes a class that carries any of them.</summary>
     private static readonly HashSet<string> PatchClassAttributes = new()
@@ -35,14 +36,17 @@ internal static class HarmonyNames
     /// <summary>A method as DeclaringType::Name, the one key form every part of the scan uses.</summary>
     internal static string MethodKey(string declaringType, string name) => $"{declaringType}::{name}";
 
-    /// <summary>The key of the method a member of this kind compiles to, or null when the kind needs a name and has none.</summary>
+    /// <summary>The key of the method a member of this kind compiles to, or null when the scan can't name that method.</summary>
     internal static string? MemberKey(string declaringType, MemberKind kind, string? name) => kind switch
     {
         MemberKind.Method when name != null => MethodKey(declaringType, name),
-        MemberKind.Getter when name != null => MethodKey(declaringType, "get_" + name),
-        MemberKind.Setter when name != null => MethodKey(declaringType, "set_" + name),
+        MemberKind.Getter when HasPlainAccessors(name) => MethodKey(declaringType, "get_" + name),
+        MemberKind.Setter when HasPlainAccessors(name) => MethodKey(declaringType, "set_" + name),
         MemberKind.Constructor => MethodKey(declaringType, ".ctor"),
         MemberKind.StaticConstructor => MethodKey(declaringType, ".cctor"),
         _ => null,
     };
+
+    /// <summary>An explicit interface property is named IScore.Score and its getter IScore.get_Score, so a dotted name gets no key.</summary>
+    private static bool HasPlainAccessors(string? property) => property != null && !property.Contains('.');
 }

@@ -58,6 +58,7 @@ internal static class TestImages
         return image.ToArray();
     }
 
+    /// <summary>A PE image with one code section and no CLI header.</summary>
     private sealed class NativeImage : PEBuilder
     {
         internal NativeImage()

@@ -17,7 +17,7 @@ internal static class Program
         Reads DLL metadata and hashes without loading modules into the runtime.
         The report lists each module's DLLs and the declared DLLs it lacks.
         --coop adds the methods the Coop module patches, and --game lets that
-        lookup read the game's own types.
+        lookup read the game's own types and the Harmony module's attributes.
         """;
 
     public static int Main(string[] args) => Run(args, Console.Out, Console.Error);
@@ -101,6 +101,11 @@ internal static class Program
                 if (!hasFolder)
                 {
                     problem = $"{arg} needs a folder";
+                    return false;
+                }
+                if (folders.ContainsKey(arg))
+                {
+                    problem = $"{arg} is given more than once";
                     return false;
                 }
                 i++;

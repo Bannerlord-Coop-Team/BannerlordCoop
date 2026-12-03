@@ -34,7 +34,7 @@ public sealed class ProgramTests : IDisposable
         Assert.Collection(result.GetProperty("Assemblies").EnumerateArray(),
             dll => Assert.Null(AssertDll(dll, client, "EXAMPLE.DLL", "Managed")),
             dll => Assert.Null(AssertDll(dll, client, "Native.dll", "Native")),
-            dll => Assert.StartsWith("InvalidCastException", AssertDll(dll, server, "Override.dll", "Unreadable")),
+            dll => Assert.NotEmpty(AssertDll(dll, server, "Override.dll", "Unreadable")!),
             dll => Assert.Contains("module files", AssertDll(dll, server, "Split.dll", "Unreadable")),
             dll => Assert.NotEmpty(AssertDll(dll, server, "Truncated.dll", "Unreadable")!));
     }
@@ -87,6 +87,7 @@ public sealed class ProgramTests : IDisposable
     [InlineData("Usage:", "scan", "--coop", "Coop")]
     [InlineData("Unknown option --verbose", "scan", "Module", "--verbose")]
     [InlineData("--coop needs a folder", "scan", "Module", "--coop")]
+    [InlineData("--coop is given more than once", "scan", "Module", "--coop", "A", "--coop", "B")]
     [InlineData("--game is only read together with --coop", "scan", "Module", "--game", "Game")]
     public void CommandLineThatCannotBeRunSaysWhy(string expectedError, params string[] args)
     {

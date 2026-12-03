@@ -70,6 +70,7 @@ internal static class IlValues
                 stack.Clear();
                 continue;
             }
+            // A yield store is recorded and then popped like any other stfld below.
             if (instruction.OpCode == OpCodes.Stfld && instruction.Operand is FieldReference { Name: YieldedValueField })
                 pass.Yielded.Add(stack.LastOrDefault(IlValue.Unknown));
 
@@ -158,7 +159,9 @@ internal static class IlValues
         // An array stored inside another one can be reached through it.
         if (value is ArrayValue) value = Forget(value);
         if (array is not ArrayValue { Items: var items }) return true;
-        if (index is IntValue { Number: var slot } && slot >= 0 && slot < items.Length)
+        var slot = (index as IntValue)?.Number ?? -1;
+        var isTrackedSlot = slot >= 0 && slot < items.Length;
+        if (isTrackedSlot)
             items[slot] = items[slot] is NullValue ? value : IlValue.Unknown;
         else
             Forget(array);
@@ -179,10 +182,21 @@ internal static class IlValues
         for (var i = count - 1; i >= 0; i--) arguments[i] = Pop(stack);
         calls.Add(new Call(callee, arguments));
         if (isNew || !ReturnsVoid(callee))
-            stack.Add(MemberLookup.Returned(callee, arguments));
+            stack.Add(IsPassThrough(callee) ? arguments[0] : MemberLookup.Returned(callee, arguments));
         // The callee can store anything in an array it was handed.
         foreach (var argument in arguments) Forget(argument);
         return true;
+    }
+
+    /// <summary>typeof(X) loads a handle that GetTypeFromHandle turns into the type, and the compiler wraps a constant bool?
+    /// argument in the Nullable constructor. Both give back their one argument.</summary>
+    private static bool IsPassThrough(MethodReference callee)
+    {
+        var type = callee.DeclaringType.FullName;
+        var isTypeOf = type == "System.Type" && callee.Name == "GetTypeFromHandle";
+        var isNullableBool = type == "System.Nullable`1<System.Boolean>" && callee.Name == ".ctor";
+        var isKnownWrapper = isTypeOf || isNullableBool;
+        return isKnownWrapper && callee.Parameters.Count == 1;
     }
 
     /// <summary>An init only setter returns void behind a modifier, and still pushes nothing.</summary>
@@ -196,7 +210,7 @@ internal static class IlValues
     /// <summary>Trusts locals written by one instruction, a store or a clear, and never passed by reference.</summary>
     private static HashSet<int> TrustedLocals(MethodBody body)
     {
-        // A read that runs before that write sees null, which patches nothing, so the written value covers every read.
+        // C# definite assignment runs that one write before any read, so the written value covers every read.
         var addressTaken = body.Instructions.Where(i => IsLoadLocalAddress(i) && !IsClearLocal(i)).Select(LocalIndex).ToHashSet();
         return body.Instructions.Where(i => IsStoreLocal(i) || IsClearLocal(i)).GroupBy(LocalIndex)
             .Where(writes => writes.Count() == 1 && !addressTaken.Contains(writes.Key))
