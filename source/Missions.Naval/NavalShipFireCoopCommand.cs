@@ -75,6 +75,12 @@ public sealed class NavalShipFireCoopCommand : ICoopCommand
         if (!SnapAim(weapon, point)) return Failed("NAVAL_FIRE weapon=" + weaponShipId + " refused: the target is out of the bolt's reach; " + checks);
 
         bool fired = weapon.Shoot();
+        if (fired)
+        {
+            var fixture = mission.GetMissionBehavior<NavalWeaponEvidenceFixture>();
+            if (fixture?.HeldWeapon == weapon) fixture.HoldAim = true;
+            mission.GetMissionBehavior<NavalWeaponProbe>()?.ManualFire(weaponInfo);
+        }
         return new CoopCommandResult(true, "NAVAL_FIRE weapon=" + weaponShipId + " target=" + targetShipId + " shot=" + fired +
             "; the bolt leaves on a later tick and goes out as a replicated shot (shipWeapons.shotsSent here, shotsReplayed on peers); " +
             checks);
