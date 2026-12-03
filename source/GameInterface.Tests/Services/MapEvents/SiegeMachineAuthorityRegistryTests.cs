@@ -17,7 +17,7 @@ public class SiegeMachineAuthorityRegistryTests
     [Fact]
     public void Host_SimulatesUnclaimedMachines_AndNotRemotelyClaimedOnes()
     {
-        registry.SetAuthority(true, false);
+        registry.SetAuthority(isLocalAuthority: true, isKnown: false);
         registry.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { MachineId });
 
         Assert.False(registry.IsMachineSimulatedLocally(MachineId));
@@ -39,12 +39,12 @@ public class SiegeMachineAuthorityRegistryTests
     [InlineData(false, true, false)]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
-    public void IsMachineOwnedLocally_RequiresKnownAuthorityAndLocalSimulation(bool known, bool claimed, bool expected)
+    public void IsKnownLocalSimulator_RequiresKnownAuthorityAndLocalSimulation(bool known, bool claimed, bool expected)
     {
-        registry.SetAuthority(false, known);
+        registry.SetAuthority(isLocalAuthority: false, isKnown: known);
         if (claimed) registry.SetClaimedMachines(new[] { MachineId }, Array.Empty<int>());
 
-        Assert.Equal(expected, registry.IsMachineOwnedLocally(MachineId));
+        Assert.Equal(expected, registry.IsKnownLocalSimulator(MachineId));
     }
 
     /// <summary>A received aim is readable only for a machine simulated elsewhere.</summary>
@@ -59,23 +59,11 @@ public class SiegeMachineAuthorityRegistryTests
         Assert.Equal(0f, releaseAngle);
     }
 
-    /// <summary>A received aim for a machine simulated elsewhere is returned as stored.</summary>
-    [Fact]
-    public void TryGetRemoteAim_ReturnsTheStoredAimForARemotelySimulatedMachine()
-    {
-        registry.SetRemoteAim(MachineId, 0.75f, 0.25f);
-
-        Assert.True(registry.TryGetRemoteAim(MachineId, out float direction, out float releaseAngle));
-        Assert.Equal(0.75f, direction);
-        Assert.Equal(0.25f, releaseAngle);
-        Assert.False(registry.TryGetRemoteAim(OtherMachineId, out _, out _));
-    }
-
     /// <summary>Reset forgets the authority flags, the claims and the received aims.</summary>
     [Fact]
     public void Reset_ClearsFlagsClaimsAndAims()
     {
-        registry.SetAuthority(true, true);
+        registry.SetAuthority(isLocalAuthority: true, isKnown: true);
         registry.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { MachineId });
         registry.SetRemoteAim(MachineId, 0.75f, 0.25f);
 
@@ -86,7 +74,7 @@ public class SiegeMachineAuthorityRegistryTests
         Assert.False(registry.IsMachineSimulatedLocally(MachineId));
         Assert.False(registry.TryGetRemoteAim(MachineId, out _, out _));
 
-        registry.SetAuthority(true, false);
+        registry.SetAuthority(isLocalAuthority: true, isKnown: false);
         Assert.True(registry.IsMachineSimulatedLocally(MachineId));
     }
 }

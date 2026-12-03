@@ -33,8 +33,8 @@ public class MangonelAmmoConsumedPatch
     private static void Prefix(Mangonel __instance, out Agent __state)
     {
         __state = null;
-        if (AllowedThread.IsThisThreadAllowed() ||
-            __instance.State != RangedSiegeWeapon.WeaponState.LoadingAmmo) return;
+        if (AllowedThread.IsThisThreadAllowed()) return;
+        if (__instance.State != RangedSiegeWeapon.WeaponState.LoadingAmmo) return;
         if (!ContainerProvider.TryResolve<ISiegeMachineAuthorityRegistry>(out var authority)) return;
         if (!authority.IsMachineSimulatedLocally(__instance.Id.Id)) return;
         MessageBroker.Instance.Publish(__instance, new MangonelLoadTick(__instance));

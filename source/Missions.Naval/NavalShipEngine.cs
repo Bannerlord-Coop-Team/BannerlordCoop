@@ -1026,7 +1026,7 @@ public class NavalShipEngine : INavalShipEngine
         copyWeaponStates.Forget(own);
         // No host-wide default at sea: a ship weapon not claimed here belongs to its hull's owner.
         siegeAuthority.SetClaimedMachines(own.Select(weapon => weapon.Id.Id), Array.Empty<int>());
-        siegeAuthority.SetAuthority(false, true);
+        siegeAuthority.SetAuthority(isLocalAuthority: false, isKnown: true);
     }
 
     public void ClearSimulatedWeapons()

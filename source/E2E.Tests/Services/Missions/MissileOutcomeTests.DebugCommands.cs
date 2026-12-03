@@ -195,7 +195,7 @@ public partial class MissileOutcomeTests
                 NetworkSiegeMachineState state = null!;
                 shooter.Instance.Call(() =>
                 {
-                    shooterAuthority.SetAuthority(true, true);
+                    shooterAuthority.SetAuthority(isLocalAuthority: true, isKnown: true);
                     var result = new Commands.DestroyMissileParentCoopCommand(shooterAuthority).ProcessCommand(new CoopCommandArgsFactory().FromValues(new[] { "47" }));
                     Assert.True(result.Succeeded, result.Output);
                     Assert.Contains("\"before\":0,\"after\":1", result.Output);
@@ -206,7 +206,7 @@ public partial class MissileOutcomeTests
                 });
                 peer.Instance.Call(() =>
                 {
-                    peerAuthority.SetAuthority(false, true);
+                    peerAuthority.SetAuthority(isLocalAuthority: false, isKnown: true);
                     peer.Receive(state);
                     Assert.True(target.IsDestroyed);
                     Assert.Equal(1, target._currentStateIndex);

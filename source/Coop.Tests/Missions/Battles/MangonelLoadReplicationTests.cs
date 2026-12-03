@@ -139,7 +139,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         harmony.CreateClassProcessor(typeof(MangonelAmmoConsumedPatch)).Patch();
         harmony.CreateClassProcessor(typeof(MangonelAmmoPickupPatch)).Patch();
 
-        replica.Authority.SetAuthority(false, authorityKnown);
+        replica.Authority.SetAuthority(isLocalAuthority: false, isKnown: authorityKnown);
         if (localSimulator) replica.Authority.SetClaimedMachines(new[] { replica.Machine.Id.Id }, Array.Empty<int>());
         using var container = new SiegeAuthorityContainerScope(replica.Authority);
         bool oldEnabled = BattleSpawnConfig.Enabled;
@@ -483,7 +483,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
     {
         var simulator = Replica("simulator");
         Use(simulator.Info.Agent, Point(simulator.Machine));
-        simulator.Authority.SetAuthority(true, false);
+        simulator.Authority.SetAuthority(isLocalAuthority: true, isKnown: false);
         using var container = new SiegeAuthorityContainerScope(simulator.Authority);
         int completions = 0;
         Action<MessagePayload<MangonelAmmoConsumed>> receive = _ => completions++;
@@ -701,7 +701,7 @@ public sealed partial class MangonelLoadReplicationTests : IDisposable
         CurrentActions[simulator.Info.Agent] = ActionIndex(staleBegin ? 11 : 12);
         simulator.Sut.ApplyMangonelLoad(new NetworkMangonelLoad("battle", Guid.NewGuid(), grantId, agentId,
             "loader", 7, 1496, 1487, "simulator", 3, 2, MangonelLoadPhase.Request, "loader"));
-        simulator.Authority.SetAuthority(true, false);
+        simulator.Authority.SetAuthority(isLocalAuthority: true, isKnown: false);
         using var container = new SiegeAuthorityContainerScope(simulator.Authority);
         Action<MessagePayload<MangonelLoadTick>> receive = payload => NativeLoadTick(simulator.Sut, payload.What.Machine);
         MessageBroker.Instance.Subscribe(receive);

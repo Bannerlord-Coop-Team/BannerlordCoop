@@ -22,7 +22,7 @@ internal class SiegeLadderAuthorityPatches
         if (AllowedThread.IsThisThreadAllowed()) return true;
         if (!ContainerProvider.TryResolve<ISiegeMachineAuthorityRegistry>(out var authority)) return true;
 
-        return authority.IsMachineOwnedLocally(__instance.Id.Id);
+        return authority.IsKnownLocalSimulator(__instance.Id.Id);
     }
 
     [HarmonyPatch(typeof(SiegeLadder), "OnTick")]
@@ -130,6 +130,6 @@ internal class SiegeLadderAuthorityPatches
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return false;
         if (!ContainerProvider.TryResolve<ISiegeMachineAuthorityRegistry>(out var authority)) return false;
 
-        return !authority.IsMachineOwnedLocally(ladder.Id.Id);
+        return !authority.IsKnownLocalSimulator(ladder.Id.Id);
     }
 }

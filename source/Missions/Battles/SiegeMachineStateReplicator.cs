@@ -230,7 +230,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             grantStreak.Clear();
             regrantCooldown.Clear();
             grantGrace.Clear();
-            siegeAuthority.ResetClaimedMachines();
+            siegeAuthority.ResetClaimsAndAims();
         }
 
         trackedMission = mission;

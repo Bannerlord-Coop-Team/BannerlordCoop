@@ -21,13 +21,13 @@ public interface ISiegeMachineAuthorityRegistry
     bool IsMachineSimulatedLocally(int machineId);
 
     /// <summary>Whether the authority is known and this client simulates the machine, so its local writes may stand.</summary>
-    bool IsMachineOwnedLocally(int machineId);
+    bool IsKnownLocalSimulator(int machineId);
 
     /// <summary>[Game thread] Replaces the machines claimed by this client and by other clients.</summary>
     void SetClaimedMachines(IEnumerable<int> locallyClaimed, IEnumerable<int> remotelyClaimed);
 
     /// <summary>[Game thread] Drops every machine claim and received aim target.</summary>
-    void ResetClaimedMachines();
+    void ResetClaimsAndAims();
 
     /// <summary>[Game thread] Stores the aim target received for a machine simulated elsewhere.</summary>
     void SetRemoteAim(int machineId, float direction, float releaseAngle);
@@ -77,7 +77,7 @@ public class SiegeMachineAuthorityRegistry : ISiegeMachineAuthorityRegistry
     }
 
     /// <inheritdoc/>
-    public bool IsMachineOwnedLocally(int machineId)
+    public bool IsKnownLocalSimulator(int machineId)
     {
         return isAuthorityKnown && IsMachineSimulatedLocally(machineId);
     }
@@ -90,7 +90,7 @@ public class SiegeMachineAuthorityRegistry : ISiegeMachineAuthorityRegistry
     }
 
     /// <inheritdoc/>
-    public void ResetClaimedMachines()
+    public void ResetClaimsAndAims()
     {
         SetClaimedMachines(Array.Empty<int>(), Array.Empty<int>());
         remoteAims.Clear();
@@ -120,6 +120,6 @@ public class SiegeMachineAuthorityRegistry : ISiegeMachineAuthorityRegistry
     {
         isLocalAuthority = false;
         isAuthorityKnown = false;
-        ResetClaimedMachines();
+        ResetClaimsAndAims();
     }
 }
