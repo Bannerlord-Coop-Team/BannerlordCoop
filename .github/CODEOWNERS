@@ -20,6 +20,7 @@
 /source/GameInterface/Services/Barbers/ @jordanbrymora
 /source/GameInterface/Services/BasicCharacterObjects/ @garrettluskey
 /source/GameInterface/Services/BasicCultureObjects/ @garrettluskey
+/source/GameInterface/Services/BattleWreckages/ @jordanbrymora
 /source/GameInterface/Services/BesiegerCamps/ @ShoT-UPfps
 /source/GameInterface/Services/BloodFeuds/ @jordanbrymora
 /source/GameInterface/Services/BugReporting/ @garrettluskey
