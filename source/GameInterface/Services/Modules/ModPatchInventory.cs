@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using GameInterface.AutoSync;
+using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -25,6 +26,8 @@ public class ModPatchInventory : IModPatchInventory
 
         string ModuleOf(Assembly assembly)
         {
+            // AutoSync compiles Coop's sync patches at runtime into an assembly with no file.
+            if (assembly == AutoSyncPatcher.Assembly) assembly = typeof(ModPatchInventory).Assembly;
             if (assembly.IsDynamic || string.IsNullOrEmpty(assembly.Location)) return null;
             var location = Path.GetFullPath(assembly.Location);
             return folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
@@ -74,8 +77,9 @@ public class ModPatchInventory : IModPatchInventory
             {
                 Method = method.FullDescription(),
                 Patches = patches,
+                // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
                 SharedWithCoop = coop != null && patches.Any(patch => patch.Module == coop) &&
-                    patches.Any(patch => patch.Module != coop),
+                    patches.Any(patch => patch.Module != null && patch.Module != coop),
             });
         }
 

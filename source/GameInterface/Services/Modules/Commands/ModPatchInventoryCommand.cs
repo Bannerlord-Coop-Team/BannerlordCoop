@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Commands;
+using Common.Logging;
 using Newtonsoft.Json;
 using System;
 using System.IO;
@@ -9,15 +10,17 @@ using TaleWorlds.ModuleManager;
 namespace GameInterface.Services.Modules.Commands;
 
 /// <summary>
-/// Writes the loaded modules and every Harmony patch, with the module that ships it, to a JSON file next to the Coop log.
+/// Writes the loaded modules and every Harmony patch, with the module that ships it, to a JSON file next to this process's Coop log.
 /// </summary>
 public sealed class ModPatchInventoryCommand : ICoopCommand
 {
     private readonly IModPatchInventory inventory;
+    private readonly ICoopLogFile logFile;
 
-    public ModPatchInventoryCommand(IModPatchInventory inventory)
+    public ModPatchInventoryCommand(IModPatchInventory inventory, ICoopLogFile logFile)
     {
         this.inventory = inventory;
+        this.logFile = logFile;
     }
 
     public string Prefix => "coop.debug.modules";
@@ -33,8 +36,9 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
             .ToList();
         var report = inventory.Build(modules);
 
-        // Relative like the Coop log, so it lands next to it; client and server on one install each get their own file.
-        var path = Path.GetFullPath($"Coop_mod_patches_{(ModInformation.IsServer ? "server" : "client")}.json");
+        // Named after this process's own log, so two clients on one install don't overwrite each other's report.
+        var log = logFile.Path ?? Path.GetFullPath($"Coop_{(ModInformation.IsServer ? "server" : "client")}.log");
+        var path = Path.ChangeExtension(log, null) + "_mod_patches.json";
         try
         {
             File.WriteAllText(path, JsonConvert.SerializeObject(report, Formatting.Indented));
