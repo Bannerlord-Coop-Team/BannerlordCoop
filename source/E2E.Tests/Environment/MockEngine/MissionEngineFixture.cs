@@ -1576,8 +1576,8 @@ public sealed class MissionEngineFixture : IDisposable
 
     private static bool Agent_IsInWater(Agent __instance, ref bool __result)
     {
-        if (!AgentMirror.TryGet(__instance, out _)) return true;
-        __result = false;
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        __result = mirror.IsInWater;
         return false;
     }
 

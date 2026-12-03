@@ -425,14 +425,10 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction1PublishedSpeed,
             state.Action1Speed,
             out bool action1SpeedChanged);
+        bool shouldPublishState = defendChanged || guardChanged || guardedMountStateChanged
+            || guardedControllerRoleChanged || crouchChanged || equipmentChanged || pilotSeatChanged;
         if (!action0Changed && !action1Changed
-            && !action0SpeedChanged && !action1SpeedChanged
-            && !defendChanged && !guardChanged
-            && !guardedMountStateChanged
-            && !guardedControllerRoleChanged
-            && !crouchChanged
-            && !equipmentChanged
-            && !pilotSeatChanged)
+            && !action0SpeedChanged && !action1SpeedChanged && !shouldPublishState)
         {
             if (hadState)
             {
@@ -499,15 +495,7 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action1WasDiscrete,
                 action1SpeedChanged);
-        bool broadcast =
-            defendChanged
-            || guardChanged
-            || guardedMountStateChanged
-            || guardedControllerRoleChanged
-            || crouchChanged
-            || discreteActionChanged
-            || equipmentChanged
-            || pilotSeatChanged;
+        bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;

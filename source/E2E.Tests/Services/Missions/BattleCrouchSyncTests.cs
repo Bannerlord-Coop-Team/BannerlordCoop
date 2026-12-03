@@ -17,9 +17,10 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
     public BattleCrouchSyncTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CrouchAndStandWithoutAnActionChangeReachTheObserver(bool dismountArrivesLate)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CrouchAndStandWithoutAnActionChangeReachTheObserver(bool dismountArrivesLate, bool waterExitArrivesLate)
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -43,6 +44,7 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             if (dismountArrivesLate) mission.SpawnMount(puppet);
             Assert.True(observerComponent.AgentRegistry.TryRegisterAgent("owner", agentId, puppet));
             Assert.True(AgentMirror.TryGet(puppet, out puppetMirror));
+            puppetMirror.IsInWater = waterExitArrivesLate;
         });
         owner.Call(() =>
         {
@@ -56,46 +58,70 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             ownerComponent.AgentActionHandler.PollActionsAfterNativeTick();
         });
 
-        VerifyTransition(crouching: true, Agent.EventControlFlag.Crouch);
-        VerifyTransition(crouching: false, Agent.EventControlFlag.Stand);
-
-        void VerifyTransition(bool crouching, Agent.EventControlFlag expected)
+        const Agent.EventControlFlag walk = Agent.EventControlFlag.Walk;
+        PublishStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
+        if (dismountArrivesLate || waterExitArrivesLate)
         {
-            owner.Call(() =>
+            AssertPuppetEvents(walk);
+            if (dismountArrivesLate)
             {
-                var sent = owner.Resolve<MockBattleNetwork>().NetworkSentPackets;
-                sent.Packets.Clear();
-                ownerMirror.CrouchMode = crouching;
-                var actions = ownerComponent.AgentActionHandler;
-                actions.PollActionsAfterNativeTick();
-                actions.PollActionsAfterNativeTick();
-                Assert.Single(sent.GetPackets<AgentActionPacket>());
-            });
-            if (crouching && dismountArrivesLate)
-            {
-                observer.Call(() =>
-                {
-                    GameThread.Run(() => { }, blocking: true);
-                    Assert.NotNull(puppetMirror.MountAgent);
-                    Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
-                });
                 owner.Call(() =>
                 {
                     ownerComponent.AgentMovementHandler.PollMovement(0f);
                     Assert.Single(owner.Resolve<MockBattleNetwork>().NetworkSentPackets.GetPackets<MovementPacket>());
                 });
             }
+            else
+            {
+                observer.Call(() => puppetMirror.IsInWater = false);
+            }
 
             observer.Call(() =>
             {
                 GameThread.Run(() => { }, blocking: true);
-                observerComponent.AgentActionHandler.ApplyRemoteGuardStates();
                 Assert.Null(puppetMirror.MountAgent);
-                Assert.Equal(expected, puppetMirror.EventControlFlags);
-                // The headless agent does not run the native tick that consumes this event.
-                puppetMirror.CrouchMode = crouching;
-                puppetMirror.EventControlFlags = Agent.EventControlFlag.None;
+                // Retry the stance before the next native tick, without another action packet.
+                observerComponent.AgentActionHandler.ApplyRemoteGuardStates();
             });
         }
+
+        AssertPuppetEvents(walk | Agent.EventControlFlag.Crouch);
+        PublishStance(crouching: false);
+        AssertPuppetEvents(walk);
+
+        PublishStance(crouching: true);
+        AssertPuppetEvents(walk | Agent.EventControlFlag.Crouch);
+        observer.Call(() =>
+        {
+            // The headless agent does not run the native tick that consumes this event.
+            puppetMirror.CrouchMode = true;
+            puppetMirror.EventControlFlags = Agent.EventControlFlag.None;
+        });
+        PublishStance(crouching: false);
+        AssertPuppetEvents(Agent.EventControlFlag.Stand);
+
+        void PublishStance(bool crouching, Agent.EventControlFlag inputs = Agent.EventControlFlag.None)
+        {
+            owner.Call(() =>
+            {
+                var sent = owner.Resolve<MockBattleNetwork>().NetworkSentPackets;
+                sent.Packets.Clear();
+                ownerMirror.CrouchMode = crouching;
+                ownerMirror.EventControlFlags = inputs;
+                var actions = ownerComponent.AgentActionHandler;
+                actions.PollActionsAfterNativeTick();
+                actions.PollActionsAfterNativeTick();
+                AgentActionData snapshot = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
+                Assert.Equal(crouching, snapshot.CrouchMode);
+                Assert.Equal(0u, snapshot.EventFlag & (uint)(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand));
+            });
+        }
+
+        void AssertPuppetEvents(Agent.EventControlFlag expected) =>
+            observer.Call(() =>
+            {
+                GameThread.Run(() => { }, blocking: true);
+                Assert.Equal(expected, puppetMirror.EventControlFlags);
+            });
     }
 }

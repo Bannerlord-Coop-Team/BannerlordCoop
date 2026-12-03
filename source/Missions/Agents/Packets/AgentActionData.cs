@@ -21,7 +21,9 @@ namespace Missions.Agents.Packets
             Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand;
 
         internal static bool CaptureCrouchMode(Agent agent) =>
-            agent.IsHuman && !agent.HasMount && agent.CrouchMode && !agent.IsInWater();
+            agent.IsHuman && agent.CrouchMode && CanChangeStance(agent);
+
+        private static bool CanChangeStance(Agent agent) => !agent.HasMount && !agent.IsInWater();
 
         /// <summary>The action index and type captured for one channel.</summary>
         internal readonly struct ActionChannel
@@ -498,7 +500,7 @@ namespace Missions.Agents.Packets
             movementFlags |= defendFlags;
 
             MovementFlag = (uint)movementFlags;
-            EventFlag = (uint)agent.EventControlFlags;
+            EventFlag = (uint)(agent.EventControlFlags & ~StanceEvents);
             CrouchMode = crouchMode;
             GuardState = ToWireGuardState(guardMode);
 
@@ -539,7 +541,7 @@ namespace Missions.Agents.Packets
             bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
-            ApplyEventFlags(agent);
+            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag & ~StanceEvents;
             if (neutralizeMountedGuardDirection)
             {
                 movementFlags &=
@@ -551,21 +553,24 @@ namespace Missions.Agents.Packets
             ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
         }
 
-        private void ApplyEventFlags(Agent agent)
+        internal static bool TryApplyStance(Agent agent, bool crouching)
         {
-            Agent.EventControlFlag events = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
-            if (agent.IsHuman && !agent.HasMount)
-            {
-                bool stanceChanged = agent.CrouchMode != CrouchMode;
-                if ((stanceChanged || (events & StanceEvents) != Agent.EventControlFlag.None) && !agent.IsInWater())
-                {
-                    // Use the latest stance if several snapshots apply before the native tick.
-                    events &= ~StanceEvents;
-                    if (stanceChanged)
-                        events |= CrouchMode ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
-                }
-            }
-            agent.EventControlFlags = events;
+            if (!agent.IsHuman) return true;
+
+            Agent.EventControlFlag currentEvents = agent.EventControlFlags;
+            bool stanceChanged = agent.CrouchMode != crouching;
+            if (!crouching && !stanceChanged && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
+                return true;
+
+            bool canChangeStance = CanChangeStance(agent);
+            // Use the latest stance if several snapshots apply before the native tick.
+            Agent.EventControlFlag events = currentEvents & ~StanceEvents;
+            if (canChangeStance && stanceChanged)
+                events |= crouching ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
+            if (events != currentEvents)
+                agent.EventControlFlags = events;
+
+            return canChangeStance || (!crouching && !stanceChanged);
         }
 
         internal void ApplyActionChannels(

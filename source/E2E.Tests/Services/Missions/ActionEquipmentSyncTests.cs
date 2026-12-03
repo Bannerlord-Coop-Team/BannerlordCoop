@@ -375,7 +375,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void CatchUpUnarmedAgent_SendsBaselineForLaterReferences()
+    public void CatchUpUnarmedAgent_SendsHeldCrouchAndEquipmentBaseline()
     {
         RunScenario(context =>
         {
@@ -384,11 +384,13 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             mirror.Action0CodeType = Agent.ActionCodeType.ReleaseMelee;
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
             context.Network.NetworkSentPackets.Packets.Clear();
+            mirror.CrouchMode = true;
             context.Component.AgentActionHandler.CatchUpJoiner("joiner");
             Drain();
             AgentActionData baseline = Assert.Single(Assert.IsType<AgentActionPacket>(
                 Assert.Single(context.Network.DirectPacketSends).Packet).Actions);
             Assert.NotNull(baseline.Equipment);
+            Assert.True(baseline.CrouchMode);
             context.Network.NetworkSentPackets.Packets.Clear();
             mirror.Action0Index = 1002;
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();
