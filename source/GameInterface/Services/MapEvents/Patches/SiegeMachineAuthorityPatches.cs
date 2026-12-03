@@ -161,9 +161,8 @@ internal class SiegeMachineAuthorityPatches
         if (GameNetwork.IsClientOrReplay) return true;
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return false;
         if (!ContainerProvider.TryResolve<ISiegeMachineAuthorityRegistry>(out var authority)) return false;
-        if (!authority.IsAuthorityKnown) return true;
 
-        return !authority.IsMachineSimulatedLocally(machine.Id.Id);
+        return !authority.IsMachineOwnedLocally(machine.Id.Id);
     }
 
     // A machine simulated elsewhere aims from the replicated targets: re-asserting them each weapon

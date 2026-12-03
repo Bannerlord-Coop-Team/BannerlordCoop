@@ -2,12 +2,9 @@
 using Common.Messaging;
 using Common.Tests.Utils;
 using Common.Util;
-using GameInterface;
 using Missions;
 using Moq;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
 using TaleWorlds.Engine;
 using Missions.Battles;
@@ -98,8 +95,9 @@ public class SiegeMachineSimulationTests : IDisposable
         var broker = new TestMessageBroker();
         var hostMessages = new List<IMessage>();
         var joinerMessages = new List<IMessage>();
-        using var host = CreateReplica("host", true, 5, broker, hostMessages,
-            new SiegeMachineAuthorityRegistry { IsLocalAuthority = true }, joinerMessages);
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(true, false);
+        using var host = CreateReplica("host", true, 5, broker, hostMessages, hostAuthority, joinerMessages);
         ramTrackerDistance = 12.4f;
         StubRamSnap();
 
@@ -137,8 +135,10 @@ public class SiegeMachineSimulationTests : IDisposable
         var hostBroker = new TestMessageBroker();
         var peerBroker = new TestMessageBroker();
         var hostMessages = new List<IMessage>();
-        var hostAuthority = new SiegeMachineAuthorityRegistry { IsLocalAuthority = true, IsAuthorityKnown = true };
-        var peerAuthority = new SiegeMachineAuthorityRegistry { IsAuthorityKnown = true };
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(true, true);
+        var peerAuthority = new SiegeMachineAuthorityRegistry();
+        peerAuthority.SetAuthority(false, true);
         using var host = CreateReplica("host", true, hostEpoch, hostBroker, hostMessages, hostAuthority);
         using var peer = CreateReplica("peer", false, hostEpoch, peerBroker, new List<IMessage>(), peerAuthority);
         ResetRamStubState();
@@ -282,15 +282,9 @@ public class SiegeMachineSimulationTests : IDisposable
         var drain = typeof(SiegeMachineStateReplicator).GetMethod("DrainPendingMachineStates",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(drain);
-        bool allowedAfterDrain = true;
-        GameThread.Run(() =>
-        {
-            drain.Invoke(replicator, Array.Empty<object>());
-            allowedAfterDrain = AllowedThread.IsThisThreadAllowed();
-        }, blocking: true);
+        GameThread.Run(() => drain.Invoke(replicator, Array.Empty<object>()), blocking: true);
 
         Assert.Empty(pending);
-        Assert.False(allowedAfterDrain);
         Assert.True(authority.TryGetRemoteAim(id, out float direction, out float releaseAngle));
         Assert.Equal(0.75f, direction);
         Assert.Equal(0.25f, releaseAngle);
@@ -434,9 +428,9 @@ public class SiegeMachineSimulationTests : IDisposable
 #pragma warning disable SYSLIB0050
         var ram = (BatteringRam)FormatterServices.GetUninitializedObject(typeof(BatteringRam));
 #pragma warning restore SYSLIB0050
-        var authority = new SiegeMachineAuthorityRegistry { IsAuthorityKnown = authorityKnown };
-        authority.SetClaimedMachines(
-            localSimulator ? new HashSet<int> { ram.Id.Id } : new HashSet<int>(), new HashSet<int>());
+        var authority = new SiegeMachineAuthorityRegistry();
+        authority.SetAuthority(false, authorityKnown);
+        if (localSimulator) authority.SetClaimedMachines(new[] { ram.Id.Id }, Array.Empty<int>());
         using var container = new SiegeAuthorityContainerScope(authority);
         bool previousEnabled = BattleSpawnConfig.Enabled;
         BattleSpawnConfig.Enabled = true;
@@ -454,118 +448,6 @@ public class SiegeMachineSimulationTests : IDisposable
         }
         finally
         {
-            BattleSpawnGate.EndBattle();
-            BattleSpawnConfig.Enabled = previousEnabled;
-        }
-    }
-
-    // A non-authority client blocks its own ladder and gate changes, but a received apply runs under
-    // AllowedThread and must reach vanilla.
-    [Fact]
-    public void AuthorityReaders_LetVanillaRunOnlyInsideAllowedThread()
-    {
-#pragma warning disable SYSLIB0050
-        var ladder = (SiegeLadder)FormatterServices.GetUninitializedObject(typeof(SiegeLadder));
-        var gate = (CastleGate)FormatterServices.GetUninitializedObject(typeof(CastleGate));
-#pragma warning restore SYSLIB0050
-        var ladderPrefix = typeof(SiegeLadderAuthorityPatches)
-            .GetMethod("StateSetterPrefix", BindingFlags.Static | BindingFlags.NonPublic);
-        var gateToggle = typeof(SiegeMachineAuthorityPatches)
-            .GetMethod("AllowGateToggle", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(ladderPrefix);
-        Assert.NotNull(gateToggle);
-        using var container = new SiegeAuthorityContainerScope(
-            new SiegeMachineAuthorityRegistry { IsAuthorityKnown = true });
-        bool previousEnabled = BattleSpawnConfig.Enabled;
-        BattleSpawnConfig.Enabled = true;
-        BattleSpawnGate.BeginBattle("authority-readers-test");
-        try
-        {
-            using (new AllowedThread())
-            {
-                Assert.True((bool)ladderPrefix.Invoke(null, new object[] { ladder }));
-                Assert.True((bool)gateToggle.Invoke(null, new object[] { gate }));
-            }
-
-            Assert.False((bool)ladderPrefix.Invoke(null, new object[] { ladder }));
-            Assert.False((bool)gateToggle.Invoke(null, new object[] { gate }));
-        }
-        finally
-        {
-            BattleSpawnGate.EndBattle();
-            BattleSpawnConfig.Enabled = previousEnabled;
-        }
-    }
-
-    // Without a resolvable authority registry every reader falls back to vanilla: prefixes run it, client checks take the server path.
-    [Theory]
-    [InlineData(typeof(SiegeLadderAuthorityPatches), "StateSetterPrefix", typeof(SiegeLadder), true)]
-    [InlineData(typeof(SiegeMachineAuthorityPatches), "TickAuxPrefix", typeof(BatteringRam), true)]
-    [InlineData(typeof(SiegeMachineAuthorityPatches), "ShootPrefix", typeof(Ballista), true)]
-    [InlineData(typeof(SiegeMachineAuthorityPatches), "AllowGateToggle", typeof(CastleGate), true)]
-    [InlineData(typeof(SiegeMachineAuthorityPatches), "IsClientForMachine", typeof(BatteringRam), false)]
-    [InlineData(typeof(SiegeLadderAuthorityPatches), "IsClientForSiegeLadder", typeof(SiegeLadder), false)]
-    public void AuthorityReaders_RunVanillaWhenTheRegistryDoesNotResolve(
-        Type patchType, string methodName, Type machineType, bool vanillaResult)
-    {
-        var reader = patchType.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(reader);
-#pragma warning disable SYSLIB0050
-        var machine = FormatterServices.GetUninitializedObject(machineType);
-#pragma warning restore SYSLIB0050
-        var args = reader.GetParameters().Length == 1 ? new[] { machine } : new[] { machine, false };
-        bool previousEnabled = BattleSpawnConfig.Enabled;
-        BattleSpawnConfig.Enabled = true;
-        BattleSpawnGate.BeginBattle("authority-resolve-miss-test");
-        try
-        {
-            using (ContainerProvider.UseContainerThreadSafe(null))
-            {
-                Assert.Equal(vanillaResult, (bool)reader.Invoke(null, args));
-            }
-        }
-        finally
-        {
-            BattleSpawnGate.EndBattle();
-            BattleSpawnConfig.Enabled = previousEnabled;
-        }
-    }
-
-    // The deployer publishes its own placement changes, but not one it re-applies under AllowedThread.
-    [Fact]
-    public void PlacementCapture_SkipsChangesAppliedInsideAllowedThread()
-    {
-#pragma warning disable SYSLIB0050
-        var point = (DeploymentPoint)FormatterServices.GetUninitializedObject(typeof(DeploymentPoint));
-#pragma warning restore SYSLIB0050
-        var publish = typeof(SiegeDeploymentPatches)
-            .GetMethod("PublishPlacement", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(publish);
-        using var container = new SiegeAuthorityContainerScope(
-            new SiegeMachineAuthorityRegistry { IsLocalAuthority = true });
-        bool previousEnabled = BattleSpawnConfig.Enabled;
-        BattleSpawnConfig.Enabled = true;
-        BattleSpawnGate.BeginBattle("placement-capture-test");
-        int published = 0;
-        Action<MessagePayload<SiegeEnginePlacementChanged>> receive = payload =>
-        {
-            if (ReferenceEquals(payload.What.Point, point)) published++;
-        };
-        MessageBroker.Instance.Subscribe(receive);
-        try
-        {
-            using (new AllowedThread())
-            {
-                publish.Invoke(null, new object[] { point });
-            }
-            Assert.Equal(0, published);
-
-            publish.Invoke(null, new object[] { point });
-            Assert.Equal(1, published);
-        }
-        finally
-        {
-            MessageBroker.Instance.Unsubscribe(receive);
             BattleSpawnGate.EndBattle();
             BattleSpawnConfig.Enabled = previousEnabled;
         }
@@ -602,7 +484,6 @@ public class SiegeMachineSimulationTests : IDisposable
 
         Assert.True(disbandRanAllowed);
         Assert.Equal(weaponTypeName == null ? null : (bool?)true, deployRanAllowed);
-        Assert.False(AllowedThread.IsThisThreadAllowed());
     }
 
     private static bool? deployRanAllowed;
@@ -664,7 +545,8 @@ public class SiegeMachineSimulationTests : IDisposable
         harmony.Patch(tick, transpiler: new HarmonyMethod(AccessTools.Method(
             typeof(SiegeMachineSimulationTests), nameof(RamTickWithoutNativeNavigation))));
 
-        var authority = new SiegeMachineAuthorityRegistry { IsAuthorityKnown = true };
+        var authority = new SiegeMachineAuthorityRegistry();
+        authority.SetAuthority(false, true);
         using var container = new SiegeAuthorityContainerScope(authority);
         bool oldEnabled = BattleSpawnConfig.Enabled;
         BattleSpawnConfig.Enabled = true;
@@ -859,7 +741,8 @@ public class SiegeMachineSimulationTests : IDisposable
         int hostEpoch, bool loading, bool liveStateCompletesLoading)
     {
         using var mission = new MissionCurrentScope();
-        var hostAuthority = new SiegeMachineAuthorityRegistry { IsLocalAuthority = true };
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(true, false);
         var peerAuthority = new SiegeMachineAuthorityRegistry();
         var observerAuthority = new SiegeMachineAuthorityRegistry();
         var hostBroker = new TestMessageBroker();

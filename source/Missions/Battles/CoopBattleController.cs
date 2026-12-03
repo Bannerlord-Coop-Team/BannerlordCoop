@@ -317,8 +317,7 @@ public class CoopBattleController : CoopMissionController
         // instead of latching them once. Siege missions only, so field battles never touch the siege authority.
         if (Mission?.IsSiegeBattle == true)
         {
-            siegeAuthority.IsLocalAuthority = Session.IsLocalHost;
-            siegeAuthority.IsAuthorityKnown = hostRegistryRef.TryGet(Session.InstanceId, out _);
+            siegeAuthority.SetAuthority(Session.IsLocalHost, hostRegistryRef.TryGet(Session.InstanceId, out _));
         }
 
         // Route coop mission victories through the server's result-ready completion barrier.

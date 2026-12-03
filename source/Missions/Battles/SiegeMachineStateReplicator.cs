@@ -1362,12 +1362,13 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
             if (!machinesById.TryGetValue(pending.Key, out var machine)) continue;
 
+            bool simulatedLocally = siegeAuthority.IsMachineSimulatedLocally(pending.Key);
             using (new AllowedThread())
             {
-                Apply(machine, pending.Value, siegeAuthority.IsMachineSimulatedLocally(machine.Id.Id));
+                Apply(machine, pending.Value, simulatedLocally);
             }
 
-            if (!siegeAuthority.IsMachineSimulatedLocally(pending.Key))
+            if (!simulatedLocally)
             {
                 if (pending.Value.AimDirection > AimSentinel + 1f)
                 {

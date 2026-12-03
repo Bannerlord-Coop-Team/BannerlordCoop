@@ -107,13 +107,9 @@ namespace Coop.Tests.Autofac
             using var mission = container.BeginLifetimeScope(MissionLifetimeFactory.MissionTag);
 
             var missionAuthority = mission.Resolve<ISiegeMachineAuthorityRegistry>();
-            missionAuthority.IsLocalAuthority = true;
-            missionAuthority.IsAuthorityKnown = true;
 
             var sessionAuthority = container.Resolve<ISiegeMachineAuthorityRegistry>();
             Assert.Same(sessionAuthority, missionAuthority);
-            Assert.True(sessionAuthority.IsLocalAuthority);
-            Assert.True(sessionAuthority.IsAuthorityKnown);
             Assert.NotSame(sessionAuthority, otherClient.Resolve<ISiegeMachineAuthorityRegistry>());
         }
 

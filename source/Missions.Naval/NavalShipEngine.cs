@@ -1025,16 +1025,14 @@ public class NavalShipEngine : INavalShipEngine
         // A weapon simulated here reads its own State again, so a swap must not carry an older authority's state.
         copyWeaponStates.Forget(own);
         // No host-wide default at sea: a ship weapon not claimed here belongs to its hull's owner.
-        siegeAuthority.IsLocalAuthority = false;
         siegeAuthority.SetClaimedMachines(own.Select(weapon => weapon.Id.Id), Array.Empty<int>());
-        siegeAuthority.IsAuthorityKnown = true;
+        siegeAuthority.SetAuthority(false, true);
     }
 
     public void ClearSimulatedWeapons()
     {
         copyWeaponStates.Clear();
-        siegeAuthority.IsAuthorityKnown = false;
-        siegeAuthority.ResetClaimedMachines();
+        siegeAuthority.Reset();
     }
 
     // The machine whose pilot point this is; the point entity sits at most a few levels below its machine.

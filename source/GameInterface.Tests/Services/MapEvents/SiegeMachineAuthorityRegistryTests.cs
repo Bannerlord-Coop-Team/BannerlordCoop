@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.MapEvents;
+using System;
 using System.Collections.Generic;
 using Xunit;
 
@@ -16,7 +17,7 @@ public class SiegeMachineAuthorityRegistryTests
     [Fact]
     public void Host_SimulatesUnclaimedMachines_AndNotRemotelyClaimedOnes()
     {
-        registry.IsLocalAuthority = true;
+        registry.SetAuthority(true, false);
         registry.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { MachineId });
 
         Assert.False(registry.IsMachineSimulatedLocally(MachineId));
@@ -31,6 +32,19 @@ public class SiegeMachineAuthorityRegistryTests
 
         Assert.True(registry.IsMachineSimulatedLocally(MachineId));
         Assert.False(registry.IsMachineSimulatedLocally(OtherMachineId));
+    }
+
+    /// <summary>A machine counts as owned locally only once the authority is known and this client simulates it.</summary>
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public void IsMachineOwnedLocally_RequiresKnownAuthorityAndLocalSimulation(bool known, bool claimed, bool expected)
+    {
+        registry.SetAuthority(false, known);
+        if (claimed) registry.SetClaimedMachines(new[] { MachineId }, Array.Empty<int>());
+
+        Assert.Equal(expected, registry.IsMachineOwnedLocally(MachineId));
     }
 
     /// <summary>A received aim is readable only for a machine simulated elsewhere.</summary>
@@ -61,8 +75,7 @@ public class SiegeMachineAuthorityRegistryTests
     [Fact]
     public void Reset_ClearsFlagsClaimsAndAims()
     {
-        registry.IsLocalAuthority = true;
-        registry.IsAuthorityKnown = true;
+        registry.SetAuthority(true, true);
         registry.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { MachineId });
         registry.SetRemoteAim(MachineId, 0.75f, 0.25f);
 
@@ -73,7 +86,7 @@ public class SiegeMachineAuthorityRegistryTests
         Assert.False(registry.IsMachineSimulatedLocally(MachineId));
         Assert.False(registry.TryGetRemoteAim(MachineId, out _, out _));
 
-        registry.IsLocalAuthority = true;
+        registry.SetAuthority(true, false);
         Assert.True(registry.IsMachineSimulatedLocally(MachineId));
     }
 }

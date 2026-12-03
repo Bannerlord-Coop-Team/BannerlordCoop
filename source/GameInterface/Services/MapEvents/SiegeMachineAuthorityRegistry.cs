@@ -3,20 +3,25 @@ using System.Collections.Generic;
 
 namespace GameInterface.Services.MapEvents;
 
-/// <summary>Per-client siege authority: the mission-host flag (written by CoopBattleController) and per-machine
-/// claims and aims (written by SiegeMachineStateReplicator), read by the siege patches.</summary>
+/// <summary>Per-client siege authority: the mission-host flag, per-machine simulation claims and received aim targets, read by the siege patches.</summary>
 public interface ISiegeMachineAuthorityRegistry
 {
     /// <summary>This client is the mission host. Read on the parallel tick threads (SiegeWeapon.TickAux).</summary>
-    bool IsLocalAuthority { get; set; }
+    bool IsLocalAuthority { get; }
 
     /// <summary>True once the host election result is stored locally; until then a false
     /// <see cref="IsLocalAuthority"/> means "unknown", and irreversible steps wait.</summary>
-    bool IsAuthorityKnown { get; set; }
+    bool IsAuthorityKnown { get; }
+
+    /// <summary>[Game thread] Stores whether this client is the mission host and whether that result is known yet.</summary>
+    void SetAuthority(bool isLocalAuthority, bool isKnown);
 
     /// <summary>Whether this client runs the vanilla simulation of a machine: the mission host for
     /// everything except the machines claimed by a client interacting with them.</summary>
     bool IsMachineSimulatedLocally(int machineId);
+
+    /// <summary>Whether the authority is known and this client simulates the machine, so its local writes may stand.</summary>
+    bool IsMachineOwnedLocally(int machineId);
 
     /// <summary>[Game thread] Replaces the machines claimed by this client and by other clients.</summary>
     void SetClaimedMachines(IEnumerable<int> locallyClaimed, IEnumerable<int> remotelyClaimed);
@@ -51,17 +56,16 @@ public class SiegeMachineAuthorityRegistry : ISiegeMachineAuthorityRegistry
     private readonly Dictionary<int, (float Direction, float ReleaseAngle)> remoteAims = new Dictionary<int, (float, float)>();
 
     /// <inheritdoc/>
-    public bool IsLocalAuthority
-    {
-        get => isLocalAuthority;
-        set => isLocalAuthority = value;
-    }
+    public bool IsLocalAuthority => isLocalAuthority;
 
     /// <inheritdoc/>
-    public bool IsAuthorityKnown
+    public bool IsAuthorityKnown => isAuthorityKnown;
+
+    /// <inheritdoc/>
+    public void SetAuthority(bool isLocalAuthority, bool isKnown)
     {
-        get => isAuthorityKnown;
-        set => isAuthorityKnown = value;
+        this.isLocalAuthority = isLocalAuthority;
+        isAuthorityKnown = isKnown;
     }
 
     /// <inheritdoc/>
@@ -70,6 +74,12 @@ public class SiegeMachineAuthorityRegistry : ISiegeMachineAuthorityRegistry
         return isLocalAuthority
             ? !remotelyClaimedMachines.Contains(machineId)
             : locallyClaimedMachines.Contains(machineId);
+    }
+
+    /// <inheritdoc/>
+    public bool IsMachineOwnedLocally(int machineId)
+    {
+        return isAuthorityKnown && IsMachineSimulatedLocally(machineId);
     }
 
     /// <inheritdoc/>
