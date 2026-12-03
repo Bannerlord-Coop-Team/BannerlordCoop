@@ -153,9 +153,14 @@ public partial class BattleBlockingSyncTests
                 AgentActionPacket attackPacket = packets[0];
                 AgentActionPacket crouchExitPacket = packets[1];
                 AgentActionPacket standPacket = packets[2];
-                handler.HandlePacket(null, attackPacket);
+                AgentActionData initialAction = Assert.Single(attackPacket.Actions);
+                var expectedDefendFlags = retainsGuard
+                    ? Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock
+                    : Agent.MovementControlFlag.None;
+                Assert.Equal(expectedDefendFlags, initialAction.DefendFlags);
                 if (retainsGuard)
-                    Assert.Equal(1, Assert.Single(attackPacket.Actions).GuardActionChannel);
+                    Assert.Equal(1, initialAction.GuardActionChannel);
+                handler.HandlePacket(null, attackPacket);
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
 
                 mirror.EventControlFlags = Agent.EventControlFlag.Kick;
@@ -270,7 +275,7 @@ public partial class BattleBlockingSyncTests
                 AgentActionData attack = Assert.Single(packets[0].Actions);
                 Assert.Equal(-1, nativeChannel == 0 ? attack.Action0Index : attack.Action1Index);
                 Assert.Equal(0f, nativeChannel == 0 ? attack.Action0Progress : attack.Action1Progress);
-                Assert.Equal(0u, attack.MovementFlag);
+                Assert.Equal((uint)attack.DefendFlags, attack.MovementFlag);
                 checkObserver(context, agent, mirror, packets);
                 Assert.Equal(1002, agent.GetCurrentAction(nativeChannel).Index);
                 Assert.Equal(0.4f, agent.GetCurrentActionProgress(nativeChannel));
