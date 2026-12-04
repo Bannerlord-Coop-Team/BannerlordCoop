@@ -555,7 +555,8 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             // A live fight needs a confirmed host to run it and every competing player to control their agent.
             bool hostGone = session.HostControllerId == null;
             bool fighterLeftMatch = session.IsControllerInCurrentMatch(controllerId);
-            var outcomeOutsideBallot = session.Phase == TournamentSessionPhase.LiveMatch && (hostGone || fighterLeftMatch)
+            bool liveMatchCannotContinue = session.Phase == TournamentSessionPhase.LiveMatch && (hostGone || fighterLeftMatch);
+            var outcomeOutsideBallot = liveMatchCannotContinue
                 ? TournamentBallotOutcome.SimulateMatch
                 : TournamentBallotOutcome.Open;
             return CommitDeparture(session, previousHostControllerId, outcomeOutsideBallot, out snapshot, out outcome);

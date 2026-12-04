@@ -286,7 +286,15 @@ public sealed class TournamentSessionUpdated : IEvent
     }
 }
 
-public readonly record struct TournamentDisconnectLossRecorded(string ControllerId) : IEvent;
+public sealed class TournamentDisconnectLossRecorded : IEvent
+{
+    public string ControllerId { get; }
+
+    public TournamentDisconnectLossRecorded(string controllerId)
+    {
+        ControllerId = controllerId;
+    }
+}
 
 public sealed class TournamentSpawnManifestUpdated : IEvent
 {

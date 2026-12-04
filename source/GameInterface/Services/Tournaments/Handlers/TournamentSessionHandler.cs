@@ -718,7 +718,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
                 // A removed registration cannot resume, so release its slot.
                 if (snapshot.Phase == TournamentSessionPhase.Preparation)
-                    LeavePreparationAfterDisconnect(removed.ControllerId, snapshot);
+                    LeavePreparationWithoutPeer(removed.ControllerId, snapshot);
                 else
                     LeaveActive(snapshot.SessionId, snapshot.Revision, removed.ControllerId, null);
             }
@@ -751,7 +751,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
         {
-            LeavePreparationAfterDisconnect(controllerId, snapshot);
+            LeavePreparationWithoutPeer(controllerId, snapshot);
             return;
         }
         DisconnectActive(controllerId, snapshot);
@@ -771,7 +771,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         FinishViewerDeparture(snapshot, disconnected, controllerId, status, outcome, null);
     }
 
-    private void LeavePreparationAfterDisconnect(
+    private void LeavePreparationWithoutPeer(
         string controllerId,
         TournamentSessionSnapshot snapshot)
     {
@@ -897,6 +897,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
     {
         if (status != TournamentMutationStatus.Applied)
         {
+            if (peer == null && status != TournamentMutationStatus.NoChange)
+                Logger.Warning(
+                    "[Tournament] Server-driven departure failed session={SessionId}, controller={ControllerId}, status={Status}",
+                    previous.SessionId, controllerId, status);
             SendCanonical(peer, snapshot);
             return;
         }

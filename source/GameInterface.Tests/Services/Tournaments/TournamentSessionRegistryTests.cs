@@ -237,33 +237,43 @@ public class TournamentSessionRegistryTests
     }
 
     [Theory]
-    [InlineData(false, true, 1, TournamentMutationStatus.Applied, TournamentBallotOutcome.SimulateMatch)]
-    [InlineData(true, false, 0, TournamentMutationStatus.InvalidChoice, TournamentBallotOutcome.Open)]
+    [InlineData(2, 1, 1, 1, 1, 1, true)]
+    [InlineData(2, 1, 1, 2, 1, 0, false)]
+    [InlineData(4, 1, 2, 2, 2, 2, true)]
+    [InlineData(4, 1, 2, 3, 2, 1, false)]
+    [InlineData(2, 2, 2, 1, 1, 1, true)]
+    [InlineData(4, 2, 4, 2, 2, 2, true)]
     public void SkipRequiresEnoughTeamsWithoutAbsentEntrants(
-        bool bothTeamsForfeit,
-        bool skipAllowed,
+        int teamCount,
+        int teamSize,
+        int winnerParticipants,
+        int absentTeamCount,
+        int winnerTeamCount,
         int eligibleTeamCount,
-        TournamentMutationStatus expectedStatus,
-        TournamentBallotOutcome expectedOutcome)
+        bool skipAllowed)
     {
         var registry = new TournamentSessionRegistry();
-        var snapshot = CreateStartedSession(registry, humanInMatch: true, bothTeamsHaveHumans: bothTeamsForfeit);
+        var snapshot = CreateStartedSession(registry, (teamCount, teamSize, winnerParticipants), absentTeamCount);
         Assert.Equal(TournamentMutationStatus.Applied, registry.TryRequestSpectate(
             snapshot.SessionId, snapshot.Revision, "spectator", out snapshot));
-        Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
-            snapshot.SessionId, snapshot.Revision, "player-1", out snapshot, out _));
-        Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
-            snapshot.SessionId, snapshot.Revision, "player-2", out snapshot, out _));
+        var entrants = snapshot.Contestants.Where(contestant => contestant.IsHuman).ToArray();
+        foreach (var entrant in entrants)
+        {
+            Assert.Equal(TournamentMutationStatus.Applied, registry.TryDisconnect(
+                snapshot.SessionId, snapshot.Revision, entrant.ControllerId, out snapshot, out _));
+        }
 
         Assert.Equal(skipAllowed, snapshot.SkipAllowed);
         Assert.True(registry.TryGetSimulationInput(snapshot.SessionId, snapshot.Revision, out var input));
         Assert.Equal(skipAllowed, input.HasEnoughEligibleTeams);
-        Assert.Equal(1, input.WinnerTeamCount);
+        Assert.Equal(winnerTeamCount, input.WinnerTeamCount);
         Assert.Equal(eligibleTeamCount, input.EligibleTeams.Length);
+        Assert.Equal(Enumerable.Range(absentTeamCount + 1, eligibleTeamCount).Select(team => $"team-{team}"),
+            input.EligibleTeams.Select(team => team.TeamId));
         var status = registry.TryChoose(snapshot.SessionId, snapshot.Revision, snapshot.CurrentMatchId, "spectator",
             TournamentPlayerChoice.Skip, out _, out var outcome);
-        Assert.Equal(expectedStatus, status);
-        Assert.Equal(expectedOutcome, outcome);
+        Assert.Equal(skipAllowed ? TournamentMutationStatus.Applied : TournamentMutationStatus.InvalidChoice, status);
+        Assert.Equal(skipAllowed ? TournamentBallotOutcome.SimulateMatch : TournamentBallotOutcome.Open, outcome);
     }
 
     [Fact]
@@ -948,48 +958,51 @@ public class TournamentSessionRegistryTests
 
     private static TournamentSessionSnapshot CreateStartedSession(
         TournamentSessionRegistry registry,
-        bool humanInMatch,
-        bool bothTeamsHaveHumans = false)
+        bool humanInMatch) =>
+        CreateStartedSession(registry, (2, 1, 1), humanInMatch ? 1 : 0);
+
+    private static TournamentSessionSnapshot CreateStartedSession(
+        TournamentSessionRegistry registry,
+        (int TeamCount, int TeamSize, int WinnerParticipants) matchShape,
+        int humanTeamCount)
     {
         TournamentSessionSnapshot snapshot = CreateSession(registry, "session-1", "town-1");
-        registry.TryJoin(
-            snapshot.SessionId,
-            snapshot.Revision,
-            "player-1",
-            "player-character-1",
-            "Player One",
-            500,
-            false,
-            out snapshot);
-        registry.TryJoin(
-            snapshot.SessionId,
-            snapshot.Revision,
-            "player-2",
-            "player-character-2",
-            "Player Two",
-            501,
-            false,
-            out snapshot);
-
-        string firstSlot = humanInMatch
-            ? snapshot.Contestants.Single(contestant => contestant.ControllerId == "player-1").SlotId
-            : "session-1:slot:0";
-        string secondSlot = humanInMatch
-            ? "session-1:slot:0"
-            : "session-1:slot:1";
-        if (bothTeamsHaveHumans)
-            secondSlot = snapshot.Contestants.Single(contestant => contestant.ControllerId == "player-2").SlotId;
-        var teams = new[]
+        int playerCount = Math.Max(2, humanTeamCount);
+        for (int player = 1; player <= playerCount; player++)
         {
-            new TournamentTeamData("team-1", new[] { firstSlot }, 0, false, 1, null),
-            new TournamentTeamData("team-2", new[] { secondSlot }, 0, false, 2, null)
-        };
+            Assert.Equal(TournamentMutationStatus.Applied, registry.TryJoin(
+                snapshot.SessionId,
+                snapshot.Revision,
+                $"player-{player}",
+                $"player-character-{player}",
+                $"Player {player}",
+                499 + player,
+                false,
+                out snapshot));
+        }
+
+        var npcSlots = new Queue<string>(snapshot.Contestants
+            .Where(contestant => !contestant.IsHuman)
+            .Select(contestant => contestant.SlotId));
+        var teams = new TournamentTeamData[matchShape.TeamCount];
+        for (int team = 0; team < teams.Length; team++)
+        {
+            var slots = new List<string>(matchShape.TeamSize);
+            if (team < humanTeamCount)
+            {
+                string controllerId = $"player-{team + 1}";
+                slots.Add(snapshot.Contestants.Single(contestant => contestant.ControllerId == controllerId).SlotId);
+            }
+            while (slots.Count < matchShape.TeamSize)
+                slots.Add(npcSlots.Dequeue());
+            teams[team] = new TournamentTeamData($"team-{team + 1}", slots.ToArray(), 0, false, (uint)(team + 1), null);
+        }
         var match = new TournamentMatchData(
             "match-1",
             "round-1",
-            0,
-            1,
-            1,
+            (int)TournamentMatch.MatchState.Ready,
+            matchShape.TeamSize,
+            matchShape.WinnerParticipants,
             teams,
             Array.Empty<string>(),
             1);
