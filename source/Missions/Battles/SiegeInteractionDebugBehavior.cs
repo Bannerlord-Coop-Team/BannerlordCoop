@@ -537,6 +537,20 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         requests.Add(request.RequestId);
         if (RockThrowActive) CancelRockThrow("request_superseded");
         requestId = request.RequestId;
+        if (LadderEvidenceActions.IsLadderAction(request.Action))
+        {
+            if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry))
+            {
+                status = "fixture_ladder_unavailable";
+                return;
+            }
+
+            observedMachineId = request.MachineId;
+            var outcome = LadderEvidenceActions.Apply(Mission, registry, request);
+            functionalAction = outcome;
+            status = outcome.Success ? "fixture_ladder_applied" : "fixture_ladder_rejected";
+            return;
+        }
         if (status == "fixture_dismount_pending") status = "unexercised";
         BindObserver();
         var agent = Mission.MainAgent;
