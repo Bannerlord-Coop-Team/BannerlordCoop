@@ -811,6 +811,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
             return;
         if (!TryResolveReplacementName(current, out var replacementName))
         {
+            if (peer == null)
+                Logger.Warning(
+                    "[Tournament] Server-driven departure could not resolve replacement troop session={SessionId}, controller={ControllerId}, town={TownId}",
+                    current.SessionId, controllerId, current.TownId);
             SendCanonical(peer, current);
             return;
         }
@@ -909,9 +913,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
         {
             // A simulated match needs no client host or migrated spawn manifest.
             var simulationStatus = SimulateCurrentMatchAndAdvance(snapshot, controllerId, out var simulated);
-            if (simulationStatus != TournamentMutationStatus.Applied)
+            if (simulationStatus == TournamentMutationStatus.Applied)
+                snapshot = simulated;
+            else
                 BroadcastSnapshot(snapshot);
-            snapshot = simulated;
         }
         else
         {

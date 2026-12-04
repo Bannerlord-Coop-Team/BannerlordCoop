@@ -283,9 +283,9 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         string cultureId = TestEnvironment.CreateRegisteredObject<CultureObject>();
         string troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         string hostCharacterId = RegisterPlayer(HostControllerId, settlementId);
-        string opponentCharacterId = opponentControllerId == null
-            ? troopId
-            : RegisterPlayer(opponentControllerId, settlementId);
+        string opponentCharacterId = troopId;
+        if (opponentControllerId != null)
+            opponentCharacterId = RegisterPlayer(opponentControllerId, settlementId);
 
         Server.Call(() =>
         {
