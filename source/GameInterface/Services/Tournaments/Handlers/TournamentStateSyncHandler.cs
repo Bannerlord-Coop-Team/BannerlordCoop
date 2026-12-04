@@ -120,7 +120,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
         {
             string controllerId = payload.What.ControllerId;
             campaignReadyPeers.RemoveWhere(ready => ready.ControllerId == controllerId);
-            // A removed registration cannot resume the tournament.
+            // A removed registration cannot resume the tournament, so drop its undelivered loss notice.
             sessionRegistry.TryTakeDisconnectLoss(controllerId, out _);
         }, context: nameof(Handle_PlayerRegistrationRemoved));
     }

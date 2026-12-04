@@ -974,6 +974,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             return;
         }
 
+        // An absent entrant's reserved slot blocks empty simulation, so the bracket waits for them to resume or be removed.
         if (canonical?.Phase == TournamentSessionPhase.AwaitingChoices)
         {
             Logger.Information(
