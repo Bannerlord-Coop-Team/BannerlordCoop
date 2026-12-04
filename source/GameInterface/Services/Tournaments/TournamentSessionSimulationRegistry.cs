@@ -61,8 +61,7 @@ public sealed partial class TournamentSessionRegistry
             if (!TryResolveForMutation(sessionId, expectedRevision, out var session, out _))
                 return false;
 
-            var match = session.GetCurrentMatch();
-            return session.TryGetSimulationInput(match, out input);
+            return session.TryGetSimulationInput(out input);
         }
     }
 }

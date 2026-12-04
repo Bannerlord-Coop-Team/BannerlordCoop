@@ -56,7 +56,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
         messageBroker.Subscribe<TournamentNativeStateChanged>(Handle_NativeStateChanged);
         messageBroker.Subscribe<TournamentDisconnectLossRecorded>(Handle_DisconnectLossRecorded);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_Disconnected);
-        messageBroker.Subscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Subscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     public void Dispose()
@@ -68,7 +68,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
         messageBroker.Unsubscribe<TournamentNativeStateChanged>(Handle_NativeStateChanged);
         messageBroker.Unsubscribe<TournamentDisconnectLossRecorded>(Handle_DisconnectLossRecorded);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_Disconnected);
-        messageBroker.Unsubscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Unsubscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     private void Handle_CampaignReady(MessagePayload<CampaignReady> payload)
@@ -111,7 +111,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
             context: nameof(Handle_Disconnected));
     }
 
-    private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)
+    private void Handle_PlayerRegistrationRemoved(MessagePayload<PlayerRegistrationRemoved> payload)
     {
         if (ModInformation.IsClient)
             return;
@@ -122,7 +122,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
             campaignReadyPeers.RemoveWhere(ready => ready.ControllerId == controllerId);
             // A removed registration cannot resume the tournament.
             sessionRegistry.TryTakeDisconnectLoss(controllerId, out _);
-        }, context: nameof(Handle_PlayerRemoved));
+        }, context: nameof(Handle_PlayerRegistrationRemoved));
     }
 
     private void SendPendingDisconnectLoss(string controllerId)

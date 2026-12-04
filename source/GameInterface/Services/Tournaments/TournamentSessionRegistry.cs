@@ -1003,10 +1003,6 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
 
         public bool IsSkipAllowed()
         {
-            TournamentMatchData match = GetCurrentMatch();
-            if (match == null)
-                return true;
-
             var currentSlots = GetCurrentMatchSlotIds();
             if (Contestants.Any(contestant =>
                 contestant.IsConnectedHuman && currentSlots.Contains(contestant.SlotId)))
@@ -1015,14 +1011,13 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
             if (!MatchHasDisconnectedSlot(currentSlots))
                 return true;
 
-            return TryGetSimulationInput(match, out var input) && input.HasEnoughEligibleTeams;
+            return TryGetSimulationInput(out var input) && input.HasEnoughEligibleTeams;
         }
 
-        public bool TryGetSimulationInput(
-            TournamentMatchData match,
-            out TournamentSimulationInput input)
+        public bool TryGetSimulationInput(out TournamentSimulationInput input)
         {
             input = null;
+            var match = GetCurrentMatch();
             if (match?.Teams == null || match.Teams.Length < 2 ||
                 match.Teams.Any(team => team?.ParticipantSlotIds?.Length is null or 0))
                 return false;
@@ -1113,7 +1108,7 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
         private bool MatchHasDisconnectedSlot(HashSet<string> matchSlots) =>
             GetDisconnectedSlots().Overlaps(matchSlots);
 
-        public TournamentMatchData GetCurrentMatch() => Rounds
+        private TournamentMatchData GetCurrentMatch() => Rounds
             .SelectMany(round => round.Matches ?? Array.Empty<TournamentMatchData>())
             .FirstOrDefault(candidate => candidate.MatchId == CurrentMatchId);
 

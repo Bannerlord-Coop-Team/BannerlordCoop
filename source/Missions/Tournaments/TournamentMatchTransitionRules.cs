@@ -35,14 +35,17 @@ public static class TournamentMatchTransitionRules
         TournamentSessionSnapshot previous,
         TournamentSessionSnapshot updated)
     {
-        if (previous == null || updated?.IsCompleted != true ||
-            (previous.Phase != TournamentSessionPhase.LiveMatch &&
-             previous.Phase != TournamentSessionPhase.SimulatingMatch))
+        if (previous == null || updated?.IsCompleted != true)
+            return false;
+        if (previous.Phase is not (TournamentSessionPhase.LiveMatch or TournamentSessionPhase.SimulatingMatch))
             return false;
 
         var final = updated.Rounds.SelectMany(round => round.Matches)
             .FirstOrDefault(match => match.MatchId == previous.CurrentMatchId);
-        return final != null && updated.Contestants.Any(contestant =>
+        if (final == null)
+            return false;
+
+        return updated.Contestants.Any(contestant =>
             contestant.IsDisconnected &&
             final.Teams.Any(team => team.ParticipantSlotIds.Contains(contestant.SlotId)));
     }

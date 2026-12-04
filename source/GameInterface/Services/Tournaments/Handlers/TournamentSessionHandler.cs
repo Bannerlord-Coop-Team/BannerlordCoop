@@ -83,7 +83,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         messageBroker.Subscribe<NetworkTournamentSpawnManifest>(Handle_SpawnManifestSnapshot);
         messageBroker.Subscribe<NetworkEnterTournamentMission>(Handle_EnterMission);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_Disconnected);
-        messageBroker.Subscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Subscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
     }
 
@@ -104,7 +104,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         messageBroker.Unsubscribe<NetworkTournamentSpawnManifest>(Handle_SpawnManifestSnapshot);
         messageBroker.Unsubscribe<NetworkEnterTournamentMission>(Handle_EnterMission);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_Disconnected);
-        messageBroker.Unsubscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Unsubscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
     }
 
@@ -700,7 +700,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             context: nameof(Handle_Disconnected));
     }
 
-    private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)
+    private void Handle_PlayerRegistrationRemoved(MessagePayload<PlayerRegistrationRemoved> payload)
     {
         if (ModInformation.IsClient)
             return;
@@ -710,18 +710,19 @@ internal sealed partial class TournamentSessionHandler : IHandler
         {
             foreach (var snapshot in sessionRegistry.GetAll())
             {
+                if (!IsActiveMember(snapshot, removed.ControllerId, out var slot))
+                    continue;
                 // A new hero can reuse the controller id, so only release the removed hero's slot.
-                bool registeredContestant = TryGetPlayerSlot(snapshot, removed.ControllerId, out var slot) &&
-                    slot.CharacterId == removed.CharacterId;
-                if (!registeredContestant && !snapshot.SpectatorControllerIds.Contains(removed.ControllerId))
+                if (slot != null && slot.CharacterId != removed.CharacterId)
                     continue;
 
+                // A removed registration cannot resume, so release its slot.
                 if (snapshot.Phase == TournamentSessionPhase.Preparation)
                     LeavePreparationAfterDisconnect(removed.ControllerId, snapshot);
                 else
                     LeaveActive(snapshot.SessionId, snapshot.Revision, removed.ControllerId, null);
             }
-        }, context: nameof(Handle_PlayerRemoved));
+        }, context: nameof(Handle_PlayerRegistrationRemoved));
     }
 
     private bool TryResolveDisconnectedController(NetPeer playerId, out string controllerId)
@@ -745,7 +746,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         string controllerId,
         TournamentSessionSnapshot snapshot)
     {
-        if (!IsActiveMember(snapshot, controllerId))
+        if (!IsActiveMember(snapshot, controllerId, out _))
             return;
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
@@ -805,7 +806,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             return;
         }
 
-        bool isMember = IsActiveMember(current, controllerId);
+        bool isMember = IsActiveMember(current, controllerId, out _);
         if (TryHandleCompletedLeave(current, controllerId, isMember, peer))
             return;
         if (!TryResolveReplacementName(current, out var replacementName))
@@ -824,9 +825,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
     private static bool IsActiveMember(
         TournamentSessionSnapshot snapshot,
-        string controllerId)
+        string controllerId,
+        out TournamentContestantData slot)
     {
-        return TryGetPlayerSlot(snapshot, controllerId, out _) ||
+        return TryGetPlayerSlot(snapshot, controllerId, out slot) ||
             snapshot.SpectatorControllerIds.Contains(controllerId);
     }
 

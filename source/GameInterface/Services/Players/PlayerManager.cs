@@ -434,7 +434,7 @@ public class PlayerManager : IPlayerManager
             RemovePlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
         }
 
-        messageBroker.Publish(this, new PlayerRemoved(player.ControllerId, player.CharacterObjectId));
+        messageBroker.Publish(this, new PlayerRegistrationRemoved(player.ControllerId, player.CharacterObjectId));
         return true;
     }
 
