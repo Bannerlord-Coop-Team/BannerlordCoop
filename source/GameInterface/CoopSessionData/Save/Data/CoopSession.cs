@@ -3,6 +3,7 @@ using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Statistics;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Companions;
 using GameInterface.Services.Heroes;
 using GameInterface.Services.Incidents;
 using GameInterface.Services.Inventory;
@@ -46,6 +47,7 @@ public interface ICoopSession
     IncidentsPlayerData IncidentsPlayerData { get; }
     ViewDataPlayerData ViewDataPlayerData { get; }
     BloodFeudPlayerData BloodFeudPlayerData { get; }
+    CompanionPlayerData CompanionPlayerData { get; }
 }
 
 [ProtoContract(SkipConstructor = true)]
@@ -106,6 +108,8 @@ public class CoopSession : ICoopSession
     public ViewDataPlayerData ViewDataPlayerData { get; }
     [ProtoMember(19)]
     public BloodFeudPlayerData BloodFeudPlayerData { get; }
+    [ProtoMember(20)]
+    public CompanionPlayerData CompanionPlayerData { get; }
 
     public CoopSession(
         string uniqueGameId,
@@ -126,7 +130,8 @@ public class CoopSession : ICoopSession
         StatisticsPlayerData statisticsPlayerData = null,
         IncidentsPlayerData incidentsPlayerData = null,
         ViewDataPlayerData viewDataPlayerData = null,
-        BloodFeudPlayerData bloodFeudPlayerData = null)
+        BloodFeudPlayerData bloodFeudPlayerData = null,
+        CompanionPlayerData companionPlayerData = null)
     {
         UniqueGameId = uniqueGameId;
         Players = players;
@@ -147,5 +152,6 @@ public class CoopSession : ICoopSession
         IncidentsPlayerData = incidentsPlayerData ?? new IncidentsPlayerData(new(), new(), new(), new(), new());
         ViewDataPlayerData = viewDataPlayerData ?? new ViewDataPlayerData(new());
         BloodFeudPlayerData = bloodFeudPlayerData ?? new BloodFeudPlayerData(new(), new(), new());
+        CompanionPlayerData = companionPlayerData ?? new CompanionPlayerData(new(), new(), new());
     }
 }
