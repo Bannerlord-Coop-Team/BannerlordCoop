@@ -12,7 +12,7 @@ public class CoopInMemSaveDriverTests
     [Theory]
     [InlineData(0)] // The backing array has spare capacity.
     [InlineData(65537)] // The backing array grows to the exact save length.
-    public async Task Save_ProducesVanillaTransferBytes(int blockSize)
+    public async Task Save_MatchesVanillaInMemDriverBackingArray(int blockSize)
     {
         var block = new byte[blockSize];
         new Random(19).NextBytes(block);
@@ -22,7 +22,7 @@ public class CoopInMemSaveDriverTests
         var transfer = new CoopInMemSaveDriver();
 
         await vanilla.Save("reference", 17, new MetaData(), game);
-        await ((ISaveDriver)transfer).Save("transfer", 17, new MetaData(), game);
+        await transfer.Save("transfer", 17, new MetaData(), game);
 
         Assert.Equal(vanilla._data, transfer.Data);
     }

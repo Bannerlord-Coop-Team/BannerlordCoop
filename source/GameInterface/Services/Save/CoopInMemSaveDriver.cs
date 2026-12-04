@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using TaleWorlds.SaveSystem;
 using SaveResultWithMessage = TaleWorlds.Library.SaveResultWithMessage;
@@ -27,18 +28,7 @@ internal sealed class CoopInMemSaveDriver : ISaveDriver
         using var stream = new MemoryStream();
         metaData.Add("version", version.ToString());
         metaData.Serialize(stream);
-
-        // The fixed fields are the Header and Strings lengths and the ObjectData and ContainerData counts.
-        const long FixedPrefixFieldCount = 4;
-        long prefixFieldCount = FixedPrefixFieldCount + gameData.ObjectData.Length + gameData.ContainerData.Length;
-        stream.SetLength(stream.Position + (sizeof(int) * prefixFieldCount) + gameData.TotalSize);
-        using var writer = new BinaryWriter(stream);
-        WriteBlock(writer, gameData.Header);
-        WriteBlock(writer, gameData.Strings);
-        writer.Write(gameData.ObjectData.Length);
-        foreach (var block in gameData.ObjectData) WriteBlock(writer, block);
-        writer.Write(gameData.ContainerData.Length);
-        foreach (var block in gameData.ContainerData) WriteBlock(writer, block);
+        WriteGameData(stream, gameData);
 
         vanilla._data = stream.GetBuffer();
         return Task.FromResult(SaveResultWithMessage.Default);
@@ -51,6 +41,23 @@ internal sealed class CoopInMemSaveDriver : ISaveDriver
     public bool Delete(string saveName) => vanilla.Delete(saveName);
     public bool IsSaveGameFileExists(string saveName) => vanilla.IsSaveGameFileExists(saveName);
     public bool IsWorkingAsync() => vanilla.IsWorkingAsync();
+
+    private static void WriteGameData(MemoryStream stream, GameData gameData)
+    {
+        // Mirror GameData.GetData, which InMemDriver.Load reads through GameData.CreateFrom.
+        // Reserve the final length before writing the sections to avoid growing the buffer mid-write.
+        // The fixed fields are the Header and Strings lengths and the ObjectData and ContainerData counts.
+        const long FixedPrefixFieldCount = 4;
+        long prefixFieldCount = FixedPrefixFieldCount + gameData.ObjectData.Length + gameData.ContainerData.Length;
+        stream.SetLength(stream.Position + (sizeof(int) * prefixFieldCount) + gameData.TotalSize);
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        WriteBlock(writer, gameData.Header);
+        WriteBlock(writer, gameData.Strings);
+        writer.Write(gameData.ObjectData.Length);
+        foreach (var block in gameData.ObjectData) WriteBlock(writer, block);
+        writer.Write(gameData.ContainerData.Length);
+        foreach (var block in gameData.ContainerData) WriteBlock(writer, block);
+    }
 
     private static void WriteBlock(BinaryWriter writer, byte[] block)
     {
