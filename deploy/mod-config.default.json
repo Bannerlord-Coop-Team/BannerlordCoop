@@ -288,10 +288,10 @@
     // true: Mercenaries count, and a full kingdom can't take on another mercenary either.
     "maxClansPerKingdomCountsMercenaries": false,
 
-    // Toggle War Sails (NavalDLC) co-op on a dedicated server. War Sails is not officially supported yet.
+    // Toggle War Sails (NavalDLC) co-op on a dedicated server.
     // Only the dedicated server reads this. Hosting in game and joining follow the launcher's NavalDLC setting.
     // (Default) false: the dedicated server runs without NavalDLC.
-    // true: the dedicated server runs with NavalDLC. Needs a save made with it and a tester build.
+    // true: the dedicated server runs with NavalDLC and needs a save made with it enabled.
     "warSails": false
   }
 }
