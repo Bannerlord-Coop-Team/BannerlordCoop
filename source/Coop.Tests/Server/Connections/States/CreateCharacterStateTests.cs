@@ -307,7 +307,7 @@ namespace Coop.Tests.Server.Connections.States
             var hero = SetupUnpackedHero();
             var playerRegistry = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
             var rollback = serverComponent.Container.Resolve<Mock<IPlayerCreationRollback>>();
-            var manager = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider());
+            var manager = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
             Player addedPlayer = null;
             playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns((Player player) =>
             {

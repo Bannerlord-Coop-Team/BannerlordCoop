@@ -399,6 +399,7 @@ namespace Coop.Tests.Server.Connections.States
 
             playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
             playerManager.Verify(manager => manager.RemovePlayer(It.IsAny<Player>()), Times.Never);
+            playerManager.Verify(manager => manager.RemoveAndAnnounce(It.IsAny<Player>()), Times.Never);
 
             var validation = Assert.Single(
                 serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
@@ -456,7 +457,7 @@ namespace Coop.Tests.Server.Connections.States
             Player player, Player repaired, Action? onReplace = null)
         {
             var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider());
+            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
             Assert.True(registry.AddPlayer(player));
             playerManager
                 .Setup(manager => manager.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))
@@ -510,7 +511,7 @@ namespace Coop.Tests.Server.Connections.States
                 .Returns(true);
             playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
             bool removedOnGameThread = false;
-            playerManagerMock.Setup(i => i.RemovePlayer(player))
+            playerManagerMock.Setup(i => i.RemoveAndAnnounce(player))
                 .Callback(() => removedOnGameThread = GameThread.Instance.IsGameThread)
                 .Returns(true);
 
@@ -524,7 +525,7 @@ namespace Coop.Tests.Server.Connections.States
             // the character created next registers this controller a second time and every later
             // lookup for it is ambiguous.
             Assert.True(removedOnGameThread);
-            playerManagerMock.Verify(i => i.RemovePlayer(player), Times.Once);
+            playerManagerMock.Verify(i => i.RemoveAndAnnounce(player), Times.Once);
             playerManagerMock.Verify(i => i.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
 
             var message = Assert.Single(

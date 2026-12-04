@@ -1,8 +1,10 @@
 ﻿using Common;
+using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using LiteNetLib;
 using Serilog;
 using System.Collections.Concurrent;
@@ -59,12 +61,17 @@ public interface IPlayerManager
     /// <summary>
     /// Deletes a player's registration entirely: the Player entry, every peer link, and the
     /// controlled-object markers on its hero/party/clan. The game objects themselves are
-    /// untouched. Used when a player's character is deleted; afterwards a rejoin with the same
-    /// controller id goes through character creation again.
+    /// untouched. It publishes nothing, so a server removal of a played character uses
+    /// <see cref="RemoveAndAnnounce"/> to end that player's issues.
     /// </summary>
     /// <param name="player">The player to delete from the registry</param>
     /// <returns>true if the player was registered and is now removed</returns>
     bool RemovePlayer(Player player);
+
+    /// <summary>
+    /// Removes a player's registration (<see cref="RemovePlayer"/>) and publishes <see cref="PlayerRemoved"/> when it was registered.
+    /// </summary>
+    bool RemoveAndAnnounce(Player player);
 
     /// <summary>
     /// Resolves any peer bound to a player, superseded ones too; use <see cref="TryGetCurrentPlayer(NetPeer, out Player)"/> to authorize requests.
@@ -138,6 +145,7 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
+    private readonly IMessageBroker messageBroker;
     private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(ReferenceComparer<NetPeer>.Instance);
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
@@ -164,11 +172,12 @@ public class PlayerManager : IPlayerManager
     // no reply and leaving that client on the validation screen until its deadline expired.
     private readonly Dictionary<string, Player> _players = new Dictionary<string, Player>();
 
-    public PlayerManager(ILogger logger, IObjectManager objectManager, IControllerIdProvider controllerIdProvider)
+    public PlayerManager(ILogger logger, IObjectManager objectManager, IControllerIdProvider controllerIdProvider, IMessageBroker messageBroker)
     {
         this.logger = logger;
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
+        this.messageBroker = messageBroker;
     }
 
     /// <inheritdoc cref="IPlayerManager.AddPlayer(Player)"/>
@@ -432,6 +441,15 @@ public class PlayerManager : IPlayerManager
             RemovePlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
         }
 
+        return true;
+    }
+
+    /// <inheritdoc cref="IPlayerManager.RemoveAndAnnounce(Player)"/>
+    public bool RemoveAndAnnounce(Player player)
+    {
+        if (!RemovePlayer(player)) return false;
+
+        messageBroker.Publish(this, new PlayerRemoved(player.ControllerId));
         return true;
     }
 

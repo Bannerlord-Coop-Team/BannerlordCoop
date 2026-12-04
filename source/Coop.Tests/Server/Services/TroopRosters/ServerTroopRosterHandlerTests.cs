@@ -36,7 +36,7 @@ public class ServerTroopRosterHandlerTests : IDisposable
     public ServerTroopRosterHandlerTests()
     {
         var objectManager = Mock.Of<IObjectManager>();
-        players = new PlayerManager(logger.Object, objectManager, new ControllerIdProvider());
+        players = new PlayerManager(logger.Object, objectManager, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
         Assert.True(players.AddPlayer(requester));
         peer = network.CreatePeer();
         Assert.True(players.TrySetPeer(requester, peer));

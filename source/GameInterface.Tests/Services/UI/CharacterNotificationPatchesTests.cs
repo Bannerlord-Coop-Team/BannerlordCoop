@@ -31,7 +31,7 @@ public class CharacterNotificationPatchesTests
         objects.Setup(manager => manager.TryGetObjectWithLogging<Hero>("hero", out hero)).Returns(true);
         var controller = new ControllerIdProvider();
         controller.SetControllerId(isLocalPlayer ? "player" : "other");
-        var players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, controller);
+        var players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, controller, Mock.Of<Common.Messaging.IMessageBroker>());
         var player = new Player("player", "hero", string.Empty, string.Empty, string.Empty);
         if (isPlayer) Assert.True(players.AddPlayer(player));
         try

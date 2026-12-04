@@ -280,7 +280,8 @@ public class ResolveCharacterState : ConnectionStateBase
 
         if (!objectManager.TryGetObjectWithLogging(player.HeroId, out Hero _))
         {
-            if (!playerManager.RemovePlayer(player)) return (RejoinRepair.RegistrationChanged, player);
+            // The new character reuses this controller ID, so remove the stale entry and end its issues first.
+            if (!playerManager.RemoveAndAnnounce(player)) return (RejoinRepair.RegistrationChanged, player);
             return (RejoinRepair.HeroMissing, player);
         }
 
