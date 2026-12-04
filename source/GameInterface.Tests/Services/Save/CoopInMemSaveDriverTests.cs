@@ -16,8 +16,11 @@ public class CoopInMemSaveDriverTests
     {
         var block = new byte[blockSize];
         new Random(19).NextBytes(block);
-        var game = new GameData(new byte[] { 1, 2 }, new byte[] { 3 },
-            new[] { Array.Empty<byte>(), block }, new[] { new byte[] { 4, 5, 6 } });
+        var game = new GameData(
+            header: new byte[] { 1, 2 },
+            strings: new byte[] { 3 },
+            objectData: new[] { Array.Empty<byte>(), block },
+            containerData: new[] { new byte[] { 4, 5, 6 } });
         var vanilla = new InMemDriver();
         var transfer = new CoopInMemSaveDriver();
 
