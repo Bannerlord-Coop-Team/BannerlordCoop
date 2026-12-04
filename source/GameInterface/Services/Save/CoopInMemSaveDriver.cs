@@ -5,28 +5,33 @@ using SaveResultWithMessage = TaleWorlds.Library.SaveResultWithMessage;
 
 namespace GameInterface.Services.Heroes;
 
-internal class CoopInMemSaveDriver : InMemDriver, ISaveDriver
+/// <summary>Writes join saves in one buffer and uses the vanilla driver to read them.</summary>
+internal sealed class CoopInMemSaveDriver : ISaveDriver
 {
+    // Keep the vanilla driver's non-virtual Save out of the co-op driver's public API.
+    private readonly InMemDriver vanilla = new InMemDriver();
+
     public CoopInMemSaveDriver()
     {
     }
 
     public CoopInMemSaveDriver(byte[] saveData)
     {
-        _data = saveData;
+        vanilla._data = saveData;
     }
 
-    public byte[] Data => _data;
+    public byte[] Data => vanilla._data;
 
-    Task<SaveResultWithMessage> ISaveDriver.Save(string saveName, int version, MetaData metaData, GameData gameData)
+    public Task<SaveResultWithMessage> Save(string saveName, int version, MetaData metaData, GameData gameData)
     {
         using var stream = new MemoryStream();
         metaData.Add("version", version.ToString());
         metaData.Serialize(stream);
 
-        // Reserve the space vanilla writes in one block, then write the GameData.GetData layout directly into it.
-        long lengthPrefixCount = 4L + gameData.ObjectData.Length + gameData.ContainerData.Length;
-        stream.SetLength(stream.Position + sizeof(int) * lengthPrefixCount + gameData.TotalSize);
+        // The fixed fields are the Header and Strings lengths and the ObjectData and ContainerData counts.
+        const long FixedPrefixFieldCount = 4;
+        long prefixFieldCount = FixedPrefixFieldCount + gameData.ObjectData.Length + gameData.ContainerData.Length;
+        stream.SetLength(stream.Position + (sizeof(int) * prefixFieldCount) + gameData.TotalSize);
         using var writer = new BinaryWriter(stream);
         WriteBlock(writer, gameData.Header);
         WriteBlock(writer, gameData.Strings);
@@ -35,9 +40,17 @@ internal class CoopInMemSaveDriver : InMemDriver, ISaveDriver
         writer.Write(gameData.ContainerData.Length);
         foreach (var block in gameData.ContainerData) WriteBlock(writer, block);
 
-        _data = stream.GetBuffer();
+        vanilla._data = stream.GetBuffer();
         return Task.FromResult(SaveResultWithMessage.Default);
     }
+
+    public SaveGameFileInfo[] GetSaveGameFileInfos() => vanilla.GetSaveGameFileInfos();
+    public string[] GetSaveGameFileNames() => vanilla.GetSaveGameFileNames();
+    public MetaData LoadMetaData(string saveName) => vanilla.LoadMetaData(saveName);
+    public LoadData Load(string saveName) => vanilla.Load(saveName);
+    public bool Delete(string saveName) => vanilla.Delete(saveName);
+    public bool IsSaveGameFileExists(string saveName) => vanilla.IsSaveGameFileExists(saveName);
+    public bool IsWorkingAsync() => vanilla.IsWorkingAsync();
 
     private static void WriteBlock(BinaryWriter writer, byte[] block)
     {

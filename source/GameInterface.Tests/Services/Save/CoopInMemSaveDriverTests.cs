@@ -10,20 +10,20 @@ namespace GameInterface.Tests.Services.Save;
 public class CoopInMemSaveDriverTests
 {
     [Theory]
-    [InlineData(0)]
-    [InlineData(65537)]
+    [InlineData(0)] // The backing array has spare capacity.
+    [InlineData(65537)] // The backing array grows to the exact save length.
     public async Task Save_ProducesVanillaTransferBytes(int blockSize)
     {
         var block = new byte[blockSize];
         new Random(19).NextBytes(block);
         var game = new GameData(new byte[] { 1, 2 }, new byte[] { 3 },
             new[] { Array.Empty<byte>(), block }, new[] { new byte[] { 4, 5, 6 } });
-        var vanilla = new CoopInMemSaveDriver();
+        var vanilla = new InMemDriver();
         var transfer = new CoopInMemSaveDriver();
 
-        await ((InMemDriver)vanilla).Save("reference", 17, new MetaData(), game);
+        await vanilla.Save("reference", 17, new MetaData(), game);
         await ((ISaveDriver)transfer).Save("transfer", 17, new MetaData(), game);
 
-        Assert.Equal(vanilla.Data, transfer.Data);
+        Assert.Equal(vanilla._data, transfer.Data);
     }
 }
