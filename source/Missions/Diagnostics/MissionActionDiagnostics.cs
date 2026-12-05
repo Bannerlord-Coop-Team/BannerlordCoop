@@ -90,6 +90,7 @@ internal static class MissionActionDiagnostics
     private static long evictedPacketAuthorities;
 
     private static bool animationTraceEnabled;
+    private static MissionAnimationEvidence animationEvidence;
     private static bool traceAgentsSelected;
     private static long traceStartedAt;
     private static int traceGeneration;
@@ -249,6 +250,12 @@ internal static class MissionActionDiagnostics
         AgentActionPacket packet,
         int serializedBytes) =>
         RecordActionPacket(packet, serializedBytes, sent: true);
+
+    public static void RecordActionPacketSent(AgentActionPacket packet, byte[] payload)
+    {
+        RecordActionPacketSent(packet, payload.Length);
+        animationEvidence?.RecordSent(packet, payload);
+    }
 
     public static void RecordActionPacketReceived(
         AgentActionPacket packet,
@@ -430,7 +437,7 @@ internal static class MissionActionDiagnostics
         };
     }
 
-    public static void StartAnimationTrace()
+    public static void StartAnimationTrace(string evidencePath = null, Guid[] agentIds = null)
     {
         animationTraceEnabled = false;
         Tracks.Clear();
@@ -439,7 +446,9 @@ internal static class MissionActionDiagnostics
         AttackTraceAgentIds.Clear();
         GuardTraceAgentIds.Clear();
         WieldTraceAgentIds.Clear();
-        traceAgentsSelected = false;
+        animationEvidence = evidencePath == null ? null : new MissionAnimationEvidence(Mission.Current, evidencePath, agentIds);
+        traceAgentsSelected = agentIds != null;
+        if (agentIds != null) TraceAgentIds.UnionWith(agentIds);
         traceGeneration = 0;
         outboundUpdates = 0;
         remoteApplies = 0;
@@ -604,6 +613,7 @@ internal static class MissionActionDiagnostics
     {
         if (!animationTraceEnabled || Mission.Current == null) return;
 
+        animationEvidence?.Sample(registry);
         SelectTraceAgents(registry);
         int generation = ++traceGeneration;
         long now = Stopwatch.GetTimestamp();
@@ -621,7 +631,7 @@ internal static class MissionActionDiagnostics
                     continue;
                 }
                 if (!TraceAgentIds.Contains(info.AgentId)
-                    && !TrySelectActionTraceAgent(info.AgentId, agent))
+                    && (animationEvidence != null || !TrySelectActionTraceAgent(info.AgentId, agent)))
                 {
                     continue;
                 }
@@ -834,14 +844,21 @@ internal static class MissionActionDiagnostics
             ToMilliseconds(now - track.StartedAt));
     }
 
+    public static void RecordAnimationReaction(
+        INetworkAgentRegistry registry, Agent affected, Agent affector, string kind, int damage) =>
+        animationEvidence?.RecordReaction(registry, affected, affector, kind, damage);
+
     public static string SnapshotAnimationTrace(bool stop)
     {
         long now = Stopwatch.GetTimestamp();
+        string evidenceFile = null;
         if (stop)
         {
             animationTraceEnabled = false;
             foreach (TraceKey key in Tracks.Keys.ToArray())
                 FinishTrack(key, now);
+            evidenceFile = animationEvidence?.Write();
+            animationEvidence = null;
         }
 
         int timelineEventCount = Timeline.Count;
@@ -850,6 +867,7 @@ internal static class MissionActionDiagnostics
         return JsonConvert.SerializeObject(new
         {
             enabled = animationTraceEnabled,
+            evidenceFile,
             wallMilliseconds = ToMilliseconds(now - traceStartedAt),
             tracedAgentIds = TraceAgentIds
                 .OrderBy(agentId => agentId)
