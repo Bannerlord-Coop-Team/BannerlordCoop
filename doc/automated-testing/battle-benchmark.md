@@ -52,6 +52,25 @@ turned off again, so it stays on until the game exits; both sides of an A/B run 
 | `MissionStart`, `MissionEnd` | In mission, battle host, active agents, agents this process owns, scene. |
 | `Process`, `Window` | Role, controller id, build configuration, version (with commit), runtime, window start, end and length. |
 
+## Recording animation evidence (Debug)
+
+Select up to eight agents by network ID. Get the IDs from the fixture reply or
+`coop.debug.movement.controller_agents testclient` and pass the same comma-separated IDs on both clients. For one
+selected agent, the owner runs `coop.debug.battle.animation_trace start C:\bench\run01\owner.json` followed by its
+ID, and the observer uses `C:\bench\run01\observer.json`. Create the parent folder before starting. Start both
+traces before the scenario and run `coop.debug.battle.animation_trace stop` on both clients after it.
+
+The files record post-native samples for both channels, including names and progress, as well as crouch, walk,
+speed, position and health. The reaction rows record native collision and removal callbacks involving the selected
+agents. A sampled hit or stagger is visible in the channel data even when a peer does not receive the native hit
+callback. Align the two timelines using `startUtc` and their elapsed milliseconds.
+
+The trace also stores action packet totals and the actual protobuf field bytes for the named on-foot locomotion
+snapshots sent by that process. `sentActions` shows each selected agent's transmitted channel bytes, guard state,
+equipment revision and sequence at its send time. The channel totals omit packet framing and empty actions. For counts and rates
+by message type, including movement and received packets, start a benchmark window over the same exercise and
+read `MessageTraffic`. Reject a trace with `truncated` or a nonempty `packetReadError`.
+
 ## Comparing runs
 
 `tools/BattleBenchmark` reads run sets: a folder with one subfolder per run, each holding that run's reports.
