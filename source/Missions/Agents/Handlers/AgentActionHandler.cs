@@ -116,6 +116,9 @@ public class AgentActionHandler : IAgentActionHandler
         public Agent.GuardMode ActionGuardMode;
         public bool Action0WasDiscrete;
         public bool Action1WasDiscrete;
+        public bool HasPublishedAction0;
+        public bool HasPublishedAction1;
+        public bool FootCrouchMode;
         public bool Action0WasDefending;
         public bool Action1WasDefending;
         public bool IsMounted;
@@ -282,6 +285,10 @@ public class AgentActionHandler : IAgentActionHandler
                 || state.BroadcastEquipmentRevision != state.EquipmentRevision);
         bool isPlayerControlled =
             agent.Controller == AgentControllerType.Player;
+        var (footLocomotion, footCrouchMode) = CaptureFootLocomotion(agent, actionChannels);
+        bool footStateChanged = (footCrouchMode.HasValue && footCrouchMode.Value != state.FootCrouchMode)
+            || (state.HasPublishedAction0 && footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel0))
+            || (state.HasPublishedAction1 && footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel1));
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -428,7 +435,8 @@ public class AgentActionHandler : IAgentActionHandler
             && !guardedMountStateChanged
             && !guardedControllerRoleChanged
             && !equipmentChanged
-            && !pilotSeatChanged)
+            && !pilotSeatChanged
+            && !footStateChanged)
         {
             if (hadState)
             {
@@ -502,7 +510,8 @@ public class AgentActionHandler : IAgentActionHandler
             || guardedControllerRoleChanged
             || discreteActionChanged
             || equipmentChanged
-            || pilotSeatChanged;
+            || pilotSeatChanged
+            || footStateChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
@@ -543,6 +552,14 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction0DefendingAction = false;
             state.HasAction1DefendingAction = false;
         }
+        if (broadcast)
+        {
+            state.HasPublishedAction0 = actionChannels.Channel0.Index >= 0
+                && !footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel0);
+            state.HasPublishedAction1 = actionChannels.Channel1.Index >= 0
+                && !footLocomotion.HasFlag(AgentActionData.FootLocomotionChannels.Channel1);
+            state.FootCrouchMode = footCrouchMode ?? state.FootCrouchMode;
+        }
         _localAgentStates[info.AgentId] = state;
         if (!broadcast)
             return;
@@ -559,7 +576,9 @@ public class AgentActionHandler : IAgentActionHandler
             guardReactionChannel,
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
-            equipment);
+            equipment,
+            footLocomotion,
+            footCrouchMode);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -629,12 +648,17 @@ public class AgentActionHandler : IAgentActionHandler
                     && !AgentEquipmentData.TryCapture(agent, out _))
                     continue;
 
+                var (footLocomotion, footCrouchMode) = CaptureFootLocomotion(agent, actionChannels);
+                var snapshot = new AgentActionData(agent, actionChannels, defendFlags, guardMode,
+                    footLocomotion: footLocomotion, crouchMode: footCrouchMode).WithPilotSeat(pilotSeat);
+                // A joiner can acquire another override. Only a broadcast hands it back for every peer.
+                state.HasPublishedAction0 |= snapshot.Action0Index >= 0;
+                state.HasPublishedAction1 |= snapshot.Action1Index >= 0;
+                _localAgentStates[info.AgentId] = state;
+
                 (ids ??= new List<Guid>()).Add(info.AgentId);
                 (actions ??= new List<AgentActionData>()).Add(
-                    PrepareEquipmentSnapshot(
-                        info,
-                        new AgentActionData(agent, actionChannels, defendFlags, guardMode).WithPilotSeat(pilotSeat),
-                        catchUp: true));
+                    PrepareEquipmentSnapshot(info, snapshot, catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
 
@@ -799,6 +823,34 @@ public class AgentActionHandler : IAgentActionHandler
 
         remoteActionProcessor.Receive((AgentActionPacket)packet);
     }
+
+    private (AgentActionData.FootLocomotionChannels Channels, bool? CrouchMode) CaptureFootLocomotion(
+        Agent agent, AgentActionData.ActionChannels actionChannels)
+    {
+        if (!agent.IsHuman || agent.HasMount || locationAuthorityState.IsCoopLocationMissionActive
+            || agent.CurrentlyUsedGameObject != null)
+            return default;
+
+        var channels = AgentActionData.FootLocomotionChannels.None;
+        if (IsOrdinaryFootLocomotion(actionChannels.Channel0))
+            channels |= AgentActionData.FootLocomotionChannels.Channel0;
+        if (IsOrdinaryFootLocomotion(actionChannels.Channel1))
+            channels |= AgentActionData.FootLocomotionChannels.Channel1;
+        return (channels, agent.CrouchMode);
+    }
+
+    private static bool IsOrdinaryFootLocomotion(AgentActionData.ActionChannel action) =>
+        action.Type == Agent.ActionCodeType.Idle
+        || (action.Type == Agent.ActionCodeType.Other
+            && (action.Index == ActionIndexCache.act_none.Index || AgentActionData.HasFootLocomotionName(action.Index)));
+
+    internal static bool IsOrdinaryFootLocomotionName(string actionName) =>
+        actionName == "act_idle"
+        || actionName.StartsWith("act_walk_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_run_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_walk_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_run_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_crouch_turn_", StringComparison.Ordinal);
 
     private static bool CanPublishActionSpeed(
         int action,

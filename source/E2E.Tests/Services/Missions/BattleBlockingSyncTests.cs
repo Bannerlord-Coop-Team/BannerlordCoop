@@ -28,7 +28,7 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>
 /// Verifies that reliable action updates continuously assert the owner's native guard on a Controller.None puppet.
 /// </summary>
-public class BattleBlockingSyncTests : MissionTestEnvironment
+public partial class BattleBlockingSyncTests : MissionTestEnvironment
 {
     public BattleBlockingSyncTests(ITestOutputHelper output) : base(output) { }
 
@@ -49,7 +49,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             var harmony = new Harmony($"{nameof(PollActions_RangedSiegeOtherActions_SendEntryTransitionsAndClear)}.{Guid.NewGuid()}");
             var target = AccessTools.Method(typeof(AgentActionData), "GetActionNameWithCode");
             harmony.Patch(target, postfix: new HarmonyMethod(
-                typeof(BattleBlockingSyncTests), nameof(ReadRangedSiegeActionName)));
+                typeof(BattleBlockingSyncTests), nameof(ReadBattleActionName)));
             try
             {
                 var agentId = Guid.NewGuid();
@@ -109,7 +109,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
         });
     }
 
-    private static void ReadRangedSiegeActionName(int actionCode, ref string __result)
+    private static void ReadBattleActionName(int actionCode, ref string __result)
     {
         __result = actionCode switch
         {

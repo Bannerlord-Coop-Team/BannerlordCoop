@@ -94,6 +94,31 @@ public class AgentActionPacketSerializationTests
         Assert.Equal(actingBytes - 2, idleBytes);
     }
 
+    [Fact]
+    public void AgentActionData_OmittedFootChannelDoesNotAffectSerializedBytes()
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Action1Index = 1500;
+        var agentId = Guid.NewGuid();
+
+        byte[] SerializeSnapshot()
+        {
+            var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
+                Agent.MovementControlFlag.None, Agent.GuardMode.None,
+                footLocomotion: AgentActionData.FootLocomotionChannels.Channel0);
+            return serializer.Serialize(
+                new AgentActionPacket("owner", new[] { agentId }, new[] { action }, new[] { 1L }));
+        }
+
+        mirror.Action0Index = 1001;
+        mirror.Action0Progress = 0.2f;
+        byte[] first = SerializeSnapshot();
+        mirror.Action0Index = 1002;
+        mirror.Action0Progress = 0.8f;
+        Assert.Equal(first, SerializeSnapshot());
+    }
+
     [Theory]
     [InlineData(EquipmentIndex.None, EquipmentIndex.None)]
     [InlineData(EquipmentIndex.Weapon0, EquipmentIndex.None)]

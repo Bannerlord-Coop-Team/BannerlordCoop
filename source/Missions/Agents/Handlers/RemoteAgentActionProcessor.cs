@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Logging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
@@ -9,6 +10,7 @@ using Missions.Diagnostics;
 #endif
 using Missions.Messages;
 using Missions.Services.Network;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -33,6 +35,8 @@ public interface IRemoteAgentActionProcessor : IDisposable
 public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 {
     private const float RetainedGuardReleaseBlendPeriod = 0.4f;
+    private const int MaxFootReleaseAttempts = 3;
+    private static readonly ILogger Logger = LogManager.GetLogger<RemoteAgentActionProcessor>();
 
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly IControllerIdProvider controllerIdProvider;
@@ -46,6 +50,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     // These indexes keep the per-tick paths scoped to agents that currently need work.
     private readonly HashSet<Guid> _pendingActionAgentIds = new HashSet<Guid>();
     private readonly HashSet<Guid> _retainedGuardAgentIds = new HashSet<Guid>();
+    private readonly HashSet<Guid> _pendingFootReleaseAgentIds = new HashSet<Guid>();
     private readonly Queue<CoopAgentInfo> _localAuthorityChanges = new Queue<CoopAgentInfo>();
     private readonly Dictionary<int, MigrationLineage> _migrationLineages =
         new Dictionary<int, MigrationLineage>();
@@ -60,12 +65,19 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private sealed class RemoteAgentActionState
     {
         public RemoteGuardState RetainedGuard;
+        public ActionOverride Channel0Override;
+        public ActionOverride Channel1Override;
         public RemoteActionSequence? LastSequence;
         public Dictionary<string, RemoteAction> PendingByController;
         public MigratedActionAuthority? MigratedAuthority;
         public Dictionary<(string ControllerId, bool IsBattleHost), EquipmentBaseline> EquipmentByAuthority;
         public PilotSeatAttachment PilotSeat;
         public RemoteAction? PendingPilotSeat;
+
+        public bool HasPendingFootRelease => Channel0Override.AttemptsRemaining > 0 || Channel1Override.AttemptsRemaining > 0;
+        public ref ActionOverride OverrideOn(int channel) => ref (channel == 0 ? ref Channel0Override : ref Channel1Override);
+        public void ObserveAppliedAction(int channel, int actionIndex) =>
+            OverrideOn(channel) = new ActionOverride { Index = actionIndex >= 0 ? actionIndex : (int?)null };
 
         public bool IsEmpty =>
             RetainedGuard == null
@@ -75,6 +87,23 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             && (PendingByController == null || PendingByController.Count == 0)
             && !MigratedAuthority.HasValue
             && (EquipmentByAuthority == null || EquipmentByAuthority.Count == 0);
+    }
+
+    private struct ActionOverride
+    {
+        public int? Index;
+        public int AttemptsRemaining;
+        public bool UseGuardReleaseBlend;
+
+        public bool StartRelease(bool hasExplicitAction)
+        {
+            if (hasExplicitAction) AttemptsRemaining = 0;
+            if (hasExplicitAction || !Index.HasValue || AttemptsRemaining > 0) return false;
+
+            UseGuardReleaseBlend = false;
+            AttemptsRemaining = MaxFootReleaseAttempts;
+            return true;
+        }
     }
 
     private readonly struct EquipmentBaseline
@@ -319,6 +348,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         _agentStates.Remove(agentId);
         _pendingActionAgentIds.Remove(agentId);
         _retainedGuardAgentIds.Remove(agentId);
+        _pendingFootReleaseAgentIds.Remove(agentId);
         ClearPilotSeat(agentId, state);
 
         if (state.RetainedGuard == null) return;
@@ -327,7 +357,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         using (new AllowedThread())
         {
-            ClearRemoteDefendState(agent, state.RetainedGuard);
+            ClearRemoteDefendState(agent, state);
         }
     }
 
@@ -353,6 +383,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     {
         if (_disposed || Mission.Current == null) return;
 
+        RetryFootChannelReleases();
         ApplyRetainedRemoteGuardStates(
             RemoteGuardTickPhase.AfterNativeTick);
     }
@@ -400,7 +431,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 if (guardState.Action.Data.Equipment.HasValue
                     && !guardState.Action.Data.Equipment.Value.Matches(agent))
                 {
-                    ClearRemoteDefendState(agent, guardState);
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -411,7 +442,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     guardState.Action.ControllerId,
                     guardState.Action.BattleHostEpoch))
                 {
-                    ClearRemoteDefendState(agent, guardState);
+                    ClearRemoteDefendState(agent, state);
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
@@ -832,9 +863,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (removePendingBeforeApply)
             RemovePendingRemoteAction(agentId, action);
 
-        _agentStates.TryGetValue(
-            agentId,
-            out RemoteAgentActionState existingState);
+        RemoteAgentActionState existingState = GetOrCreateAgentState(agentId);
         int guardActionChannel =
             GetGuardActionChannel(action.Data);
         ActionIndexCache guardAction = guardActionChannel == 0
@@ -845,7 +874,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         bool hasMountedGuardPresentation =
             action.Data.IsPlayerControlled
             && GetMountedGuardPresentationChannel(action.Data) >= 0;
-        RemoteGuardState previousGuard = existingState?.RetainedGuard;
+        RemoteGuardState previousGuard = existingState.RetainedGuard;
         MountedGuardRearmPhase mountedGuardRearm =
             GetMountedGuardRearmPhase(
                 agent,
@@ -867,7 +896,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     mountedGuardRearm
                         == MountedGuardRearmPhase.NeutralInput
                     || mountedGuardRearm
-                        == MountedGuardRearmPhase.NeutralInputObserved);
+                        == MountedGuardRearmPhase.NeutralInputObserved,
+                onActionApplied: existingState.ObserveAppliedAction);
         }
         bool retainsGuard = action.Data.DefendFlags != Agent.MovementControlFlag.None
             || AgentActionData.IsGuardMode(action.Data.GuardMode)
@@ -906,12 +936,55 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
             SetPendingPilotSeat(agentId, GetOrCreateAgentState(agentId), action);
-        UpdateRemoteGuardState(
-            agentId,
-            appliedGuardState,
-            agent);
+        // Mark handoffs before guard cleanup so the pending clear uses the guard release blend.
+        bool startsChannel0Release = existingState.Channel0Override.StartRelease(action.Data.HasAction0);
+        bool startsChannel1Release = existingState.Channel1Override.StartRelease(action.Data.HasAction1);
+        UpdateRemoteGuardState(agentId, appliedGuardState, agent, existingState);
+        if (startsChannel0Release) TryReleaseFootChannel(agent, 0, ref existingState.Channel0Override);
+        if (startsChannel1Release) TryReleaseFootChannel(agent, 1, ref existingState.Channel1Override);
+        if (existingState.HasPendingFootRelease)
+            _pendingFootReleaseAgentIds.Add(agentId);
 
         return RemoteActionApplyResult.Applied;
+    }
+
+    private void RetryFootChannelReleases()
+    {
+        if (_pendingFootReleaseAgentIds.Count == 0) return;
+
+        List<Guid> completed = null;
+        using var allowed = new AllowedThread();
+        foreach (Guid agentId in _pendingFootReleaseAgentIds)
+        {
+            if (_agentStates.TryGetValue(agentId, out var state)
+                && state.LastSequence is RemoteActionSequence latest
+                && !agentRegistry.IsLocallyControlled(agentId)
+                && agentRegistry.TryGetAgentInfo(agentId, out var info)
+                && info.Agent != null && info.Agent.Mission == Mission.Current && info.Agent.IsActive()
+                && (latest.BattleHostEpoch != 0 || latest.AuthorityRevision == info.AuthorityRevision)
+                && IsCurrentActionAuthority(info, latest.ControllerId, latest.BattleHostEpoch))
+            {
+                TryReleaseFootChannel(info.Agent, 0, ref state.Channel0Override);
+                TryReleaseFootChannel(info.Agent, 1, ref state.Channel1Override);
+                if (state.HasPendingFootRelease) continue;
+            }
+            if (state != null)
+                state.Channel0Override.AttemptsRemaining = state.Channel1Override.AttemptsRemaining = 0;
+            (completed ??= new List<Guid>()).Add(agentId);
+        }
+
+        if (completed != null) _pendingFootReleaseAgentIds.ExceptWith(completed);
+    }
+
+    private void TryReleaseFootChannel(Agent agent, int channel, ref ActionOverride action)
+    {
+        if (action.AttemptsRemaining == 0) return;
+
+        // A guard reaction can restart independently with the same index.
+        if (action.Index != agent.GetCurrentAction(channel).Index || GuardReactionHandler.IsGuardReaction(agent, channel))
+            action = default;
+        else
+            ReleaseActionChannel(agent, channel, ref action, action.Index.Value, action.UseGuardReleaseBlend);
     }
 
     private static MountedGuardRearmPhase GetMountedGuardRearmPhase(
@@ -1071,10 +1144,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         }
     }
 
-    private void UpdateRemoteGuardState(
-        Guid agentId,
-        RemoteGuardState guardState,
-        Agent agent)
+    private void UpdateRemoteGuardState(Guid agentId, RemoteGuardState guardState, Agent agent, RemoteAgentActionState state)
     {
         Agent.MovementControlFlag defendFlags = guardState.Action.Data.DefendFlags;
         Agent.GuardMode guardMode = guardState.Action.Data.GuardMode;
@@ -1084,21 +1154,14 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             || (guardState.DrivesMountedReactionPresentation
                 && guardState.GuardAction != ActionIndexCache.act_none))
         {
-            RemoteAgentActionState retainedState = GetOrCreateAgentState(agentId);
-            retainedState.RetainedGuard = guardState;
+            state.RetainedGuard = guardState;
             _retainedGuardAgentIds.Add(agentId);
             return;
         }
 
-        RemoteGuardState releasedGuard = null;
-        if (_agentStates.TryGetValue(agentId, out RemoteAgentActionState state))
-        {
-            releasedGuard = state.RetainedGuard;
-            state.RetainedGuard = null;
-            RemoveAgentStateIfEmpty(agentId, state);
-        }
+        ClearRemoteDefendState(agent, state, allowFootHandoff: true);
+        state.RetainedGuard = null;
         _retainedGuardAgentIds.Remove(agentId);
-        ClearRemoteDefendState(agent, releasedGuard);
     }
 
     private void ApplyRetainedGuardCommand(
@@ -1222,17 +1285,25 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         && !AgentActionData.IsDefendingAction(actionType)
         && !AgentActionData.IsGuardReactionAction(actionType);
 
-    private void ClearRetainedGuardAction(
-        Agent agent,
-        RemoteGuardState retainedGuard)
+    private void ClearRetainedGuardAction(Agent agent, RemoteAgentActionState state, bool allowFootHandoff)
     {
-        if (retainedGuard == null) return;
+        RemoteGuardState retainedGuard = state.RetainedGuard;
+        if (retainedGuard == null || retainedGuard.GuardActionChannel < 0 || retainedGuard.GuardActionChannel > 1) return;
 
         int channel = retainedGuard.GuardActionChannel;
-        if (channel < 0 || channel > 1) return;
-
+        ref ActionOverride action = ref state.OverrideOn(channel);
         ActionIndexCache currentAction = agent.GetCurrentAction(channel);
         bool ownsAgentAction = currentAction == retainedGuard.GuardAction;
+        if (allowFootHandoff && action.AttemptsRemaining > 0)
+        {
+            if (ownsAgentAction && action.Index == currentAction.Index)
+            {
+                action.UseGuardReleaseBlend = true;
+                return;
+            }
+            if (GuardReactionHandler.IsGuardReaction(agent, channel)) return;
+        }
+
         if (!ownsAgentAction && currentAction != ActionIndexCache.act_none)
             return;
 
@@ -1246,6 +1317,11 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         }
 
         // Only clear the action this retained guard owns; leave reactions and attacks alone.
+        ReleaseActionChannel(agent, channel, ref action, retainedGuard.GuardAction.Index, useGuardReleaseBlend: true);
+    }
+
+    private void ReleaseActionChannel(Agent agent, int channel, ref ActionOverride action, int index, bool useGuardReleaseBlend)
+    {
 #if DEBUG
         if (MissionActionDiagnostics.AnimationTraceEnabled)
         {
@@ -1261,24 +1337,27 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 channel,
                 ActionIndexCache.act_none.Index,
                 startProgress: 0f,
-                AnimFlags.anf_restart,
-                "retained-guard-release");
+                useGuardReleaseBlend ? AnimFlags.anf_restart : (AnimFlags)0,
+                useGuardReleaseBlend ? "retained-guard-release" : "foot-locomotion-release");
         }
 #endif
-        agent.SetActionChannel(
+        bool cleared = agent.SetActionChannel(
             channel,
             ActionIndexCache.act_none,
             ignorePriority: true,
-            additionalFlags: AnimFlags.anf_restart,
-            blendInPeriod: RetainedGuardReleaseBlendPeriod,
-            forceFaceMorphRestart: false);
+            additionalFlags: useGuardReleaseBlend ? AnimFlags.anf_restart : (AnimFlags)0,
+            blendInPeriod: useGuardReleaseBlend ? RetainedGuardReleaseBlendPeriod : -0.2f,
+            forceFaceMorphRestart: !useGuardReleaseBlend);
+        if (action.Index != index) return;
+        if (cleared) action = default;
+        else if (action.AttemptsRemaining > 0 && --action.AttemptsRemaining == 0)
+            Logger.Warning("Failed to release action {Action} on channel {Channel} for agent {AgentIndex}",
+                index, channel, agent.Index);
     }
 
-    private void ClearRemoteDefendState(
-        Agent agent,
-        RemoteGuardState retainedGuard = null)
+    private void ClearRemoteDefendState(Agent agent, RemoteAgentActionState state, bool allowFootHandoff = false)
     {
-        ClearRetainedGuardAction(agent, retainedGuard);
+        ClearRetainedGuardAction(agent, state, allowFootHandoff);
         AgentActionData.ApplyDefendMovementFlags(
             agent,
             Agent.MovementControlFlag.None);
@@ -1610,6 +1689,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         pilotSeatAgentIds.Clear();
         _pendingActionAgentIds.Clear();
         _retainedGuardAgentIds.Clear();
+        _pendingFootReleaseAgentIds.Clear();
         _localAuthorityChanges.Clear();
     }
 }
