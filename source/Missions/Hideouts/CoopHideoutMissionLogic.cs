@@ -400,6 +400,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         if (state == null || IsAuthority) return;
         var boss = Mission.Agents.FirstOrDefault(agent => agent.Origin?.UniqueSeed == state.BossSeed);
         Native.Apply(state.Phase, boss, state.InitialPopulation);
+        (Native as CoopHideoutAmbushController)?.MergeClearedAsGhost(state.ClearedAsGhost);
         speakerSeed = state.SpeakerSeed;
         winner = state.Winner;
         var mode = state.Phase switch
@@ -468,7 +469,8 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
                     new HideoutDefenderState(agent.Origin.UniqueSeed, (int)agent.CurrentWatchState,
                         agent.IsAlarmed(), -1, false)).ToArray(),
             Mission.Agents.Where(agent => agent.IsActive() && agent.IsHero && agent.Origin != null)
-                .Select(agent => agent.Origin.UniqueSeed).ToArray());
+                .Select(agent => agent.Origin.UniqueSeed).ToArray(),
+            clearedAsGhost: (Native as CoopHideoutAmbushController)?.ClearedAsGhost ?? false);
 
     private void BroadcastState()
     {
@@ -486,6 +488,8 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     public void OnStealthFailure()
     {
         if (!IsAuthority || Native.Phase != HideoutPhase.Stealth) return;
+        // Native OnStealthMissionCounterFailed gives the failed raid's roguery xp, which HideoutStealthFailurePatch skips.
+        Campaign.Current.SkillLevelingManager.OnHideoutMissionEnd(isSucceeded: false);
         winner = BattleSideEnum.Defender;
         Native.Apply(HideoutPhase.Resolved, Native.Boss, InitialPopulation);
         MapEvent.PlayerMapEvent.SetOverrideWinner(winner);

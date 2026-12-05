@@ -120,7 +120,7 @@ public partial class MovementTrafficTests
             new MovementBatchSender(
                 network,
                 new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
-                () => new MovementTrafficBudget()),
+                CreateTestTrafficBudget),
             peer.Resolve<IPuppetMountStateRepairer>(),
             peer.Resolve<IAgentVisualActionAccessor>(),
             rateController.Object,

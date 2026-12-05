@@ -86,6 +86,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     private const int TroopStackSize = 5;
 
     private static Action? beforePvpNotificationDrain;
+    private static List<(PartyBase Attacker, PartyBase Defender)>? recordedPartyEncounters;
 
     public PlayerPartyInteractionFlowTests(ITestOutputHelper output) : base(output)
     {
@@ -3985,6 +3986,87 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
     }
 
+    // Vanilla StartPartyEncounter is skipped for server detected encounters, so the server fires its OnPartyEncounter
+    // once it approves, which is what interrupts a player who is attacked mid wreckage investigation
+    [Fact]
+    public void ServerAiPartyEncounter_FiresOnPartyEncounterOnceForTheApprovedConversation()
+    {
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (_, playerMobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var firstAiPartyId = CreateMobilePartyBase();
+        var secondAiPartyId = CreateMobilePartyBase();
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        var harmony = new Harmony($"e2e.ai-party-encounter.{Guid.NewGuid():N}");
+        harmony.Patch(
+            AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPartyEncounter)),
+            prefix: new HarmonyMethod(typeof(PlayerPartyInteractionFlowTests), nameof(RecordPartyEncounter)));
+        recordedPartyEncounters = new List<(PartyBase, PartyBase)>();
+
+        try
+        {
+            StartServerAiPartyEncounter(firstAiPartyId, playerPartyId);
+
+            var (attacker, defender) = Assert.Single(recordedPartyEncounters);
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(firstAiPartyId, out var aiParty));
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(playerPartyId, out var playerParty));
+                Assert.Same(aiParty, attacker);
+                Assert.Same(playerParty, defender);
+            });
+
+            // The second attacker's retries wait while the first conversation is open, so they fire nothing
+            StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
+            StartServerAiPartyEncounter(secondAiPartyId, playerPartyId);
+
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>().Where(allowed => allowed.AttackerId == secondAiPartyId));
+            Assert.Single(recordedPartyEncounters);
+
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkConversationEnded()));
+            Server.PumpGameThread();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            recordedPartyEncounters = null;
+        }
+    }
+
+    // The interaction session replaces vanilla StartPartyEncounter, so the server fires OnPartyEncounter for the
+    // defending player, which is what interrupts their wreckage investigation
+    [Fact]
+    public void PvpInteractionRequest_FiresOnPartyEncounterOnceWithTheDefendingPlayer()
+    {
+        var (client1, _, _, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
+        var harmony = new Harmony($"e2e.pvp-party-encounter.{Guid.NewGuid():N}");
+        harmony.Patch(
+            AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPartyEncounter)),
+            prefix: new HarmonyMethod(typeof(PlayerPartyInteractionFlowTests), nameof(RecordPartyEncounter)));
+        recordedPartyEncounters = new List<(PartyBase, PartyBase)>();
+
+        try
+        {
+            RequestInteraction(client1, initiatorPartyId, responderPartyId);
+
+            var (attacker, defender) = Assert.Single(recordedPartyEncounters);
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(initiatorPartyId, out var initiatorParty));
+                Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(responderPartyId, out var responderParty));
+                Assert.Same(initiatorParty, attacker);
+                Assert.Same(responderParty, defender);
+            });
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            recordedPartyEncounters = null;
+        }
+    }
+
     [Fact]
     public void ServerAiPartyEncounter_WhilePlayerTalksToAnotherParty_WaitsWithoutDenial()
     {
@@ -5538,6 +5620,12 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
     private static void BlockPvpNotificationDrain()
         => beforePvpNotificationDrain?.Invoke();
+
+    private static bool RecordPartyEncounter(PartyBase attacker, PartyBase defender)
+    {
+        if (Common.ModInformation.IsServer) recordedPartyEncounters?.Add((attacker, defender));
+        return false;
+    }
 
     private static bool SuppressNetworkRouting() => false;
 
