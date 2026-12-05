@@ -32,21 +32,22 @@ Get-ChildItem "C:\Path\To\Your\Folder" -Recurse | Unblock-File
 
 ---
 
-### 2. Turn Off War Sails and the Optional Official Modules
+### 2. Turn Off or Match the Optional Official Modules
 
-Co-op does not support War Sails yet, and it refuses anyone who has any of these modules turned on. If they are installed, the host and every player turn them off in the launcher’s mod list before hosting or joining:
+Co-op refuses anyone who has any of these modules turned on. If they are installed, the host and every player need to turn them off in the launcher’s mod list before hosting or joining:
 
-- **War Sails** (NavalDLC)
 - **Birth and Aging Options** (BirthAndDeath)
 - **Fast Mode** (FastMode)
 
 Join errors use the name in parentheses.
 
+War Sails (NavalDLC) works when the host and every player all have it on, or all have it off.
+
 ---
 
-### 3. Create the Initial Campaign Save
+### 3. Create the Initial Sandbox Save
 
-When starting a server for the first time, you need to create a campaign save before hosting. Do this after step 2, so the campaign is created without War Sails.
+Before you create it, turn War Sails on or off the way you will host. A campaign can't gain or lose War Sails later.
 
 From the main menu:
 
@@ -124,5 +125,5 @@ A player can see these while joining. Problems after joining are bugs, so please
 - "Incompatible co-op mod build ... Update the co-op mod on both sides." or "Timed out waiting for the server to validate the connection. The server may be running an incompatible version of the mod.": everyone needs the same co-op mod build.
 - "Wrong game version detected. ...": everyone needs the same game version.
 - "DLC is not supported. Please disable the following module(s): ...": turn off the named module (step 2).
-- "To join the server the module ... is required.", "Wrong version of module ..." or "Server does not support module ...": everyone needs the same mods and versions, and it is best to run no other mods. If the module is NavalDLC, the host turns War Sails off (step 2).
+- "To join the server the module ... is required.", "Wrong version of module ..." or "Server does not support module ...": everyone needs the same mods and versions, and it is best to not run 3rd party mods. If the module is NavalDLC, the host and every player turn War Sails on or off to match (step 2).
 - **Steam Lobbies** shows the server as **Incompatible**: the host uses a different co-op mod build. Hover over it to see both versions. A **Compatible** server can still refuse a player for the reasons above.

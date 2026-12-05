@@ -8,6 +8,7 @@ using SandBox.Missions.MissionLogics.Hideout.Objectives;
 using SandBox.Objects.AnimationPoints;
 using SandBox.Objects.AreaMarkers;
 using SandBox.Objects.Usables;
+using SandBox.View.Missions;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -174,6 +175,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
 
     internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
 
+    internal bool ClearedAsGhost => _isClearedAsGhost;
+
+    // A lost ghost bonus carries over to the next battle host.
+    internal void MergeClearedAsGhost(bool reported) => _isClearedAsGhost &= reported;
+
     private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
         => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
 
@@ -295,9 +301,13 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
             coop.RequestCallTroops(usedObject.Id.Id);
     }
 
+    // Each machine has its own copy of a fire, matched across them by its mission object id.
+    private StealthAreaMissionLogic.StealthAreaData FindStealthArea(int usePointId)
+        => _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
+
     public void CallTroops(int usePointId)
     {
-        var area = _stealthAreaData.FirstOrDefault(value => value.StealthAreaUsePoint.Id.Id == usePointId);
+        var area = FindStealthArea(usePointId);
         if (area == null || Phase != HideoutPhase.Stealth) return;
         var areas = Mission.GetMissionBehavior<CoopHideoutStealthAreaLogic>();
         if (areas == null || !areas.CallReinforcements(Mission.MainAgent, area.StealthAreaUsePoint)) return;
@@ -305,6 +315,17 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
             coop.RecordHidden(agent);
         // Native lets the fire be lit with sentries still alive, and this fades them out.
         base.OnObjectUsed(Mission.MainAgent, area.StealthAreaUsePoint);
+    }
+
+    // Restores the lighter's fire and alarm markers after the host turns down the call.
+    // Escorts only spawn after stealth ends, and sentries are puppets on the lighter, so StealthAreaUsePoint.OnUse pauses no local AI.
+    internal void ReopenSignalFire(int usePointId)
+    {
+        var fire = FindStealthArea(usePointId).StealthAreaUsePoint;
+        fire._isAlreadyUsed = false;
+        fire.EnableStealthAreaUsePoint();
+        // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
+        Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
     }
 
     internal void RestoreDefender(Agent agent)
@@ -333,6 +354,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
                 if (marker.Value.Contains(affectedAgent))
                     area.RemoveAgentFromStealthAreaMarker(marker.Key, affectedAgent);
         _remainingSentryCount = _stealthAreaData.Sum(area => area.StealthAreaMarkers.Values.Sum(agents => agents.Count));
+    }
+
+    // Natively only the bandits can be alarmed while sneaking. CallTroops spawns the called troops alarmed
+    // before native OnObjectUsed leaves stealth, which otherwise costs the raid its ghost bonus.
+    public override void OnAgentAlarmedStateChanged(Agent agent, Agent.AIStateFlag flag)
+    {
+        if (agent.Team?.Side == BattleSideEnum.Defender)
+            base.OnAgentAlarmedStateChanged(agent, flag);
     }
 
     public override void OnEndMission()
