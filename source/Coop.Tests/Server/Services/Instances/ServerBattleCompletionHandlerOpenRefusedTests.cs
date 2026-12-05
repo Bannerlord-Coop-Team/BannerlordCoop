@@ -53,7 +53,7 @@ public class ServerBattleCompletionHandlerOpenRefusedTests : IDisposable
             Mock.Of<ILogger>(),
             Mock.Of<IObjectManager>(),
             Mock.Of<IControllerIdProvider>(),
-            Mock.Of<Common.Messaging.IMessageBroker>());
+            broker);
         missionManager = new MissionManager(playerManager);
 
         var assignment = new BattleHostAssignment(HostControllerId, Array.Empty<string>(), epoch: 1);

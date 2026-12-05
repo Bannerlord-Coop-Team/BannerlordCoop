@@ -179,7 +179,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out hero)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, supersededPeer));
         Assert.True(playerManager.TrySetPeer(player, currentPeer));
@@ -207,7 +207,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.HeroId, out hero)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, earlierPeer));
 
@@ -479,7 +479,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
 
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, stalePeer));
         Assert.True(playerManager.TrySetPeer(player, currentPeer));
@@ -514,7 +514,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         var oldPeer = network.CreatePeer();
         var objectManager = new Mock<IObjectManager>();
         objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
-        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
+        var playerManager = new PlayerManager(Mock.Of<ILogger>(), objectManager.Object, new ControllerIdProvider(), Mock.Of<IMessageBroker>());
         Assert.True(playerManager.AddPlayer(player));
         Assert.True(playerManager.TrySetPeer(player, oldPeer));
 

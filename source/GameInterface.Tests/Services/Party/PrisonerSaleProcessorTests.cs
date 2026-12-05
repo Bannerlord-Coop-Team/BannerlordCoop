@@ -110,7 +110,7 @@ public class PrisonerSaleProcessorTests
             Mock.Of<Serilog.ILogger>(),
             objectManager.Object,
             new ControllerIdProvider(),
-            Mock.Of<IMessageBroker>());
+            messageBroker.Object);
         registeredPlayers.AddPlayer(new Player(
             "controller-1",
             "player-hero",

@@ -175,6 +175,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
 
     internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
 
+    internal bool ClearedAsGhost => _isClearedAsGhost;
+
+    // A lost ghost bonus carries over to the next battle host.
+    internal void MergeClearedAsGhost(bool reported) => _isClearedAsGhost &= reported;
+
     private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
         => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
 
@@ -349,6 +354,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
                 if (marker.Value.Contains(affectedAgent))
                     area.RemoveAgentFromStealthAreaMarker(marker.Key, affectedAgent);
         _remainingSentryCount = _stealthAreaData.Sum(area => area.StealthAreaMarkers.Values.Sum(agents => agents.Count));
+    }
+
+    // Natively only the bandits can be alarmed while sneaking. CallTroops spawns the called troops alarmed
+    // before native OnObjectUsed leaves stealth, which otherwise costs the raid its ghost bonus.
+    public override void OnAgentAlarmedStateChanged(Agent agent, Agent.AIStateFlag flag)
+    {
+        if (agent.Team?.Side == BattleSideEnum.Defender)
+            base.OnAgentAlarmedStateChanged(agent, flag);
     }
 
     public override void OnEndMission()

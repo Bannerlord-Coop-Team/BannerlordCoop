@@ -457,7 +457,8 @@ namespace Coop.Tests.Server.Connections.States
             Player player, Player repaired, Action? onReplace = null)
         {
             var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(), new ControllerIdProvider(), Mock.Of<Common.Messaging.IMessageBroker>());
+            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(),
+                new ControllerIdProvider(), Mock.Of<IMessageBroker>());
             Assert.True(registry.AddPlayer(player));
             playerManager
                 .Setup(manager => manager.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))

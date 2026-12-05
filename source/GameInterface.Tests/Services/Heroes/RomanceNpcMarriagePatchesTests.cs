@@ -1,3 +1,4 @@
+using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Heroes.Patches;
@@ -39,7 +40,7 @@ public class RomanceNpcMarriagePatchesTests
             Mock.Of<ILogger>(),
             objectManager.Object,
             new ControllerIdProvider(),
-            Mock.Of<Common.Messaging.IMessageBroker>());
+            Mock.Of<IMessageBroker>());
         var player = new Player("offline-player", string.Empty, string.Empty, clanId, string.Empty);
 
         Assert.True(playerManager.AddPlayer(player));

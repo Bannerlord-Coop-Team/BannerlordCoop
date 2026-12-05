@@ -38,7 +38,7 @@ public class ServerChatHandlerTests : IDisposable
             Mock.Of<ILogger>(),
             objectManager.Object,
             Mock.Of<IControllerIdProvider>(),
-            Mock.Of<Common.Messaging.IMessageBroker>());
+            messageBroker);
         playerNameResolver
             .Setup(resolver => resolver.Resolve(It.IsAny<Player>()))
             .Returns((Player player) => player.ControllerId);
