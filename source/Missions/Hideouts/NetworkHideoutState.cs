@@ -34,11 +34,13 @@ internal sealed class NetworkHideoutState : IEvent
     [ProtoMember(12)] public HideoutDefenderState[] Defenders { get; }
     [ProtoMember(13)] public int[] ActiveHeroSeeds { get; }
     [ProtoMember(14)] public bool ClearedAsGhost { get; }
+    // Seconds the host's stealth fail countdown has run, negative while it is idle
+    [ProtoMember(15)] public float FailCounterElapsed { get; }
 
     public NetworkHideoutState(string instanceId, string hostControllerId, int hostEpoch,
         long revision, HideoutPhase phase, int bossSeed, int speakerSeed, int[] spawnedSeeds,
         BattleSideEnum winner, int initialPopulation, int[] hiddenSeeds = null, HideoutDefenderState[] defenders = null,
-        int[] activeHeroSeeds = null, bool clearedAsGhost = false)
+        int[] activeHeroSeeds = null, bool clearedAsGhost = false, float failCounterElapsed = -1f)
     {
         InstanceId = instanceId;
         HostControllerId = hostControllerId;
@@ -54,6 +56,7 @@ internal sealed class NetworkHideoutState : IEvent
         Defenders = defenders;
         ActiveHeroSeeds = activeHeroSeeds;
         ClearedAsGhost = clearedAsGhost;
+        FailCounterElapsed = failCounterElapsed;
     }
 }
 

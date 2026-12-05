@@ -155,6 +155,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_playerTroopCount));
     private readonly CoopHideoutMissionLogic coop;
     private bool locationListenerRegistered;
+    private NetworkHideoutState appliedFailCounter;
 
     public CoopHideoutAmbushController(CoopHideoutMissionLogic coop, IMissionTroopSupplier[] suppliers)
         : base(suppliers, BattleSideEnum.Attacker, 0) => this.coop = coop;
@@ -326,6 +327,47 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         fire.EnableStealthAreaUsePoint();
         // MissionHideoutAmbushCinematicView.OnObjectUsed suspends the sentries' alarm markers on use, and native never resumes them.
         Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
+    }
+
+    internal const float FailCounterNotRunning = -1f;
+
+    private StealthFailCounterMissionLogic FailCounter => Mission.GetMissionBehavior<StealthFailCounterMissionLogic>();
+
+    internal float FailCounterElapsed => FailCounter.FailCounterElapsedTime;
+
+    internal void StopFailCounter() => FailCounter.IsActive = false;
+
+    internal void ApplyFailCounter(NetworkHideoutState state)
+    {
+        // Peers re-apply the latest snapshot every tick; restarting the timer from a stale one would freeze the bar.
+        if (ReferenceEquals(state, appliedFailCounter)) return;
+        appliedFailCounter = state;
+        ApplyFailCounter(FailCounter, state, Mission.Agents, Mission.CurrentTime);
+    }
+
+    // Sentry AI only runs on the host, so its alarms and countdown reach a peer's fail bar through the snapshot.
+    // Native exposes no way to drive the counter, so this is the one place that writes its state.
+    internal static void ApplyFailCounter(StealthFailCounterMissionLogic counter, NetworkHideoutState state,
+        IEnumerable<Agent> agents, float missionTime)
+    {
+        var alarmed = new HashSet<int>();
+        if (state.Defenders != null)
+            foreach (var defender in state.Defenders)
+                if (defender.Alarmed) alarmed.Add(defender.Seed);
+        counter._alarmedAgents.Clear();
+        counter._alarmedAgents.AddRange(agents.Where(agent => agent.IsActive() && agent.Origin != null &&
+            alarmed.Contains(agent.Origin.UniqueSeed)));
+
+        bool running = state.Phase == HideoutPhase.Stealth && state.FailCounterElapsed >= 0f && counter._alarmedAgents.Count > 0;
+        counter.IsActive = running;
+        if (!running)
+        {
+            counter._failCounter = null;
+            return;
+        }
+        counter._failCounter = new Timer(missionTime - state.FailCounterElapsed, counter.FailCounterSeconds, autoReset: false);
+        // A new timer reads zero elapsed until its first check, which would blink the bar empty on every snapshot.
+        counter._failCounter.Check(missionTime);
     }
 
     internal void RestoreDefender(Agent agent)
