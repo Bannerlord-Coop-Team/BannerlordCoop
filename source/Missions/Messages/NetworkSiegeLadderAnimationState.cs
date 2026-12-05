@@ -5,8 +5,7 @@ using TaleWorlds.Library;
 namespace Missions.Messages;
 
 /// <summary>
-/// Mission host → peers (over the mesh): one siege ladder's continuous animation snapshot.
-/// Discrete ladder gameplay state remains part of <see cref="NetworkSiegeMachineState"/>.
+/// A simulator's motion anchor, or a full state and pose for catch-up and transfer.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkSiegeLadderAnimationState : IEvent
@@ -33,6 +32,14 @@ public class NetworkSiegeLadderAnimationState : IEvent
     public readonly string SenderControllerId;
     [ProtoMember(10)]
     public readonly int AuthorityRevision;
+    /// <summary>The state to install with a full pose, or -1 for a motion-only anchor.</summary>
+    public int LadderState => ladderStateWire - 1;
+    [ProtoMember(11)]
+    private readonly int ladderStateWire;
+    [ProtoMember(12)]
+    public readonly int ActionAgentCount;
+    [ProtoMember(13)]
+    public readonly float LastTargetDotProduct;
 
     public NetworkSiegeLadderAnimationState(
         int ladderId,
@@ -44,7 +51,10 @@ public class NetworkSiegeLadderAnimationState : IEvent
         int animationIndex,
         int hostEpoch = 0,
         string senderControllerId = null,
-        int authorityRevision = 0)
+        int authorityRevision = 0,
+        int ladderState = -1,
+        int actionAgentCount = 0,
+        float lastTargetDotProduct = -1000f)
     {
         LadderId = ladderId;
         AnimationSpeed = animationSpeed;
@@ -56,5 +66,8 @@ public class NetworkSiegeLadderAnimationState : IEvent
         HostEpoch = hostEpoch;
         SenderControllerId = senderControllerId;
         AuthorityRevision = authorityRevision;
+        ladderStateWire = ladderState + 1;
+        ActionAgentCount = actionAgentCount;
+        LastTargetDotProduct = lastTargetDotProduct;
     }
 }

@@ -243,8 +243,11 @@ public class SiegeMachineStateReplicatorTests
         return (int)stream.Length;
     }
 
-    [Fact]
-    public void NetworkSiegeLadderAnimationState_RoundTripsSnapshot()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData((int)SiegeLadder.LadderState.OnLand)]
+    [InlineData((int)SiegeLadder.LadderState.BeingRaised)]
+    public void NetworkSiegeLadderAnimationState_RoundTripsSnapshot(int ladderState)
     {
         _ = new SurrogateCollection();
         var ladderFrame = new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f));
@@ -258,7 +261,10 @@ public class SiegeMachineStateReplicatorTests
             animationIndex: 17,
             hostEpoch: 4,
             senderControllerId: "peer-a",
-            authorityRevision: 3);
+            authorityRevision: 3,
+            ladderState: ladderState,
+            actionAgentCount: 3,
+            lastTargetDotProduct: 0.96f);
 
         NetworkSiegeLadderAnimationState result;
         using (var stream = new MemoryStream())
@@ -281,6 +287,46 @@ public class SiegeMachineStateReplicatorTests
         Assert.Equal(original.HostEpoch, result.HostEpoch);
         Assert.Equal(original.SenderControllerId, result.SenderControllerId);
         Assert.Equal(original.AuthorityRevision, result.AuthorityRevision);
+        Assert.Equal(original.LadderState, result.LadderState);
+        Assert.Equal(original.ActionAgentCount, result.ActionAgentCount);
+        Assert.Equal(original.LastTargetDotProduct, result.LastTargetDotProduct);
+    }
+
+    [Fact]
+    public void LadderHandoff_PoseSurvivesGrantAndReleaseSerialization()
+    {
+        _ = new SurrogateCollection();
+        var pose = new NetworkSiegeLadderAnimationState(12, 1f, 0.35f,
+            (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic, -0.5f, MatrixFrame.Identity, 17,
+            4, "owner", 2, (int)SiegeLadder.LadderState.BeingRaised, 2, 0.96f);
+        var grant = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineAuthority(12, "next", 4, 3, "host", ladderMotion: pose));
+        var release = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineClaim(12, "owner", isRelease: true, ladderMotion: pose));
+
+        Assert.All(new[] { grant.LadderMotion, release.LadderMotion }, decoded =>
+        {
+            Assert.Equal(pose.AuthorityRevision, decoded.AuthorityRevision);
+            Assert.Equal(pose.LadderState, decoded.LadderState);
+            Assert.Equal(pose.AnimationProgress, decoded.AnimationProgress);
+        });
+    }
+
+    [Fact]
+    public void LadderMotion_SendsSpeedChangesImmediatelyAndCorrectsOnlyMovingLaddersPeriodically()
+    {
+        NetworkSiegeLadderAnimationState Anchor(float speed, float progress, SiegeLadder.LadderAnimationState mode)
+            => new(12, speed, progress, (int)mode, 0f, MatrixFrame.Identity, 17);
+
+        const SiegeLadder.LadderAnimationState moving = SiegeLadder.LadderAnimationState.Animated;
+        var previous = Anchor(1f, 0.25f, moving);
+        var ongoing = Anchor(1f, 0.35f, moving);
+        var secondRaiser = Anchor(1.414f, 0.35f, moving);
+        var idle = Anchor(1f, 1f, SiegeLadder.LadderAnimationState.Static);
+
+        Assert.False(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, ongoing, 0.25f));
+        Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, secondRaiser, 0.25f));
+        Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(secondRaiser, ongoing, 0.25f));
+        Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, ongoing, 1f));
+        Assert.False(SiegeMachineStateReplicator.ShouldSendLadderMotion(idle, idle, 1f));
     }
 
     [Fact]

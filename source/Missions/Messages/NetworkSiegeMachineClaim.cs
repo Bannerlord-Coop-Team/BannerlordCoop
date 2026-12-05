@@ -17,11 +17,15 @@ public class NetworkSiegeMachineClaim : IEvent
     public readonly string ControllerId;
     [ProtoMember(3)]
     public readonly bool IsRelease;
+    [ProtoMember(4)]
+    public readonly NetworkSiegeLadderAnimationState LadderMotion;
 
-    public NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease)
+    public NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease,
+        NetworkSiegeLadderAnimationState ladderMotion = null)
     {
         MachineId = machineId;
         ControllerId = controllerId;
         IsRelease = isRelease;
+        LadderMotion = ladderMotion;
     }
 }
