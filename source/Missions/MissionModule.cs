@@ -337,7 +337,7 @@ public class MissionModule : Module
         builder.RegisterType<VanillaOrderVoiceService>()
             .As<IVanillaOrderVoiceService>()
             .InstancePerDependency();
-        builder.RegisterType<AgentVoiceHandler>().As<IAgentVoiceHandler>().InstancePerDependency();
+        builder.RegisterType<AgentVoiceHandler>().As<IAgentVoiceHandler>().InstancePerLifetimeScope();
         builder.RegisterType<WeaponDropWorldItemSpawner>()
             .As<IWeaponDropWorldItemSpawner>()
             .InstancePerDependency();

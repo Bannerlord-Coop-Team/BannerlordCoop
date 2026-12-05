@@ -3,10 +3,13 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using Missions.Agents.Messages;
+using Missions.Agents.Packets;
+using Missions.Agents.Patches;
 using Missions.Agents.Voice;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Agents.Handlers;
@@ -18,6 +21,7 @@ public interface IAgentVoiceHandler : IHandler
 {
     void WarmUp();
     void PollVoices();
+    void RetryOrderGesture(CoopAgentInfo issuer);
 }
 
 /// <inheritdoc cref="IAgentVoiceHandler"/>
@@ -29,6 +33,8 @@ public class AgentVoiceHandler : IAgentVoiceHandler
     private readonly IMessageBroker messageBroker;
     private readonly IVanillaOrderVoiceService voiceService;
     private readonly Queue<PendingLocalVoice> pendingLocalVoices = new Queue<PendingLocalVoice>();
+    private readonly Dictionary<Guid, (Agent Agent, long Revision, long ReceivedAt, OrderGestureData Gesture)>
+        pendingGestures = new();
     private bool disposed;
 
     public AgentVoiceHandler(
@@ -58,32 +64,28 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             return;
         }
 
-        if (voiceService.TrySelectClip(
-                voice.Agent.GetAgentVoiceDefinition(),
-                voice.VoiceTypeId,
-                out var clip))
+        if (voice.Order?.Completed != true && voiceService.TrySelectClip(
+                voice.Agent.GetAgentVoiceDefinition(), voice.VoiceTypeId, out var clip))
         {
             voice.Handled = true;
-            // Leave the Agent.MakeVoice prefix before creating the native sound event.
+            // Playback on the mission tick sees the gesture captured after the MakeVoice hook.
             pendingLocalVoices.Enqueue(new PendingLocalVoice(
-                voice.Agent,
-                agentInfo.AgentId,
-                voice.VoiceTypeId,
-                clip));
+                voice.Agent, agentInfo.AgentId, voice.VoiceTypeId, clip, voice.Order));
             return;
         }
 
-        network.SendAll(new NetworkAgentVoicePlayed(agentInfo.AgentId, voice.VoiceTypeId, null));
+        if (voice.Order == null || voice.Order.Completed)
+            network.SendAll(new NetworkAgentVoicePlayed(agentInfo.AgentId, voice.VoiceTypeId, null, voice.Order?.Gesture));
     }
 
     private void HandleNetworkVoice(MessagePayload<NetworkAgentVoicePlayed> payload)
     {
         NetworkAgentVoicePlayed voice = payload.What;
-        if (string.IsNullOrEmpty(voice.VoiceTypeId)) return;
+        if (string.IsNullOrEmpty(voice.VoiceTypeId) && !voice.Gesture.HasValue) return;
 
         GameThread.RunSafe(() =>
         {
-            if (Mission.Current == null) return;
+            if (disposed || Mission.Current == null) return;
             if (agentRegistry.IsLocallyControlled(voice.AgentId)) return;
 
             if (!agentRegistry.TryGetAgentInfo(voice.AgentId, out var agentInfo))
@@ -96,6 +98,13 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             Agent agent = agentInfo.Agent;
             if (agent == null || agent.Mission != Mission.Current || !agent.IsActive()) return;
 
+            if (voice.Gesture is { } gesture)
+            {
+                pendingGestures[voice.AgentId] = (agent, agentInfo.AuthorityRevision, Stopwatch.GetTimestamp(), gesture);
+                RetryOrderGesture(agentInfo);
+            }
+
+            if (string.IsNullOrEmpty(voice.VoiceTypeId)) return;
             if (!string.IsNullOrEmpty(voice.SampleName) &&
                 voiceService.TryGetClip(
                     voice.SampleName,
@@ -124,9 +133,43 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         });
     }
 
+    public void RetryOrderGesture(CoopAgentInfo issuer)
+    {
+        Guid id = issuer.AgentId;
+        if (!pendingGestures.TryGetValue(id, out var pending)) return;
+
+        Agent agent = pending.Agent;
+        if (agent != issuer.Agent || issuer.AuthorityRevision != pending.Revision || agent.Mission != Mission.Current
+            || !agent.IsActive() || agentRegistry.IsLocallyControlled(id)
+            || Stopwatch.GetTimestamp() - pending.ReceivedAt > Stopwatch.Frequency / 2)
+        {
+            pendingGestures.Remove(id);
+            return;
+        }
+
+        OrderGestureData gesture = pending.Gesture;
+        if (agent.HasMount != gesture.IsMounted || !AgentEquipmentData.TryReadWieldedWeaponClass(agent, out var weapon)
+            || weapon != gesture.WeaponClass) return;
+
+        pendingGestures.Remove(id);
+        GameThread.RunSafe(() =>
+        {
+            using (new AllowedThread())
+                OrderGestureReplayPatch.Play(agent, gesture.Order, gesture.IsLeftStance);
+        }, context: "play order gesture");
+    }
+
     public void PollVoices()
     {
         voiceService.Tick();
+        if (pendingGestures.Count > 0)
+        {
+            foreach (var id in new List<Guid>(pendingGestures.Keys))
+            {
+                if (agentRegistry.TryGetAgentInfo(id, out var issuer)) RetryOrderGesture(issuer);
+                else pendingGestures.Remove(id);
+            }
+        }
 
         while (pendingLocalVoices.Count > 0)
         {
@@ -155,7 +198,8 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             network.SendAll(new NetworkAgentVoicePlayed(
                 pending.AgentId,
                 pending.VoiceTypeId,
-                sampleName));
+                sampleName,
+                pending.Order?.Gesture));
         }
     }
 
@@ -170,6 +214,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         disposed = true;
 
         pendingLocalVoices.Clear();
+        pendingGestures.Clear();
         messageBroker.Unsubscribe<AgentVoicePlayed>(HandleLocalVoice);
         messageBroker.Unsubscribe<NetworkAgentVoicePlayed>(HandleNetworkVoice);
         voiceService.Dispose();
@@ -181,17 +226,20 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         public Guid AgentId { get; }
         public string VoiceTypeId { get; }
         public VanillaOrderVoiceClip Clip { get; }
+        public OrderVoiceContextPatch.OrderScope Order { get; }
 
         public PendingLocalVoice(
             Agent agent,
             Guid agentId,
             string voiceTypeId,
-            VanillaOrderVoiceClip clip)
+            VanillaOrderVoiceClip clip,
+            OrderVoiceContextPatch.OrderScope order)
         {
             Agent = agent;
             AgentId = agentId;
             VoiceTypeId = voiceTypeId;
             Clip = clip;
+            Order = order;
         }
     }
 }
