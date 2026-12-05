@@ -200,10 +200,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                     peer.Resolve<IMessageBroker>(),
                     peer.Resolve<IControllerIdProvider>(),
                     peer.Resolve<IMissionContext>(),
-                    () => 0L,
-                    1L,
-                    () => 60,
-                    enableHeartbeat: false),
+                    frameLimitProvider: () => 60),
                 bulkSendMillisecondsPerPoll: 1d);
             using var handler = new AgentMovementHandler(
                 network,
@@ -302,8 +299,8 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentEquipmentApplier>(),
                 new MovementBatchSender(
                     network,
-                    new MovementPacketCompressor(serializer),
-                    () => new MovementTrafficBudget()),
+                    new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
+                    CreateTestTrafficBudget),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
@@ -817,6 +814,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 $"Expected fewer than three-agent batching's 42 packets, got {packets.Length}");
             Assert.Contains(packets, packet => packet.AgentIds.Length > 3);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
             output.WriteLine(
                 $"125 incompressible agents: {packets.Length} packets; batch sizes " +
                 string.Join(",", packets.Select(packet => packet.AgentIds.Length)));
@@ -932,6 +930,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             Assert.NotEmpty(packets);
             Assert.Contains(packets, packet => packet.MountIds.Length > 3);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
             output.WriteLine(
                 $"48 incompressible mounts: {packets.Length} packets; batch sizes " +
                 string.Join(",", packets.Select(packet => packet.MountIds.Length)));
@@ -978,7 +977,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 new MovementBatchSender(
                     network,
                     compressor,
-                    () => new MovementTrafficBudget()),
+                    CreateTestTrafficBudget),
                 peer.Resolve<IPuppetMountStateRepairer>(),
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 peer.Resolve<IMovementRateController>(),
@@ -1110,6 +1109,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             Assert.Equal((ushort)2, mountData.MountMovementId);
             Assert.Null(mountData.MountIdentityScopeId);
             AssertSerializedBatchesFitRelay(serializer, network);
+            AssertSendsAreEnvelopesOrUnpacked(serializer, network);
         });
     }
 
@@ -1190,7 +1190,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             }
 
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             var movement = new MovementPacket(
                 "76561198000000042",
                 new ushort[] { 1, 2, 3 },
@@ -1260,7 +1260,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             }
 
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             const string senderControllerId = "76561198000000042";
             var authorityRevisions = new long[] { 1, 2, 3 };
             peer.Resolve<IMessageBroker>().Publish(
@@ -1313,7 +1313,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             }
 
             var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-            var compressor = new MovementPacketCompressor(serializer);
+            var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
             var recorder = new Mock<IBattleBenchmarkRecorder>();
             recorder.SetupGet(value => value.IsRecording).Returns(true);
             using var handler = new CompressedMovementPacketHandler(Mock.Of<IPacketManager>(), compressor, recorder.Object);
@@ -1374,6 +1374,10 @@ public partial class MovementTrafficTests : MissionTestEnvironment
         }
     }
 
+    /// <summary>A 1 MiB/s budget with a 128 KiB burst, the fixed route these traffic tests were sized for.</summary>
+    private static IMovementTrafficBudget CreateTestTrafficBudget() =>
+        new MovementTrafficBudget(1024 * 1024, 128 * 1024);
+
     private static Agent SpawnRider(MockMission mock)
     {
         return mock.SpawnAgent(
@@ -1423,6 +1427,21 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 send.Payload));
             Assert.True(relay.Length <= LiteNetP2PClient.SafeSinglePacketBytes,
                 $"Relay payload was {relay.Length} bytes");
+        }
+    }
+
+    private static void AssertSendsAreEnvelopesOrUnpacked(
+        ProtoBufSerializer serializer,
+        MockBattleNetwork network)
+    {
+        foreach (SerializedPacketSend send in network.SerializedPacketSends)
+        {
+            IPacket packet = serializer.Deserialize<IPacket>(send.Payload);
+            Assert.True(
+                packet is CompressedMovementPacket or
+                    MovementPacket { PackedSnapshots: null } or
+                    MountMovementPacket { PackedSnapshots: null },
+                "Expected a compressed envelope or unpacked movement snapshots.");
         }
     }
 
@@ -1508,8 +1527,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             return new byte[Math.Max(1, snapshots) * bytesPerSnapshot];
         }
 
-        public byte[] SerializeSnapshots(IPacket packet, Guid[] snapshotIds) => Serialize(packet);
-
         public bool TryRestore(IPacket packet, out IPacket restored)
         {
             restored = packet;
@@ -1534,12 +1551,6 @@ public partial class MovementTrafficTests : MissionTestEnvironment
         {
             SerializeCalls++;
             return inner.Serialize(packet);
-        }
-
-        public byte[] SerializeSnapshots(IPacket packet, Guid[] snapshotIds)
-        {
-            SerializeCalls++;
-            return inner.SerializeSnapshots(packet, snapshotIds);
         }
 
         public bool TryRestore(IPacket packet, out IPacket restored)

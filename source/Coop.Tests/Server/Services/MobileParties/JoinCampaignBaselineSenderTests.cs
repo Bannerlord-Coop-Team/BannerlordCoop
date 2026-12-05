@@ -12,6 +12,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
@@ -68,6 +69,7 @@ public class JoinCampaignBaselineSenderTests
                     It.Is<ISet<MobileParty>>(parties =>
                         parties.Count == 1 && parties.Contains(activeParty)),
                     It.IsAny<ISet<Settlement>>(),
+                    It.IsAny<ISet<BattleWreckage>>(),
                     out state,
                     out failure))
                 .Returns(true);
@@ -108,6 +110,7 @@ public class JoinCampaignBaselineSenderTests
                 inactiveParty,
                 It.IsAny<ISet<MobileParty>>(),
                 It.IsAny<ISet<Settlement>>(),
+                It.IsAny<ISet<BattleWreckage>>(),
                 out It.Ref<MobilePartyJoinState>.IsAny,
                 out It.Ref<string>.IsAny), Times.Never);
         }

@@ -76,7 +76,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         Attacker = new HideoutTroopSupplier(attackerSource, ledger);
         broker.Subscribe<NetworkHideoutState>(HandleState);
         broker.Subscribe<NetworkHideoutCallTroops>(HandleCallTroops);
-        broker.Subscribe<NetworkHideoutTeleportToBoss>(HandleTeleportToBoss);
+        broker.Subscribe<NetworkHideoutCallTroopsRejected>(HandleCallTroopsRejected);
     }
 
     public override void AfterStart() => battle = Mission.GetMissionBehavior<CoopBattleController>();
@@ -99,7 +99,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         TryApplyPending();
         // The assignment arrives before the successor's expanded reserve. An old explicit-empty
         // defender reply must not initialize the ambush's permanently cached troop lists.
-        if (!ReservesReady(IsAuthority, attackerSource, defenderSource)) return;
+        if (!CoopTroopSupplier.ReservesReady(IsAuthority, attackerSource, defenderSource)) return;
         if (!IsAuthority && ledger.Latest == null) return;
 
         // A returning mission lost its pending escorts, but the accepted history still excludes prior spawns.
@@ -186,7 +186,6 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         }
         ApplySpectators();
         ApplyVerdict();
-        ApplyDefeatTruce();
         if (!reportedSuccessorReady && HasPhaseSnapshot)
         {
             reportedSuccessorReady = true;
@@ -255,10 +254,6 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         => phase != HideoutPhase.Resolved && (direct || phase is HideoutPhase.Camp or HideoutPhase.CallingTroops
             or HideoutPhase.Cinematic or HideoutPhase.Conversation or HideoutPhase.Duel or HideoutPhase.BossBattle);
 
-    internal static bool ReservesReady(bool authority, CoopTroopSupplier attacker, CoopTroopSupplier defender)
-        => attacker.IsPopulated && defender.IsPopulated &&
-            (!authority || defender.TotalTroops == defender.SideTotalTroops);
-
     public bool PreserveStealthPosture => Native.Phase is HideoutPhase.Stealth ||
         (direct && Native.Phase == HideoutPhase.Camp);
 
@@ -308,7 +303,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     // The host's leader, who speaks to the boss and fights the duel.
     private Agent Speaker() => Mission.Agents.FirstOrDefault(agent => agent.Origin?.UniqueSeed == speakerSeed);
 
-    private static bool IsPlayerHero(Agent agent)
+    internal static bool IsPlayerHero(Agent agent)
         => (agent.Character as CharacterObject)?.HeroObject?.IsPlayerHero() == true;
 
     public bool ShouldResumeBossBattle(HideoutPhase phase)
@@ -365,33 +360,21 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
             if (!IsAuthority || message.InstanceId != battle.Session.InstanceId ||
                 !missionContext.ControllersInMission.Contains(message.ControllerId)) return;
             (Native as CoopHideoutAmbushController)?.CallTroops(message.UsePointId);
+            // The lighter's OnUse already spent its fire. A call native accepts leaves Stealth at once, so still being in Stealth means it was turned down.
+            bool turnedDown = Native.Phase == HideoutPhase.Stealth;
+            if (turnedDown)
+                network.Send(message.ControllerId, new NetworkHideoutCallTroopsRejected(message.InstanceId, message.UsePointId));
         });
     }
 
-    // Debug command: each client owns its hero's position, so every player moves its own hero.
-    public bool RequestTeleportToBoss()
-    {
-        if (battle == null || Native.Boss?.IsActive() != true) return false;
-        network.SendAll(new NetworkHideoutTeleportToBoss(battle.Session.InstanceId));
-        TeleportToBoss();
-        return true;
-    }
-
-    private void TeleportToBoss()
-    {
-        var boss = Native.Boss;
-        var hero = Mission.MainAgent;
-        if (boss?.IsActive() == true && hero?.IsActive() == true)
-            hero.TeleportToPosition(HideoutBossSceneJoin.BesideBoss(boss));
-    }
-
-    private void HandleTeleportToBoss(MessagePayload<NetworkHideoutTeleportToBoss> payload)
+    private void HandleCallTroopsRejected(MessagePayload<NetworkHideoutCallTroopsRejected> payload)
     {
         var message = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (battle != null && message.InstanceId == battle.Session.InstanceId)
-                TeleportToBoss();
+            // Another player may already have called the troops, so leave the fire spent once stealth ends.
+            if (battle == null || message.InstanceId != battle.Session.InstanceId || Native.Phase != HideoutPhase.Stealth) return;
+            (Native as CoopHideoutAmbushController)?.ReopenSignalFire(message.UsePointId);
         });
     }
 
@@ -432,6 +415,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         if (state == null || IsAuthority) return;
         var boss = Mission.Agents.FirstOrDefault(agent => agent.Origin?.UniqueSeed == state.BossSeed);
         Native.Apply(state.Phase, boss, state.InitialPopulation);
+        (Native as CoopHideoutAmbushController)?.MergeClearedAsGhost(state.ClearedAsGhost);
         speakerSeed = state.SpeakerSeed;
         winner = state.Winner;
         var mode = state.Phase switch
@@ -448,8 +432,6 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         foreach (var agent in Mission.Agents)
             if (agent.IsActive() && agent.Origin != null && hidden.Contains(agent.Origin.UniqueSeed))
                 agent.FadeOut(true, true);
-        if (state.Phase == HideoutPhase.Resolved && winner != BattleSideEnum.None)
-            MapEvent.PlayerMapEvent?.SetOverrideWinner(winner);
     }
 
     private void ApplySpectators()
@@ -481,18 +463,18 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
 
     public void RestoreSpectators()
     {
-        // Native leaves the boss's guards teamless after a won duel, otherwise they block every nearby player's exit.
-        // They stay listed with the team they were taken from, which is how IsSurrenderedDefender knows their side.
+        // After a won duel the guards stay teamless as native leaves them, because restoring their team would block
+        // every nearby player's exit. They stay listed with their old team, which is how IsSurrenderedDefender knows their side.
         bool keepGuards = HoldsSurrenderedDefenders;
-        foreach (var pair in spectatorTeams)
+        foreach (var pair in spectatorTeams.ToList())
         {
-            bool guard = keepGuards && pair.Value.Side == BattleSideEnum.Defender;
-            if (!guard && pair.Key.IsActive() && pair.Key.Team != pair.Value)
+            if (keepGuards && pair.Value.Side == BattleSideEnum.Defender) continue;
+            if (pair.Key.IsActive() && pair.Key.Team != pair.Value)
                 pair.Key.SetTeam(pair.Value, true);
+            spectatorTeams.Remove(pair.Key);
         }
         foreach (var pair in spectatorControllers)
             if (pair.Key.IsActive()) pair.Key.Controller = pair.Value;
-        if (!keepGuards) spectatorTeams.Clear();
         spectatorControllers.Clear();
     }
 
@@ -506,7 +488,8 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
                         agent.IsAlarmed(), -1, false)).ToArray(),
             Mission.Agents.Where(agent => agent.IsActive() && agent.IsHero && agent.Origin != null)
                 .Select(agent => agent.Origin.UniqueSeed).ToArray(),
-            (Native as CoopHideoutAmbushController)?.FailCounterElapsed ?? HideoutFailCounterSync.NotRunning);
+            clearedAsGhost: (Native as CoopHideoutAmbushController)?.ClearedAsGhost ?? false,
+            failCounterElapsed: (Native as CoopHideoutAmbushController)?.FailCounterElapsed ?? CoopHideoutAmbushController.FailCounterNotRunning);
 
     private void BroadcastState()
     {
@@ -525,32 +508,26 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     {
         // The counter only runs in stealth mode, so any unresolved phase it expires in is a failure.
         if (!IsAuthority || Native.Phase == HideoutPhase.Resolved) return;
-        Logger.Debug("Hideout stealth fail countdown expired in phase {Phase}", Native.Phase);
-        Resolve(BattleSideEnum.Defender);
+        // Native OnStealthMissionCounterFailed gives the failed raid's roguery xp, which HideoutStealthFailurePatch skips.
+        Campaign.Current.SkillLevelingManager.OnHideoutMissionEnd(isSucceeded: false);
+        winner = BattleSideEnum.Defender;
+        Native.Apply(HideoutPhase.Resolved, Native.Boss, InitialPopulation);
         // The prefix skipped the native popup that stops the counter, so stop it here or the bar restarts.
         (Native as CoopHideoutAmbushController)?.StopFailCounter();
         BroadcastState();
-        MapEvent.PlayerMapEvent?.SetOverrideWinner(winner);
     }
 
-    internal void Resolve(BattleSideEnum side)
-    {
-        winner = side;
-        Native.Apply(HideoutPhase.Resolved, Native.Boss, InitialPopulation);
-    }
-
-    // Runs every tick on every client. The native end check reads the verdict through IsSideDepleted.
-    internal void ApplyVerdict()
+    // Runs every tick on every client, so the host and its peers apply a resolved raid the same way.
+    // The native end check reads the verdict through IsSideDepleted.
+    private void ApplyVerdict()
     {
         if (Native.Phase != HideoutPhase.Resolved || winner == BattleSideEnum.None) return;
+        // The client prefix skips an unchanged winner, so this only writes once.
+        MapEvent.PlayerMapEvent.SetOverrideWinner(winner);
         // Native's ambush switches the end check off and only a finished fight turns it back on.
-        Mission.GetMissionBehavior<BattleEndLogic>()?.ChangeCanCheckForEndCondition(true);
-    }
-
-    // Native ends a failed stealth mission at once; here it stays open for the results, so the bandits stand down.
-    private void ApplyDefeatTruce()
-    {
-        if (!IsLostToDefenders || Mission.DefenderTeam == null) return;
+        Mission.GetMissionBehavior<BattleEndLogic>().ChangeCanCheckForEndCondition(true);
+        if (winner != BattleSideEnum.Defender || Mission.DefenderTeam == null) return;
+        // Native ends a failed stealth mission at once; here it stays open for the results, so the bandits stand down.
         foreach (var team in new[] { Mission.AttackerTeam, Mission.AttackerAllyTeam })
             if (team != null && team.IsEnemyOf(Mission.DefenderTeam))
                 team.SetIsEnemyOf(Mission.DefenderTeam, false);
@@ -560,7 +537,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     {
         broker.Unsubscribe<NetworkHideoutState>(HandleState);
         broker.Unsubscribe<NetworkHideoutCallTroops>(HandleCallTroops);
-        broker.Unsubscribe<NetworkHideoutTeleportToBoss>(HandleTeleportToBoss);
+        broker.Unsubscribe<NetworkHideoutCallTroopsRejected>(HandleCallTroopsRejected);
         base.OnRemoveBehavior();
     }
 }

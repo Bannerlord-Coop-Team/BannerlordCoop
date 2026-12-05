@@ -135,7 +135,7 @@ public class OverloadedPeerManagerTests
         var manager = serverComponent.Container.Resolve<IOverloadedPeerManager>();
 
         var peer = AddConnectedPeer(connections);
-        connections.ConnectionStates[peer].SetState<Coop.Core.Server.Connections.States.TransferSaveState>();
+        connections.ConnectionStates[peer].SetTransferSaveState(serverComponent.BindPeerToPlayer(peer));
         peer.SetQueueLength(AbovePauseThreshold);
 
         // Act
@@ -558,7 +558,9 @@ public class OverloadedPeerManagerTests
 
     private LoadingState StartInitialCatchUp(ConnectionCollection connections, LiteNetLib.NetPeer peer)
     {
-        serverComponent.Container.Resolve<IConnectionMessageQueue>().BeginQueueing(peer);
+        var queue = serverComponent.Container.Resolve<IConnectionMessageQueue>();
+        queue.RegisterPeer(peer);
+        queue.BeginQueueing(peer);
         var state = connections.ConnectionStates[peer].SetState<LoadingState>();
 
         state.PlayerCampaignEnteredHandler(

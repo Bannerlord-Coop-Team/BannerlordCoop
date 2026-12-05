@@ -37,7 +37,8 @@ public class ServerChatHandlerTests : IDisposable
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
             objectManager.Object,
-            Mock.Of<IControllerIdProvider>());
+            Mock.Of<IControllerIdProvider>(),
+            messageBroker);
         playerNameResolver
             .Setup(resolver => resolver.Resolve(It.IsAny<Player>()))
             .Returns((Player player) => player.ControllerId);
@@ -355,7 +356,7 @@ public class ServerChatHandlerTests : IDisposable
         foreach (var registration in registrations)
         {
             playerManager.AddPlayer(registration.Player);
-            playerManager.SetPeer(registration.Player.ControllerId, registration.Peer);
+            Assert.True(playerManager.TrySetPeer(registration.Player, registration.Peer));
         }
     }
 

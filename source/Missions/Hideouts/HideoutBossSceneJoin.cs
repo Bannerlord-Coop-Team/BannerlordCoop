@@ -23,12 +23,16 @@ internal sealed class HideoutBossSceneJoin
         // A player who arrives after the cutscene spawns beside an ally and is left there.
         sawCutscene |= phase == HideoutPhase.Cinematic;
         // The leader stands on its mark once the cutscene is over, so its position here has settled.
-        if (joined || !sawCutscene || phase is not (HideoutPhase.Conversation or HideoutPhase.Duel or HideoutPhase.BossBattle)) return;
+        bool cutsceneOver = phase is HideoutPhase.Conversation or HideoutPhase.Duel or HideoutPhase.BossBattle;
+        if (joined || !sawCutscene || !cutsceneOver) return;
         if (hero?.IsActive() != true || boss?.IsActive() != true) return;
         joined = true;
-        hero.TeleportToPosition(leader != hero && leader?.IsActive() == true
-            ? BehindLeader(leader.Position, boss.Position, hero.Origin?.UniqueSeed ?? 0)
-            : BesideBoss(boss));
+        if (leader != hero && leader?.IsActive() == true)
+        {
+            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, hero.Origin?.UniqueSeed ?? 0));
+            return;
+        }
+        hero.TeleportToPosition(BesideBoss(boss));
     }
 
     internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int heroSeed)
@@ -37,7 +41,9 @@ internal sealed class HideoutBossSceneJoin
         if (toBoss.Normalize() < 0.01f) toBoss = new Vec2(0f, 1f);
         // Each hero takes one of a row of slots so several players do not land on one spot.
         int slot = Math.Abs(heroSeed % SideSlots) - SideSlots / 2;
-        return leader + (toBoss * -DistanceBehindLeader + toBoss.LeftVec() * (slot * SideSpacing)).ToVec3();
+        var back = toBoss * -DistanceBehindLeader;
+        var sideways = toBoss.LeftVec() * (slot * SideSpacing);
+        return leader + (back + sideways).ToVec3();
     }
 
     internal static Vec3 BesideBoss(Agent boss)
