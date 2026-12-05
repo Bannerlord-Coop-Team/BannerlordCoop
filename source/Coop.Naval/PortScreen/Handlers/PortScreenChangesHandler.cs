@@ -4,8 +4,11 @@ using Common.Network;
 using Coop.Naval.PortScreen.Data;
 using Coop.Naval.PortScreen.Interfaces;
 using Coop.Naval.PortScreen.Messages;
+using GameInterface;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using LiteNetLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
@@ -22,27 +25,33 @@ internal class PortScreenChangesHandler : IHandler
     private readonly INetwork network;
     private readonly IPortScreenHandlerInterface portScreenHandlerInterface;
     private readonly IPlayerManager playerManager;
+    private readonly IMenuOptionsRefresher menuOptionsRefresher;
 
     public PortScreenChangesHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         INetwork network,
         IPortScreenHandlerInterface portScreenHandlerInterface,
-        IPlayerManager playerManager)
+        IPlayerManager playerManager,
+        IMenuOptionsRefresher menuOptionsRefresher)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
         this.portScreenHandlerInterface = portScreenHandlerInterface;
         this.playerManager = playerManager;
+        this.menuOptionsRefresher = menuOptionsRefresher;
+
         messageBroker.Subscribe<PortScreenChangesRequested>(Handle_PortScreenChangesRequested);
         messageBroker.Subscribe<NetworkPortScreenChangesRequested>(Handle_NetworkPortScreenChangesRequested);
+        messageBroker.Subscribe<NetworkPortScreenChangesCompleted>(Handle_NetworkPortScreenChangesCompleted);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<PortScreenChangesRequested>(Handle_PortScreenChangesRequested);
         messageBroker.Unsubscribe<NetworkPortScreenChangesRequested>(Handle_NetworkPortScreenChangesRequested);
+        messageBroker.Unsubscribe<NetworkPortScreenChangesCompleted>(Handle_NetworkPortScreenChangesCompleted);
     }
 
     private void Handle_PortScreenChangesRequested(MessagePayload<PortScreenChangesRequested> obj)
@@ -135,6 +144,17 @@ internal class PortScreenChangesHandler : IHandler
                 shipsToRetrieveFromStash);
 
             portScreenHandlerInterface.OnConfirmChanges(data.Mode, changes);
+
+            network.Send(obj.Who as NetPeer, new NetworkPortScreenChangesCompleted());
+        });
+    }
+
+    private void Handle_NetworkPortScreenChangesCompleted(MessagePayload<NetworkPortScreenChangesCompleted> obj)
+    {
+        GameThread.RunSafe(() =>
+        {
+            // Refresh after the transaction is complete and the client's anchor is set so the Set Sail menu option appears correctly.
+            menuOptionsRefresher.RefreshMenuOptions(Campaign.Current?.CurrentMenuContext);
         });
     }
 
