@@ -385,6 +385,9 @@ public sealed class MissionEngineFixture : IDisposable
         if (!MockMission.ForShell(__instance, out var mock)) return true;
         mock.AgentFleeingCalls++;
         mock.LastFleeingAgent = agent;
+        for (int index = __instance.MissionBehaviors.Count - 1; index >= 0; index--)
+            __instance.MissionBehaviors[index].OnAgentFleeing(agent);
+        mock.LastFleeingFormation = agent.Formation;
         agent.OnFleeing();
         return false;
     }

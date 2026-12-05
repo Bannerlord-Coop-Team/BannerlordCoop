@@ -69,6 +69,19 @@ public static class BattleSpawnGate
         set => _suppressCapture = value;
     }
 
+    [field: ThreadStatic]
+    internal static (Agent Agent, bool Sent) FleeingReport { get; set; }
+
+    [field: ThreadStatic]
+    internal static Agent SuppressedFleeingClear { get; set; }
+
+    /// <summary>Records the send within the active native fleeing callback.</summary>
+    public static void MarkFleeingReported(Agent agent)
+    {
+        if (FleeingReport.Agent == agent)
+            FleeingReport = (agent, true);
+    }
+
     /// <summary>True while a coop field battle is the active mission.</summary>
     public static bool IsCoopBattleActive
     {

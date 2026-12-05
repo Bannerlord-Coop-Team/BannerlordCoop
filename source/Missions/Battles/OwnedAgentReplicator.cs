@@ -42,6 +42,7 @@ public interface IOwnedAgentReplicator : IDisposable
     /// mission tick.</summary>
     void FlushPendingSpawns();
     void FlushPendingFormations();
+    void FlushPendingFormation(Agent agent);
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -137,13 +138,10 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         var updates = new List<BattleAgentFormationData>();
         foreach (var agent in pendingFormations)
         {
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-                || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
-                || agent.IsMount || !(agent.Character is CharacterObject character)
-                || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) continue;
+            var update = BuildFormationUpdate(agent);
+            if (update == null) continue;
 
-            updates.Add(new BattleAgentFormationData(info.AgentId,
-                agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent)));
+            updates.Add(update);
             if (updates.Count == NetworkBattleAgentFormations.MaxUpdates)
             {
                 network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
@@ -153,6 +151,27 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         pendingFormations.Clear();
         if (updates.Count > 0)
             network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
+    }
+
+    public void FlushPendingFormation(Agent agent)
+    {
+        if (!pendingFormations.Contains(agent)) return;
+
+        var update = BuildFormationUpdate(agent);
+        if (update != null)
+            network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, new[] { update }));
+        pendingFormations.Remove(agent);
+    }
+
+    private BattleAgentFormationData BuildFormationUpdate(Agent agent)
+    {
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
+            || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
+            || agent.IsMount || !(agent.Character is CharacterObject character)
+            || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) return null;
+
+        return new BattleAgentFormationData(info.AgentId,
+            agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent));
     }
 
     // Reading agent transforms must run on the game thread. SendJoinInfo supplies the blocking barrier when an

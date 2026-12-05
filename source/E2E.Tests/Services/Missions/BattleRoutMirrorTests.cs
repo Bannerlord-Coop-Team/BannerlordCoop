@@ -178,6 +178,88 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
         Assert.Equal(1, observer.InternalMessages.GetMessageCount<NetworkBattleAgentFleeing>());
     }
 
+
+    [Fact]
+    public void PanicClearsThePuppetWithoutSendingItsFormationClear()
+    {
+        using var fixture = new MissionEngineFixture();
+        var owner = Clients.First();
+        var observer = Clients.Skip(1).First();
+        SetControllerId(owner, "owner");
+        SetControllerId(observer, "observer");
+
+        string instanceId = Guid.NewGuid().ToString();
+        var panickedId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        MockMission observerMission = null!;
+        Agent puppet = null!;
+        observer.Call(() =>
+        {
+            observerMission = CreateConnectedMission(fixture, observer, instanceId);
+            var controller = observer.Resolve<CoopBattleController>();
+            Assert.True(controller.Session.TryBegin(instanceId));
+            observerMission.Shell.MissionBehaviors.Add(controller);
+            puppet = observerMission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None).Team(observerMission.DefenderTeam.Shell));
+            puppet.Formation = observerMission.DefenderTeam.GetFormation(FormationClass.Infantry).Shell;
+            Assert.True(observer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", panickedId, puppet));
+        });
+
+        BattleSpawnGate.BeginBattle(instanceId);
+        try
+        {
+            owner.Call(() =>
+            {
+                var mission = CreateConnectedMission(fixture, owner, instanceId);
+                var controller = owner.Resolve<CoopBattleController>();
+                Assert.True(controller.Session.TryBegin(instanceId));
+                Assert.True(controller.Deployment.OnLocalDeploymentFinished());
+                mission.Shell.MissionBehaviors.Add(controller);
+                var registry = owner.Resolve<INetworkAgentRegistry>();
+                var infantry = mission.DefenderTeam.GetFormation(FormationClass.Infantry).Shell;
+                var ranged = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
+
+                Agent CreateFormedAgent(Guid id)
+                {
+                    var agent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                        .Controller(AgentControllerType.AI).Team(mission.DefenderTeam.Shell));
+                    agent.Formation = infantry;
+                    Assert.True(registry.TryRegisterAgent("owner", id, agent));
+                    return agent;
+                }
+
+                var panicked = CreateFormedAgent(panickedId);
+                var other = CreateFormedAgent(otherId);
+                other.Formation = ranged;
+                panicked.Formation = ranged;
+                mission.Shell.OnAgentFleeing(panicked);
+                Assert.Null(panicked.Formation);
+
+                other.Formation = null;
+                controller.OnMissionTick(0f);
+            });
+
+            Assert.Equal(panickedId, Assert.Single(observer.InternalMessages.GetMessages<NetworkBattleAgentFleeing>()).AgentId);
+            var formations = observer.InternalMessages.GetMessages<NetworkBattleAgentFormations>()
+                .SelectMany(message => message.Agents).ToArray();
+            Assert.Equal((int)FormationClass.Ranged, Assert.Single(formations, data => data.AgentId == panickedId).FormationIndex);
+            Assert.Equal(-1, Assert.Single(formations, data => data.AgentId == otherId).FormationIndex);
+
+            observer.Call(() =>
+            {
+                GameThread.Run(() => { }, blocking: true);
+                Assert.Equal(1, observerMission.AgentFleeingCalls);
+                Assert.Same(observerMission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell, observerMission.LastFleeingFormation);
+                Assert.Null(puppet.Formation);
+                Assert.True(puppet.IsRunningAway);
+            });
+        }
+        finally
+        {
+            BattleSpawnGate.EndBattle();
+        }
+    }
+
     // Goes through the real native entry point, since a team AI retreat reaches the flag no other way.
     [Fact]
     public void NativeRetreat_ReachesPeers_FlagOnly_AndStopRetreatingClearsIt()
