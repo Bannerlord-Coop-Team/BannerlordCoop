@@ -64,8 +64,8 @@ public class TournamentDisconnectFlowTests : SyncTestBase
                 string.Empty,
                 string.Empty,
                 "successor-character")));
-            playerManager.SetPeer(HostControllerId, host.NetPeer);
-            playerManager.SetPeer(SuccessorControllerId, successor.NetPeer);
+            playerManager.BindRegisteredPeer(HostControllerId, host.NetPeer);
+            playerManager.BindRegisteredPeer(SuccessorControllerId, successor.NetPeer);
 
             Assert.True(Server.Resolve<ITournamentSessionRegistry>().ApplySnapshot(CreateSnapshot(townId)));
         });
@@ -81,6 +81,7 @@ public class TournamentDisconnectFlowTests : SyncTestBase
         });
 
         Server.SimulateMessage(this, new PlayerDisconnected(host.NetPeer, default));
+        Server.PumpGameThread();
 
         Server.Call(() =>
         {

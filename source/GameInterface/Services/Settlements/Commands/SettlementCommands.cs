@@ -651,6 +651,79 @@ internal class SettlementCommands
         }
     }
 
+    // coop.debug.settlements.set_garrison castle_ES1 0
+    /// <summary>
+    /// Sets how many regular troops a fortification's garrison holds, keeping the garrison party. Raising it adds
+    /// the settlement culture's basic troop. Server only; the roster change replicates through the roster sync.
+    /// </summary>
+    public sealed class SetGarrisonCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.settlements";
+
+        public string Name => "set_garrison";
+
+        public string Description => "Sets a fortification's garrison troop count for co-op debugging.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("settlementId", "Settlement name or id; quote names with spaces."),
+            new ExpectedArgs("count", "Regular troops the garrison should hold, 0 or more."),
+        };
+
+        private readonly ICommandObjectResolver resolver;
+
+        // Injects the resolver that turns command arguments into game objects.
+        public SetGarrisonCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (ModInformation.IsClient) return Failed("This function can only be used by the server");
+
+            if (!resolver.TryResolveSettlement(args[0], out var settlement, out var settlementError))
+                return Failed(settlementError);
+
+            if (!int.TryParse(args[1], out var count) || count < 0)
+                return Failed($"Error setting the value: {args[1]} to a troop count of 0 or more.");
+
+            var garrison = settlement.Town?.GarrisonParty;
+            if (garrison == null) return Failed($"{settlement.Name} ({settlement.StringId}) has no garrison party");
+
+            var roster = garrison.MemberRoster;
+            int excess = roster.TotalRegulars - count;
+            for (int i = roster.Count - 1; i >= 0 && excess > 0; i--)
+            {
+                var element = roster.GetElementCopyAtIndex(i);
+                if (element.Character.IsHero) continue;
+
+                int removed = Math.Min(element.Number, excess);
+                roster.AddToCounts(element.Character, -removed, woundedCount: -Math.Min(element.WoundedNumber, removed));
+                excess -= removed;
+            }
+
+            int shortfall = count - roster.TotalRegulars;
+            if (shortfall > 0)
+            {
+                var troop = settlement.Culture?.BasicTroop;
+                if (troop == null) return Failed($"Could not resolve a basic troop for {settlement.Name}'s culture");
+
+                roster.AddToCounts(troop, shortfall);
+            }
+
+            return Succeeded($"Set the garrison of {settlement.Name} ({settlement.StringId}) to {roster.TotalRegulars} regular troops" +
+                Environment.NewLine + "LIVE_TEST_JSON=" + JsonSerializer.Serialize(new
+                {
+                    settlementId = settlement.StringId,
+                    garrisonPartyId = garrison.StringId,
+                    regulars = roster.TotalRegulars,
+                }));
+        }
+    }
+
 
     // coop.debug.settlements.set_garrison_pay_limit town_ES3 23
     /// <summary>

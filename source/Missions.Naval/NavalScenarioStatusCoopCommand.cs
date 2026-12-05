@@ -66,7 +66,7 @@ public sealed class NavalScenarioStatusCoopCommand : ICoopCommand
                 who = config.DisconnectBattleHost ? config.DisconnectNonHost ? "nonhost" : "host" : null,
                 drop = config.DisconnectBattleHost ? config.GracefulDisconnect ? "leave" : "hard" : null,
                 entry = EntryName(config.Entry),
-                town = config.Entry == NavalScenarioEntry.Blockade ? config.BlockadeTownId : null,
+                town = config.Entry == NavalScenarioEntry.Blockade ? config.BlockadeSettlementId : null,
                 weapons = config.ArmedShipsPerParty,
                 ram = config.RammedShipsPerParty,
                 reserve = config.ReserveTroops,

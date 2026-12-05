@@ -102,7 +102,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     private bool startOptionsSkipped;
     // Server: the campaign whose clock is being watched for its first move.
     private Campaign worldStartWatchCampaign;
-    private bool warnedDefaultStartType;
     private bool worldStartsOffered;
     // Client: the player agreed to the first resume, so they aren't asked again while the clock catches up.
     private bool firstResumeConfirmed;
@@ -148,20 +147,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             }
         }
 
-        var policy = CreatePolicy(startTypes, modifiers, config, HasWorldStarted(), playerRuledKingdomIds.ToArray(), joinableKingdomIds.ToArray());
-
-        // Once, since the window quietly opens on the default start instead and the host has no other hint why.
-        // Vanilla's default switched off is left out of the policy on purpose, so it's no mistake to warn about.
-        bool unknownDefault = policy.DefaultStartType != null && FindHostDefaultStartType(policy) == null &&
-            !string.Equals(policy.DefaultStartType, StartOptionIds.StartTypeDefaultId, StringComparison.OrdinalIgnoreCase);
-        if (!warnedDefaultStartType && unknownDefault)
-        {
-            warnedDefaultStartType = true;
-            Logger.Warning("mod-config.json: advancedStart.defaultStartType '{DefaultStartType}' isn't a start type this " +
-                           "server offers, so the window opens on '{Fallback}'", config.DefaultStartType, GetDefaultStartType(policy));
-        }
-
-        return policy;
+        return CreatePolicy(startTypes, modifiers, config, HasWorldStarted(), playerRuledKingdomIds.ToArray(), joinableKingdomIds.ToArray());
     }
 
     /// <summary>The policy offering the default start first, then each start type and modifier the host's config
@@ -182,7 +168,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             worldStartTypes: IdsWhere(startType => startType.ChangesWorld),
             kingdomStartTypes: IdsWhere(startType => startType.NeedsKingdom),
             modifierLimits: modifierLimits,
-            defaultStartType: config?.DefaultStartType,
             worldStarted: worldStarted,
             playerRuledKingdomIds: playerRuledKingdomIds,
             joinableKingdomIds: joinableKingdomIds);
@@ -300,24 +285,15 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         return null;
     }
 
-    /// <summary>The start type the window opens on: the host's default when it can be picked, otherwise vanilla's,
-    /// or the first start type that can be picked when the host switched vanilla's off.</summary>
-    internal static string GetDefaultStartType(AdvancedStartPolicy policy)
+    /// <summary>The start type the window opens on: vanilla's default, or the first start type that can be picked when
+    /// the host switched the default off.</summary>
+    internal static string GetOpeningStartType(AdvancedStartPolicy policy)
     {
-        bool CanPick(string startType) => GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null;
-
-        string hostDefault = FindHostDefaultStartType(policy);
-        if (hostDefault != null && CanPick(hostDefault)) return hostDefault;
         if (policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId)) return StartOptionIds.StartTypeDefaultId;
 
-        return policy.StartTypes.FirstOrDefault(CanPick) ?? StartOptionIds.StartTypeDefaultId;
+        return policy.StartTypes.FirstOrDefault(startType =>
+            GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null) ?? StartOptionIds.StartTypeDefaultId;
     }
-
-    // The offered start type the host set as default, or null when it isn't offered. Matched ignoring case, since the
-    // config keys spell ids like fleetadmiral as fleetAdmiral.
-    private static string FindHostDefaultStartType(AdvancedStartPolicy policy) =>
-        policy.StartTypes.FirstOrDefault(startType =>
-            string.Equals(startType, policy.DefaultStartType, StringComparison.OrdinalIgnoreCase));
 
     public bool TryShowStartOptions(Action<AdvancedStartSelection[]> onJoin, Action onLeave)
     {
@@ -360,7 +336,8 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
                 startOptionsView = null;
                 onLeave();
             },
-            loadingInterface.HideLoadingScreen);
+            loadingInterface.HideLoadingScreen,
+            openOnOptions: !policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId));
         ScreenManager.AddGlobalLayer(view, isFocusable: true);
         startOptionsView = view;
         return true;
@@ -386,7 +363,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             items.Add((item.Identifier, locked));
         }
 
-        return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, GetDefaultStartType(policy));
+        return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, GetOpeningStartType(policy));
     }
 
     private ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
@@ -491,7 +468,11 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         }
 
         if (startTypeId == null || startTypeId == StartOptionIds.StartTypeDefaultId)
-            return (null, startTypeId, kingdomId, pickedModifiers.ToArray(), true);
+        {
+            // Still the start the player gets, but reported as not applied when the host switched it off.
+            bool defaultOffered = policy?.StartTypes.Contains(StartOptionIds.StartTypeDefaultId) ?? true;
+            return (null, startTypeId, kingdomId, pickedModifiers.ToArray(), defaultOffered);
+        }
 
         var startType = startTypes.FirstOrDefault(candidate => candidate.Id == startTypeId);
         bool startApplies = startType != null && CanApply(policy, startType, kingdomId);

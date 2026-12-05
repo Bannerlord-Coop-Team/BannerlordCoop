@@ -11,8 +11,6 @@ public class AdvancedStartPolicy
     /// switched it off and only offers it once no other start type can be picked.</summary>
     [ProtoMember(1)]
     public readonly string[] StartTypes;
-    [ProtoMember(2)]
-    public readonly string DefaultStartType;
     /// <summary>The campaign has been resumed, so start types that change the world are locked.</summary>
     [ProtoMember(3)]
     public readonly bool WorldStarted;
@@ -34,14 +32,13 @@ public class AdvancedStartPolicy
     public readonly Dictionary<string, int> ModifierLimits;
 
     public AdvancedStartPolicy(string[] startTypes, string[] worldStartTypes, string[] kingdomStartTypes,
-        Dictionary<string, int> modifierLimits, string defaultStartType, bool worldStarted, string[] playerRuledKingdomIds,
+        Dictionary<string, int> modifierLimits, bool worldStarted, string[] playerRuledKingdomIds,
         string[] joinableKingdomIds)
     {
         StartTypes = startTypes;
         WorldStartTypes = worldStartTypes;
         KingdomStartTypes = kingdomStartTypes;
         ModifierLimits = modifierLimits;
-        DefaultStartType = defaultStartType;
         WorldStarted = worldStarted;
         PlayerRuledKingdomIds = playerRuledKingdomIds;
         JoinableKingdomIds = joinableKingdomIds;

@@ -6,6 +6,7 @@ using Common.Network.Coalescing;
 using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Configuration;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapTracking;
@@ -105,6 +106,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         IPlayerPartyTradeContext trade,
         IPlayerPartyPvpRules pvpRules,
         IKingdomClanLimit kingdomClanLimit,
+        IExecutionCampaignBehaviorInterface executionInterface,
         // Only the server container registers a send coalescer.
         ISendCoalescer sendCoalescer = null)
     {
@@ -131,7 +133,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             playerMarriageRules,
             playerDivorceRules,
             mapTracking,
-            kingdomClanLimit);
+            kingdomClanLimit,
+            executionInterface);
 
         messageBroker.Subscribe<NetworkPlayerPartyInteractionStarted>(Handle_NetworkPlayerPartyInteractionStarted);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionState>(Handle_NetworkPlayerPartyInteractionState);
@@ -431,7 +434,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             message.OfferedFiefs,
             message.OfferedPrisoners,
             offeredPeace,
-            message.OfferedMarriages);
+            message.OfferedMarriages,
+            message.OfferedBloodFeudSettlement);
         session.InitiatorAcceptedTrade = false;
         session.ResponderAcceptedTrade = false;
         var relayedOffer = new NetworkPlayerPartyTradeOfferUpdated(
@@ -443,7 +447,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             message.OfferedFiefs,
             message.OfferedPrisoners,
             offeredPeace,
-            message.OfferedMarriages);
+            message.OfferedMarriages,
+            message.OfferedBloodFeudSettlement);
         // Clients clear both acceptances when the offer arrives, so no trade state is sent for it.
         // ResponderPeer is always set here, because a trade only starts after the responder accepted it from that peer.
         network.Send(session.InitiatorPeer, relayedOffer);
@@ -1887,6 +1892,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             Math.Max(0, ownerHero.Gold)), false);
 
         AddPartyPeaceBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
+        AddPartyBloodFeudBarterable(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyFiefBarterables(barterData, ownerHero, otherHero);
         AddPartyPrisonerBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyItemBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
@@ -1905,6 +1911,20 @@ internal class PlayerPartyInteractionHandler : IHandler
 
         barterData.AddBarterable<OtherBarterGroup>(
             new PlayerPartyPeaceBarterable(ownerHero, otherHero, ownerParty, otherParty),
+            false);
+    }
+
+    private static void AddPartyBloodFeudBarterable(
+        BarterData barterData,
+        Hero ownerHero,
+        Hero otherHero,
+        PartyBase ownerParty,
+        PartyBase otherParty)
+    {
+        if (!PlayerPartyBloodFeudBarterable.CanOffer(ownerParty, otherParty)) return;
+
+        barterData.AddBarterable<OtherBarterGroup>(
+            new PlayerPartyBloodFeudBarterable(ownerHero, otherHero, ownerParty, otherParty),
             false);
     }
 

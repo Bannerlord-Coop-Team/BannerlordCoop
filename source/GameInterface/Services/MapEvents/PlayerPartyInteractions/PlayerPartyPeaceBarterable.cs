@@ -1,19 +1,13 @@
 using System;
 using GameInterface.Services.Villages.Interfaces;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core.ImageIdentifiers;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
 
-internal class PlayerPartyPeaceBarterable : Barterable
+internal class PlayerPartyPeaceBarterable : PlayerPartyAgreementBarterable
 {
-    private readonly Hero otherHero;
-    private readonly PartyBase otherParty;
-
-    public override int MaxAmount => 1;
     public override TextObject Name => new TextObject("{=coop_player_party_peace_barterable}Peace");
     public override string StringID => "peace_barterable";
 
@@ -21,26 +15,9 @@ internal class PlayerPartyPeaceBarterable : Barterable
         Hero ownerHero,
         Hero otherHero,
         PartyBase ownerParty,
-        PartyBase otherParty) : base(ownerHero, ownerParty)
-    {
-        this.otherHero = otherHero;
-        this.otherParty = otherParty;
-    }
-
-    public override void Apply()
+        PartyBase otherParty) : base(ownerHero, otherHero, ownerParty, otherParty)
     {
     }
-
-    public override int GetUnitValueForFaction(IFaction faction)
-    {
-        if (faction == otherHero?.MapFaction || faction == otherParty?.MapFaction)
-            return 1;
-
-        return -1;
-    }
-
-    public override ImageIdentifier GetVisualIdentifier()
-        => null;
 
     public static bool CanOfferPeace(PartyBase ownerParty, PartyBase otherParty)
     {

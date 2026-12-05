@@ -8,7 +8,6 @@ using Missions.Services.Network;
 using Moq;
 using System;
 using System.Linq;
-using System.Threading;
 using TaleWorlds.Engine;
 using Xunit;
 
@@ -131,111 +130,45 @@ public sealed class MovementRateControllerTests
     }
 
     [Fact]
-    public void BattleProfile_HeartbeatsWithoutAdvancingFrames()
+    public void BattleProfile_PeerWhoseUpdatesStopKeepsItsLastCapsInsteadOfTheMaximum()
     {
+        const int capHz = 10;
+        const int incomingBytesPerSecond = 64 * 1024;
+        // Advancing frames must not drop a cap; only a newer cap, leaving or re-entering replaces it.
+        const int windowsWithoutUpdates = 10;
         using var fixture = new RateControllerFixture();
         fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        fixture.Advertisements.Clear();
-
-        fixture.Controller.PublishReceiverCapHeartbeat();
-
-        NetworkMovementReceiverCap advertisement = Assert.Single(fixture.Advertisements);
-        Assert.Equal("local", advertisement.ControllerId);
-        Assert.Equal(40, advertisement.MaximumBulkHz);
-        Assert.Equal(2, advertisement.Sequence);
-    }
-
-    [Fact]
-    public void BattleProfile_HeartbeatSendsAfterReleasingControllerGate()
-    {
-        MovementRateController controller = null;
-        bool inspectHeartbeat = false;
-        using var fixture = new RateControllerFixture(
-            onSendAll: _ =>
-            {
-                if (!inspectHeartbeat) return;
-
-                var advanceThread = new Thread(() => controller.AdvanceFrame(0f))
-                {
-                    IsBackground = true,
-                };
-                advanceThread.Start();
-                Assert.True(advanceThread.Join(TimeSpan.FromSeconds(5)));
-            });
-        controller = fixture.Controller;
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        inspectHeartbeat = true;
-
-        fixture.Controller.PublishReceiverCapHeartbeat();
-    }
-
-    [Fact]
-    public void Dispose_WaitsForInFlightHeartbeat()
-    {
-        using var blockHeartbeat = new ManualResetEventSlim(false);
-        using var heartbeatStarted = new ManualResetEventSlim(false);
-        using var releaseHeartbeat = new ManualResetEventSlim(false);
-        using var disposeStarted = new ManualResetEventSlim(false);
-
-        using var fixture = new RateControllerFixture(
-            enableHeartbeat: true,
-            onSendAll: _ =>
-            {
-                if (!blockHeartbeat.IsSet) return;
-
-                heartbeatStarted.Set();
-                releaseHeartbeat.Wait();
-            });
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        blockHeartbeat.Set();
-        Assert.True(heartbeatStarted.Wait(TimeSpan.FromSeconds(5)));
-
-        Exception disposeException = null;
-        var disposeThread = new Thread(() =>
-        {
-            try
-            {
-                disposeStarted.Set();
-                fixture.Controller.Dispose();
-            }
-            catch (Exception ex)
-            {
-                disposeException = ex;
-            }
-        });
-        disposeThread.Start();
-
-        try
-        {
-            Assert.True(disposeStarted.Wait(TimeSpan.FromSeconds(5)));
-            Assert.False(disposeThread.Join(TimeSpan.FromMilliseconds(250)));
-        }
-        finally
-        {
-            releaseHeartbeat.Set();
-            Assert.True(disposeThread.Join(TimeSpan.FromSeconds(5)));
-        }
-
-        Assert.Null(disposeException);
-    }
-
-    [Fact]
-    public void BattleProfile_ExpiresStalePeerCap()
-    {
-        using var fixture = new RateControllerFixture();
-        fixture.Controller.Configure(MovementCadenceProfile.Battle);
-        fixture.Controller.ReportPopulation(10, 5);
+        var focusAgentId = Guid.NewGuid();
         fixture.Broker.Publish(
             this,
-            new NetworkMovementReceiverCap("slow-peer", 10, 1));
-        Assert.Equal(40, fixture.Controller.Snapshot.BulkHz);
-        Assert.Equal(10, fixture.Controller.GetReceiverCapHz("slow-peer"));
+            new NetworkMovementReceiverCap(
+                "slow-peer",
+                maximumBulkHz: capHz,
+                sequence: 1,
+                maximumIncomingMovementBytesPerSecondPerSender: incomingBytesPerSecond,
+                focusAgentId: focusAgentId));
 
-        fixture.AdvanceClock(4f);
+        for (int i = 0; i < windowsWithoutUpdates; i++)
+            fixture.AdvanceWindow(framesPerSecond: 60);
 
-        Assert.Equal(40, fixture.Controller.Snapshot.BulkHz);
-        Assert.Null(fixture.Controller.Snapshot.PeerReceiverCapHz);
+        Assert.Equal(capHz, fixture.Controller.GetReceiverCapHz("slow-peer"));
+        Assert.Equal(incomingBytesPerSecond, fixture.Controller.GetReceiverIncomingBytesPerSecond("slow-peer"));
+        Assert.True(fixture.Controller.TryGetReceiverFocusAgentId("slow-peer", out Guid focus));
+        Assert.Equal(focusAgentId, focus);
+        Assert.Equal(capHz, fixture.Controller.Snapshot.PeerReceiverCapHz);
+    }
+
+    [Fact]
+    public void BattleProfile_PeerCapClearsWhenThePeerReenters()
+    {
+        using var fixture = new RateControllerFixture();
+        fixture.Controller.Configure(MovementCadenceProfile.Battle);
+        fixture.Broker.Publish(this, new NetworkMovementReceiverCap("slow-peer", 10, 1));
+
+        fixture.Broker.Publish(this, new NetworkMissionPeerEntered("slow-peer", "battle"));
+
         Assert.Equal(60, fixture.Controller.GetReceiverCapHz("slow-peer"));
+        Assert.Null(fixture.Controller.Snapshot.PeerReceiverCapHz);
     }
 
     [Fact]
@@ -763,16 +696,16 @@ public sealed class MovementRateControllerTests
             network.Object,
             new MessageBroker(),
             controllerIdProvider.Object,
-            missionContext.Object);
+            missionContext.Object,
+            new MovementNetworkSettings(
+                MovementNetworkSettings.DefaultMiBPerSecond,
+                MovementNetworkSettings.DefaultMiBPerSecond));
 
         Assert.Equal(60, controller.Snapshot.FrameLimitHz);
     }
 
     private sealed class RateControllerFixture : IDisposable
     {
-        private long timestamp;
-        private const long TimestampFrequency = 1000;
-
         public MessageBroker Broker { get; } = new MessageBroker();
         public System.Collections.Generic.List<NetworkMovementReceiverCap> Advertisements { get; } =
             new System.Collections.Generic.List<NetworkMovementReceiverCap>();
@@ -785,9 +718,7 @@ public sealed class MovementRateControllerTests
 
         public RateControllerFixture(
             int remoteControllers = 0,
-            bool enableHeartbeat = false,
             int frameLimitHz = 60,
-            Action<IMessage>? onSendAll = null,
             IMovementNetworkSettings? networkSettings = null)
         {
             var network = new Mock<IBattleNetwork>();
@@ -797,7 +728,6 @@ public sealed class MovementRateControllerTests
                 {
                     if (message is NetworkMovementReceiverCap advertisement)
                         Advertisements.Add(advertisement);
-                    onSendAll?.Invoke(message);
                 });
             network
                 .Setup(value => value.Send(It.IsAny<string>(), It.IsAny<IMessage>()))
@@ -820,16 +750,8 @@ public sealed class MovementRateControllerTests
                 Broker,
                 controllerIdProvider.Object,
                 missionContext.Object,
-                () => timestamp,
-                TimestampFrequency,
                 () => frameLimitHz,
-                enableHeartbeat,
                 networkSettings);
-        }
-
-        public void AdvanceClock(float seconds)
-        {
-            timestamp += (long)(seconds * TimestampFrequency);
         }
 
         public void AdvanceWindow(
@@ -870,10 +792,7 @@ public sealed class MovementRateControllerTests
 
             float dt = 1f / framesPerSecond;
             for (int i = 0; i <= framesPerSecond; i++)
-            {
                 Controller.AdvanceFrame(dt);
-                AdvanceClock(dt);
-            }
         }
 
         public void Dispose()

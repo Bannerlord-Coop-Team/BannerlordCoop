@@ -1,0 +1,145 @@
+<Prefab>
+  <Constants>
+    <Constant Name="Card.Width" Value="480"/>
+    <Constant Name="Card.Height" Value="270"/>
+    <!-- The card plus half an arrow on each side, so the arrows' hit areas sit inside their parent. Gauntlet only
+         hit-tests a widget when the pointer is inside every ancestor, so an arrow hanging outside the card row
+         could only be clicked on its inner half. -->
+    <Constant Name="Panel.Width" Value="540"/>
+  </Constants>
+  <VisualDefinitions>
+    <!-- Slides to Notice{index}, one state per notice up to the manifest's limit of 10.
+         Each offset is -index * Card.Width and must change with the card width. -->
+    <VisualDefinition Name="NoticeSlide" EaseType="EaseOut" EaseFunction="Quint" TransitionDuration="0.35">
+      <VisualState State="Notice0" PositionXOffset="0"/>
+      <VisualState State="Notice1" PositionXOffset="-480"/>
+      <VisualState State="Notice2" PositionXOffset="-960"/>
+      <VisualState State="Notice3" PositionXOffset="-1440"/>
+      <VisualState State="Notice4" PositionXOffset="-1920"/>
+      <VisualState State="Notice5" PositionXOffset="-2400"/>
+      <VisualState State="Notice6" PositionXOffset="-2880"/>
+      <VisualState State="Notice7" PositionXOffset="-3360"/>
+      <VisualState State="Notice8" PositionXOffset="-3840"/>
+      <VisualState State="Notice9" PositionXOffset="-4320"/>
+    </VisualDefinition>
+    <!-- The arrow buttons grow a little on hover and shrink when pressed. -->
+    <VisualDefinition Name="NoticeArrow" EaseType="EaseOut" EaseFunction="Quint" TransitionDuration="0.15">
+      <VisualState State="Default" SuggestedWidth="52" SuggestedHeight="52"/>
+      <VisualState State="Hovered" SuggestedWidth="58" SuggestedHeight="58"/>
+      <VisualState State="Pressed" SuggestedWidth="50" SuggestedHeight="50"/>
+    </VisualDefinition>
+  </VisualDefinitions>
+  <Window>
+    <!-- Full screen root stays click-through so the main menu underneath keeps its input. -->
+    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true">
+      <Children>
+        <ListPanel WidthSizePolicy="Fixed" SuggestedWidth="!Panel.Width" HeightSizePolicy="CoverChildren"
+                   HorizontalAlignment="Right" VerticalAlignment="Bottom" MarginRight="30" MarginBottom="80"
+                   StackLayout.LayoutMethod="VerticalTopToBottom" IsVisible="@IsVisible">
+          <Children>
+
+            <!-- Card: a clipped window onto the row of notice images, click opens the selected notice's link. -->
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Card.Height">
+              <Children>
+                <ButtonWidget Id="NoticeCard" WidthSizePolicy="Fixed" SuggestedWidth="!Card.Width" HeightSizePolicy="StretchToParent"
+                              HorizontalAlignment="Center" DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenLink">
+                  <Children>
+                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true">
+                      <Children>
+                        <CoopMainMenuNoticeSlideWidget Id="NoticeSlide" WidthSizePolicy="CoverChildren" HeightSizePolicy="StretchToParent"
+                                                       VisualDefinition="NoticeSlide" SelectedIndex="@SelectedIndex">
+                          <Children>
+                            <ListPanel DataSource="{Notices}" WidthSizePolicy="CoverChildren" HeightSizePolicy="StretchToParent"
+                                       StackLayout.LayoutMethod="HorizontalLeftToRight">
+                              <ItemTemplate>
+                                <CoopMainMenuNoticeImageWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed"
+                                                               SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height"
+                                                               ImagePath="@ImagePath"/>
+                              </ItemTemplate>
+                            </ListPanel>
+                          </Children>
+                        </CoopMainMenuNoticeSlideWidget>
+                      </Children>
+                    </Widget>
+                  </Children>
+                </ButtonWidget>
+
+                <!-- Center the arrows on the card edges to keep the image text visible. -->
+                <ButtonWidget Id="PreviousNotice" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="60"
+                              HorizontalAlignment="Left" VerticalAlignment="Center"
+                              DoNotPassEventsToChildren="true" UpdateChildrenStates="true"
+                              Command.Click="ExecutePrevious" IsVisible="@HasMultipleNotices">
+                  <Children>
+                    <Widget VisualDefinition="NoticeArrow" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="52" SuggestedHeight="52"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" UpdateChildrenStates="true">
+                      <Children>
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Coop.MainMenuNotices.ArrowRing"/>
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                     MarginLeft="3" MarginRight="3" MarginTop="3" MarginBottom="3" Brush="Coop.MainMenuNotices.ArrowBacking"/>
+                        <BrushWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="19" SuggestedHeight="24"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" PositionXOffset="-2"
+                                     Brush="Coop.MainMenuNotices.ArrowChevronLeft"/>
+                      </Children>
+                    </Widget>
+                  </Children>
+                </ButtonWidget>
+
+                <ButtonWidget Id="NextNotice" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="60"
+                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                              DoNotPassEventsToChildren="true" UpdateChildrenStates="true"
+                              Command.Click="ExecuteNext" IsVisible="@HasMultipleNotices">
+                  <Children>
+                    <Widget VisualDefinition="NoticeArrow" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="52" SuggestedHeight="52"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" UpdateChildrenStates="true">
+                      <Children>
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="Coop.MainMenuNotices.ArrowRing"/>
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                     MarginLeft="3" MarginRight="3" MarginTop="3" MarginBottom="3" Brush="Coop.MainMenuNotices.ArrowBacking"/>
+                        <BrushWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="19" SuggestedHeight="24"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" PositionXOffset="2"
+                                     Brush="Coop.MainMenuNotices.ArrowChevronRight"/>
+                      </Children>
+                    </Widget>
+                  </Children>
+                </ButtonWidget>
+              </Children>
+            </Widget>
+
+            <!-- Caption on a dark plate so it reads over the menu's background video. The plate is the container's
+                 own sprite, because a StretchToParent child of a CoverChildren parent grows to the whole screen. -->
+            <Widget WidthSizePolicy="Fixed" SuggestedWidth="!Card.Width" HeightSizePolicy="CoverChildren" MarginTop="10"
+                    HorizontalAlignment="Center" Sprite="rounded_canvas_9" Color="#070806B3">
+              <Children>
+                <TextWidget Id="NoticeCaption" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren"
+                            MarginLeft="12" MarginRight="12" MarginTop="6" MarginBottom="6"
+                            Brush="InitialMenuButtonBrush" Brush.FontSize="24"
+                            Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center"
+                            Text="@Caption"/>
+              </Children>
+            </Widget>
+
+            <!-- A dot per notice, the selected one drawn as a wider gold pill. -->
+            <ListPanel DataSource="{Notices}" WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren"
+                       HorizontalAlignment="Center" MarginTop="8"
+                       StackLayout.LayoutMethod="HorizontalLeftToRight" IsVisible="@HasMultipleNotices">
+              <ItemTemplate>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="28" SuggestedHeight="16"
+                              DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect">
+                  <Children>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="22" SuggestedHeight="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Sprite="rounded_canvas_9" Color="#AA9760FF" IsVisible="@IsSelected"/>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="8"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Sprite="BlankWhiteCircle" Color="#E8E4DAFF" AlphaFactor="0.6" IsHidden="@IsSelected"/>
+                  </Children>
+                </ButtonWidget>
+              </ItemTemplate>
+            </ListPanel>
+
+          </Children>
+        </ListPanel>
+      </Children>
+    </Widget>
+  </Window>
+</Prefab>

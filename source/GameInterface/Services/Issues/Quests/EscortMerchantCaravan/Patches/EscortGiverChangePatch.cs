@@ -2,10 +2,8 @@
 using GameInterface.Policies;
 using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
-using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.Localization;
 using Issue = TaleWorlds.CampaignSystem.Issues.EscortMerchantCaravanIssueBehavior.EscortMerchantCaravanIssue;
 using Quest = TaleWorlds.CampaignSystem.Issues.EscortMerchantCaravanIssueBehavior.EscortMerchantCaravanIssueQuest;
 
@@ -23,10 +21,10 @@ internal class EscortGiverChangePatch
         if (issue.IssueQuest is Quest quest)
         {
             // Moving the issue first would hide the dead giver's quest from IssueManager.OnHeroKilled.
-            if (previous.IsDead && quest.IsOngoing && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
+            if (previous.IsDead && quest.IsOngoing && ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) &&
+                ContainerProvider.TryResolve<IIssueCancellationCoordinator>(out var cancellation))
             {
-                var log = new TextObject("{=rTvWdMXF}{DIED_HERO.LINK} died and your agreement with {?DIED_HERO.GENDER}her{?}him{\\?} canceled.");
-                StringHelpers.SetCharacterProperties("DIED_HERO", previous.CharacterObject, log);
+                var log = cancellation.BuildGiverDeathLog(issue);
                 dispatcher.RunAsOwners<Quest>(current =>
                 {
                     if (current == quest) current.CompleteQuestWithCancel(log);

@@ -77,7 +77,7 @@ public partial class MovementTrafficTests
             mounts: 48,
             compressible: false,
             EquivalenceScope,
-            () => new MovementTrafficBudget(),
+            CreateTestTrafficBudget,
             frames: 2);
 
         Assert.True(run.Sends.Count > 4, $"Expected several packets, got {run.Sends.Count}");
@@ -95,7 +95,7 @@ public partial class MovementTrafficTests
             mounts: 30,
             compressible: true,
             EquivalenceScope,
-            () => new MovementTrafficBudget(),
+            CreateTestTrafficBudget,
             frames: 1);
 
         Assert.Contains(run.Sends, send => send.EndsWith(" lz4", StringComparison.Ordinal));
@@ -110,7 +110,7 @@ public partial class MovementTrafficTests
             mounts: 0,
             compressible: false,
             CreateIncompressibleString(3000),
-            () => new MovementTrafficBudget(),
+            CreateTestTrafficBudget,
             frames: 2);
 
         Assert.Contains(run.Candidates, candidate => candidate.Contains(" compact ", StringComparison.Ordinal));

@@ -1,13 +1,28 @@
-﻿using HarmonyLib;
+﻿using Common;
+using HarmonyLib;
 using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MobileParties.Patches;
 
-/// <summary>Restores the movement destination for a pursuing party during map updates.</summary>
+/// <summary>Keeps the AI half of the map update on the server, and guards the party targets that vanilla reads as null there.</summary>
 [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.CheckAiForMapChangeAndUpdateIfNeeded))]
 internal static class MobilePartyMapUpdatePatch
 {
+    [HarmonyPrefix]
+    private static bool Prefix(MobileParty __instance)
+    {
+        // Clients drive no other party's AI, and while the save loads no player party is registered yet
+        if (ModInformation.IsClient) return false;
+
+        // A player-led army never gets an objective, and vanilla reads Army.AiBehaviorObject.Position for an army party moving to a point
+        var armyHasNoObjective = __instance.Army != null && __instance.Army.AiBehaviorObject == null;
+        if (__instance.DefaultBehavior == AiBehavior.GoToPoint && armyHasNoObjective) return false;
+
+        return true;
+    }
+
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {

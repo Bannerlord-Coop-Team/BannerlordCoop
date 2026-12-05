@@ -1,11 +1,14 @@
-﻿using Common.Network;
+﻿using Common.Messaging;
+using Common.Network;
 using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.Players.Data;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Players.Interfaces;
 
 /// <summary>
-/// Server-only: shows messages on the client of the player who controls a controlled object.
+/// Server-only: sends messages to the clients of connected players.
 /// </summary>
 public interface IPlayerMessageInterface : IGameAbstraction
 {
@@ -13,6 +16,13 @@ public interface IPlayerMessageInterface : IGameAbstraction
     /// Shows an information message to the player controlling <paramref name="playerHero"/>.
     /// </summary>
     void SendInformationMessageToHero(Hero playerHero, string message);
+
+    /// <summary>
+    /// Sends <paramref name="message"/> to <paramref name="player"/>'s client while they are connected.
+    /// </summary>
+    void Send(Player player, IMessage message);
+
+    void Send(IEnumerable<Player> players, IMessage message);
 }
 
 public class PlayerMessageInterface : IPlayerMessageInterface
@@ -32,5 +42,20 @@ public class PlayerMessageInterface : IPlayerMessageInterface
         if (!playerManager.TryGetPeer(controller.ObjectControllerId, out var peer)) return;
 
         network.Send(peer, new SendInformationMessage(message));
+    }
+
+    public void Send(Player player, IMessage message)
+    {
+        if (!playerManager.TryGetPeer(player.ControllerId, out var peer)) return;
+
+        network.Send(peer, message);
+    }
+
+    public void Send(IEnumerable<Player> players, IMessage message)
+    {
+        foreach (var player in players)
+        {
+            Send(player, message);
+        }
     }
 }

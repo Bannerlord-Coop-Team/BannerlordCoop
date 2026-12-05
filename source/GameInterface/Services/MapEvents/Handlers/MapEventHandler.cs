@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
@@ -66,7 +67,7 @@ internal class MapEventHandler : IHandler
 
         // BR-102: a battle-state report exercises host authority, so stamp it with our current host epoch
         // for this battle. Battles without a host assignment (no coop mission) send 0 = unstamped.
-        int hostEpoch = hostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
+        int hostEpoch = hostRegistry.CurrentEpochOrZero(mapEventId);
 
         var message = new NetworkChangeBattleState(mapEventId, payload.What.BattleState, hostEpoch);
         network.SendAll(message);
@@ -136,9 +137,11 @@ internal class MapEventHandler : IHandler
                     return;
                 }
 
-                // CampaignMissionComponent sets this on an attacker client before its result-ready report. The
-                // server keeps the map event unresolved until the coop completion barrier finalizes the ambush.
-                if (ModInformation.IsServer && battleState == BattleState.DefenderPullBack && mapEvent.IsSiegeAmbush)
+                // CampaignMissionComponent sets this on an attacker client before its result-ready report, and a walls
+                // peer's pull-back report can arrive after the keep opened. The server keeps the map event unresolved
+                // until the coop completion barrier finalizes the ambush or the keep ends.
+                if (ModInformation.IsServer && battleState == BattleState.DefenderPullBack &&
+                    mapEvent.HoldsPullBackOnServer())
                     return;
 
                 // Only the elected battle host's conclusion is authoritative: a non-host's local mission can
@@ -212,7 +215,7 @@ internal class MapEventHandler : IHandler
         if (!objectManager.TryGetIdWithLogging(payload.What.MapEvent, out var mapEventId))
             return;
 
-        int epoch = hostRegistry.TryGet(mapEventId, out var assignment) ? assignment.Epoch : 0;
+        int epoch = hostRegistry.CurrentEpochOrZero(mapEventId);
         network.SendAll(new NetworkMapEventSurrender(mapEventId, payload.What.Side, epoch));
     }
 

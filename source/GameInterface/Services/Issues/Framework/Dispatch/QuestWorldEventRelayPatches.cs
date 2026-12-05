@@ -69,6 +69,13 @@ internal class QuestWorldEventRelayPatches
             settlement, openToClaim, newOwner, oldOwner, capturerHero, detail);
     }
 
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnVillageBeingRaided))]
+    [HarmonyPostfix]
+    private static void OnVillageBeingRaidedPostfix(Village village)
+    {
+        Relay("OnVillageRaided", new[] { typeof(Village) }, village);
+    }
+
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnArmyDispersed))]
     [HarmonyPostfix]
     private static void OnArmyDispersedPostfix(Army army, Army.ArmyDispersionReason reason, bool isPlayersArmy)

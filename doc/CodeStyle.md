@@ -56,6 +56,8 @@ Don't add a `static` class, or a `*Gate`, that other code writes and patches rea
 - Harmony calls methods named `Prepare`, `Cleanup`, `TargetMethod` and `TargetMethods` on a patch class at patch time, with null arguments. Don't give helpers those names, because a throw there stops all patching.
 - Give each patched method one owner. A `TargetMethods` that yields every method of a type also picks up methods another class patches, so the method gets both classes' patches. Exclude them.
 - Check a patch is needed before adding it. Reviewers ask why a patch exists when the path is already blocked.
+- When a transpiler puts new code where a matched instruction was, move that instruction's labels to the first new instruction with `MoveLabelsFrom`, otherwise jumps skip the new code or the patch fails.
+- Throw when a transpiler finds an unexpected number of matches, so a changed vanilla method fails loudly.
 
 ## Validation
 

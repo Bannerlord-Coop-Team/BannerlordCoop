@@ -633,8 +633,12 @@ public class DefenderSiegeContextFixtureTests
                     var type = Type.GetType("Coop.Core.Server.Services.Players.Handlers.PlayerPartyVisibilityHandler, Coop.Core", true);
                     visibilityHandler = (IDisposable)Activator.CreateInstance(type, broker, players.Object,
                         Mock.Of<IConnectionCollection>(), Objects, network.Object, siege.Object);
-                    players.Setup(value => value.ClearPeer(It.IsAny<NetPeer>())).Callback((NetPeer peer) =>
-                        Disconnected.Add(PeerOwners[peer]));
+                    players.Setup(value => value.ClearPeer(It.IsAny<NetPeer>())).Returns((NetPeer peer) =>
+                    {
+                        string controllerId = PeerOwners[peer];
+                        Disconnected.Add(controllerId);
+                        return Players[controllerId];
+                    });
                 }
                 siege.Setup(value => value.BreakSiege(besieger)).Callback(() =>
                 {
