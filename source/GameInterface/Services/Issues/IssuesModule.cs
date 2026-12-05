@@ -17,6 +17,7 @@ using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
 using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
+using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
 using GameInterface.Services.Issues.Quests.VillageNeedsTools;
 using System;
 using GameInterface.Services.Issues.Quests.RevenueFarming;
@@ -69,6 +70,8 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<LordSolutionCoordinator>()).As<ILordSolutionCoordinator>();
         builder.Register(context => context.Resolve<FinalizationCoordinator>()).As<IIssueFinalizationReplay>();
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
+        builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
+        builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
         builder.RegisterType<TheConquestOfSettlementService>()
             .As<ITheConquestOfSettlementService>()
             .SingleInstance();
