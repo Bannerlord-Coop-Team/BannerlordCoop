@@ -512,7 +512,7 @@ namespace Missions.Agents.Packets
             MovementFlag = (uint)GetDefendMovementFlags(defendFlags);
             Agent.EventControlFlag eventFlags = agent.EventControlFlags;
             EventFlag = (uint)(crouchMode.HasValue ? eventFlags & ~StanceEvents : eventFlags);
-            CrouchMode = crouchMode.GetValueOrDefault();
+            CrouchMode = crouchMode ?? agent.CrouchMode;
             GuardState = ToWireGuardState(guardMode);
 
             if (HasAction0)
@@ -555,18 +555,8 @@ namespace Missions.Agents.Packets
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
             bool suppressMountedGuardActionTransition = false,
-            bool neutralizeMountedGuardDirection = false)
-        {
-            Apply(agent, visualActionAccessor, null, suppressMountedGuardActionTransition,
-                neutralizeMountedGuardDirection);
-        }
-
-        internal void Apply(
-            Agent agent,
-            IAgentVisualActionAccessor visualActionAccessor,
-            Action<int, int> onActionApplied,
-            bool suppressMountedGuardActionTransition,
-            bool neutralizeMountedGuardDirection)
+            bool neutralizeMountedGuardDirection = false,
+            Action<int, int> onActionApplied = null)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             Agent.EventControlFlag eventFlags = agent.EventControlFlags | (Agent.EventControlFlag)EventFlag;
@@ -595,16 +585,26 @@ namespace Missions.Agents.Packets
             Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition = false)
         {
-            if (HasAction0)
-            {
-                ApplyActionChannel(agent, visualActionAccessor, 0, Action0Index, Action0Progress, Action0Flag,
-                    Action0Speed, onActionApplied, suppressMountedGuardActionTransition);
-            }
-            if (HasAction1)
-            {
-                ApplyActionChannel(agent, visualActionAccessor, 1, Action1Index, Action1Progress, Action1Flag,
-                    Action1Speed, onActionApplied, suppressMountedGuardActionTransition);
-            }
+            ApplyActionChannel(
+                agent,
+                visualActionAccessor,
+                channel: 0,
+                Action0Index,
+                Action0Progress,
+                Action0Flag,
+                Action0Speed,
+                onActionApplied,
+                suppressMountedGuardActionTransition);
+            ApplyActionChannel(
+                agent,
+                visualActionAccessor,
+                channel: 1,
+                Action1Index,
+                Action1Progress,
+                Action1Flag,
+                Action1Speed,
+                onActionApplied,
+                suppressMountedGuardActionTransition);
         }
 
         private void ApplyActionChannel(
@@ -618,6 +618,8 @@ namespace Missions.Agents.Packets
             Action<int, int> onActionApplied,
             bool suppressMountedGuardActionTransition)
         {
+            if (channel == 0 ? !HasAction0 : !HasAction1) return;
+
             bool suppressTransition =
                 ShouldSuppressReleasedPlayerGuardAction(channel)
                 || (suppressMountedGuardActionTransition

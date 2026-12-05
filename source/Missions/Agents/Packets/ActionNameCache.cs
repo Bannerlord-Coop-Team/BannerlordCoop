@@ -5,8 +5,8 @@ using System.Collections.Concurrent;
 namespace Missions.Agents.Packets
 {
     /// <summary>
-    /// Remembers each native action code's name, classification and resolved index
-    /// so the per-frame action poll skips the reflective native call after the first
+    /// Remembers what the native animation tables answered for an action code (name, siege usage and order gesture
+    /// classification, resolved index) so the per-frame action poll skips the reflective native call after the first
     /// sighting. Codes are fixed once the action sets load, and a null name is never stored.
     /// </summary>
     internal sealed class ActionNameCache

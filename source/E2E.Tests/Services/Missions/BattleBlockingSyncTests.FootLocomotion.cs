@@ -5,7 +5,6 @@ using E2E.Tests.Environment.MockEngine;
 using HarmonyLib;
 using Missions.Agents.Handlers;
 using Missions.Agents.Packets;
-using Missions.Messages;
 using System;
 using System.Linq;
 using TaleWorlds.Core;
@@ -40,6 +39,7 @@ public partial class BattleBlockingSyncTests
         bool superseded = interruption == FootReleaseInterruption.NewerExplicitSnapshot;
         bool transferred = interruption == FootReleaseInterruption.NewAuthority;
         bool repeatedSnapshots = interruption == FootReleaseInterruption.RepeatedNativeSnapshots;
+        bool exhaustsRetries = interruption == FootReleaseInterruption.ExhaustedRetries;
         RunFootActionDelivery(combatChannel,
             (handler, mirror) =>
             {
@@ -57,10 +57,13 @@ public partial class BattleBlockingSyncTests
                     mirror.CrouchMode = false;
                     handler.PollActionsAfterNativeTick();
                 }
-                if (repeatedSnapshots)
+                if (repeatedSnapshots || exhaustsRetries)
                 {
                     mirror.CrouchMode = false;
                     handler.PollActionsAfterNativeTick();
+                }
+                if (repeatedSnapshots)
+                {
                     mirror.CrouchMode = true;
                     handler.PollActionsAfterNativeTick();
                 }
@@ -68,18 +71,22 @@ public partial class BattleBlockingSyncTests
             (context, agent, mirror, packets) =>
             {
                 var handler = context.Component.AgentActionHandler;
-                Assert.Equal(repeatedSnapshots ? 4 : superseded ? 3 : 2, packets.Length);
+                Assert.Equal(repeatedSnapshots ? 4 : superseded || exhaustsRetries ? 3 : 2, packets.Length);
                 handler.HandlePacket(null, packets[0]);
                 mirror.RejectSetActionChannelWithoutIgnorePriority = true;
                 mirror.SetActionChannelResult = !rejectRelease;
                 handler.HandlePacket(null, packets[1]);
 
-                if (interruption == FootReleaseInterruption.ExhaustedRetries)
+                if (exhaustsRetries)
                 {
                     for (int tick = 0; tick < 5; tick++)
                         handler.ReplayRemoteGuardReactions();
                     Assert.Equal(1500, agent.GetCurrentAction(combatChannel).Index);
                     Assert.Equal(4, mirror.SetActionChannelCalls);
+                    mirror.SetActionChannelResult = true;
+                    handler.HandlePacket(null, packets[2]);
+                    Assert.Equal(-1, agent.GetCurrentAction(combatChannel).Index);
+                    Assert.Equal(5, mirror.SetActionChannelCalls);
                     return;
                 }
 
@@ -304,10 +311,8 @@ public partial class BattleBlockingSyncTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FootCatchUp_QueuesCrouchAndReleasesTheUnicastOnlyPose(bool lostDirectRoute)
+    [Fact]
+    public void FootCatchUp_QueuesCrouchAndReleasesTheUnicastOnlyPose()
     {
         using var fixture = new MissionEngineFixture();
         EnvironmentInstance owner = Clients.First();
@@ -329,10 +334,7 @@ public partial class BattleBlockingSyncTests
             context.Network.SerializedPacketSends.Clear();
 
             SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.Other);
-            if (lostDirectRoute)
-                context.Broker.Publish(this, new MissionDirectRouteLost("joiner"));
-            else
-                handler.CatchUpJoiner("joiner");
+            handler.CatchUpJoiner("joiner");
             Assert.Equal("joiner", Assert.Single(context.Network.SerializedPacketSends).ControllerId);
 
             SetFootAction(mirror, 1, -1, Agent.ActionCodeType.Other);

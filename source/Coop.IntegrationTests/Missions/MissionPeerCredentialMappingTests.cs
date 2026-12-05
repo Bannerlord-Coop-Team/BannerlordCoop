@@ -239,13 +239,11 @@ public class MissionPeerCredentialMappingTests
         fixture.Announce("direct-host", steamId: 0, credential);
         var peer = fixture.TrackPending("direct-host", credential, actualSteamId: 9001);
         fixture.Client.OnPeerConnected(peer);
-        fixture.MissionContext.Setup(context => context.RemovePeer(peer)).Returns(true);
 
         fixture.Client.OnPeerDisconnected(peer, default);
 
         fixture.SteamBridge.Verify(bridge => bridge.Disconnect(9001), Times.Once);
         fixture.MissionContext.Verify(context => context.RemovePeer(peer), Times.Once);
-        Assert.Equal("direct-host", Assert.Single(fixture.LostRoutes).ControllerId);
     }
 
     [Fact]
@@ -256,14 +254,11 @@ public class MissionPeerCredentialMappingTests
         fixture.Announce("direct-host", steamId: 0, credential);
         var peer = fixture.TrackPending("direct-host", credential, actualSteamId: 9001);
         fixture.Client.OnPeerConnected(peer);
-        fixture.MissionContext.Setup(context => context.RemovePeer(peer)).Returns(true);
 
         fixture.SteamBridge.Raise(bridge => bridge.PeerDisconnected += null, 9001UL);
-        fixture.Client.OnPeerDisconnected(peer, default);
 
         Assert.DoesNotContain(peer, fixture.MappedPeers.Keys);
         fixture.MissionContext.Verify(context => context.RemovePeer(peer), Times.Once);
-        Assert.Equal("direct-host", Assert.Single(fixture.LostRoutes).ControllerId);
     }
 
     [Fact]
@@ -854,7 +849,6 @@ public class MissionPeerCredentialMappingTests
         public LiteNetP2PClient Client { get; }
         public Dictionary<NetPeer, string> PendingPeers { get; }
         public Dictionary<NetPeer, string> MappedPeers { get; }
-        public IEnumerable<MissionDirectRouteLost> LostRoutes => messageBroker.Messages.GetMessages<MissionDirectRouteLost>();
 
         /// <summary>Builds a mission client whose socket, when started, binds loopback only.</summary>
         public Fixture(bool startNetwork = false, ulong authenticatedSteamId = 0,
