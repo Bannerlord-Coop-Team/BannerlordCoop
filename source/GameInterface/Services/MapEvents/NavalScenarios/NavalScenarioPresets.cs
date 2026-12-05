@@ -33,7 +33,7 @@ public enum NavalScenarioEntry
     /// </summary>
     Encounter = 2,
 
-    /// <summary>An AI lord's siege of a coastal town blockades its port, and the first player attacks the blockade from the sea.</summary>
+    /// <summary>An AI lord's siege of a coastal town or castle blockades its port, and the first player attacks the blockade from the sea.</summary>
     Blockade = 3,
 }
 
@@ -240,9 +240,9 @@ public static class NavalScenarioPresets
         new NavalScenarioPreset
         {
             Name = "blockade",
-            Description = "An AI lord at war with the players besieges a coastal town with hulls ships, which blockades its port; " +
+            Description = "An AI lord at war with the players besieges a coastal town or castle with hulls ships, which blockades its port; " +
                 "the players are placed at the port and the first one attacks the blockade through the server's blockade battle " +
-                "path (town=id picks the town).",
+                "path (town=id picks the town or castle).",
             Entry = NavalScenarioEntry.Blockade,
         },
     };

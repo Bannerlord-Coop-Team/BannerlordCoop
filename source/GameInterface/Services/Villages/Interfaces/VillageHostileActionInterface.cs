@@ -6,6 +6,7 @@ using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
@@ -97,7 +98,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     public void ResolveRaidDefenders(MapEvent mapEvent)
     {
         var settlement = mapEvent?.MapEventSettlement;
-        if (ModInformation.IsClient || !mapEvent.IsRaidHostileAction() || mapEvent.IsFinalized ||
+        if (ModInformation.IsClient || !mapEvent.IsLiveRaid() ||
             mapEvent.HasWinner || settlement?.IsVillage != true ||
             mapEvent.DefenderSide.LeaderParty != settlement.Party ||
             !mapEvent.AttackerSide.Parties.Any(party => party.Party.MobileParty?.IsPlayerParty() == true) ||
@@ -111,8 +112,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
             return;
 
         var defenders = mapEvent.DefenderSide.Parties;
-        bool emptyDefenders = defenders.All(party => party.Party.MemberRoster.TotalHealthyCount == 0);
-        if (!emptyDefenders)
+        if (mapEvent.HasDefenderTroops())
         {
             // Match EncounterGameMenuBehavior.ConsiderVillageSurrenderPossibility without a host encounter.
             if (defenders.Any(party => party.Party.MobileParty?.IsLordParty == true))
@@ -345,6 +345,43 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
 
     /// <summary>Vanilla's no-resist consequences return to the village menu before the loot screen.</summary>
     public void ReturnToVillageMenu() => GameMenu.SwitchToMenu("village");
+
+    public ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty)
+    {
+        if (!objectManager.TryGetIdWithLogging(mapEvent, out var mapEventId))
+            return ForceActionConclusionDecision.Ignore;
+
+        if (!mapEvent.IsOpen())
+        {
+            Logger.Debug("Ignoring force-action Continue for closed battle {MapEventId} ({BattleState})", mapEventId, mapEvent.BattleState);
+            return ForceActionConclusionDecision.Ignore;
+        }
+
+        // A joiner who picked Help Attackers can also reach Continue, so any attacking party may conclude.
+        bool requesterIsAttacker = mapEvent.AttackerSide.Parties
+            .Any(party => party.Party == requesterParty);
+        if (!requesterIsAttacker)
+        {
+            Logger.Information("Ignoring force-action Continue from {PartyId}: outside attacker side of battle {MapEventId}", requesterParty.Id, mapEventId);
+            return ForceActionConclusionDecision.Ignore;
+        }
+
+        if (mapEvent.HasDefenderTroops())
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: healthy defenders remain",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
+        }
+
+        if (ServerBattleModeArbiter.IsClaimed(mapEventId))
+        {
+            Logger.Information("Denied force-action Continue for {MapEventId} from party {PartyId}: a battle mode already claimed it",
+                mapEventId, requesterParty.Id);
+            return ForceActionConclusionDecision.Deny;
+        }
+
+        return ForceActionConclusionDecision.Conclude;
+    }
 
     public void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action)
     {

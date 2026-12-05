@@ -10,6 +10,7 @@ using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Framework.Resolvers;
 using GameInterface.Services.Issues.Quests.CaravanAmbush;
 using GameInterface.Services.Issues.Quests.ArtisanProducts;
+using GameInterface.Services.Issues.Quests.ArtOfTrade;
 using GameInterface.Services.Issues.Quests.LadysKnightOut;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Issues.Quests.MerchantNeedsHelpWithOutlaws;
@@ -21,6 +22,7 @@ using System;
 using GameInterface.Services.Issues.Quests.RevenueFarming;
 using GameInterface.Services.Issues.Quests.EscortMerchantCaravan;
 using GameInterface.Services.Issues.Quests.ExtortionByDeserters;
+using GameInterface.Services.Issues.Quests.LordsNeedsTutor;
 using GameInterface.Services.Issues.Framework.Visibility;
 
 namespace GameInterface.Services.Issues;
@@ -44,6 +46,7 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<AlternativeSolutionPicker>()).As<IAlternativeSolutionPicker>();
         builder.RegisterType<IssueAcceptPreconditions>().As<IIssueAcceptPreconditions>().InstancePerDependency();
         builder.RegisterType<ArtisanProductsProgress>().As<IArtisanProductsProgress>().InstancePerDependency();
+        builder.RegisterType<ArtOfTradeLoanTracker>().As<IArtOfTradeLoanTracker>().InstancePerLifetimeScope();
         builder.RegisterType<OutcomeDispatcher>().As<IOutcomeDispatcher>().SingleInstance();
         builder.RegisterType<IssueMissionVisibility>().As<IIssueMissionVisibility>().InstancePerDependency();
         builder.RegisterType<ClientIssueDailyTickService>()
@@ -76,6 +79,9 @@ internal class IssuesModule : Module
         builder.RegisterType<QuestEventRelay>().As<IQuestEventRelay>().InstancePerDependency();
         builder.RegisterType<VillageNeedsToolsService>().As<IVillageNeedsToolsService>().InstancePerDependency();
         builder.RegisterType<LadysKnightOutTournamentProgress>().As<ILadysKnightOutTournamentProgress>().InstancePerLifetimeScope();
+        builder.RegisterType<LordsNeedsTutorService>().As<ILordsNeedsTutorService>().InstancePerDependency();
+        builder.RegisterType<LordsNeedsTutorProgress>().As<ILordsNeedsTutorProgress>().InstancePerDependency();
+        builder.RegisterType<TutorFarewellConversation>().As<ITutorFarewellConversation>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<TextObjectComparer>().As<ITextObjectComparer>().InstancePerDependency();
 

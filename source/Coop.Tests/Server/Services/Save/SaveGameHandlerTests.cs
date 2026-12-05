@@ -7,7 +7,6 @@ using GameInterface.CoopSessionData;
 using GameInterface.CoopSessionData.Save.Data;
 using GameInterface.Registry.Messages;
 using GameInterface.Services.Heroes.Messages;
-using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Save.Messages;
@@ -15,8 +14,6 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Party;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Save;
@@ -24,11 +21,10 @@ namespace Coop.Tests.Server.Services.Save;
 public class SaveGameHandlerTests
 {
     private const string SaveName = "TestSave";
-    private const string ControllerId = "PlayerOne";
     private const string LiveHeroId = "Hero_Live";
     private const string LivePartyId = "Party_Live";
     private const string StaleHeroId = "Hero_Stale";
-    private const string MissingHeroId = "Hero_Missing";
+    private const string StalePartyId = "Party_Stale";
 
     [Fact]
     public void GameSaveStateChanged_BroadcastsFirstStartAndLastEnd()
@@ -110,77 +106,11 @@ public class SaveGameHandlerTests
         Assert.False(written.Success);
     }
 
-    [Theory]
-    // A save written before controller ids were unique can hold the duplicates in either order,
-    // and the dead one comes first as often as not.
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AllGameObjectsRegistered_DuplicateController_RestoresTheRegistrationWhoseGraphExists(
-        bool missingFirst)
-    {
-        var missing = new Player(ControllerId, MissingHeroId, "Party_Missing", "Clan_One", "Character_Missing");
-        var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var saved = missingFirst ? new[] { missing, live } : new[] { live, missing };
-
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, saved);
-
-        // Restoring the registration that comes first would keep the dead one half the time,
-        // leaving the live hero unregistered and sending its owner to build another character.
-        playerRegistry.Verify(registry => registry.AddPlayer(live), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(missing), Times.Never);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_DuplicateController_DropsRegistrationWithMissingParty()
-    {
-        var stale = new Player(ControllerId, StaleHeroId, "Party_Stale", "Clan_One", "Character_Stale");
-        var live = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, new[] { stale, live });
-
-        playerRegistry.Verify(registry => registry.AddPlayer(live), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(stale), Times.Never);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_DuplicateControllerWithNoLiveHero_RegistersNeither()
-    {
-        var first = new Player(ControllerId, MissingHeroId, "Party_A", "Clan_One", "Character_A");
-        var second = new Player(ControllerId, "Hero_AlsoMissing", "Party_B", "Clan_One", "Character_B");
-
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, new[] { first, second });
-
-        playerRegistry.Verify(registry => registry.AddPlayer(It.IsAny<Player>()), Times.Never);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_DistinctControllers_SkipsUnrestoredRegistration()
-    {
-        var first = new Player("PlayerOne", LiveHeroId, "Party_A", "Clan_One", "Character_A");
-        var second = new Player("PlayerTwo", MissingHeroId, "Party_B", "Clan_Two", "Character_B");
-
-        var playerRegistry = new Mock<IPlayerManager>();
-        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>())).Returns(true);
-
-        using var handler = CreateHandler(playerRegistry, new[] { first, second });
-
-        playerRegistry.Verify(registry => registry.AddPlayer(first), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(second), Times.Never);
-    }
-
     [Fact]
     public void AllGameObjectsRegistered_PublishesRestoredAfterEveryRegistration()
     {
-        var first = new Player("PlayerOne", LiveHeroId, "Party_A", "Clan_One", "Character_A");
-        var second = new Player("PlayerTwo", StaleHeroId, "Party_B", "Clan_Two", "Character_B");
+        var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var second = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");
         var order = new List<string>();
 
         var playerRegistry = new Mock<IPlayerManager>();
@@ -199,94 +129,92 @@ public class SaveGameHandlerTests
     }
 
     [Fact]
-    public void AllGameObjectsRegistered_RepairsSavedPlayerBeforeRegistration()
+    public void AllGameObjectsRegistered_RestorerThrowsForOneRow_RegistersTheOtherRestoredInstances()
     {
-        var player = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var repaired = new Player(ControllerId, LiveHeroId, "Party_Repaired", "Clan_One", "Character_Live");
-        var calls = new List<string>();
-        var playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
-        var playerRegistry = new Mock<IPlayerManager>();
-        var restoredPlayer = repaired;
+        var first = new Player("PlayerOne", LiveHeroId, LivePartyId, "Clan_One", "Character_A");
+        var broken = new Player("PlayerTwo", StaleHeroId, StalePartyId, "Clan_Two", "Character_B");
+        var third = new Player("PlayerThree", "Hero_Third", "Party_Third", "Clan_Three", "Character_C");
+        var restoredFirst = new Player(first.ControllerId, "Hero_RestoredOne", "Party_RestoredOne", first.ClanId, first.CharacterObjectId);
+        var restoredThird = new Player(third.ControllerId, "Hero_RestoredThree", "Party_RestoredThree", third.ClanId, third.CharacterObjectId);
+        var registered = new List<Player>();
 
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
-            .Callback(() => calls.Add("repair"))
-            .Returns(true);
+        var playerRegistry = new Mock<IPlayerManager>();
         playerRegistry
-            .Setup(registry => registry.AddPlayer(repaired))
-            .Callback(() => calls.Add("register"))
+            .Setup(registry => registry.AddPlayer(It.IsAny<Player>()))
+            .Callback<Player>(player => registered.Add(player))
             .Returns(true);
 
-        using var handler = CreateHandler(playerRegistry, new[] { player }, playerPartyRestorer);
-
-        Assert.Equal(new[] { "repair", "register" }, calls);
-    }
-
-    [Fact]
-    public void AllGameObjectsRegistered_DuplicateStaleParties_PrefersResolvableHeroForRepair()
-    {
-        var missing = new Player(ControllerId, MissingHeroId, "Party_Missing", "Clan_One", "Character_Missing");
-        var recoverable = new Player(ControllerId, LiveHeroId, "Party_Stale", "Clan_One", "Character_Live");
-        var repaired = new Player(ControllerId, LiveHeroId, LivePartyId, "Clan_One", "Character_Live");
-        var playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
-        var playerRegistry = new Mock<IPlayerManager>();
-        var restoredPlayer = repaired;
-
-        playerPartyRestorer
-            .Setup(restorer => restorer.TryRestore(recoverable, out restoredPlayer))
-            .Returns(true);
-        playerRegistry.Setup(registry => registry.AddPlayer(repaired)).Returns(true);
+        var restorer = new Mock<IPlayerPartyRestorer>();
+        restorer.Setup(value => value.TryRestore(first, out restoredFirst)).Returns(true);
+        restorer.Setup(value => value.TryRestore(third, out restoredThird)).Returns(true);
+        restorer
+            .Setup(value => value.TryRestore(broken, out It.Ref<Player>.IsAny))
+            .Throws(new InvalidOperationException("party roster broken"));
 
         using var handler = CreateHandler(
             playerRegistry,
-            new[] { missing, recoverable },
-            playerPartyRestorer);
+            new[] { first, broken, third },
+            restorer: restorer.Object);
 
-        playerRegistry.Verify(registry => registry.AddPlayer(repaired), Times.Once);
-        playerRegistry.Verify(registry => registry.AddPlayer(missing), Times.Never);
+        Assert.Collection(registered,
+            player => Assert.Same(restoredFirst, player),
+            player => Assert.Same(restoredThird, player));
     }
 
-    /// <summary>
-    /// Builds a handler over a loaded session holding <paramref name="savedPlayers"/> and drives it
-    /// through the load sequence (GameLoaded, then AllGameObjectsRegistered). Only
-    /// <see cref="LiveHeroId"/> resolves in the object manager.
-    /// </summary>
+    [Fact]
+    public void AllGameObjectsRegistered_RestorerDeclinesOneRow_RegistersTheNextRestoredRow()
+    {
+        var declined = new Player("PlayerOne", StaleHeroId, StalePartyId, "Clan_One", "Character_A");
+        var next = new Player("PlayerTwo", LiveHeroId, LivePartyId, "Clan_Two", "Character_B");
+        var restored = new Player(next.ControllerId, LiveHeroId, "Party_Restored", next.ClanId, next.CharacterObjectId);
+        var registered = new List<Player>();
+        var playerRegistry = new Mock<IPlayerManager>();
+        playerRegistry.Setup(registry => registry.AddPlayer(It.IsAny<Player>()))
+            .Callback<Player>(player => registered.Add(player))
+            .Returns(true);
+
+        var restorer = new Mock<IPlayerPartyRestorer>();
+        restorer.Setup(value => value.TryRestore(declined, out declined)).Returns(false);
+        restorer.Setup(value => value.TryRestore(next, out restored)).Returns(true);
+
+        using var handler = CreateHandler(playerRegistry, new[] { declined, next }, restorer: restorer.Object);
+
+        Assert.Same(restored, Assert.Single(registered));
+    }
+
+    private delegate void TryRestoreCallback(Player input, out Player restored);
+
+    // Drives a handler through GameLoaded, then AllGameObjectsRegistered, with the selector returning every row.
     private static SaveGameHandler CreateHandler(
         Mock<IPlayerManager> playerRegistry,
-        Player[] savedPlayers,
-        Mock<IPlayerPartyRestorer> playerPartyRestorer = null,
-        Action<TestMessageBroker>? configureBroker = null)
+        Player[] rows,
+        Action<TestMessageBroker>? configureBroker = null,
+        IPlayerPartyRestorer? restorer = null)
     {
         var messageBroker = new TestMessageBroker();
-        if (playerPartyRestorer == null)
-        {
-            playerPartyRestorer = new Mock<IPlayerPartyRestorer>();
-            foreach (var player in savedPlayers)
-            {
-                var restoredPlayer = player;
-                playerPartyRestorer
-                    .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
-                    .Returns(player.HeroId == LiveHeroId || player.HeroId == StaleHeroId);
-            }
-        }
         configureBroker?.Invoke(messageBroker);
 
-        var objectManager = new Mock<IObjectManager>();
-        Hero liveHero = null!;
-        MobileParty liveParty = null!;
-        Hero staleHero = null!;
-        objectManager.Setup(manager => manager.TryGetObject(LiveHeroId, out liveHero)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetObject(LivePartyId, out liveParty)).Returns(true);
-        objectManager.Setup(manager => manager.TryGetObject(StaleHeroId, out staleHero)).Returns(true);
+        if (restorer == null)
+        {
+            var restorerMock = new Mock<IPlayerPartyRestorer>();
+            restorerMock
+                .Setup(value => value.TryRestore(It.IsAny<Player>(), out It.Ref<Player>.IsAny))
+                .Callback(new TryRestoreCallback((Player input, out Player output) => output = input))
+                .Returns(true);
+            restorer = restorerMock.Object;
+        }
+
+        var registrationSelector = new Mock<ISavedPlayerRegistrationSelector>();
+        registrationSelector.Setup(selector => selector.Select(It.IsAny<IEnumerable<Player>>())).Returns(rows);
 
         var handler = new SaveGameHandler(
             messageBroker,
-            new StubSaveManager(SessionWith(savedPlayers)),
+            new StubSaveManager(SessionWith(rows)),
             new Mock<ICoopSessionProvider>().Object,
             playerRegistry.Object,
-            playerPartyRestorer.Object,
+            restorer,
             new Mock<INetwork>().Object,
-            objectManager.Object);
+            registrationSelector.Object);
 
         messageBroker.Publish(new object(), new GameLoaded(SaveName));
         messageBroker.Publish(new object(), new AllGameObjectsRegistered());
@@ -311,9 +239,9 @@ public class SaveGameHandlerTests
             saveManager,
             new Mock<ICoopSessionProvider>().Object,
             playerRegistry,
-            new Mock<IPlayerPartyRestorer>().Object,
+            null!,
             new Mock<INetwork>().Object,
-            new Mock<IObjectManager>().Object);
+            null!);
     }
 
     /// <summary>

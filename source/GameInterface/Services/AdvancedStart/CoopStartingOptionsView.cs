@@ -1,6 +1,5 @@
 ﻿using SandBox.AdvancedStartOptions;
 using SandBox.View.Map;
-using SandBox.ViewModelCollection.CampaignStartingOptions;
 using System;
 using System.Linq;
 using TaleWorlds.Core;
@@ -23,7 +22,7 @@ namespace GameInterface.Services.AdvancedStart;
 internal sealed class CoopStartingOptionsView : GlobalLayer
 {
     private readonly StartOptions startOptions;
-    private readonly CampaignStartingOptionsVM dataSource;
+    private readonly CoopCampaignStartingOptionsVM dataSource;
     private readonly Action<StartOptions> onJoin;
     private readonly Action onLeave;
     private readonly Action onShown;
@@ -32,7 +31,9 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
     private int openPopups;
 
     /// <param name="onShown">Runs once the local map has loaded under the loading screen, to take that screen down.</param>
-    public CoopStartingOptionsView(StartOptions startOptions, Action<StartOptions> onJoin, Action onLeave, Action onShown)
+    /// <param name="openOnOptions">Skips the default and advanced start cards and opens on the options.</param>
+    public CoopStartingOptionsView(StartOptions startOptions, Action<StartOptions> onJoin, Action onLeave, Action onShown,
+        bool openOnOptions)
     {
         this.startOptions = startOptions;
         this.onJoin = onJoin;
@@ -40,7 +41,7 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
         this.onShown = onShown;
 
         MBTextManager.SetTextVariable("newline", "\n");
-        dataSource = new CoopCampaignStartingOptionsVM(startOptions, Join, AskToLeave);
+        dataSource = new CoopCampaignStartingOptionsVM(startOptions, Join, AskToLeave, openOnOptions);
 
         // Above the local map and its UI, below the chat log, notifications, popups, tooltips and loading window.
         var gauntletLayer = new GauntletLayer("CampaignStartingOptions", 15200);

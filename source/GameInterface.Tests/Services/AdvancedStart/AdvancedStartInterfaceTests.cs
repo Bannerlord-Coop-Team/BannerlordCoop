@@ -94,6 +94,34 @@ public class AdvancedStartInterfaceTests
     }
 
     [Fact]
+    public void StartingOptionsVM_OpenedOnOptions_BackAsksToLeaveInsteadOfShowingTheCards()
+    {
+        var previousTexts = GameTexts._gameTextManager;
+        try
+        {
+            // The join label comes from the shipped strings.
+            GameTexts._gameTextManager = new GameTextManager();
+            var strings = new XmlDocument();
+            strings.Load(Path.Combine(AppContext.BaseDirectory, "global_strings.xml"));
+            GameTexts._gameTextManager.LoadFromXML(strings);
+            int closes = 0;
+
+            var startingOptions = new CoopCampaignStartingOptionsVM(new SandBox.AdvancedStartOptions.AdvancedStartOptions(),
+                _ => { }, () => closes++, openOnOptions: true);
+            Assert.True(startingOptions.IsASOShown);
+            // The Back button the way Gauntlet runs it, which would otherwise show the cards and their Default Start.
+            startingOptions.ExecuteCommand(nameof(CoopCampaignStartingOptionsVM.ExecuteCancel), Array.Empty<object>());
+
+            Assert.Equal(1, closes);
+            Assert.True(startingOptions.IsASOShown);
+        }
+        finally
+        {
+            GameTexts._gameTextManager = previousTexts;
+        }
+    }
+
+    [Fact]
     public void CreatePolicy_ListsOnlyOfferedModifiers()
     {
         var modifiers = new[] { new FakeModifier("PersonalShip", limit: 1), new FakeModifier("SwitchedOff", limit: 0) };
@@ -134,7 +162,7 @@ public class AdvancedStartInterfaceTests
     public void OffersPickableStart_FollowsWorldAndKingdomLocks(
         string[] startTypes, bool worldStarted, string[] playerRuled, string[] joinable, bool expected)
     {
-        var policy = CreateVanillaPolicy(startTypes, "default", worldStarted, playerRuled, joinable);
+        var policy = CreateVanillaPolicy(startTypes, worldStarted, playerRuled, joinable);
 
         Assert.Equal(expected, AdvancedStartInterface.OffersPickableStart(policy));
     }
@@ -152,7 +180,6 @@ public class AdvancedStartInterfaceTests
             worldStartTypes: traitStartTypes,
             kingdomStartTypes: traitStartTypes,
             modifierLimits: null,
-            defaultStartType: "default",
             worldStarted: worldStarted,
             playerRuledKingdomIds: null,
             joinableKingdomIds: null);
@@ -205,7 +232,7 @@ public class AdvancedStartInterfaceTests
         bool worldStarted, bool kingOffered, bool expectApplies)
     {
         string[] offered = kingOffered ? new[] { "default", "trader", "vassal", "king" } : new[] { "default", "outlaw" };
-        var policy = CreateVanillaPolicy(offered, "default", worldStarted,
+        var policy = CreateVanillaPolicy(offered, worldStarted,
             playerRuled: new[] { "vlandia" }, joinable: new[] { "vlandia", "sturgia" });
         var selections = new[]
         {
@@ -218,6 +245,26 @@ public class AdvancedStartInterfaceTests
 
         Assert.Equal(expectApplies ? startTypeId : null, pick.StartType?.Id);
         Assert.Equal(expectApplies, pick.StartApplies);
+    }
+
+    [Theory]
+    // The default start card sends no start at all.
+    [InlineData(null, false)]
+    [InlineData("default", false)]
+    // Switched off, the default start is still offered once no other start can be picked.
+    [InlineData("default", true)]
+    public void PickStart_DefaultStartSwitchedOff_AppliesOnlyAsTheFallback(string startTypeId, bool worldStarted)
+    {
+        var policy = CreateVanillaPolicy(new[] { "king" }, worldStarted, Array.Empty<string>(), new[] { "vlandia" });
+        var selections = startTypeId == null
+            ? Array.Empty<AdvancedStartSelection>()
+            : new[] { new AdvancedStartSelection("StartType", startTypeId) };
+
+        var pick = AdvancedStartInterface.PickStart(policy, VanillaAdvancedStartType.All,
+            Array.Empty<IAdvancedStartModifier>(), selections);
+
+        Assert.Null(pick.StartType);
+        Assert.Equal(worldStarted, pick.StartApplies);
     }
 
     [Theory]
@@ -239,37 +286,21 @@ public class AdvancedStartInterfaceTests
     }
 
     [Theory]
-    [InlineData("king", false, "king")]
-    // Config keys spell ids in camel case, so the host's default matches ignoring case.
-    [InlineData("KING", false, "king")]
-    // The host's default is a world start and the clock has moved.
-    [InlineData("king", true, "default")]
-    // The host's default isn't offered.
-    [InlineData("beggar", false, "default")]
-    public void GetDefaultStartType_FallsBackWhenHostDefaultCantBePicked(string hostDefault, bool worldStarted, string expected)
-    {
-        var policy = CreateVanillaPolicy(new[] { "default", "outlaw", "king" }, hostDefault, worldStarted,
-            Array.Empty<string>(), new[] { "vlandia" });
-
-        Assert.Equal(expected, AdvancedStartInterface.GetDefaultStartType(policy));
-    }
-
-    [Theory]
     // Beggar can always be picked, so the default start stays locked.
     [InlineData(new[] { "beggar" }, false, new string[0], new[] { "beggar" }, "beggar")]
     // The only other start locked when the clock moved, so the default start is the fallback.
     [InlineData(new[] { "king" }, true, new string[0], new[] { "default", "king" }, "default")]
     // Every kingdom a king start could take is ruled by a player.
     [InlineData(new[] { "king" }, false, new[] { "vlandia" }, new[] { "default", "king" }, "default")]
-    // With the host's default locked the window opens on the first start that can be picked.
+    // The window opens on the first start that can be picked.
     [InlineData(new[] { "outlaw", "king" }, true, new string[0], new[] { "outlaw", "king" }, "outlaw")]
     public void CreatePolicy_DefaultStartSwitchedOff_IsOnlyTheFallback(string[] startTypes, bool worldStarted,
         string[] playerRuled, string[] expectedStartTypes, string expectedOpensOn)
     {
-        var policy = CreateVanillaPolicy(startTypes, "king", worldStarted, playerRuled, new[] { "vlandia" });
+        var policy = CreateVanillaPolicy(startTypes, worldStarted, playerRuled, new[] { "vlandia" });
 
         Assert.Equal(expectedStartTypes, policy.StartTypes);
-        Assert.Equal(expectedOpensOn, AdvancedStartInterface.GetDefaultStartType(policy));
+        Assert.Equal(expectedOpensOn, AdvancedStartInterface.GetOpeningStartType(policy));
         bool defaultOffered = expectedStartTypes.Contains("default");
         Assert.Equal(defaultOffered ? null : AdvancedStartInterface.DefaultStartOffLockId,
             AdvancedStartInterface.GetStartTypeLockId(policy, "default", new[] { "vlandia" }));
@@ -287,13 +318,12 @@ public class AdvancedStartInterfaceTests
     }
 
     // The policy the server builds when it offers these start types, with the default start switched off when it isn't listed.
-    private static AdvancedStartPolicy CreateVanillaPolicy(string[] startTypes, string defaultStartType, bool worldStarted,
+    private static AdvancedStartPolicy CreateVanillaPolicy(string[] startTypes, bool worldStarted,
         string[] playerRuled, string[] joinable) =>
         AdvancedStartInterface.CreatePolicy(VanillaAdvancedStartType.All.Where(startType => startTypes.Contains(startType.Id)),
             Array.Empty<IAdvancedStartModifier>(),
             new AdvancedStartConfigData
             {
-                DefaultStartType = defaultStartType,
                 StartTypes = new AdvancedStartTypesConfigData { Default = startTypes.Contains("default") ? null : false },
             },
             worldStarted, playerRuled, joinable);

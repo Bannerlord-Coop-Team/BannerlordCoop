@@ -19,6 +19,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -142,12 +143,13 @@ internal class MapEventPatches
             return false;
 
         // A receive callback's AllowedThread does not authorize ending a server-owned raid.
-        if (ModInformation.IsClient && __instance.IsRaidHostileAction() &&
+        if (ModInformation.IsClient && __instance.IsLiveRaid() &&
             AllowedThread.IsThisThreadAllowed() &&
             !CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
         {
-            Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
-                __instance.StringId, System.Environment.StackTrace);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+                Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
+                    __instance.StringId, Environment.StackTrace);
             return false;
         }
 
@@ -394,10 +396,15 @@ internal class MapEventPatches
             __instance._sides.Select(side => side?.RenownValue ?? 0f).ToArray(), 
             __instance._sides.Select(side => side?.InfluenceValue ?? 0f).ToArray());
 
-        foreach (RemovedMapEventParty removedParty in removedParties)
+        foreach (IGrouping<MapEventSide, RemovedMapEventParty> retreatedSide in removedParties.GroupBy(removedParty => removedParty.Side))
         {
-            int side = (int)removedParty.Side.MissionSide;
-            __instance.StrengthOfSide[side] -= removedParty.Party.Party.GetCustomStrength(removedParty.Side.MissionSide, __instance.SimulationContext);
+            MapEventSide side = retreatedSide.Key;
+            float retreatedStrength = retreatedSide.Sum(removedParty => removedParty.Party.Party.GetCustomStrength(side.MissionSide, __instance.SimulationContext));
+            float remainingStrength = side.RecalculateStrengthOfSide();
+            // A retreater can count for more than it added when it joined (its morale got back over 30), and a side below
+            // its remaining parties makes the winners' rewards negative, or NaN once it drops under 0 (#4999)
+            int index = (int)side.MissionSide;
+            __instance.StrengthOfSide[index] = Math.Max(__instance.StrengthOfSide[index] - retreatedStrength, remainingStrength);
         }
 
         foreach (MapEventSide side in __instance._sides)

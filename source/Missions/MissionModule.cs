@@ -102,9 +102,6 @@ public class MissionModule : Module
         builder.RegisterType<MovementPriorityScheduler>()
             .As<IMovementPriorityScheduler>()
             .InstancePerDependency();
-        builder.RegisterType<MovementTrafficBudget>()
-            .As<IMovementTrafficBudget>()
-            .InstancePerDependency();
         builder.RegisterType<MovementTrafficBudgetFactory>()
             .As<IMovementTrafficBudgetFactory>()
             .InstancePerDependency();

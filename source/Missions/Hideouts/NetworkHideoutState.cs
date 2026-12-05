@@ -33,11 +33,12 @@ internal sealed class NetworkHideoutState : IEvent
     [ProtoMember(11)] public int[] HiddenSeeds { get; }
     [ProtoMember(12)] public HideoutDefenderState[] Defenders { get; }
     [ProtoMember(13)] public int[] ActiveHeroSeeds { get; }
+    [ProtoMember(14)] public bool ClearedAsGhost { get; }
 
     public NetworkHideoutState(string instanceId, string hostControllerId, int hostEpoch,
         long revision, HideoutPhase phase, int bossSeed, int speakerSeed, int[] spawnedSeeds,
         BattleSideEnum winner, int initialPopulation, int[] hiddenSeeds = null, HideoutDefenderState[] defenders = null,
-        int[] activeHeroSeeds = null)
+        int[] activeHeroSeeds = null, bool clearedAsGhost = false)
     {
         InstanceId = instanceId;
         HostControllerId = hostControllerId;
@@ -52,6 +53,7 @@ internal sealed class NetworkHideoutState : IEvent
         HiddenSeeds = hiddenSeeds;
         Defenders = defenders;
         ActiveHeroSeeds = activeHeroSeeds;
+        ClearedAsGhost = clearedAsGhost;
     }
 }
 
@@ -85,6 +87,19 @@ internal readonly struct NetworkHideoutCallTroops : IEvent
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
+        UsePointId = usePointId;
+    }
+}
+
+[ProtoContract(SkipConstructor = true)]
+internal readonly struct NetworkHideoutCallTroopsRejected : IEvent
+{
+    [ProtoMember(1)] public string InstanceId { get; }
+    [ProtoMember(2)] public int UsePointId { get; }
+
+    public NetworkHideoutCallTroopsRejected(string instanceId, int usePointId)
+    {
+        InstanceId = instanceId;
         UsePointId = usePointId;
     }
 }

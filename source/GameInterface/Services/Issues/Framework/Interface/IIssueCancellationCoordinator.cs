@@ -14,5 +14,8 @@ public interface IIssueCancellationCoordinator
     bool BeforeGiverDeath(Hero victim, out IDisposable owner);
     bool BeforeGiverOwnerChange(IssueBase issue, Hero deadOwner);
     void CancelForPlayerDeath(string controllerId, Hero oldHero, MobileParty originalParty);
+
+    // The vanilla journal line for an agreement the giver's death cancelled
+    TextObject BuildGiverDeathLog(IssueBase issue);
     void Retry();
 }

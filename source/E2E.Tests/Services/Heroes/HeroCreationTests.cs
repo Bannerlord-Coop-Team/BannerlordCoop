@@ -133,6 +133,36 @@ public class HeroCreationTests : IDisposable
     }
 
     [Fact]
+    public void ServerCreateChild_SyncsItsInitializedLevelToClients()
+    {
+        Hero? serverHero = null;
+        TestEnvironment.Server.Call(() =>
+        {
+            var template = GameObjectCreator.CreateInitializedObject<CharacterObject>();
+            template.Level = 27;
+            template.Culture.DefaultBattleEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
+            template.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
+            var clan = GameObjectCreator.CreateInitializedObject<Clan>();
+
+            // CreateChild sets level 1 in InitializeHeroFromSettings, after the hero copied the template's 27
+            serverHero = HeroCreator.CreateChild(template, Settlement.GetFirst, clan, 0);
+        });
+        Assert.Equal(1, serverHero!.Level);
+        Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var clientHero));
+                Assert.Equal(1, clientHero.Level);
+            });
+        }
+    }
+
+    [Fact]
     public void ServerInitialCoopTeamFill_CreatesEveryEnabledTemplateAndNeverRefills()
     {
         TestEnvironment.Server.Call(() =>
@@ -251,27 +281,13 @@ public class HeroCreationTests : IDisposable
         TestEnvironment.Server.Call(() => serverHero = new Hero());
         Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
 
-        // The test bootstrap turns ChangeState into a field store, native ChangeState is what lists the hero
-        var changeState = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        var bootstrap = Assert.Single(Harmony.GetPatchInfo(changeState).Prefixes, patch => patch.owner == "Coop.Testing");
-        var harmony = new Harmony(bootstrap.owner);
         foreach (var client in TestEnvironment.Clients)
         {
             client.PumpGameThread();
-            harmony.Unpatch(changeState, bootstrap.PatchMethod);
-            try
+            using (new NativeHeroStateScope())
             {
                 client.SimulateMessage(this, new NetworkHeroStateChanged((int)Hero.CharacterStates.Dead, heroId));
                 client.PumpGameThread();
-            }
-            finally
-            {
-                harmony.Patch(changeState, prefix: new HarmonyMethod(bootstrap.PatchMethod)
-                {
-                    priority = bootstrap.priority,
-                    before = bootstrap.before,
-                    after = bootstrap.after,
-                });
             }
             client.Call(() =>
             {

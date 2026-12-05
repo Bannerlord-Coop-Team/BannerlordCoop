@@ -1,4 +1,4 @@
-using GameInterface.Services.MobileParties.Extensions;
+﻿using GameInterface.Services.MobileParties.Extensions;
 using TaleWorlds.CampaignSystem.MapEvents;
 
 namespace GameInterface.Services.MapEvents;
@@ -35,6 +35,11 @@ public static class RaidMapEventExtensions
         return mapEvent?.Component is RaidEventComponent;
     }
 
+    public static bool IsLiveRaid(this MapEvent mapEvent)
+    {
+        return mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized;
+    }
+
     public static bool IsUnsupportedMultiPlayerHostileAction(this MapEvent mapEvent)
     {
         return mapEvent.IsForceHostileAction() && mapEvent.HasMultiplePlayerParties();
@@ -54,7 +59,7 @@ public static class RaidMapEventExtensions
                !HasDefenderTroops(mapEvent);
     }
 
-    private static bool HasDefenderTroops(MapEvent mapEvent)
+    public static bool HasDefenderTroops(this MapEvent mapEvent)
     {
         return mapEvent.DefenderSide?.TroopCount > 0;
     }

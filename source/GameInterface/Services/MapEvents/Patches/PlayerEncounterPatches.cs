@@ -18,6 +18,7 @@ using HarmonyLib;
 using Helpers;
 using SandBox.View.Map;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -376,16 +377,21 @@ internal class PlayerEncounterPatches
         if (ModInformation.IsServer || CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
             return true;
 
-        // Receive callbacks must not finalize a live raid owned by this encounter.
         var mapEvent = PlayerEncounter.Battle;
-        if (!mapEvent.IsRaidHostileAction() || mapEvent.IsFinalized)
+        if (!mapEvent.IsLiveRaid())
             return true;
 
-        if (CallOriginalPolicy.IsOriginalAllowed())
-            Logger.Debug("Ignored received raid encounter finish for {MapEventId}. {StackTrace}",
-                mapEvent.StringId, System.Environment.StackTrace);
-        else
+        // A local finish asks the server to end the raid instead.
+        if (!CallOriginalPolicy.IsOriginalAllowed())
+        {
             MessageBroker.Instance.Publish(mapEvent, new MapEventFinalizeAttempted(mapEvent));
+            return false;
+        }
+
+        // Receive callbacks must not finalize a live raid owned by this encounter.
+        if (Logger.IsEnabled(LogEventLevel.Debug))
+            Logger.Debug("Ignored received raid encounter finish for {MapEventId}. {StackTrace}",
+                mapEvent.StringId, Environment.StackTrace);
 
         return false;
     }

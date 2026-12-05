@@ -22,8 +22,18 @@ public interface IAgentPositionInterpolator
     /// <summary>Record the latest continuous frame the owner reported for a mount puppet.</summary>
     void SetMountTarget(Agent mountAgent, AgentMountData data);
 
-    /// <summary>Stop tracking an agent (e.g. it dismounted or was removed).</summary>
+    /// <summary>
+    /// Stop tracking an agent (e.g. it dismounted or was removed). Keeps any native target frame the follow set, so a
+    /// client taking the agent over calls <see cref="Release"/> instead.
+    /// </summary>
     void Forget(Agent agent);
+
+    /// <summary>
+    /// [Game thread] Stop following a puppet this client now drives, and clear the native target frame the follow left on
+    /// it, which would otherwise hold it on its last reported pose. Leaves the frame in place while a used game object
+    /// locks the agent's position or frame.
+    /// </summary>
+    void Release(Agent agent);
 
     /// <summary>Read the latest owner-reported locomotion flags retained for a puppet.</summary>
     bool TryGetTargetMovementFlags(
@@ -265,6 +275,20 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         _mountedGuardProcessedSequences.Remove(agent);
         _deckTeleportSequences.Remove(agent);
         deckDiagnostics.Forget(agent);
+    }
+
+    // The frame lock outlives the stale target eviction, so it is cleared even when nothing is tracked any more.
+    public void Release(Agent agent)
+    {
+        Forget(agent);
+        if (agent == null || !agent.IsActive()) return;
+
+        // A used object that locks its user owns this frame, and vanilla's StopUsingGameObject clears it when the
+        // agent stops using it.
+        var usedObject = agent.CurrentlyUsedGameObject;
+        if (usedObject != null && (usedObject.LockUserFrames || usedObject.LockUserPositions)) return;
+
+        agent.ClearTargetFrame();
     }
 
     /// <summary>[Game thread] Forgets the puppet's target and, if it had one, halts it, so it keeps no walk input or seek point

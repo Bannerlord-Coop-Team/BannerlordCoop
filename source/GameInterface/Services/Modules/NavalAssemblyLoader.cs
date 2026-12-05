@@ -38,7 +38,8 @@ public class NavalAssemblyLoader : INavalAssemblyLoader
 
         try
         {
-            var loaded = Assembly.LoadFrom(path);
+            // LoadFrom refuses a file carrying Windows' download mark, which the coop DLLs bound by reference load despite.
+            var loaded = Assembly.UnsafeLoadFrom(path);
             // Resolving every type surfaces a missing or mismatched dependency here instead of during module registration.
             loaded.GetTypes();
             assembly = loaded;
