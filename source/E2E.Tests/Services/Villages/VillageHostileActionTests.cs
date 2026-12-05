@@ -1901,6 +1901,8 @@ public class VillageHostileActionTests : MapEventTestBase
         // Vanilla Help Attackers opens siege strategies for an undefended non-raid join.
         Assert.Equal(new[] { "menu_siege_strategies" }, menus.MenusFor(joiner));
         menus.Clear();
+        // The recorder skipped that switch, so leave the joiner in the menu vanilla opened, not join_encounter.
+        StageMenuContext(joiner, "menu_siege_strategies");
         RegisterRealVillageHostileActionMenus(leader);
         StageMenuContext(leader, ForceSuppliesMenuId);
         leader.NetworkSentMessages.Clear();
