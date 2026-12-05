@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
@@ -119,6 +120,9 @@ public interface ISiegeEventInterface : IGameAbstraction
     /// <summary>Enters the leader of a pending capture after the server finalizes the battle.</summary>
     void EnterPendingCaptureLeader(MobileParty party, Settlement settlement);
 
+    /// <summary>Enters the AI besiegers of a settlement that changed hands after the server finalizes the battle.</summary>
+    void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers);
+
     /// <summary>
     /// Returns a stable snapshot of valid server-owned aftermath prompts. Used to re-prompt a
     /// leader when that client enters the campaign after a reload or reconnect.
@@ -145,6 +149,12 @@ public interface ISiegeEventInterface : IGameAbstraction
         bool besiegerDefeated,
         SiegeTerminationRole role,
         bool interruptedActiveAssault = false);
+
+    /// <summary>
+    /// [Game thread] Shows the main party the vanilla "no longer enemies" menu after the server's continuity check
+    /// pulled it out of its own siege because it is no longer at war with <paramref name="faction"/>.
+    /// </summary>
+    void PromptSiegeLeftByDiplomacy(IFaction faction);
 
     /// <summary>
     /// Whether a rendered mission still owns the screen while an interrupted assault is unwinding.
@@ -460,6 +470,21 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         settlementInterface.PartyEnterSettlement(party, settlement);
     }
 
+    public void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers)
+    {
+        if (settlement.MapFaction == factionBeforeBattle) return;
+
+        foreach (var party in besiegers)
+        {
+            if (!party.IsActive || party.IsPlayerParty()) continue;
+            // Vanilla leaves the player's army to the player's own encounter
+            if (party.Army != null && party.Army.Parties.Any(member => member.IsPlayerParty())) continue;
+
+            // SiegeCompleted tries to enter before the battle detaches the capturers, so the entry patch refuses it.
+            settlementInterface.PartyEnterSettlement(party, settlement);
+        }
+    }
+
     public PendingSiegeAftermathPrompt[] GetPendingSiegeAftermathPrompts()
     {
         return SiegeAftermathPatches.PendingAftermaths
@@ -667,6 +692,18 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
             if (!interruptedActiveAssault)
                 GameMenu.ExitToLast();
+        }
+    }
+
+    public void PromptSiegeLeftByDiplomacy(IFaction faction)
+    {
+        // The menu's text names the faction vanilla's own continuity check would have recorded here.
+        Campaign.Current.GetCampaignBehavior<PartyDiplomaticHandlerCampaignBehavior>()
+            ._lastFactionMadePeaceWithCausedPlayerToLeaveEvent = faction;
+
+        using (new AllowedThread())
+        {
+            SwitchOrActivateMenu("hostile_action_end_by_peace");
         }
     }
 
