@@ -295,9 +295,9 @@ public sealed class HideoutRogueryXpTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var players = Server.Resolve<IPlayerManager>();
-            players.SetPeer("host", raid.Host.NetPeer);
-            players.SetPeer("bandits", raid.DefenderClient.NetPeer);
-            players.SetPeer("joiner", raid.RaiderClients[joinerHeroId].NetPeer);
+            Assert.True(players.TryGetPlayer("host", out var hostPlayer) && players.TrySetPeer(hostPlayer, raid.Host.NetPeer));
+            Assert.True(players.TryGetPlayer("bandits", out var banditsPlayer) && players.TrySetPeer(banditsPlayer, raid.DefenderClient.NetPeer));
+            Assert.True(players.TryGetPlayer("joiner", out var joinerPlayer) && players.TrySetPeer(joinerPlayer, raid.RaiderClients[joinerHeroId].NetPeer));
             foreach (var heroId in heroIds)
                 raid.Before[heroId] = Server.GetRegisteredObject<Hero>(heroId).HeroDeveloper.GetSkillXp(DefaultSkills.Roguery);
             foreach (var heroId in raid.RaiderIds)

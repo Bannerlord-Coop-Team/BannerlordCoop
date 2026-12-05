@@ -94,14 +94,14 @@ public class TournamentBetWindowFlowTests : SyncTestBase
                 string.Empty,
                 string.Empty,
                 string.Empty)));
-            playerManager.SetPeer(CompetitorControllerId, competitor.NetPeer);
+            Assert.True(playerManager.TryGetPlayer(CompetitorControllerId, out var competitorPlayer) && playerManager.TrySetPeer(competitorPlayer, competitor.NetPeer));
             Assert.True(playerManager.AddPlayer(new Player(
                 SpectatorControllerId,
                 string.Empty,
                 string.Empty,
                 string.Empty,
                 string.Empty)));
-            playerManager.SetPeer(SpectatorControllerId, spectator.NetPeer);
+            Assert.True(playerManager.TryGetPlayer(SpectatorControllerId, out var spectatorPlayer) && playerManager.TrySetPeer(spectatorPlayer, spectator.NetPeer));
 
             Assert.True(Server.Resolve<ITournamentSessionRegistry>().ApplySnapshot(waiting));
             Server.Resolve<INetwork>().SendAll(new NetworkTournamentSessionSnapshot(waiting));
