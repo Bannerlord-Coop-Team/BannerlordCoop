@@ -1,0 +1,140 @@
+﻿using GameInterface.AutoSync;
+using HarmonyLib;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+namespace GameInterface.Services.Modules;
+
+/// <summary>
+/// Lists the loaded modules with the assemblies loaded from each, and every Harmony patch in the process with the module
+/// that ships it, so a mod that patches a method Coop also patches can be found from the running game.
+/// </summary>
+public interface IModPatchInventory
+{
+    ModPatchReport Build(IReadOnlyList<LoadedModule> modules);
+}
+
+/// <inheritdoc cref="IModPatchInventory"/>
+public class ModPatchInventory : IModPatchInventory
+{
+    public ModPatchReport Build(IReadOnlyList<LoadedModule> modules)
+    {
+        var folders = modules.Select(module => (module.Id, Folder: AsFolder(module.FolderPath))).ToList();
+
+        string ModuleOf(Assembly assembly)
+        {
+            // AutoSync compiles Coop's sync patches at runtime into an assembly with no file.
+            var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
+            if (source.IsDynamic || string.IsNullOrEmpty(source.Location)) return null;
+            var location = Path.GetFullPath(source.Location);
+            return folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
+        }
+
+        IEnumerable<PatchEntry> Entries(string kind, IEnumerable<Patch> patches) => patches.Select(patch =>
+        {
+            var assembly = patch.PatchMethod.Module.Assembly;
+            return new PatchEntry
+            {
+                Kind = kind,
+                Module = ModuleOf(assembly),
+                Assembly = assembly.GetName().Name,
+                Owner = patch.owner,
+                Priority = patch.priority,
+                Method = patch.PatchMethod.FullDescription(),
+            };
+        });
+
+        var report = new ModPatchReport();
+        var byModule = AppDomain.CurrentDomain.GetAssemblies().ToLookup(ModuleOf, assembly => assembly.GetName());
+        report.Modules.AddRange(modules.Select(module => new ModuleEntry
+        {
+            Id = module.Id,
+            Version = module.Version,
+            Assemblies = byModule[module.Id]
+                .Select(name => $"{name.Name} {name.Version}")
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList(),
+        }));
+
+        // Coop is whichever module this assembly was loaded from, so a renamed module folder is still found.
+        var coop = ModuleOf(typeof(ModPatchInventory).Assembly);
+        foreach (var method in Harmony.GetAllPatchedMethods().ToList())
+        {
+            var info = Harmony.GetPatchInfo(method);
+            if (info == null) continue;
+
+            var patches = Entries("Prefix", info.Prefixes)
+                .Concat(Entries("Postfix", info.Postfixes))
+                .Concat(Entries("Transpiler", info.Transpilers))
+                .Concat(Entries("Finalizer", info.Finalizers))
+                .ToList();
+            report.PatchedMethods.Add(new PatchedMethodEntry
+            {
+                Method = method.FullDescription(),
+                Patches = patches,
+                // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
+                SharedWithCoop = coop != null && patches.Any(patch => patch.Module == coop) &&
+                    patches.Any(patch => patch.Module != null && patch.Module != coop),
+            });
+        }
+
+        report.PatchedMethods.Sort((left, right) => string.CompareOrdinal(left.Method, right.Method));
+        return report;
+    }
+
+    // The separator stops Modules\Coop from also matching Modules\CoopSomething.
+    private static string AsFolder(string path) =>
+        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+}
+
+/// <summary>A loaded module as the game lists it.</summary>
+public class LoadedModule
+{
+    public LoadedModule(string id, string version, string folderPath)
+    {
+        Id = id;
+        Version = version;
+        FolderPath = folderPath;
+    }
+
+    public string Id { get; }
+    public string Version { get; }
+    public string FolderPath { get; }
+}
+
+/// <summary>What <see cref="IModPatchInventory"/> found: the loaded modules and every patched method.</summary>
+public class ModPatchReport
+{
+    public List<ModuleEntry> Modules { get; } = new List<ModuleEntry>();
+    public List<PatchedMethodEntry> PatchedMethods { get; } = new List<PatchedMethodEntry>();
+}
+
+/// <summary>A loaded module and the assemblies loaded from its folder, as "name version".</summary>
+public class ModuleEntry
+{
+    public string Id { get; set; }
+    public string Version { get; set; }
+    public List<string> Assemblies { get; set; }
+}
+
+/// <summary>A patched method, its patches, and whether Coop and another module both patch it.</summary>
+public class PatchedMethodEntry
+{
+    public string Method { get; set; }
+    public bool SharedWithCoop { get; set; }
+    public List<PatchEntry> Patches { get; set; }
+}
+
+/// <summary>One Harmony patch; Module is null when the patch comes from outside every module folder.</summary>
+public class PatchEntry
+{
+    public string Kind { get; set; }
+    public string Module { get; set; }
+    public string Assembly { get; set; }
+    public string Owner { get; set; }
+    public int Priority { get; set; }
+    public string Method { get; set; }
+}
