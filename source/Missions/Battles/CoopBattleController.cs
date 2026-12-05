@@ -475,7 +475,8 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
-        routReporter.OnAgentFleeing(affectedAgent);
+        if (routReporter.TryReportFleeing(affectedAgent, replicator.FlushPendingFormation))
+            BattleSpawnGate.MarkFleeingReported(affectedAgent);
     }
 
     public override void OnScoreHit(
