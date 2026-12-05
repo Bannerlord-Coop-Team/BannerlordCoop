@@ -39,6 +39,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private readonly IBattleHostRegistry battleHostRegistry;
     private readonly IMissionContext missionContext;
     private readonly IAgentVisualActionAccessor agentVisualActionAccessor;
+    private readonly IAgentVoiceHandler voiceHandler;
 
     // All receive-side state for one agent stays together so authority changes clear it atomically.
     private readonly Dictionary<Guid, RemoteAgentActionState> _agentStates =
@@ -246,13 +247,15 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         IControllerIdProvider controllerIdProvider,
         IBattleHostRegistry battleHostRegistry,
         IMissionContext missionContext,
-        IAgentVisualActionAccessor agentVisualActionAccessor)
+        IAgentVisualActionAccessor agentVisualActionAccessor,
+        IAgentVoiceHandler voiceHandler)
     {
         this.agentRegistry = agentRegistry;
         this.controllerIdProvider = controllerIdProvider;
         this.battleHostRegistry = battleHostRegistry;
         this.missionContext = missionContext;
         this.agentVisualActionAccessor = agentVisualActionAccessor;
+        this.voiceHandler = voiceHandler;
 
         agentRegistry.AgentBecameLocallyControlled += OnAgentBecameLocallyControlled;
         agentRegistry.AgentRemoved += OnAgentRemoved;
@@ -869,6 +872,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     || mountedGuardRearm
                         == MountedGuardRearmPhase.NeutralInputObserved);
         }
+        if (action.Data.Equipment.HasValue)
+            voiceHandler.RetryOrderGesture(info);
+
         bool retainsGuard = action.Data.DefendFlags != Agent.MovementControlFlag.None
             || AgentActionData.IsGuardMode(action.Data.GuardMode)
             || (hasMountedGuardPresentation

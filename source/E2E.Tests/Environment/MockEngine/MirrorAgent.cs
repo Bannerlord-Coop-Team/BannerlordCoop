@@ -39,6 +39,7 @@ public sealed class MirrorAgent
     public bool LastMaximumSpeedLimitIsMultiplier { get; set; }
     public EquipmentIndex PrimaryWieldedItemIndex { get; set; } = EquipmentIndex.None;
     public EquipmentIndex OffhandWieldedItemIndex { get; set; } = EquipmentIndex.None;
+    public bool IsLeftStance { get; set; }
     public MissionEquipment Equipment { get; set; } = new MissionEquipment();
     public BasicCharacterObject Character { get; set; }
     public Equipment SpawnEquipment { get; set; }
@@ -97,6 +98,7 @@ public sealed class MirrorAgent
     public List<int> SetActionChannelIndices { get; } = new();
     public List<string> ActionAndGuardCallOrder { get; } = new();
     public bool SetActionChannelResult { get; set; } = true;
+    public int VanillaVoiceCalls { get; set; }
     public int AcceptedSetActionChannelDeferralsRemaining { get; set; }
     public bool RejectSetActionChannelWithoutIgnorePriority { get; set; }
     public int LastSetActionChannel { get; set; } = -1;

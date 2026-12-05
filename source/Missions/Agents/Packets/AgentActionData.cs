@@ -1,5 +1,6 @@
 ﻿using ProtoBuf;
 using Missions.Agents.Handlers;
+using Missions.Agents.Patches;
 #if DEBUG
 using Missions.Diagnostics;
 #endif
@@ -77,6 +78,9 @@ namespace Missions.Agents.Packets
         internal static bool IsOrderGestureAction(int actionCode) =>
             actionCode >= 0
             && NameCache.Describe(actionCode, GetActionNameWithCode(actionCode))?.IsOrderGesture == true;
+
+        internal static bool IsNativeOrderGestureAction(int actionCode) =>
+            actionCode >= 0 && OrderGestureReplayPatch.OwnsGesture(GetActionNameWithCode(actionCode));
 
         private static string ReadNativeActionName(int actionCode)
         {
@@ -445,7 +449,8 @@ namespace Missions.Agents.Packets
             ActionChannels actionChannels,
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
-            int guardReactionChannel = -1)
+            int guardReactionChannel = -1,
+            bool omitOrderGesture = false)
             : this(
                 agent,
                 actionChannels,
@@ -454,7 +459,8 @@ namespace Missions.Agents.Packets
                 guardReactionChannel,
                 GetCurrentActionSpeed(agent, 0),
                 GetCurrentActionSpeed(agent, 1),
-                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null)
+                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
+                omitOrderGesture)
         {
         }
 
@@ -467,7 +473,8 @@ namespace Missions.Agents.Packets
             int guardReactionChannel,
             float? action0Speed,
             float? action1Speed,
-            AgentEquipmentData? capturedEquipment)
+            AgentEquipmentData? capturedEquipment,
+            bool omitOrderGesture = false)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -498,10 +505,14 @@ namespace Missions.Agents.Packets
             Action0Progress = agent.GetCurrentActionProgress(0);
             Action0Flag = (ulong)agent.GetCurrentAnimationFlag(0);
             Action0Speed = action0Speed;
-            Action1IndexWire = actionChannels.Channel1.Index + 1;
-            Action1Progress = agent.GetCurrentActionProgress(1);
-            Action1Flag = (ulong)agent.GetCurrentAnimationFlag(1);
-            Action1Speed = action1Speed;
+            OrderGestureOmitted = omitOrderGesture;
+            if (!omitOrderGesture)
+            {
+                Action1IndexWire = actionChannels.Channel1.Index + 1;
+                Action1Progress = agent.GetCurrentActionProgress(1);
+                Action1Flag = (ulong)agent.GetCurrentAnimationFlag(1);
+                Action1Speed = action1Speed;
+            }
             int validGuardReactionChannel =
                 guardReactionChannel >= 0
                 && guardReactionChannel <= 1
@@ -558,6 +569,8 @@ namespace Missions.Agents.Packets
                 Action0Flag,
                 Action0Speed,
                 suppressMountedGuardActionTransition);
+            if (OrderGestureOmitted) return;
+
             ApplyActionChannel(
                 agent,
                 visualActionAccessor,
@@ -691,6 +704,11 @@ namespace Missions.Agents.Packets
             if (actionIndex == ActionIndexCache.act_none.Index)
             {
                 action = ActionIndexCache.act_none;
+                // A sheathe snapshot can follow a replay in the same game-thread drain.
+                if (channel == 1 && IsPlayerControlled && Equipment?.MainHandIndex == (int)EquipmentIndex.None
+                    && IsNativeOrderGestureAction(agent.GetCurrentAction(1).Index))
+                    return false;
+
                 // Retained guard cleanup releases its own action; other guard presentations decay locally.
                 return !IsGuardPresentationAction(agent.GetCurrentActionType(channel));
             }
@@ -892,6 +910,14 @@ namespace Missions.Agents.Packets
         {
             get => HasFlag(16);
             private set => SetFlag(16, value);
+        }
+
+        [ProtoIgnore]
+        // An omitted channel leaves the puppet's current action intact. The index alone decodes to act_none.
+        internal bool OrderGestureOmitted
+        {
+            get => HasFlag(32);
+            private set => SetFlag(32, value);
         }
 
         private bool HasFlag(byte flag) =>

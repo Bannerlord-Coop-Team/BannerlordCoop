@@ -31,6 +31,15 @@ namespace E2E.Tests.Environment.MockEngine;
 public sealed class MissionEngineFixture : IDisposable
 {
     private const int FirstInvalidMockActionIndex = 1000000;
+    private const int FirstMockOrderGestureIndex = 990001;
+    private static readonly string[] MockOrderGestureNames =
+    {
+        "act_command_unarmed",
+        "act_command_follow_unarmed_leftstance",
+        "act_horse_command_follow_unarmed",
+        "act_horse_command_unarmed",
+        "act_horse_command_follow",
+    };
     private readonly Harmony harmony = new("e2e.mockengine");
     private static readonly Dictionary<ILifetimeScope, MockMission> ByContainer = new();
     private Action? restoreProximityAgentApi;
@@ -227,6 +236,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.AddAcceleration), nameof(Agent_AddAcceleration));
         // Action and mount snapshots use these shims so discrete animations can be captured and replayed headless.
         Prefix(typeof(Agent), nameof(Agent.GetCurrentAction), nameof(Agent_GetCurrentAction));
+        Prefix(typeof(Agent), nameof(Agent.GetIsLeftStance), nameof(Agent_GetIsLeftStance));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionType), nameof(Agent_GetCurrentActionType));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionStage), nameof(Agent_GetCurrentActionStage));
         Prefix(typeof(Agent), nameof(Agent.GetCurrentActionDirection), nameof(Agent_GetCurrentActionDirection));
@@ -1071,22 +1081,27 @@ public sealed class MissionEngineFixture : IDisposable
     private static bool MBAnimation_GetActionCodeWithName(string __0, ref int __result)
     {
         const string prefix = "mock_action_";
-        __result = __0 != null
-            && __0.StartsWith(prefix, StringComparison.Ordinal)
-            && int.TryParse(__0.AsSpan(prefix.Length), out int actionIndex)
-            && actionIndex < FirstInvalidMockActionIndex
-                ? actionIndex
-                : -1;
+        int gestureIndex = Array.IndexOf(MockOrderGestureNames, __0);
+        if (gestureIndex >= 0)
+            __result = FirstMockOrderGestureIndex + gestureIndex;
+        else
+            __result = __0 != null && __0.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(__0.AsSpan(prefix.Length), out int actionIndex)
+                && actionIndex < FirstInvalidMockActionIndex
+                && (actionIndex < FirstMockOrderGestureIndex ||
+                    actionIndex >= FirstMockOrderGestureIndex + MockOrderGestureNames.Length)
+                ? actionIndex : -1;
         return false;
     }
 
     private static bool AgentActionData_GetActionNameWithCode(int actionCode, ref string __result)
     {
         if (!TryActiveMock(out _)) return true;
-        __result = actionCode >= 0
-            && actionCode < FirstInvalidMockActionIndex
-            ? $"mock_action_{actionCode}"
-            : null;
+        int gestureIndex = actionCode - FirstMockOrderGestureIndex;
+        if (gestureIndex >= 0 && gestureIndex < MockOrderGestureNames.Length)
+            __result = MockOrderGestureNames[gestureIndex];
+        else
+            __result = actionCode >= 0 && actionCode < FirstInvalidMockActionIndex ? $"mock_action_{actionCode}" : null;
         return false;
     }
 
@@ -1344,6 +1359,13 @@ public sealed class MissionEngineFixture : IDisposable
         if (!AgentMirror.TryGet(__instance, out var m)) return true;
         m.AddAccelerationCalls++;
         m.LastAcceleration = __0;
+        return false;
+    }
+
+    private static bool Agent_GetIsLeftStance(Agent __instance, ref bool __result)
+    {
+        if (!AgentMirror.TryGet(__instance, out var mirror)) return true;
+        __result = mirror.IsLeftStance;
         return false;
     }
 
