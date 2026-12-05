@@ -317,21 +317,11 @@ namespace Missions.Agents.Packets
                 return 1;
             if (IsGuardReactionAction(actionChannels.Channel0.Type))
                 return 0;
-            if (IsDefendingAction(actionChannels.Channel1.Type))
-                return 1;
-            if (IsDefendingAction(actionChannels.Channel0.Type))
-                return 0;
-
-            return -1;
+            return GetDefendingActionChannel(actionChannels);
         }
 
-        private static int GetGuardActionChannel(
-            ActionChannels actionChannels,
-            int guardPresentationChannel)
+        internal static int GetDefendingActionChannel(ActionChannels actionChannels)
         {
-            if (guardPresentationChannel >= 0)
-                return guardPresentationChannel;
-
             if (IsDefendingAction(actionChannels.Channel1.Type))
                 return 1;
             if (IsDefendingAction(actionChannels.Channel0.Type))
@@ -353,17 +343,33 @@ namespace Missions.Agents.Packets
 
         internal static Agent.GuardMode GetGuardModeFromDefendingAction(
             Agent agent) =>
-            GetGuardModeFromDefendingAction(agent, new ActionChannels(agent));
+            GetGuardModeFromDefendingAction(agent, out _);
+
+        internal static Agent.GuardMode GetGuardModeFromDefendingAction(
+            Agent agent, out int channel) =>
+            GetGuardModeFromDefendingAction(agent, new ActionChannels(agent), out channel);
 
         internal static Agent.GuardMode GetGuardModeFromDefendingAction(
             Agent agent,
-            ActionChannels actionChannels)
+            ActionChannels actionChannels) =>
+            GetGuardModeFromDefendingAction(agent, actionChannels, out _);
+
+        internal static Agent.GuardMode GetGuardModeFromDefendingAction(
+            Agent agent,
+            ActionChannels actionChannels,
+            out int channel)
         {
             Agent.GuardMode guardMode =
                 GetGuardModeForDefendingChannel(agent, 1, actionChannels.Channel1.Type);
-            return IsGuardMode(guardMode)
-                ? guardMode
-                : GetGuardModeForDefendingChannel(agent, 0, actionChannels.Channel0.Type);
+            if (IsGuardMode(guardMode))
+            {
+                channel = 1;
+                return guardMode;
+            }
+
+            guardMode = GetGuardModeForDefendingChannel(agent, 0, actionChannels.Channel0.Type);
+            channel = IsGuardMode(guardMode) ? 0 : -1;
+            return guardMode;
         }
 
         internal static Agent.GuardMode GetGuardModeFromDefendingAction(
@@ -467,7 +473,8 @@ namespace Missions.Agents.Packets
             int guardReactionChannel,
             float? action0Speed,
             float? action1Speed,
-            AgentEquipmentData? capturedEquipment)
+            AgentEquipmentData? capturedEquipment,
+            int nativeGuardChannel = -1)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -494,34 +501,34 @@ namespace Missions.Agents.Packets
             CrouchMode = agent.CrouchMode;
             GuardState = ToWireGuardState(guardMode);
 
-            Action0Index = actionChannels.Channel0.Index;
-            Action0Progress = agent.GetCurrentActionProgress(0);
-            Action0Flag = (ulong)agent.GetCurrentAnimationFlag(0);
-            Action0Speed = action0Speed;
-            Action1IndexWire = actionChannels.Channel1.Index + 1;
-            Action1Progress = agent.GetCurrentActionProgress(1);
-            Action1Flag = (ulong)agent.GetCurrentAnimationFlag(1);
-            Action1Speed = action1Speed;
-            int validGuardReactionChannel =
-                guardReactionChannel >= 0
-                && guardReactionChannel <= 1
-                    ? guardReactionChannel
-                    : -1;
-            int guardPresentationChannel =
-                agent.HasMount && validGuardReactionChannel >= 0
-                    ? validGuardReactionChannel
-                    : GetGuardPresentationChannel(agent, actionChannels);
+            bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
+            UsesNativeGuardPose = nativeGuardChannel >= 0 && !hasGuardReaction;
+            int guardActionChannel = hasGuardReaction ? guardReactionChannel : nativeGuardChannel;
+            int guardPresentationChannel = agent.HasMount && guardActionChannel >= 0
+                ? guardActionChannel
+                : GetGuardPresentationChannel(agent, actionChannels);
+
+            if (guardActionChannel < 0)
+                guardActionChannel = guardPresentationChannel >= 0
+                    ? guardPresentationChannel : GetDefendingActionChannel(actionChannels);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
-            int guardActionChannel = validGuardReactionChannel >= 0
-                ? validGuardReactionChannel
-                : GetGuardActionChannel(actionChannels, guardPresentationChannel);
             GuardActionChannelWire = guardActionChannel + 1;
             Agent.ActionCodeType guardActionType = actionChannels.ForChannel(guardActionChannel).Type;
             GuardActionIsDefending = IsDefendingAction(guardActionType);
-            GuardActionIsReaction =
-                validGuardReactionChannel >= 0 || IsGuardReactionAction(guardActionType);
+            GuardActionIsReaction = hasGuardReaction || IsGuardReactionAction(guardActionType);
             IsMounted = agent.HasMount;
             IsPlayerControlled = isPlayerControlled;
+
+            bool omitAction0 = UsesNativeGuardPose && guardActionChannel == 0;
+            bool omitAction1 = UsesNativeGuardPose && guardActionChannel == 1;
+            Action0IndexWire = omitAction0 ? 0 : actionChannels.Channel0.Index;
+            Action0Progress = omitAction0 ? 0f : agent.GetCurrentActionProgress(0);
+            Action0Flag = omitAction0 ? 0UL : (ulong)agent.GetCurrentAnimationFlag(0);
+            Action0Speed = omitAction0 ? null : action0Speed;
+            Action1IndexWire = omitAction1 ? 0 : actionChannels.Channel1.Index + 1;
+            Action1Progress = omitAction1 ? 0f : agent.GetCurrentActionProgress(1);
+            Action1Flag = omitAction1 ? 0UL : (ulong)agent.GetCurrentAnimationFlag(1);
+            Action1Speed = omitAction1 ? null : action1Speed;
         }
 
         public void Apply(
@@ -529,6 +536,15 @@ namespace Missions.Agents.Packets
             IAgentVisualActionAccessor visualActionAccessor,
             bool suppressMountedGuardActionTransition = false,
             bool neutralizeMountedGuardDirection = false)
+            => ApplyAndReportActionTransitions(agent, visualActionAccessor,
+                suppressMountedGuardActionTransition, neutralizeMountedGuardDirection);
+
+        // Each channel reports the accepted action, including act_none for a clear. Null means no transition.
+        internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyAndReportActionTransitions(
+            Agent agent,
+            IAgentVisualActionAccessor visualActionAccessor,
+            bool suppressMountedGuardActionTransition,
+            bool neutralizeMountedGuardDirection)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
             agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag;
@@ -540,16 +556,16 @@ namespace Missions.Agents.Packets
             // Apply held input before action transitions so an explicit guard direction remains the final native command.
             ApplyDefendMovementFlags(agent, movementFlags);
 
-            ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
+            return ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
         }
 
-        internal void ApplyActionChannels(
+        internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyActionChannels(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
             bool suppressMountedGuardActionTransition = false)
         {
             // Install action transitions, but let an unchanged native action advance on its local timeline.
-            ApplyActionChannel(
+            var appliedAction0 = ApplyActionChannel(
                 agent,
                 visualActionAccessor,
                 channel: 0,
@@ -558,7 +574,7 @@ namespace Missions.Agents.Packets
                 Action0Flag,
                 Action0Speed,
                 suppressMountedGuardActionTransition);
-            ApplyActionChannel(
+            var appliedAction1 = ApplyActionChannel(
                 agent,
                 visualActionAccessor,
                 channel: 1,
@@ -567,9 +583,10 @@ namespace Missions.Agents.Packets
                 Action1Flag,
                 Action1Speed,
                 suppressMountedGuardActionTransition);
+            return (appliedAction0, appliedAction1);
         }
 
-        private void ApplyActionChannel(
+        private ActionIndexCache? ApplyActionChannel(
             Agent agent,
             IAgentVisualActionAccessor visualActionAccessor,
             int channel,
@@ -580,11 +597,12 @@ namespace Missions.Agents.Packets
             bool suppressMountedGuardActionTransition)
         {
             bool suppressTransition =
-                ShouldSuppressReleasedPlayerGuardAction(channel)
+                (UsesNativeGuardPose && GuardActionChannel == channel)
+                || ShouldSuppressReleasedPlayerGuardAction(channel)
                 || (suppressMountedGuardActionTransition
                     && GuardActionChannel == channel)
                 || ShouldPreserveCurrentGuardReaction(agent, channel);
-            if (suppressTransition) return;
+            if (suppressTransition) return null;
 
             float resolvedActionSpeed = actionSpeed ?? 1f;
             if (!NeedsActionTransition(
@@ -602,7 +620,7 @@ namespace Missions.Agents.Packets
                 {
                     agent.SetCurrentActionSpeed(channel, resolvedActionSpeed);
                 }
-                return;
+                return null;
             }
 
             if (!TryResolveActionTransition(
@@ -611,7 +629,7 @@ namespace Missions.Agents.Packets
                     actionIndex,
                     out ActionIndexCache action))
             {
-                return;
+                return null;
             }
 
             bool forceGuardDirectionTransition =
@@ -634,13 +652,14 @@ namespace Missions.Agents.Packets
                 actionFlags,
                 "action-packet");
 #endif
-            agent.SetActionChannel(
+            bool applied = agent.SetActionChannel(
                 channel,
                 action,
                 ignorePriority: forceGuardDirectionTransition || action == ActionIndexCache.act_none,
                 additionalFlags: actionFlags,
                 actionSpeed: resolvedActionSpeed,
                 startProgress: actionProgress);
+            return applied ? action : null;
         }
 
         // Agent exposes only a speed setter, so read the rendered channel through its publicized skeleton API.
@@ -806,7 +825,10 @@ namespace Missions.Agents.Packets
         [ProtoMember(2)]
         public ulong Action0Flag { get; }
         [ProtoMember(3)]
-        public int Action0Index { get; }
+        private int Action0IndexWire { get; set; }
+        // A native-pose omission leaves the legacy channel 0 index field absent.
+        public int Action0Index => UsesNativeGuardPose && GuardActionChannel == 0
+            ? ActionIndexCache.act_none.Index : Action0IndexWire;
         [ProtoMember(4)]
         public float Action1Progress { get; }
         [ProtoMember(5)]
@@ -892,6 +914,14 @@ namespace Missions.Agents.Packets
         {
             get => HasFlag(16);
             private set => SetFlag(16, value);
+        }
+
+        // This flag keeps the omitted guard channel under native control when the index reads as act_none.
+        [ProtoIgnore]
+        internal bool UsesNativeGuardPose
+        {
+            get => HasFlag(32);
+            private set => SetFlag(32, value);
         }
 
         private bool HasFlag(byte flag) =>
