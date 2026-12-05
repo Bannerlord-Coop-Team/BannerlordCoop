@@ -51,7 +51,7 @@ public class PortAffordabilityTests
         shipCosts.UpgradeCosts[(bought, piece)] = 300;
         var portScreen = new PortScreenHandlerInterface(playerMessages.Object, new PortTransactionPricer(shipCosts), Mock.Of<IAnchorPointInterface>(), portMooringInterface: null);
 
-        portScreen.OnConfirmChanges(PortScreenMode.Trade, TradeChanges(hero, bought, new ShipUpgradePieceInfo(bought, "sail", piece)));
+        portScreen.TryConfirmChanges(PortScreenMode.Trade, TradeChanges(hero, bought, new ShipUpgradePieceInfo(bought, "sail", piece)));
 
         Assert.Same(port, bought.Owner);
         Assert.Single(port.Ships);

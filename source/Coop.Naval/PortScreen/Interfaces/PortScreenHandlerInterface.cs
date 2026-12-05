@@ -19,7 +19,7 @@ namespace Coop.Naval.PortScreen.Interfaces;
 internal interface IPortScreenHandlerInterface : IGameAbstraction
 {
     /// <summary>Applies the changes confirmed in the given port screen mode.</summary>
-    void OnConfirmChanges(PortScreenMode mode, PortScreenChanges changes);
+    bool TryConfirmChanges(PortScreenMode mode, PortScreenChanges changes);
 }
 
 /// <summary>
@@ -44,18 +44,20 @@ internal class PortScreenHandlerInterface : IPortScreenHandlerInterface
         this.portMooringInterface = portMooringInterface;
     }
 
-    public void OnConfirmChanges(PortScreenMode mode, PortScreenChanges changes)
+    public bool TryConfirmChanges(PortScreenMode mode, PortScreenChanges changes)
     {
         switch (mode)
         {
-            case PortScreenMode.Trade: ConfirmTrade(changes); break;
+            case PortScreenMode.Trade: return TryConfirmTrade(changes);
             case PortScreenMode.Loot: ConfirmLoot(changes); break;
             case PortScreenMode.ManageFleet: ConfirmManageFleet(changes); break;
             case PortScreenMode.ManageOtherFleet: ConfirmManageOtherFleet(changes); break;
         }
+
+        return true;
     }
 
-    private void ConfirmTrade(PortScreenChanges changes)
+    private bool TryConfirmTrade(PortScreenChanges changes)
     {
         NotifyUnavailableShips(changes);
 
@@ -63,7 +65,7 @@ internal class PortScreenHandlerInterface : IPortScreenHandlerInterface
         if (portTransactionPricer.GetTradeCost(changes) > changes.MainHero.Gold)
         {
             playerMessageInterface.SendInformationMessageToHero(changes.MainHero, "The trade was cancelled because you do not have enough gold.");
-            return;
+            return false;
         }
 
         // Sell before buying so the sale gold is there to pay for the bought ships, unlike vanilla
@@ -129,6 +131,8 @@ internal class PortScreenHandlerInterface : IPortScreenHandlerInterface
         {
             anchorPointInterface.AnchorUnanchoredFleet(changes.MainParty, changes.LeftOwner.Settlement);
         }
+
+        return true;
     }
     
     // Tells the player which ships were sold or moved on the server before their confirm arrived
