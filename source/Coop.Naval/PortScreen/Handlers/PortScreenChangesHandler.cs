@@ -41,6 +41,7 @@ internal class PortScreenChangesHandler : IHandler
         this.portScreenHandlerInterface = portScreenHandlerInterface;
         this.playerManager = playerManager;
         this.menuOptionsRefresher = menuOptionsRefresher;
+
         messageBroker.Subscribe<PortScreenChangesRequested>(Handle_PortScreenChangesRequested);
         messageBroker.Subscribe<NetworkPortScreenChangesRequested>(Handle_NetworkPortScreenChangesRequested);
         messageBroker.Subscribe<NetworkPortScreenChangesCompleted>(Handle_NetworkPortScreenChangesCompleted);
@@ -142,7 +143,7 @@ internal class PortScreenChangesHandler : IHandler
                 shipsToStash,
                 shipsToRetrieveFromStash);
 
-            if (!portScreenHandlerInterface.TryConfirmChanges(data.Mode, changes)) return;
+            portScreenHandlerInterface.OnConfirmChanges(data.Mode, changes);
 
             network.Send(obj.Who as NetPeer, new NetworkPortScreenChangesCompleted());
         });
@@ -152,6 +153,7 @@ internal class PortScreenChangesHandler : IHandler
     {
         GameThread.RunSafe(() =>
         {
+            // Refresh after the transaction is complete and the client's anchor is set so the Set Sail menu option appears correctly.
             menuOptionsRefresher.RefreshMenuOptions(Campaign.Current?.CurrentMenuContext);
         });
     }

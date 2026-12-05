@@ -246,11 +246,7 @@ public class PortScreenChangesHandlerTests : IDisposable
     {
         public readonly List<(PortScreenMode Mode, PortScreenChanges Changes)> Confirmed = new();
 
-        public bool TryConfirmChanges(PortScreenMode mode, PortScreenChanges changes)
-        {
-            Confirmed.Add((mode, changes));
-            return true;
-        }
+        public void OnConfirmChanges(PortScreenMode mode, PortScreenChanges changes) => Confirmed.Add((mode, changes));
     }
 }
 #endif
