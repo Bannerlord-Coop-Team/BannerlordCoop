@@ -1,4 +1,6 @@
-﻿using HarmonyLib;
+﻿using Common.Messaging;
+using GameInterface.Services.MapEvents.Messages;
+using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -22,6 +24,22 @@ internal class SiegeLadderAuthorityPatches
         if (!SiegeMissionAuthorityGate.IsAuthorityKnown) return false;
 
         return SiegeMissionAuthorityGate.IsMachineSimulatedLocally(__instance.Id.Id);
+    }
+
+    [HarmonyPatch(typeof(SiegeLadder), "OnTick")]
+    [HarmonyPrefix]
+    private static void OnTickPrefix(SiegeLadder __instance,
+        out (int Users, SiegeLadder.LadderAnimationState Mode) __state)
+        => __state = (__instance._currentActionAgentCount, __instance._animationState);
+
+    [HarmonyPatch(typeof(SiegeLadder), "OnTick")]
+    [HarmonyPostfix]
+    private static void OnTickPostfix(SiegeLadder __instance,
+        (int Users, SiegeLadder.LadderAnimationState Mode) __state)
+    {
+        if (__state == (__instance._currentActionAgentCount, __instance._animationState)) return;
+        if (ShouldCapture(__instance) && ContainerProvider.TryResolve<IMessageBroker>(out var broker))
+            broker.Publish(__instance, new SiegeLadderChanged(__instance));
     }
 
     [HarmonyPatch(typeof(SiegeLadder), "OnTick")]
@@ -74,6 +92,19 @@ internal class SiegeLadderAuthorityPatches
                 $"found {clientChecks} native and {existingCoopChecks} co-op checks.");
         }
     }
+
+    [HarmonyPatch(typeof(SiegeLadder), "OnLadderStateChange")]
+    [HarmonyPrefix]
+    private static void OnLadderStateChangePrefix(SiegeLadder __instance)
+    {
+        // The native callback can enter another state before returning.
+        if (ShouldCapture(__instance) && ContainerProvider.TryResolve<IMessageBroker>(out var broker))
+            broker.Publish(__instance, new SiegeLadderChanged(__instance, __instance.State));
+    }
+
+    private static bool ShouldCapture(SiegeLadder ladder)
+        => BattleSpawnConfig.Enabled && BattleSpawnGate.IsCoopBattleActive
+            && !SiegeMissionAuthorityGate.SuppressCapture && !IsClientForSiegeLadder(ladder);
 
     [HarmonyPatch(typeof(SiegeLadder), "OnLadderStateChange")]
     [HarmonyTranspiler]

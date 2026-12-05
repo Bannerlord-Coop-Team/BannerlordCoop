@@ -435,7 +435,7 @@ public class SiegeMachineSimulationTests : IDisposable
     {
         var capture = typeof(SiegeMachineStateReplicator).GetMethod("CaptureState", BindingFlags.Static | BindingFlags.NonPublic);
         Assert.NotNull(capture);
-        return (NetworkSiegeMachineState)capture.Invoke(null, new object[] { machine, isHost, localSimulator });
+        return (NetworkSiegeMachineState)capture.Invoke(null, new object[] { machine, isHost, localSimulator, null });
     }
 
     [Theory]

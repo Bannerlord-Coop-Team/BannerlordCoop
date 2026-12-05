@@ -136,7 +136,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[11] = MachineState(machineId: 11, hostEpoch: 0);
-        LastSentLadderAnimations()[11] = LadderAnimationState(ladderId: 11, hostEpoch: 0);
+        LastSentLadderAnimations()[11] = (LadderAnimationState(ladderId: 11, hostEpoch: 0), 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             11, "us", hostEpoch: LocalEpoch, authorityRevision: 2));
@@ -155,7 +155,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[17] = MachineState(machineId: 17, hostEpoch: LocalEpoch);
-        LastSentLadderAnimations()[17] = LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch);
+        LastSentLadderAnimations()[17] = (LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch), 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             17, "us", hostEpoch: LocalEpoch + 1, authorityRevision: 0,
@@ -501,15 +501,14 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             machineId,
             hitPoints: -1f,
             destructionState: -1,
-            gateState: 1,
-            ladderState: 3,
-            moveDistance: 18f,
-            hasArrived: true,
+            gateState: -1,
+            ladderState: -1,
+            moveDistance: -1f,
+            hasArrived: false,
             weaponState: 4,
             aimDirection: 0.75f,
             aimReleaseAngle: 0.25f,
             hostEpoch: LocalEpoch,
-            stoneAmmo: 7,
             senderControllerId: "claimant",
             authorityRevision: authorityRevision);
 
@@ -520,15 +519,9 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         var pending = Assert.Single(PendingStates()).Value;
         Assert.Equal(42.5f, pending.HitPoints);
         Assert.Equal(2, pending.DestructionState);
-        Assert.Equal(1, pending.GateState);
-        Assert.Equal(3, pending.LadderState);
-        Assert.Equal(18f, pending.MoveDistance);
-        Assert.True(pending.HasArrived);
         Assert.Equal(4, pending.WeaponState);
         Assert.Equal(0.75f, pending.AimDirection);
         Assert.Equal(0.25f, pending.AimReleaseAngle);
-        Assert.True(pending.HasStoneAmmo);
-        Assert.Equal(7, pending.StoneAmmo);
         Assert.Equal(LocalEpoch, pending.HostEpoch);
         Assert.Equal(authorityRevision, pending.AuthorityRevision);
     }
@@ -563,15 +556,14 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             machineId,
             hitPoints: -1f,
             destructionState: -1,
-            gateState: 1,
-            ladderState: 3,
-            moveDistance: 18f,
-            hasArrived: true,
+            gateState: -1,
+            ladderState: -1,
+            moveDistance: -1f,
+            hasArrived: false,
             weaponState: 4,
             aimDirection: 0.75f,
             aimReleaseAngle: 0.25f,
             hostEpoch: LocalEpoch,
-            stoneAmmo: 7,
             senderControllerId: "claimant",
             authorityRevision: authorityRevision);
 
@@ -585,15 +577,9 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         Assert.Empty(PendingStates());
         Assert.Equal(42.5f, stateToApply.HitPoints);
         Assert.Equal(2, stateToApply.DestructionState);
-        Assert.Equal(1, stateToApply.GateState);
-        Assert.Equal(3, stateToApply.LadderState);
-        Assert.Equal(18f, stateToApply.MoveDistance);
-        Assert.True(stateToApply.HasArrived);
         Assert.Equal(4, stateToApply.WeaponState);
         Assert.Equal(0.75f, stateToApply.AimDirection);
         Assert.Equal(0.25f, stateToApply.AimReleaseAngle);
-        Assert.True(stateToApply.HasStoneAmmo);
-        Assert.Equal(7, stateToApply.StoneAmmo);
         Assert.Equal(LocalEpoch, stateToApply.HostEpoch);
         Assert.Equal(authorityRevision, stateToApply.AuthorityRevision);
     }
@@ -628,7 +614,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     }
 
     [Fact]
-    public void NewerEpochPendingLadderAnimation_ReplacesHigherRevisionFromPreviousEpoch()
+    public void NewerEpochPendingLadderAnimation_DiscardsUpdatesFromThePreviousEpoch()
     {
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             16, "owner-a", hostEpoch: LocalEpoch, authorityRevision: 8,
@@ -639,7 +625,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             16, LocalEpoch + 1, senderControllerId: "owner-b", authorityRevision: 0));
         DrainGameThread();
 
-        var pending = Assert.Single(PendingLadderAnimations()).Value;
+        var pending = Assert.Single(Assert.Single(PendingLadderUpdates()).Value);
         Assert.Equal(LocalEpoch + 1, pending.HostEpoch);
         Assert.Equal(0, pending.AuthorityRevision);
         Assert.Equal("owner-b", pending.SenderControllerId);
@@ -731,28 +717,6 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     }
 
     [Fact]
-    public void PendingAnimationAfterDiscreteState_IsRetainedForOrderedApply()
-    {
-        broker.Publish(this, MachineState(machineId: 26, hostEpoch: LocalEpoch));
-        broker.Publish(this, LadderAnimationState(ladderId: 26, hostEpoch: LocalEpoch));
-        DrainGameThread();
-
-        Assert.True(PendingStates().ContainsKey(26));
-        Assert.True(PendingLadderAnimations().ContainsKey(26));
-    }
-
-    [Fact]
-    public void LaterDiscreteState_RetainsTheLatestPendingAnimation()
-    {
-        broker.Publish(this, LadderAnimationState(ladderId: 27, hostEpoch: LocalEpoch));
-        broker.Publish(this, MachineState(machineId: 27, hostEpoch: LocalEpoch));
-        DrainGameThread();
-
-        Assert.True(PendingStates().ContainsKey(27));
-        Assert.True(PendingLadderAnimations().ContainsKey(27));
-    }
-
-    [Fact]
     [Trait("Requirement", "BR-102")]
     public void PendingAnimationFromASupersededEpoch_IsDroppedBeforeRegistration()
     {
@@ -762,9 +726,9 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
 
         InvokePrivate("DrainPendingMachineStates");
 
-        var pending = Assert.Single(PendingLadderAnimations());
+        var pending = Assert.Single(PendingLadderUpdates());
         Assert.Equal(29, pending.Key);
-        Assert.Equal(LocalEpoch + 1, pending.Value.HostEpoch);
+        Assert.Equal(LocalEpoch + 1, Assert.Single(pending.Value).HostEpoch);
     }
 
     // ------------------------------------------------------------------
@@ -981,14 +945,14 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         return Assert.IsType<NetworkSiegeMachineState>(method!.Invoke(sut, new object[] { state }));
     }
 
-    private Dictionary<int, NetworkSiegeLadderAnimationState> PendingLadderAnimations()
-        => GetField<Dictionary<int, NetworkSiegeLadderAnimationState>>("pendingLadderAnimationsById");
+    private Dictionary<int, Queue<SiegeMachineStateReplicator.PendingLadderUpdate>> PendingLadderUpdates()
+        => GetField<Dictionary<int, Queue<SiegeMachineStateReplicator.PendingLadderUpdate>>>("pendingLadderUpdates");
 
     private Dictionary<int, NetworkSiegeMachineState> LastSentStates()
         => GetField<Dictionary<int, NetworkSiegeMachineState>>("lastSent");
 
-    private Dictionary<int, NetworkSiegeLadderAnimationState> LastSentLadderAnimations()
-        => GetField<Dictionary<int, NetworkSiegeLadderAnimationState>>("lastSentLadderAnimations");
+    private Dictionary<int, (NetworkSiegeLadderAnimationState Motion, float Time)> LastSentLadderAnimations()
+        => GetField<Dictionary<int, (NetworkSiegeLadderAnimationState Motion, float Time)>>("lastSentLadderAnimations");
 
     private void InvokePrivate(string methodName)
     {
@@ -1003,7 +967,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         var method = typeof(SiegeMachineStateReplicator).GetMethod(
             "SetMachineAuthority", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        method!.Invoke(sut, new object[] { machineId, controllerId });
+        method!.Invoke(sut, new object[] { machineId, controllerId, null });
     }
 
     private void InvokeBroadcastMachineStateIfChanged(NetworkSiegeMachineState state)
