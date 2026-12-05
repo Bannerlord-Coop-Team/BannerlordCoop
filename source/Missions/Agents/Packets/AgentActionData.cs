@@ -559,10 +559,17 @@ namespace Missions.Agents.Packets
 
             Agent.EventControlFlag currentEvents = agent.EventControlFlags;
             bool stanceChanged = agent.CrouchMode != crouching;
-            if (!crouching && !stanceChanged && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
+            bool scriptedCrouch = (agent.GetScriptedFlags() & Agent.AIScriptedFrameFlags.Crouch) != 0;
+            if (!crouching && !stanceChanged && !scriptedCrouch
+                && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
                 return true;
 
             bool canChangeStance = CanChangeStance(agent);
+            // Match the native controller's persistent stance as well as its one-frame event.
+            bool desiredCrouch = canChangeStance && crouching;
+            if (scriptedCrouch != desiredCrouch)
+                agent.SetCrouchMode(desiredCrouch);
+
             // Use the latest stance if several snapshots apply before the native tick.
             Agent.EventControlFlag events = currentEvents & ~StanceEvents;
             if (canChangeStance && stanceChanged)

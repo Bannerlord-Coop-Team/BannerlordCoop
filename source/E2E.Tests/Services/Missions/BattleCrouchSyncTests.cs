@@ -45,6 +45,7 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             Assert.True(observerComponent.AgentRegistry.TryRegisterAgent("owner", agentId, puppet));
             Assert.True(AgentMirror.TryGet(puppet, out puppetMirror));
             puppetMirror.IsInWater = waterExitArrivesLate;
+            puppetMirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
         });
         owner.Call(() =>
         {
@@ -62,7 +63,7 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
         PublishStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
         if (dismountArrivesLate || waterExitArrivesLate)
         {
-            AssertPuppetEvents(walk);
+            AssertPuppetStance(crouching: false, walk);
             if (dismountArrivesLate)
             {
                 owner.Call(() =>
@@ -85,12 +86,12 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             });
         }
 
-        AssertPuppetEvents(walk | Agent.EventControlFlag.Crouch);
+        AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
         PublishStance(crouching: false);
-        AssertPuppetEvents(walk);
+        AssertPuppetStance(crouching: false, walk);
 
         PublishStance(crouching: true);
-        AssertPuppetEvents(walk | Agent.EventControlFlag.Crouch);
+        AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
         observer.Call(() =>
         {
             // The headless agent does not run the native tick that consumes this event.
@@ -98,7 +99,7 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             puppetMirror.EventControlFlags = Agent.EventControlFlag.None;
         });
         PublishStance(crouching: false);
-        AssertPuppetEvents(Agent.EventControlFlag.Stand);
+        AssertPuppetStance(crouching: false, Agent.EventControlFlag.Stand);
 
         void PublishStance(bool crouching, Agent.EventControlFlag inputs = Agent.EventControlFlag.None)
         {
@@ -117,11 +118,14 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             });
         }
 
-        void AssertPuppetEvents(Agent.EventControlFlag expected) =>
+        void AssertPuppetStance(bool crouching, Agent.EventControlFlag expectedEvents) =>
             observer.Call(() =>
             {
                 GameThread.Run(() => { }, blocking: true);
-                Assert.Equal(expected, puppetMirror.EventControlFlags);
+                Agent.AIScriptedFrameFlags expectedScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
+                if (crouching) expectedScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
+                Assert.Equal(expectedScriptedFlags, puppetMirror.ScriptedFlags);
+                Assert.Equal(expectedEvents, puppetMirror.EventControlFlags);
             });
     }
 }
