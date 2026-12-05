@@ -120,6 +120,7 @@ public class AgentActionHandler : IAgentActionHandler
         public bool Action1WasDefending;
         public bool IsMounted;
         public bool IsPlayerControlled;
+        public bool CrouchMode;
         public bool HasAction0DefendingAction;
         public bool HasAction1DefendingAction;
         public int Action0DefendingAction;
@@ -282,6 +283,8 @@ public class AgentActionHandler : IAgentActionHandler
                 || state.BroadcastEquipmentRevision != state.EquipmentRevision);
         bool isPlayerControlled =
             agent.Controller == AgentControllerType.Player;
+        bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
+        bool crouchChanged = hadState ? state.CrouchMode != crouchMode : crouchMode;
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
@@ -422,13 +425,10 @@ public class AgentActionHandler : IAgentActionHandler
             state.HasAction1PublishedSpeed,
             state.Action1Speed,
             out bool action1SpeedChanged);
+        bool shouldPublishState = defendChanged || guardChanged || guardedMountStateChanged
+            || guardedControllerRoleChanged || crouchChanged || equipmentChanged || pilotSeatChanged;
         if (!action0Changed && !action1Changed
-            && !action0SpeedChanged && !action1SpeedChanged
-            && !defendChanged && !guardChanged
-            && !guardedMountStateChanged
-            && !guardedControllerRoleChanged
-            && !equipmentChanged
-            && !pilotSeatChanged)
+            && !action0SpeedChanged && !action1SpeedChanged && !shouldPublishState)
         {
             if (hadState)
             {
@@ -495,14 +495,7 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action1WasDiscrete,
                 action1SpeedChanged);
-        bool broadcast =
-            defendChanged
-            || guardChanged
-            || guardedMountStateChanged
-            || guardedControllerRoleChanged
-            || discreteActionChanged
-            || equipmentChanged
-            || pilotSeatChanged;
+        bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
@@ -529,6 +522,7 @@ public class AgentActionHandler : IAgentActionHandler
         state.Action1WasDefending = action1Defending;
         state.IsMounted = agent.HasMount;
         state.IsPlayerControlled = isPlayerControlled;
+        state.CrouchMode = crouchMode;
         UpdateDefendingAction(
             actionChannels.Channel0,
             ref state.HasAction0DefendingAction,
@@ -559,7 +553,8 @@ public class AgentActionHandler : IAgentActionHandler
             guardReactionChannel,
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
-            equipment);
+            equipment,
+            crouchMode);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -622,9 +617,11 @@ public class AgentActionHandler : IAgentActionHandler
                     && agent.CurrentlyUsedGameObject == null
                     && (actionChannels.Channel0.Index != ActionIndexCache.act_none.Index
                         || actionChannels.Channel1.Index != ActionIndexCache.act_none.Index);
+                bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
                 if (defendFlags == Agent.MovementControlFlag.None
                     && !AgentActionData.IsGuardMode(guardMode)
                     && !locationAmbient
+                    && !crouchMode
                     && !pilotSeat.HasValue
                     && !AgentEquipmentData.TryCapture(agent, out _))
                     continue;
@@ -633,7 +630,8 @@ public class AgentActionHandler : IAgentActionHandler
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,
-                        new AgentActionData(agent, actionChannels, defendFlags, guardMode).WithPilotSeat(pilotSeat),
+                        new AgentActionData(agent, actionChannels, defendFlags, guardMode, crouchMode: crouchMode)
+                            .WithPilotSeat(pilotSeat),
                         catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }

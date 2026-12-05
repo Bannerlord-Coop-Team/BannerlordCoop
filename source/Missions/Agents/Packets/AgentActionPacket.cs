@@ -6,8 +6,8 @@ using System;
 namespace Missions.Agents.Packets
 {
     /// <summary>
-    /// A batch of DISCRETE action and guard-state changes for the agents the sender owns, sent ON CHANGE rather
-    /// than polled. The receiver applies each action once and retains guard state for per-frame puppet input.
+    /// A batch of discrete action, guard and stance changes for the agents the sender owns, sent on change.
+    /// The receiver applies each action once and retains guard state for per-frame puppet input.
     /// These transitions must not be dropped or reordered, so this is <see cref="DeliveryMethod.ReliableOrdered"/>.
     /// </summary>
     [ProtoContract]
