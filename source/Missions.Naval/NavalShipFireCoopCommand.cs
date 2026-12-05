@@ -24,6 +24,14 @@ public sealed class NavalShipFireCoopCommand : ICoopCommand
 
     private const string StatusWord = "status";
 
+    private readonly ISiegeMachineAuthorityRegistry siegeAuthority;
+
+    /// <summary>Takes the siege authority that tells whether this client simulates the ship weapon.</summary>
+    public NavalShipFireCoopCommand(ISiegeMachineAuthorityRegistry siegeAuthority)
+    {
+        this.siegeAuthority = siegeAuthority;
+    }
+
     public string Prefix => "coop.debug.naval";
 
     public string Name => "fire";
@@ -69,7 +77,7 @@ public sealed class NavalShipFireCoopCommand : ICoopCommand
         if (statusOnly) return new CoopCommandResult(true, "NAVAL_FIRE_STATUS weapon=" + weaponShipId + " target=" + targetShipId + " " + checks);
 
         var refusal = FireRefusal(weaponInfo.CurrentAuthority == controller.Session.OwnControllerId,
-            SiegeMissionAuthorityGate.IsMachineSimulatedLocally(weapon.Id.Id), weapon.PilotAgent != null,
+            siegeAuthority.IsMachineSimulatedLocally(weapon.Id.Id), weapon.PilotAgent != null,
             weapon.State == RangedSiegeWeapon.WeaponState.Idle, weapon.CanShootAtPoint(point), weaponInfo.CurrentAuthority);
         if (refusal != null) return Failed("NAVAL_FIRE weapon=" + weaponShipId + " refused: " + refusal + "; " + checks);
         if (!SnapAim(weapon, point)) return Failed("NAVAL_FIRE weapon=" + weaponShipId + " refused: the target is out of the bolt's reach; " + checks);

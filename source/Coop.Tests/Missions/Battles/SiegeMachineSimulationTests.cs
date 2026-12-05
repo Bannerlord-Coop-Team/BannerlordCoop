@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using Common.Tests.Utils;
+using Common.Util;
 using Missions;
 using Moq;
 using GameInterface.Services.MapEvents;
@@ -70,28 +71,16 @@ public class SiegeMachineSimulationTests : IDisposable
         var destructionState = new NetworkSiegeMachineState(ram.Id.Id, 0f, 1, -1, -1, hostDistance,
             false, -1, -1000f, -1000f);
         var apply = AccessTools.Method(typeof(SiegeMachineStateReplicator), "Apply");
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.SetClaimedMachines(
-            localSimulator ? new HashSet<int> { ram.Id.Id } : new HashSet<int>(), new HashSet<int>());
-        try
-        {
-            apply.Invoke(null, new object[] { ram, destructionState });
+        apply.Invoke(null, new object[] { ram, destructionState, localSimulator });
 
-            Assert.Equal(1, ramSnapCalls);
-            Assert.Equal(hostDistance, ramTrackerDistance);
-            Assert.Equal(0f, ramDistanceError);
-            Assert.Equal(0f, ram.MovementComponent.CurrentSpeed);
-            Assert.Equal(hostDistance, ramFrameDistance);
-            Assert.Equal(1, ramDestructionCalls);
-            Assert.Equal(1, ramDisableCalls);
-            Assert.True(ramSnappedBeforeDestruction);
-        }
-        finally
-        {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-        }
+        Assert.Equal(1, ramSnapCalls);
+        Assert.Equal(hostDistance, ramTrackerDistance);
+        Assert.Equal(0f, ramDistanceError);
+        Assert.Equal(0f, ram.MovementComponent.CurrentSpeed);
+        Assert.Equal(hostDistance, ramFrameDistance);
+        Assert.Equal(1, ramDestructionCalls);
+        Assert.Equal(1, ramDisableCalls);
+        Assert.True(ramSnappedBeforeDestruction);
     }
 
     [Theory]
@@ -106,38 +95,30 @@ public class SiegeMachineSimulationTests : IDisposable
         var broker = new TestMessageBroker();
         var hostMessages = new List<IMessage>();
         var joinerMessages = new List<IMessage>();
-        using var host = CreateReplica("host", true, 5, broker, hostMessages, joinerMessages);
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(isLocalAuthority: true, isKnown: false);
+        using var host = CreateReplica("host", true, 5, broker, hostMessages, hostAuthority, joinerMessages);
         ramTrackerDistance = 12.4f;
         StubRamSnap();
 
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        try
-        {
-            SiegeMissionAuthorityGate.IsLocalAuthority = true;
-            OnGameThread(host, "RefreshMachineCache");
-            RegisterRam(host, ram);
-            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer", isRelease: false));
-            GameThread.Run(() => { }, blocking: true);
-            var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
-            if (destroyed) MarkRamDestroyed(ram);
+        OnGameThread(host, "RefreshMachineCache");
+        RegisterRam(host, ram);
+        broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer", isRelease: false));
+        GameThread.Run(() => { }, blocking: true);
+        var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
+        if (destroyed) MarkRamDestroyed(ram);
 
-            host.CatchUpJoiner("joiner");
-            GameThread.Run(() => { }, blocking: true);
+        host.CatchUpJoiner("joiner");
+        GameThread.Run(() => { }, blocking: true);
 
-            Assert.Equal(2, joinerMessages.Count);
-            var replay = Assert.IsType<NetworkSiegeMachineAuthority>(joinerMessages[0]);
-            var state = Assert.IsType<NetworkSiegeMachineState>(joinerMessages[1]);
-            Assert.Equal(expectedController, replay.ControllerId);
-            Assert.Equal(grant.AuthorityRevision + revisionBump, replay.AuthorityRevision);
-            Assert.Equal(replay.AuthorityRevision, state.AuthorityRevision);
-            Assert.Equal(expectedDestructionState, state.DestructionState);
-            Assert.Equal(expectedDistance, state.MoveDistance);
-        }
-        finally
-        {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-        }
+        Assert.Equal(2, joinerMessages.Count);
+        var replay = Assert.IsType<NetworkSiegeMachineAuthority>(joinerMessages[0]);
+        var state = Assert.IsType<NetworkSiegeMachineState>(joinerMessages[1]);
+        Assert.Equal(expectedController, replay.ControllerId);
+        Assert.Equal(grant.AuthorityRevision + revisionBump, replay.AuthorityRevision);
+        Assert.Equal(replay.AuthorityRevision, state.AuthorityRevision);
+        Assert.Equal(expectedDestructionState, state.DestructionState);
+        Assert.Equal(expectedDistance, state.MoveDistance);
     }
 
     [Fact]
@@ -154,92 +135,80 @@ public class SiegeMachineSimulationTests : IDisposable
         var hostBroker = new TestMessageBroker();
         var peerBroker = new TestMessageBroker();
         var hostMessages = new List<IMessage>();
-        using var host = CreateReplica("host", true, hostEpoch, hostBroker, hostMessages);
-        using var peer = CreateReplica("peer", false, hostEpoch, peerBroker, new List<IMessage>());
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(isLocalAuthority: true, isKnown: true);
+        var peerAuthority = new SiegeMachineAuthorityRegistry();
+        peerAuthority.SetAuthority(isLocalAuthority: false, isKnown: true);
+        using var host = CreateReplica("host", true, hostEpoch, hostBroker, hostMessages, hostAuthority);
+        using var peer = CreateReplica("peer", false, hostEpoch, peerBroker, new List<IMessage>(), peerAuthority);
         ResetRamStubState();
         StubRamSnap();
 
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
-        try
+        OnGameThread(host, "RefreshMachineCache");
+        RegisterRam(host, hostRam);
+        hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+        GameThread.Run(() => { }, blocking: true);
+        var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
+        Assert.Equal("peer", grant.ControllerId);
+        hostMessages.Clear();
+
+        // Deliver the claimant's movement after the hit while its revision is still current.
+        var claimantMovement = new NetworkSiegeMachineState(id, -1f, -1, -1, -1, hostDistance + claimantLead,
+            false, -1, -1000f, -1000f, hostEpoch: grant.HostEpoch, senderControllerId: "peer",
+            authorityRevision: grant.AuthorityRevision);
+        MarkRamDestroyed(hostRam);
+        ramTrackerDistance = hostDistance;
+        hostBroker.Publish(this, claimantMovement);
+        GameThread.Run(() => { }, blocking: true);
+        Assert.Equal(hostDistance, ramTrackerDistance);
+
+        // Let the host revoke the claim, then retry the claim on the wreck.
+        GameThread.Run(() => host.Tick(0.25f), blocking: true);
+        hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+        GameThread.Run(() => { }, blocking: true);
+
+        // Give the peer its original claim and a tracker that has drifted from the host's.
+        ramTrackerDistance = peerTrackerDistance;
+        peerBroker.Publish(this, grant);
+        GameThread.Run(() => { }, blocking: true);
+        Assert.True(peerAuthority.IsMachineSimulatedLocally(id));
+        RegisterRam(peer, peerRam);
+
+        // Replay the host's packets.
+        foreach (var message in hostMessages)
         {
-            SiegeMissionAuthorityGate.IsLocalAuthority = true;
-            SiegeMissionAuthorityGate.IsAuthorityKnown = true;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-            OnGameThread(host, "RefreshMachineCache");
-            RegisterRam(host, hostRam);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
-            GameThread.Run(() => { }, blocking: true);
-            var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
-            Assert.Equal("peer", grant.ControllerId);
-            hostMessages.Clear();
+            if (message is NetworkSiegeMachineAuthority authority) peerBroker.Publish(this, authority);
+            if (message is NetworkSiegeMachineState state) peerBroker.Publish(this, state);
+        }
+        GameThread.Run(() => { }, blocking: true);
 
-            // Deliver the claimant's movement after the hit while its revision is still current.
-            var claimantMovement = new NetworkSiegeMachineState(id, -1f, -1, -1, -1, hostDistance + claimantLead,
-                false, -1, -1000f, -1000f, hostEpoch: grant.HostEpoch, senderControllerId: "peer",
-                authorityRevision: grant.AuthorityRevision);
-            MarkRamDestroyed(hostRam);
-            ramTrackerDistance = hostDistance;
-            hostBroker.Publish(this, claimantMovement);
-            GameThread.Run(() => { }, blocking: true);
-            Assert.Equal(hostDistance, ramTrackerDistance);
-
-            // Let the host revoke the claim, then retry the claim on the wreck.
-            GameThread.Run(() => host.Tick(0.25f), blocking: true);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
-            GameThread.Run(() => { }, blocking: true);
-
-            // Give the peer its original claim and a tracker that has drifted from the host's.
-            SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-            ramTrackerDistance = peerTrackerDistance;
-            peerBroker.Publish(this, grant);
-            GameThread.Run(() => { }, blocking: true);
-            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
-            RegisterRam(peer, peerRam);
-
-            // Replay the host's packets.
-            foreach (var message in hostMessages)
+        Assert.True(peerRam.DestructionComponent.IsDestroyed);
+        Assert.Equal(1, ramDestructionCalls);
+        Assert.Equal(hostDistance, ramTrackerDistance);
+        Assert.Equal(hostDistance, ramFrameDistance);
+        Assert.False(peerAuthority.IsMachineSimulatedLocally(id));
+        Assert.Collection(hostMessages,
+            message =>
             {
-                if (message is NetworkSiegeMachineAuthority authority) peerBroker.Publish(this, authority);
-                if (message is NetworkSiegeMachineState state) peerBroker.Publish(this, state);
-            }
-            GameThread.Run(() => { }, blocking: true);
-
-            Assert.True(peerRam.DestructionComponent.IsDestroyed);
-            Assert.Equal(1, ramDestructionCalls);
-            Assert.Equal(hostDistance, ramTrackerDistance);
-            Assert.Equal(hostDistance, ramFrameDistance);
-            Assert.False(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
-            Assert.Collection(hostMessages,
-                message =>
-                {
-                    var revoke = Assert.IsType<NetworkSiegeMachineAuthority>(message);
-                    Assert.Empty(revoke.ControllerId);
-                    Assert.Equal(grant.AuthorityRevision + 1, revoke.AuthorityRevision);
-                },
-                message =>
-                {
-                    var destruction = Assert.IsType<NetworkSiegeMachineState>(message);
-                    Assert.Equal(grant.AuthorityRevision + 1, destruction.AuthorityRevision);
-                    Assert.Equal(hostDistance, destruction.MoveDistance);
-                },
-                message =>
-                {
-                    var reply = Assert.IsType<NetworkSiegeMachineAuthority>(message);
-                    Assert.Equal(id, reply.MachineId);
-                    Assert.Empty(reply.ControllerId);
-                    Assert.Equal(grant.HostEpoch, reply.HostEpoch);
-                    Assert.Equal(grant.AuthorityRevision + 1, reply.AuthorityRevision);
-                    Assert.Equal("host", reply.SenderControllerId);
-                });
-        }
-        finally
-        {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-        }
+                var revoke = Assert.IsType<NetworkSiegeMachineAuthority>(message);
+                Assert.Empty(revoke.ControllerId);
+                Assert.Equal(grant.AuthorityRevision + 1, revoke.AuthorityRevision);
+            },
+            message =>
+            {
+                var destruction = Assert.IsType<NetworkSiegeMachineState>(message);
+                Assert.Equal(grant.AuthorityRevision + 1, destruction.AuthorityRevision);
+                Assert.Equal(hostDistance, destruction.MoveDistance);
+            },
+            message =>
+            {
+                var reply = Assert.IsType<NetworkSiegeMachineAuthority>(message);
+                Assert.Equal(id, reply.MachineId);
+                Assert.Empty(reply.ControllerId);
+                Assert.Equal(grant.HostEpoch, reply.HostEpoch);
+                Assert.Equal(grant.AuthorityRevision + 1, reply.AuthorityRevision);
+                Assert.Equal("host", reply.SenderControllerId);
+            });
     }
 
     private static void RegisterRam(SiegeMachineStateReplicator replicator, BatteringRam ram)
@@ -276,8 +245,9 @@ public class SiegeMachineSimulationTests : IDisposable
         session.SetupGet(value => value.HostEpoch).Returns(5);
         session.Setup(value => value.IsHostController(It.IsAny<string>()))
             .Returns((string controller) => controller == "host");
+        var authority = new SiegeMachineAuthorityRegistry();
         using var replicator = new SiegeMachineStateReplicator(Mock.Of<IBattleNetwork>(), broker,
-            session.Object, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation());
+            session.Object, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation(), authority);
 #pragma warning disable SYSLIB0050
         var machine = (UsableMachine)FormatterServices.GetUninitializedObject(
             ranged ? typeof(Ballista) : typeof(ManagedStonePile));
@@ -296,51 +266,43 @@ public class SiegeMachineSimulationTests : IDisposable
         int weaponState = (int)RangedSiegeWeapon.WeaponState.ReloadingPaused;
         int id = machine.Id.Id;
         if (machine is ManagedStonePile initialPile) initialPile.SetAmmo(6);
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.ResetClaimedMachines();
-        try
-        {
-            broker.Publish(this, new NetworkSiegeMachineAuthority(id, "claimant", hostEpoch: 5,
-                authorityRevision: 4, senderControllerId: "host"));
-            broker.Publish(this, new NetworkSiegeMachineState(id, -1f, -1, -1, -1, -1f,
-                false, ranged ? weaponState : -1, 0.75f, 0.25f, hostEpoch: 5,
-                stoneAmmo: ranged ? -1 : 7, senderControllerId: "claimant", authorityRevision: 4));
-            GameThread.Run(() => { }, blocking: true);
-            var pending = ReadField<Dictionary<int, NetworkSiegeMachineState>>(replicator, "pendingByMachineId");
-            Assert.Single(pending);
-            Assert.False(SiegeMissionAuthorityGate.TryGetRemoteAim(id, out _, out _));
-            var animations = ReadField<Dictionary<int, int>>(replicator, "peerWeaponState");
-            Assert.Empty(animations);
+        broker.Publish(this, new NetworkSiegeMachineAuthority(id, "claimant", hostEpoch: 5,
+            authorityRevision: 4, senderControllerId: "host"));
+        broker.Publish(this, new NetworkSiegeMachineState(id, -1f, -1, -1, -1, -1f,
+            false, ranged ? weaponState : -1, 0.75f, 0.25f, hostEpoch: 5,
+            stoneAmmo: ranged ? -1 : 7, senderControllerId: "claimant", authorityRevision: 4));
+        GameThread.Run(() => { }, blocking: true);
+        var pending = ReadField<Dictionary<int, NetworkSiegeMachineState>>(replicator, "pendingByMachineId");
+        Assert.Single(pending);
+        Assert.False(authority.TryGetRemoteAim(id, out _, out _));
+        var animations = ReadField<Dictionary<int, int>>(replicator, "peerWeaponState");
+        Assert.Empty(animations);
 
-            ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = machine;
-            var drain = typeof(SiegeMachineStateReplicator).GetMethod("DrainPendingMachineStates",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(drain);
-            GameThread.Run(() => drain.Invoke(replicator, Array.Empty<object>()), blocking: true);
+        ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = machine;
+        var drain = typeof(SiegeMachineStateReplicator).GetMethod("DrainPendingMachineStates",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(drain);
+        GameThread.Run(() => drain.Invoke(replicator, Array.Empty<object>()), blocking: true);
 
-            Assert.Empty(pending);
-            Assert.False(SiegeMissionAuthorityGate.SuppressCapture);
-            Assert.True(SiegeMissionAuthorityGate.TryGetRemoteAim(id, out float direction, out float releaseAngle));
-            Assert.Equal(0.75f, direction);
-            Assert.Equal(0.25f, releaseAngle);
-            if (machine is ManagedStonePile pile) Assert.Equal(7, pile.AmmoCount);
-            else
-            {
-                Assert.Equal(weaponState, animations[id]);
-                Assert.Same(skeleton, Assert.Single(PausedSkeletons));
-            }
-            SiegeMissionAuthorityGate.SetRemoteAim(id, 0.5f, 0.1f);
-            GameThread.Run(() => drain.Invoke(replicator, Array.Empty<object>()), blocking: true);
-            Assert.True(SiegeMissionAuthorityGate.TryGetRemoteAim(id, out direction, out _));
-            Assert.Equal(0.5f, direction);
-            if (ranged) Assert.Same(skeleton, Assert.Single(PausedSkeletons));
-        }
-        finally
+        Assert.Empty(pending);
+        Assert.True(authority.TryGetRemoteAim(id, out float direction, out float releaseAngle));
+        Assert.Equal(0.75f, direction);
+        Assert.Equal(0.25f, releaseAngle);
+        if (machine is ManagedStonePile pile)
         {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            Assert.Equal(7, pile.AmmoCount);
+            Assert.True(pile.LastAmmoMeshUpdateWasAllowed);
         }
+        else
+        {
+            Assert.Equal(weaponState, animations[id]);
+            Assert.Same(skeleton, Assert.Single(PausedSkeletons));
+        }
+        authority.SetRemoteAim(id, 0.5f, 0.1f);
+        GameThread.Run(() => drain.Invoke(replicator, Array.Empty<object>()), blocking: true);
+        Assert.True(authority.TryGetRemoteAim(id, out direction, out _));
+        Assert.Equal(0.5f, direction);
+        if (ranged) Assert.Same(skeleton, Assert.Single(PausedSkeletons));
     }
 
     private static T ReadField<T>(SiegeMachineStateReplicator replicator, string name) =>
@@ -448,24 +410,12 @@ public class SiegeMachineSimulationTests : IDisposable
 #pragma warning restore SYSLIB0050
         pile.SetAmmo(6);
         int machineId = pile.Id.Id;
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.SetClaimedMachines(
-            localSimulator ? new HashSet<int> { machineId } : new HashSet<int>(), new HashSet<int>());
-        try
-        {
-            var snapshot = new NetworkSiegeMachineState(machineId, -1f, -1, -1, -1, -1f,
-                false, -1, -1000f, -1000f, stoneAmmo: 7);
-            var apply = AccessTools.Method(typeof(SiegeMachineStateReplicator), "Apply");
-            Assert.NotNull(apply);
-            apply.Invoke(null, new object[] { pile, snapshot });
-            Assert.Equal(expectedAmmo, pile.AmmoCount);
-        }
-        finally
-        {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-        }
+        var snapshot = new NetworkSiegeMachineState(machineId, -1f, -1, -1, -1, -1f,
+            false, -1, -1000f, -1000f, stoneAmmo: 7);
+        var apply = AccessTools.Method(typeof(SiegeMachineStateReplicator), "Apply");
+        Assert.NotNull(apply);
+        apply.Invoke(null, new object[] { pile, snapshot, localSimulator });
+        Assert.Equal(expectedAmmo, pile.AmmoCount);
     }
 
     [Theory]
@@ -478,15 +428,13 @@ public class SiegeMachineSimulationTests : IDisposable
 #pragma warning disable SYSLIB0050
         var ram = (BatteringRam)FormatterServices.GetUninitializedObject(typeof(BatteringRam));
 #pragma warning restore SYSLIB0050
-        bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        var authority = new SiegeMachineAuthorityRegistry();
+        authority.SetAuthority(isLocalAuthority: false, isKnown: authorityKnown);
+        if (localSimulator) authority.SetClaimedMachines(new[] { ram.Id.Id }, Array.Empty<int>());
+        using var container = new SiegeAuthorityContainerScope(authority);
         bool previousEnabled = BattleSpawnConfig.Enabled;
         BattleSpawnConfig.Enabled = true;
         BattleSpawnGate.BeginBattle("ram-authority-test");
-        SiegeMissionAuthorityGate.IsAuthorityKnown = authorityKnown;
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.SetClaimedMachines(
-            localSimulator ? new HashSet<int> { ram.Id.Id } : new HashSet<int>(), new HashSet<int>());
         try
         {
             Assert.False(GameNetwork.IsClientOrReplay);
@@ -502,9 +450,6 @@ public class SiegeMachineSimulationTests : IDisposable
         {
             BattleSpawnGate.EndBattle();
             BattleSpawnConfig.Enabled = previousEnabled;
-            SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
     }
 
@@ -543,14 +488,12 @@ public class SiegeMachineSimulationTests : IDisposable
         harmony.Patch(tick, transpiler: new HarmonyMethod(AccessTools.Method(
             typeof(SiegeMachineSimulationTests), nameof(RamTickWithoutNativeNavigation))));
 
-        bool oldHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        bool oldKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+        var authority = new SiegeMachineAuthorityRegistry();
+        authority.SetAuthority(isLocalAuthority: false, isKnown: true);
+        using var container = new SiegeAuthorityContainerScope(authority);
         bool oldEnabled = BattleSpawnConfig.Enabled;
         BattleSpawnConfig.Enabled = true;
         BattleSpawnGate.BeginBattle("ram-arrival-test");
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.IsAuthorityKnown = true;
-        SiegeMissionAuthorityGate.ResetClaimedMachines();
         try
         {
             var broker = new TestMessageBroker();
@@ -562,7 +505,7 @@ public class SiegeMachineSimulationTests : IDisposable
             session.SetupGet(value => value.HostEpoch).Returns(5);
             session.Setup(value => value.IsHostController("host")).Returns(true);
             using var replicator = new SiegeMachineStateReplicator(network.Object, broker, session.Object,
-                Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+                Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(), authority);
             GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
                 .Invoke(replicator, Array.Empty<object>()), blocking: true);
             ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[ram.Id.Id] = ram;
@@ -593,7 +536,7 @@ public class SiegeMachineSimulationTests : IDisposable
             broker.Publish(this, new NetworkSiegeMachineAuthority(ram.Id.Id, "peer", hostEpoch: 5,
                 authorityRevision: 1, senderControllerId: "host"));
             GameThread.Run(() => { }, blocking: true);
-            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(ram.Id.Id));
+            Assert.True(authority.IsMachineSimulatedLocally(ram.Id.Id));
             tick.Invoke(ram, new object[] { 0.1f });
             Assert.Equal(1, ramStrikeReads);
             Assert.False(pull.IsDeactivated);
@@ -603,9 +546,6 @@ public class SiegeMachineSimulationTests : IDisposable
         {
             BattleSpawnGate.EndBattle();
             BattleSpawnConfig.Enabled = oldEnabled;
-            SiegeMissionAuthorityGate.IsLocalAuthority = oldHost;
-            SiegeMissionAuthorityGate.IsAuthorityKnown = oldKnown;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
             ramMovePoint = null;
             ramEntityOwner = null;
         }
@@ -744,14 +684,18 @@ public class SiegeMachineSimulationTests : IDisposable
         int hostEpoch, bool loading, bool liveStateCompletesLoading)
     {
         using var mission = new MissionCurrentScope();
+        var hostAuthority = new SiegeMachineAuthorityRegistry();
+        hostAuthority.SetAuthority(isLocalAuthority: true, isKnown: false);
+        var peerAuthority = new SiegeMachineAuthorityRegistry();
+        var observerAuthority = new SiegeMachineAuthorityRegistry();
         var hostBroker = new TestMessageBroker();
         var peerBroker = new TestMessageBroker();
         var observerBroker = new TestMessageBroker();
         var hostMessages = new List<IMessage>();
         var peerMessages = new List<IMessage>();
-        using var host = CreateReplica("host", true, hostEpoch, hostBroker, hostMessages);
-        using var peer = CreateReplica("peer", false, hostEpoch, peerBroker, peerMessages);
-        using var observer = CreateReplica("observer", false, hostEpoch, observerBroker, new List<IMessage>());
+        using var host = CreateReplica("host", true, hostEpoch, hostBroker, hostMessages, hostAuthority);
+        using var peer = CreateReplica("peer", false, hostEpoch, peerBroker, peerMessages, peerAuthority);
+        using var observer = CreateReplica("observer", false, hostEpoch, observerBroker, new List<IMessage>(), observerAuthority);
         var hostPile = RegisterPile(host);
         var peerPile = RegisterPile(peer);
         var observerPile = RegisterPile(observer);
@@ -761,110 +705,88 @@ public class SiegeMachineSimulationTests : IDisposable
             ReadField<Dictionary<int, UsableMachine>>(peer, "machinesById").Clear();
             ReadField<Dictionary<int, UsableMachine>>(observer, "machinesById").Clear();
         }
-        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-        try
+        Broadcast(host, hostPile, true, true);
+        var staleTen = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(hostMessages));
+        Assert.Equal(10, staleTen.StoneAmmo);
+        hostMessages.Clear();
+
+        GameThread.Run(() => hostPile.PickUpStone(), blocking: true);
+        Assert.Equal(9, hostPile.AmmoCount);
+        hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+        GameThread.Run(() => { }, blocking: true);
+
+        var grant = ProtoBuf.Serializer.DeepClone(
+            Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages)));
+        Assert.True(grant.HasStoneAmmo);
+        Assert.Equal(9, grant.StoneAmmo);
+        Assert.Equal(1, grant.AuthorityRevision);
+        Assert.False(Capture(hostPile, true, false).HasStoneAmmo);
+
+        ReceiveHandoff(peer, peerBroker, peerPile, peerAuthority, true);
+
+        Broadcast(peer, peerPile, false, true);
+        var firstPeerState = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(peerMessages));
+        Assert.Equal(9, firstPeerState.StoneAmmo);
+        Assert.Equal(grant.AuthorityRevision, firstPeerState.AuthorityRevision);
+        ReceivePeerState(firstPeerState, 9, includeObserver: false);
+        peerMessages.Clear();
+
+        GameThread.Run(() => peerPile.PickUpStone(), blocking: true);
+        Broadcast(peer, peerPile, false, true);
+        var nextPeerState = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(peerMessages));
+        Assert.Equal(8, peerPile.AmmoCount);
+        ReceivePeerState(nextPeerState, 8, includeObserver: false);
+
+        // The observer can receive the claimant's pickup before the host's grant on another connection.
+        observerBroker.Publish(this, nextPeerState);
+        GameThread.Run(() => { }, blocking: true);
+        Assert.Equal(10, observerPile.AmmoCount);
+        ReceiveHandoff(observer, observerBroker, observerPile, observerAuthority, false, expectedAmmo: 8);
+        ReceivePeerState(nextPeerState, 8);
+        peerBroker.Publish(this, grant);
+        GameThread.Run(() => { }, blocking: true);
+        Assert.Equal(8, peerPile.AmmoCount);
+
+        void ReceiveHandoff(SiegeMachineStateReplicator replicator, TestMessageBroker target,
+            ManagedStonePile pile, SiegeMachineAuthorityRegistry authority, bool ownsPile, int expectedAmmo = 9)
         {
-            SiegeMissionAuthorityGate.IsLocalAuthority = true;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-            Broadcast(host, hostPile, true, true);
-            var staleTen = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(hostMessages));
-            Assert.Equal(10, staleTen.StoneAmmo);
-            hostMessages.Clear();
-
-            GameThread.Run(() => hostPile.PickUpStone(), blocking: true);
-            Assert.Equal(9, hostPile.AmmoCount);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            target.Publish(this, grant);
             GameThread.Run(() => { }, blocking: true);
-
-            var grant = ProtoBuf.Serializer.DeepClone(
-                Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages)));
-            Assert.True(grant.HasStoneAmmo);
-            Assert.Equal(9, grant.StoneAmmo);
-            Assert.Equal(1, grant.AuthorityRevision);
-            Assert.False(Capture(hostPile, true, false).HasStoneAmmo);
-
-            ReceiveHandoff(peer, peerBroker, peerPile, true);
-
-            SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int> { id }, new HashSet<int>());
-            Broadcast(peer, peerPile, false, true);
-            var firstPeerState = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(peerMessages));
-            Assert.Equal(9, firstPeerState.StoneAmmo);
-            Assert.Equal(grant.AuthorityRevision, firstPeerState.AuthorityRevision);
-            ReceivePeerState(firstPeerState, 9, includeObserver: false);
-            peerMessages.Clear();
-
-            SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int> { id }, new HashSet<int>());
-            GameThread.Run(() => peerPile.PickUpStone(), blocking: true);
-            Broadcast(peer, peerPile, false, true);
-            var nextPeerState = Assert.IsType<NetworkSiegeMachineState>(Assert.Single(peerMessages));
-            Assert.Equal(8, peerPile.AmmoCount);
-            ReceivePeerState(nextPeerState, 8, includeObserver: false);
-
-            // The observer can receive the claimant's pickup before the host's grant on another connection.
-            SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
-            observerBroker.Publish(this, nextPeerState);
-            GameThread.Run(() => { }, blocking: true);
-            Assert.Equal(10, observerPile.AmmoCount);
-            ReceiveHandoff(observer, observerBroker, observerPile, false, expectedAmmo: 8);
-            ReceivePeerState(nextPeerState, 8);
-            peerBroker.Publish(this, grant);
-            GameThread.Run(() => { }, blocking: true);
-            Assert.Equal(8, peerPile.AmmoCount);
-
-            void ReceiveHandoff(SiegeMachineStateReplicator replicator, TestMessageBroker target,
-                ManagedStonePile pile, bool ownsPile, int expectedAmmo = 9)
+            if (loading)
             {
-                SiegeMissionAuthorityGate.IsLocalAuthority = false;
-                SiegeMissionAuthorityGate.ResetClaimedMachines();
-                target.Publish(this, grant);
-                GameThread.Run(() => { }, blocking: true);
-                if (loading)
+                Assert.Equal(10, pile.AmmoCount);
+                Assert.False(authority.IsMachineSimulatedLocally(id));
+                ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = pile;
+                if (liveStateCompletesLoading)
                 {
-                    Assert.Equal(10, pile.AmmoCount);
-                    Assert.False(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
-                    ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[id] = pile;
-                    if (liveStateCompletesLoading)
-                    {
-                        target.Publish(this, new NetworkSiegeMachineState(id, -1f, -1, -1, -1, -1f,
-                            false, -1, -1000f, -1000f, hostEpoch: hostEpoch,
-                            senderControllerId: "host", authorityRevision: grant.AuthorityRevision));
-                        GameThread.Run(() => { }, blocking: true);
-                    }
-                    else
-                    {
-                        GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "DrainPendingMachineStates")
-                            .Invoke(replicator, Array.Empty<object>()), blocking: true);
-                    }
+                    target.Publish(this, new NetworkSiegeMachineState(id, -1f, -1, -1, -1, -1f,
+                        false, -1, -1000f, -1000f, hostEpoch: hostEpoch,
+                        senderControllerId: "host", authorityRevision: grant.AuthorityRevision));
+                    GameThread.Run(() => { }, blocking: true);
                 }
-                Assert.Equal(expectedAmmo, pile.AmmoCount);
-                Assert.Equal(ownsPile, SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id));
-                target.Publish(this, staleTen);
-                GameThread.Run(() => { }, blocking: true);
-                Assert.Equal(expectedAmmo, pile.AmmoCount);
+                else
+                {
+                    GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "DrainPendingMachineStates")
+                        .Invoke(replicator, Array.Empty<object>()), blocking: true);
+                }
             }
-
-            void ReceivePeerState(NetworkSiegeMachineState state, int expected, bool includeObserver = true)
-            {
-                SiegeMissionAuthorityGate.IsLocalAuthority = true;
-                SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int>(), new HashSet<int> { id });
-                hostBroker.Publish(this, state);
-                GameThread.Run(() => { }, blocking: true);
-                Assert.Equal(expected, hostPile.AmmoCount);
-                if (!includeObserver) return;
-                SiegeMissionAuthorityGate.IsLocalAuthority = false;
-                SiegeMissionAuthorityGate.ResetClaimedMachines();
-                observerBroker.Publish(this, state);
-                GameThread.Run(() => { }, blocking: true);
-                Assert.Equal(expected, observerPile.AmmoCount);
-            }
+            Assert.Equal(expectedAmmo, pile.AmmoCount);
+            Assert.Equal(ownsPile, authority.IsMachineSimulatedLocally(id));
+            target.Publish(this, staleTen);
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(expectedAmmo, pile.AmmoCount);
         }
-        finally
+
+        void ReceivePeerState(NetworkSiegeMachineState state, int expected, bool includeObserver = true)
         {
-            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            hostBroker.Publish(this, state);
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(expected, hostPile.AmmoCount);
+            Assert.False(hostAuthority.IsMachineSimulatedLocally(id));
+            if (!includeObserver) return;
+            observerBroker.Publish(this, state);
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(expected, observerPile.AmmoCount);
         }
 
         ManagedStonePile RegisterPile(SiegeMachineStateReplicator replicator)
@@ -889,7 +811,8 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     private static SiegeMachineStateReplicator CreateReplica(string controller, bool isHost, int hostEpoch,
-        TestMessageBroker broker, List<IMessage> messages, List<IMessage> joinerMessages = null)
+        TestMessageBroker broker, List<IMessage> messages, SiegeMachineAuthorityRegistry authority,
+        List<IMessage> joinerMessages = null)
     {
         var session = new Mock<IBattleSession>();
         session.SetupGet(value => value.OwnControllerId).Returns(controller);
@@ -903,13 +826,17 @@ public class SiegeMachineSimulationTests : IDisposable
             network.Setup(value => value.Send("joiner", It.IsAny<IMessage>()))
                 .Callback<string, IMessage>((_, message) => joinerMessages.Add(message));
         return new SiegeMachineStateReplicator(network.Object, broker, session.Object,
-            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(), authority);
     }
 
+    // A stone pile without native mesh work that records whether its last ammo update ran under AllowedThread.
     private sealed class ManagedStonePile : StonePile
     {
+        public bool LastAmmoMeshUpdateWasAllowed { get; private set; }
+
         public void PickUpStone() => ConsumeAmmo();
-        protected override void UpdateAmmoMesh() { }
+        // Stands in for the native mesh refresh that SetAmmo and ConsumeAmmo run after changing the count.
+        protected override void UpdateAmmoMesh() => LastAmmoMeshUpdateWasAllowed = AllowedThread.IsThisThreadAllowed();
         protected override void CheckAmmo() { }
     }
 }

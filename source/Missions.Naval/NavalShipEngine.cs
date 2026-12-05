@@ -43,10 +43,12 @@ public class NavalShipEngine : INavalShipEngine
     private readonly ICoopShipSnapshotRegistry snapshots;
     private readonly INavalShipDamageGate damageGate;
     private readonly IRangedSiegeWeaponPresentation weaponPresentation;
+    private readonly ISiegeMachineAuthorityRegistry siegeAuthority;
 
     public NavalShipEngine(ICoopShipSnapshotBuilder snapshotBuilder, IObjectManager objectManager, INavalSteeredCopies steeredCopies,
         INavalCopyWeaponStates copyWeaponStates, INavalForeignHullRegistry foreignHulls, INavalRopeRegistry ropeRegistry,
-        ICoopShipSnapshotRegistry snapshots, INavalShipDamageGate damageGate, IRangedSiegeWeaponPresentation weaponPresentation)
+        ICoopShipSnapshotRegistry snapshots, INavalShipDamageGate damageGate, IRangedSiegeWeaponPresentation weaponPresentation,
+        ISiegeMachineAuthorityRegistry siegeAuthority)
     {
         this.snapshotBuilder = snapshotBuilder;
         this.objectManager = objectManager;
@@ -57,6 +59,7 @@ public class NavalShipEngine : INavalShipEngine
         this.snapshots = snapshots;
         this.damageGate = damageGate;
         this.weaponPresentation = weaponPresentation;
+        this.siegeAuthority = siegeAuthority;
     }
 
     // This battle's copies, which the launcher hands to the behaviour that steers them.
@@ -976,7 +979,7 @@ public class NavalShipEngine : INavalShipEngine
         if (!siegeWeapon.GameEntity.IsValid) return;
 
         // The HandleUserAiming prefix re-asserts the targets each tick, so vanilla's speed-limited approach turns the weapon.
-        SiegeMissionAuthorityGate.SetRemoteAim(siegeWeapon.Id.Id, state.Direction, state.ReleaseAngle);
+        siegeAuthority.SetRemoteAim(siegeWeapon.Id.Id, state.Direction, state.ReleaseAngle);
         siegeWeapon.SetAmmo(state.AmmoCount);
         copyWeaponStates.Remember(weapon, state);
         if (previous != null && previous.WeaponState == state.WeaponState) return;
@@ -1022,16 +1025,14 @@ public class NavalShipEngine : INavalShipEngine
         // A weapon simulated here reads its own State again, so a swap must not carry an older authority's state.
         copyWeaponStates.Forget(own);
         // No host-wide default at sea: a ship weapon not claimed here belongs to its hull's owner.
-        SiegeMissionAuthorityGate.IsLocalAuthority = false;
-        SiegeMissionAuthorityGate.SetClaimedMachines(new HashSet<int>(own.Select(weapon => weapon.Id.Id)), new HashSet<int>());
-        SiegeMissionAuthorityGate.IsAuthorityKnown = true;
+        siegeAuthority.SetClaimedMachines(own.Select(weapon => weapon.Id.Id), Array.Empty<int>());
+        siegeAuthority.SetAuthority(isLocalAuthority: false, isKnown: true);
     }
 
     public void ClearSimulatedWeapons()
     {
         copyWeaponStates.Clear();
-        SiegeMissionAuthorityGate.IsAuthorityKnown = false;
-        SiegeMissionAuthorityGate.ResetClaimedMachines();
+        siegeAuthority.Reset();
     }
 
     // The machine whose pilot point this is; the point entity sits at most a few levels below its machine.

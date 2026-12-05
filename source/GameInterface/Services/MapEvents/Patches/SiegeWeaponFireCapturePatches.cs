@@ -20,7 +20,8 @@ internal static class SiegeWeaponFireContext
     public static void Begin(RangedSiegeWeapon weapon)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
-        if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(weapon.Id.Id)) return;
+        if (!ContainerProvider.TryResolve<ISiegeMachineAuthorityRegistry>(out var authority)) return;
+        if (!authority.IsMachineSimulatedLocally(weapon.Id.Id)) return;
 
         Capturing = weapon;
     }

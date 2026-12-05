@@ -209,6 +209,14 @@ internal static class MissileDebugCommands
 
     public sealed class DestroyMissileParentCoopCommand : ICoopCommand
     {
+        private readonly ISiegeMachineAuthorityRegistry siegeAuthority;
+
+        /// <summary>Takes the siege authority that tells whether this client is the siege host.</summary>
+        public DestroyMissileParentCoopCommand(ISiegeMachineAuthorityRegistry siegeAuthority)
+        {
+            this.siegeAuthority = siegeAuthority;
+        }
+
         public string Prefix => "coop.debug.missile";
         public string Name => "destroy";
         public string Description => "Destroys a siege machine through its normal hit path on the elected siege host.";
@@ -222,7 +230,7 @@ internal static class MissileDebugCommands
             var mission = Mission.Current;
             var controller = mission?.GetMissionBehavior<CoopBattleController>();
             if (ModInformation.IsServer || mission?.IsSiegeBattle != true || controller?.Session?.IsLocalHost != true
-                || !SiegeMissionAuthorityGate.IsLocalAuthority || controller.DebugSiegeMachineState == null)
+                || !siegeAuthority.IsLocalAuthority || controller.DebugSiegeMachineState == null)
                 return new CoopCommandResult(false, "Run on the elected host of the active co-op siege.", "not_siege_host");
             var target = ReadDestructibles(mission).FirstOrDefault(value => value.Object.Id.Id == id
                 || value.Destruction.Id.Id == id);
