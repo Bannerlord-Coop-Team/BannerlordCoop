@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
+using Common.Network;
 using Common.Tests.Utils;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
@@ -7,6 +8,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -51,7 +53,8 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
             Mock.Of<IObjectManager>(),
-            Mock.Of<IControllerIdProvider>());
+            Mock.Of<IControllerIdProvider>(),
+            broker);
         missionManager = new MissionManager(playerManager);
 
         var assignment = new BattleHostAssignment(HostControllerId, Array.Empty<string>(), epoch: 1);
@@ -72,11 +75,13 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
 
         handler = new ServerBattleCompletionHandler(
             broker,
+            Mock.Of<INetwork>(),
             missionManager,
             Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,
-            completionTracker.Object);
+            completionTracker.Object,
+            Mock.Of<IBattleTroopReserveBuilder>());
 
         hostPeer = RegisterPlayer(HostControllerId, port: 52300);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
@@ -181,9 +186,9 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private NetPeer RegisterPlayer(string controllerId, int port)
     {
         var peer = CreatePeer(port);
-        Assert.True(playerManager.AddPlayer(
-            new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty)));
-        playerManager.SetPeer(controllerId, peer);
+        var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, peer));
         return peer;
     }
 

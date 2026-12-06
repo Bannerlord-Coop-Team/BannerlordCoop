@@ -57,7 +57,7 @@ Run from the repo root on Windows. The build finds the local Bannerlord install 
 
 `DeployToGame` in `Deploy.targets` runs after every successful build of a project that imports it (`Coop.csproj`, `MissionTestMod.csproj`), including a full `Coop.sln` build, whenever it runs in the main checkout; linked worktrees skip it with a message unless built with `-p:DeployFromWorktree=true`. Clearing `PostBuildEvent` doesn't stop it. For compile-only checks, pass an empty global `-p:ModName=`, which turns off `DeployToGame`.
 
-The coop launch profiles (`Coop`, `ClientDebug` and `ClientDebug2` `.csproj.user`, and `Coop.Core.csproj`) add `$(CoopDebugModules)` after `StoryMode` in `_MODULES_`. It's defined in `source/Directory.Build.props` from the `COOP_DEBUG_MODULES` env var (see the README), so keep it in every coop launch profile, Debug and Release, and in any new one.
+The coop launch profiles (`Coop`, `ClientDebug` and `ClientDebug2` `.csproj.user`, and `Coop.Core.csproj`) add `$(CoopDebugModules)` after `StoryMode` in `_MODULES_`. It comes straight from the `CoopDebugModules` user environment variable (see the README), so keep it in every coop launch profile, Debug and Release, and in any new one. Don't rename it or map it from another variable in `source/Directory.Build.props`, because Visual Studio launched without War Sails when it was mapped from `COOP_DEBUG_MODULES`.
 
 CI builds Release and runs `source\CoopUnitTests.slnf` plus the E2E shards in `.github/workflows/pull_request.yml`. After touching Coop.Core or Autofac registrations, run all of `Coop.Tests` with `-c Release`. `--no-restore` fails on the first build in a fresh worktree, so restore once first.
 
@@ -133,7 +133,7 @@ Read @doc/CodeStyle.md before writing or reviewing code.
 
 ## Testing
 
-Tests use xUnit. Add unit tests for logic that does not require Bannerlord to run, especially serialization, state transitions, and service behavior. Name test classes after the subject under test and keep test method names behavior-focused. If a change depends on the game runtime, document the manual verification path in the PR.
+Tests use xUnit. Add unit tests for logic that does not require Bannerlord to run, especially serialization, state transitions, and service behavior. Name test classes after the subject under test and keep test method names behavior-focused.
 
 Most PRs are agent-written and static analysis covers a lot, so don't add low or medium value tests, because they cost more to keep than they protect. That includes a test that injects a request a normal client never sends, re-tests a shared guard per handler instead of once at the shared method, asserts a one-line guard through a side effect, builds a state with no real route to it, or repeats an attribute. Keep tests for what reading the code can't settle, like wire round trips, ordering across threads, and Harmony or JIT behaviour.
 
@@ -147,73 +147,37 @@ Write manual-test steps with **real, concrete in-game names and ids — never `<
 
 ## Reviews, Commits & PRs
 
+### Implementing
+- Implement using the [deep-quality-review](https://github.com/garrettluskey/skills/tree/main/deep-quality-review) skill as guidance
+
 ### Reviewing Changes (Scope to the Right Tree)
 
 The main working directory is a rotating test bench (see Worktree & Working-Directory Workflow): it normally holds unrelated uncommitted changes, and the shell cwd resets to it between bash calls. So `/code-review` and `/codex-review`, which default to "the current diff," will quietly review the wrong thing unless you scope them — `cd` into the worktree first, or point the review at the PR. When the task is a PR review, follow the review skill (`.agents/skills/review/SKILL.md`), review the PR head, and cite each finding as a real `source/.../File.cs:NNN` resolved on that branch (not a diff-offset estimate), so it can be acted on without an "ok but what file and line?" round-trip. Co-op assumes cooperative, trusted clients, so don't raise or rank findings as anti-cheat, malicious-client, or forged-packet exploits; frame the same code on its honest failure path (double-click, race, stale local state) instead. When a reported bug can't be made to fail in a test, reply with the evidence and add the test as a regression check instead of changing code.
 
 ### Commits & Pull Requests
 
-Recent history uses short imperative summaries, for example `fixed deployment` and `Register client player hero and party as controlled on join`. Keep commits focused and reference issues when relevant. Never commit secrets, local tokens, generated build outputs, or local machine paths beyond documented setup notes. PRs should target `development`, describe the behavior change, link related issues, list tests/manual validation, and include screenshots or logs for UI, crash, or gameplay fixes. List a flow the live-test tooling can't drive as not run and file a tooling issue for it. After merging `development` into a PR, re-read the shared files the PR touched, because a conflict resolution can quietly bring back the old version of a method.
+Recent history uses short imperative summaries, for example `fixed deployment` and `Register client player hero and party as controlled on join`. Keep commits focused and reference issues when relevant. Never commit secrets, local tokens, generated build outputs, or local machine paths beyond documented setup notes. PRs should target `development`, and their description follows the PR template (see GitHub Etiquette). After merging `development` into a PR, re-read the shared files the PR touched, because a conflict resolution can quietly bring back the old version of a method.
 
 Before any `gh pr edit`, re-fetch the live PR (`gh pr view --json title,body`) and edit from that, because PR titles and descriptions may have been manually edited and a cached draft may be stale. Default to not touching the description unless asked, and change only the specific thing requested. Never hand-add any Claude/Anthropic attribution (a `Claude-Session:` trailer, a session URL, `Co-Authored-By`) to a commit or PR.
 
-Every PR must retain an exact `## Bot Changelog Entry` heading. For War Sails updates, leave that section empty because we are not officially supporting War Sails yet. Do not add a changelog bullet just to populate the section.
+Don't update any repo documentation, including `AGENTS.md` files, `doc/` and READMEs, without explicit authorization from the user.
+
+Every PR must retain an exact `## Bot Changelog Entry` heading.
 
 ### GitHub Etiquette
 
 - **Assign the user to every PR you open:** `gh pr create --assignee "@me"` (`@me` resolves to the authenticated `gh` user, the person the agent works for).
-- **Assign the user to every issue you file:** `gh issue create --assignee "@me"`.
-- **Link the issue with a closing keyword.** Put `Closes #N` (or `Fixes #N`) in the PR body so merging into `development`, the default branch, closes it. A bare `#N` mention doesn't close anything.
+- **Link the issue with a closing keyword.** Put `Closes #N` (or `Fixes #N`) in the PR body so merging into `development`, the default branch, closes it.
 - **Use the PR template.** Build every PR body from [`.github/pull_request_template.md`](.github/pull_request_template.md), because a hand-written `gh pr create --body` skips it. Tick its checklist and PR Type boxes, and fill only the core sections (see the PR-description guidance below).
+- **Comments and descriptions** Keep comments and descriptions concise with exactly what the contributor/reviewer needs to know and UTF-8 encodable. Agents are generally weak at creating good comments and descriptions.
 - **Use the issue templates.** Pick the matching one in [`.github/ISSUE_TEMPLATE`](.github/ISSUE_TEMPLATE) (bug, sync issue, epic, general) and use its body, plus the labels and projects listed in its front matter.
 - **Set the issue type.** Pass `gh issue create --type <Type>` (or `gh issue edit N --type <Type>`) using one of the repo's types: `Bug`, `Feature`, `Task`, `Epic`.
 - **Search before filing.** Run `gh issue list --search "<keywords>"` first and comment on an existing issue instead of opening a duplicate.
 - **Apply existing labels only** (`gh label list`), e.g. `enhancement`, `refactor`, `verification`, `has-client-logs`/`has-server-logs`. Don't create new labels.
 - **Open PRs as drafts while work is in progress** (`gh pr create --draft`), and mark them ready (`gh pr ready`) only once the build and tests pass.
-- **Offer a tech debt review before a PR leaves draft.** Before running `gh pr ready` (or opening a PR as non-draft), ask the user whether to run the tech-debt-review skill (`.agents/skills/tech-debt-review/SKILL.md`) with the following options.
-  - Review/Fix Loop (suggested)
-  - Review and report
-  - Skip
-- **Offer to update the quest learnings before a quest PR leaves draft.** When the PR touches `source/GameInterface/Services/Issues/`, also ask whether to add what its review and fix commits taught to [`QuestLearnings.md`](source/GameInterface/Services/Issues/QuestLearnings.md), following its update steps.
+- **Run a deep quality review before a PR leaves draft.** Before running `gh pr ready` (or opening a PR as non-draft), run the [deep-quality-review](https://github.com/garrettluskey/skills/tree/main/deep-quality-review) skill and fix what it finds, round after round, until it scores 10/10 or a round only produces nits. Only then may the PR be marked ready.
+- **Offer to update the quest learnings before a quest PR leaves draft.** When the PR touches `source/GameInterface/Services/Issues/`, ask whether to add what its review and fix commits taught to [`QuestLearnings.md`](source/GameInterface/Services/Issues/QuestLearnings.md), following its update steps.
 - **Don't take maintainer actions unasked.** No merging, approving, closing or reopening PRs/issues, requesting reviewers, or force-pushing a branch someone else is reviewing, unless explicitly told to.
-
-### Unowned AI Contributions Are Not Accepted
-
-We do not accept tests or implementations that no human contributor takes ownership of, because they add too much technical debt. This rule is about ownership, AI tools may write code, tests and PRs, but a human contributor must own each change. The owner directs its design, reviews it, tests it (live-testing gameplay changes), answers review feedback, and can explain and maintain it. Maintainers may close PRs that nobody owns this way. Create, open, or push a PR only for a human contributor who owns it and asked you to; otherwise stop and hand the change to a human contributor.
-
-### Review Comments & PR Prose (use the established maintainer voice)
-
-GitHub review comments, inline PR comments, and PR descriptions should match the established style below. A separate register should not be introduced.
-
-Voice:
-
-- Short and direct. One or two sentences is normal, and fragments are fine ("unused", "this still used?").
-- Lowercase and casual. Apostrophes are optional ("dont", "doesnt", "wont" are fine, so are "don't" and "it's").
-- When a point is uncertain, ask a genuine question instead of asserting: "is that needed here?", "shouldnt this be X?", "does Y ever use this?".
-- For a concrete fix, just say it plainly: "use `!x` instead of `== false`", "please use `Logger.Information` instead of `InformationManager.DisplayMessage`".
-- State the why in plain mechanism terms, usually with "otherwise" or "because": "mark as volatile because the network thread mutates this while the main thread reads it", "these lookups need to be in `GameThread.Run` otherwise they could evaluate false before the game thread runs the function".
-- Point at exact symbols, files, and lines in backticks: `MapEventSideDestructionPatches.cs:53`, `OnHeroChangedState`, `_aliveLordsCache`.
-- Avoid first-person singular and plural. Use passive or impersonal wording instead.
-
-Avoid:
-
-- Em dashes. Use a comma, a period, or "otherwise".
-- AI/jargon filler: "churn", "land", "no-op", "stand down", "leverage", "robust", "ensure", "delve", "it's worth noting", "additionally". Say the plain thing ("doesnt do anything", "turns off", "also").
-- Headers, bullet scaffolding, or multi-section structure inside a single review comment.
-- Overstating mechanism. A claim should be verified against the actual code before being asserted; anything that isn't literally true will be challenged (e.g. "turns off every Harmony patch" when it's really a thread flag the patches check).
-
-Examples of actual comments:
-
-- "shouldnt 5f be 1f? or 0f?"
-- "this still used?"
-- "class doesnt implement IDisposable"
-- "this doesn't seem true, `MapEventSideDestructionPatches.cs:53` will call `FinalizeEvent` if the removed party was a leader party"
-- "append `.autoactivate()` otherwise the network thread might mutate the unpause policies while main thread is iterating it"
-- "should `NetworkBattleSimulationFinished` be broadcast here? otherwise people could be stuck as spectators when the pacer d/c's"
-
-PR descriptions: keep them lean. Fill only the core sections of the repo template (what it does and why, how to test). No AI-style implementation summaries, "verification" write-ups, or "Other information" padding.
-
-Keep a drafted comment to its one load-bearing point. Don't fold in secondary mechanism, a side-fix (for example `RunSafe`), or an unrequested "or a re-sent message" caveat, because those get stripped. Before any comment or PR prose is presented, apply the pass described above: cut em dashes, "for example", and filler or jargon ("degenerate", "the one that worries the reviewer").
 
 ## Worktree & Working-Directory Workflow
 

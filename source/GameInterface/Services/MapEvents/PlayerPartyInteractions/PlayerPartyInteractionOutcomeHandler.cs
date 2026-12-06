@@ -1,6 +1,9 @@
 ﻿using Common;
 using Common.Logging;
+using GameInterface.Configuration;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
+using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -38,6 +41,8 @@ internal readonly struct PlayerPartyInteractionOutcome
     public readonly TroopRosterElementData[] ResponderOfferedTroops;
     public readonly bool InitiatorOfferedPeace;
     public readonly bool ResponderOfferedPeace;
+    public readonly bool InitiatorOfferedBloodFeudSettlement;
+    public readonly bool ResponderOfferedBloodFeudSettlement;
     public readonly PlayerPartyMarriageOfferData[] InitiatorOfferedMarriages;
     public readonly PlayerPartyMarriageOfferData[] ResponderOfferedMarriages;
     public readonly PlayerPartyInteractionProposal Proposal;
@@ -67,6 +72,8 @@ internal readonly struct PlayerPartyInteractionOutcome
         ResponderOfferedTroops = session.ResponderOfferedTroops ?? Array.Empty<TroopRosterElementData>();
         InitiatorOfferedPeace = session.InitiatorOfferedPeace;
         ResponderOfferedPeace = session.ResponderOfferedPeace;
+        InitiatorOfferedBloodFeudSettlement = session.InitiatorOfferedBloodFeudSettlement;
+        ResponderOfferedBloodFeudSettlement = session.ResponderOfferedBloodFeudSettlement;
         InitiatorOfferedMarriages = session.InitiatorOfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>();
         ResponderOfferedMarriages = session.ResponderOfferedMarriages ?? Array.Empty<PlayerPartyMarriageOfferData>();
         Proposal = session.Proposal;
@@ -88,6 +95,8 @@ internal class PlayerPartyInteractionOutcomeHandler
     private readonly IPlayerMarriageRules playerMarriageRules;
     private readonly IPlayerDivorceRules playerDivorceRules;
     private readonly IPlayerMapTracking mapTracking;
+    private readonly IKingdomClanLimit kingdomClanLimit;
+    private readonly IExecutionCampaignBehaviorInterface executionInterface;
 
     public PlayerPartyInteractionOutcomeHandler(
         IObjectManager objectManager,
@@ -96,7 +105,9 @@ internal class PlayerPartyInteractionOutcomeHandler
         IClanLeaveRules clanLeaveRules,
         IPlayerMarriageRules playerMarriageRules,
         IPlayerDivorceRules playerDivorceRules,
-        IPlayerMapTracking mapTracking)
+        IPlayerMapTracking mapTracking,
+        IKingdomClanLimit kingdomClanLimit,
+        IExecutionCampaignBehaviorInterface executionInterface)
     {
         this.objectManager = objectManager;
         this.kingdomMembershipState = kingdomMembershipState;
@@ -105,6 +116,8 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.playerMarriageRules = playerMarriageRules;
         this.playerDivorceRules = playerDivorceRules;
         this.mapTracking = mapTracking;
+        this.kingdomClanLimit = kingdomClanLimit;
+        this.executionInterface = executionInterface;
     }
 
     public bool Handle(PlayerPartyInteractionOutcome outcome)
@@ -306,6 +319,11 @@ internal class PlayerPartyInteractionOutcomeHandler
                 outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: false, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party vassalage for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         if (initiatorClan.Kingdom == targetKingdom)
         {
             if (!initiatorClan.IsUnderMercenaryService)
@@ -488,6 +506,11 @@ internal class PlayerPartyInteractionOutcomeHandler
             outcome.ResponderPartyId);
             return false;
         }
+        if (kingdomClanLimit.RefusesJoin(initiatorClan, targetKingdom, asMercenary: true, ModConfigProvider.ModOptions))
+        {
+            Logger.Warning("Rejected player-party mercenary for clan {ClanId} because kingdom {KingdomId} has maxClansPerKingdom clans", initiatorClan.StringId, targetKingdom.StringId);
+            return false;
+        }
         int awardMultiplier = outcome.MercenaryAwardMultiplier;
         ChangeKingdomAction.ApplyByJoinFactionAsMercenary(initiatorClan, targetKingdom, default, awardMultiplier, true);
         GainKingdomInfluenceAction.ApplyForJoiningFaction(initiatorClan.Leader, 5f);
@@ -527,6 +550,9 @@ internal class PlayerPartyInteractionOutcomeHandler
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
 
+        // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
+        if (!TryGetBloodFeudSettlement(outcome, initiatorParty, responderParty, out var feudClans)) return false;
+
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
 
@@ -535,10 +561,41 @@ internal class PlayerPartyInteractionOutcomeHandler
             ApplyPeace(initiatorParty, responderParty);
         }
 
+        if (feudClans.HasValue)
+        {
+            executionInterface.SettleBloodFeudByAgreement(feudClans.Value.Initiator, feudClans.Value.Responder);
+        }
+
         foreach (var (hero, spouse) in marriages)
         {
-            MarriageAction.Apply(hero, spouse);
+            // GetClanAfterMarriage keeps the clan of a first hero who IsHumanPlayerCharacter, so the npc always joins the player's clan.
+            if (spouse.IsPlayerHero())
+                MarriageAction.Apply(spouse, hero);
+            else
+                MarriageAction.Apply(hero, spouse);
         }
+        return true;
+    }
+
+    private bool TryGetBloodFeudSettlement(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
+    {
+        feudClans = null;
+        if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return true;
+
+        if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return false;
+        }
+        if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
+        {
+            Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return false;
+        }
+
+        feudClans = (initiatorClan, responderClan);
         return true;
     }
 

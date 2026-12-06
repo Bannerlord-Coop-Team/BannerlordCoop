@@ -243,9 +243,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
         if (session.IsOwn(handoff.ReturningControllerId))
         {
             PromoteReturnedPlayer(info.Agent);
-            if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount)
-                && mount.Agent != null && mount.Agent.IsActive())
-                coopMissionComponent.AgentMovementHandler.Interpolator.Forget(mount.Agent);
+            if (data.MountAgentId != Guid.Empty && registry.TryGetAgentInfo(data.MountAgentId, out var mount))
+                coopMissionComponent.AgentMovementHandler.Interpolator.Release(mount.Agent);
         }
         else if (wasLocal)
         {
@@ -260,7 +259,7 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
             var mission = Mission.Current;
             if (agent == null || !agent.IsActive() || agent.Mission != mission
                 || agent.Character != Hero.MainHero?.CharacterObject) return;
-            coopMissionComponent.AgentMovementHandler.Interpolator.Forget(agent);
+            coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
             if (mission.InitialPlayerAgent == null)
                 mission._initialPlayerAgent = agent;
             if (!deployment.IsCommitted && mission.GetMissionBehavior<DeploymentMissionController>() != null)
@@ -481,12 +480,20 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
             Mission.Current.AllowAiTicking = true;
 
         var interpolator = coopMissionComponent.AgentMovementHandler.Interpolator;
-        interpolator.Forget(agent);
-        if (mount != null) interpolator.Forget(mount);
+        interpolator.Release(agent);
+        if (mount != null) interpolator.Release(mount);
+
+        // A drained spawn record of a won hideout's surrendered bandit spawns awake as our own agent, so idle it again
+        var hideout = Mission.Current.GetMissionBehavior<CoopHideoutMissionLogic>();
+        if (hideout?.IsSurrenderedDefender(agent) == true)
+        {
+            agent.Controller = AgentControllerType.None;
+            return;
+        }
 
         ConvertPuppetToHostAi(agent, activateAi);
         if (!agent.IsRunningAway && agent.Formation != null && !IsShipCrew(agent.Formation) &&
-            Mission.Current.GetMissionBehavior<CoopHideoutMissionLogic>()?.PreserveStealthPosture != true)
+            hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
             agent.Formation.SetMovementOrder(MovementOrder.MovementOrderCharge);
 
         Logger.Information(
@@ -570,13 +577,9 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
                     var agent = info.Agent;
                     if (agent == null || !agent.IsActive()) continue;
 
-                    // The agent is no longer a puppet: stop reconciling it toward its former owner's last-reported
-                    // position. The interpolator teleport-lerps every tracked agent back toward its target each
-                    // frame, so a stale target overrides the AI and pins the agent in place — the "adopted troops
-                    // don't move after host migration" freeze. A mounted puppet is tracked by its MOUNT's target,
-                    // so forget that too.
-                    interpolator.Forget(agent);
-                    if (agent.MountAgent != null) interpolator.Forget(agent.MountAgent);
+                    // No longer a puppet: a kept follow target or frame lock would pin the AI on the old owner's pose.
+                    interpolator.Release(agent);
+                    if (agent.MountAgent != null) interpolator.Release(agent.MountAgent);
 
                     // An adopted MOUNT only changes authority (damage routing + death broadcast now answer to
                     // us) — it is not a combatant: no AI controller, no formation, no wake.
@@ -592,7 +595,8 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
                 // has an active behavior (there is none here), so they'd stand idle. Give each adopted formation
                 // an explicit Charge so the NPCs actually engage. (Freshly spawned troops move because their
                 // OWNER's team AI drives them; these adopted puppets have no such driver and need the order.)
-                if (Mission.Current.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>()?.PreserveStealthPosture != true)
+                var hideout = Mission.Current.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>();
+                if (hideout?.PreserveStealthPosture != true && hideout?.HoldsSurrenderedDefenders != true)
                 {
                     foreach (var formation in formations)
                     {
@@ -647,10 +651,13 @@ public class BattleAuthorityMigrator : IBattleAuthorityMigrator
     // coop battle the host fights as a hero, not a general, so nothing would otherwise order it to engage.
     private void ConvertPuppetToHostAi(Agent agent, bool wakeAi)
     {
+        if (Mission.Current.GetMissionBehavior<Missions.Hideouts.CoopHideoutMissionLogic>()?.IsSurrenderedDefender(agent) == true)
+            return;
+
         agent.Controller = AgentControllerType.AI;
 
-        // A fleeing puppet already left its formation when the authoritative transition was mirrored. Keep it
-        // routed during migration instead of assigning it to a formation and charging it back into combat.
+        // Keep a fleeing puppet routed during migration instead of assigning it to a formation and charging it back
+        // into combat. Its authority refresh tells peers the flag it carries.
         if (agent.IsRunningAway)
         {
             if (wakeAi)

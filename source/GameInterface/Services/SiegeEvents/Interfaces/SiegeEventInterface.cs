@@ -1,6 +1,8 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Util;
+using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Handlers;
 using GameInterface.Services.SiegeEvents.Patches;
 using Serilog;
@@ -115,6 +117,12 @@ public interface ISiegeEventInterface : IGameAbstraction
     /// </summary>
     void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType);
 
+    /// <summary>Enters the leader of a pending capture after the server finalizes the battle.</summary>
+    void EnterPendingCaptureLeader(MobileParty party, Settlement settlement);
+
+    /// <summary>Enters the AI besiegers of a settlement that changed hands after the server finalizes the battle.</summary>
+    void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers);
+
     /// <summary>
     /// Returns a stable snapshot of valid server-owned aftermath prompts. Used to re-prompt a
     /// leader when that client enters the campaign after a reload or reconnect.
@@ -141,6 +149,12 @@ public interface ISiegeEventInterface : IGameAbstraction
         bool besiegerDefeated,
         SiegeTerminationRole role,
         bool interruptedActiveAssault = false);
+
+    /// <summary>
+    /// [Game thread] Shows the main party the vanilla "no longer enemies" menu after the server's continuity check
+    /// pulled it out of its own siege because it is no longer at war with <paramref name="faction"/>.
+    /// </summary>
+    void PromptSiegeLeftByDiplomacy(IFaction faction);
 
     /// <summary>
     /// Whether a rendered mission still owns the screen while an interrupted assault is unwinding.
@@ -226,6 +240,7 @@ public interface ISiegeEventInterface : IGameAbstraction
 internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<SiegeEventInterface>();
+    private readonly ISettlementInterface settlementInterface;
     private bool reloadRestorePending;
     private bool reloadRestoreSubscribed;
     private Settlement localAftermathChoiceSettlement;
@@ -234,6 +249,11 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
     // from the narration identity, which the applied-aftermath broadcast clears, often before that End.
     private MapEvent pendingAftermathSiege;
     private bool pendingAftermathAsArmyMember;
+
+    public SiegeEventInterface(ISettlementInterface settlementInterface)
+    {
+        this.settlementInterface = settlementInterface;
+    }
 
     public bool IsCampaignMissionActive =>
         TaleWorlds.MountAndBlade.MissionState.Current != null ||
@@ -409,7 +429,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
     public void ApplySiegeAftermathChoice(MobileParty party, Settlement settlement, int aftermathType)
     {
-        if (!Patches.SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending))
         {
             // Expected for a pick made after the server discarded the aftermath, before the release reached the client.
             Logger.Warning("No pending siege aftermath for {Settlement}", settlement.Name?.ToString());
@@ -425,20 +445,49 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
         if (!pending.MatchesCurrentCapture(settlement))
         {
-            Patches.SiegeAftermathPatches.DiscardPending(settlement);
+            SiegeAftermathPatches.DiscardPending(settlement);
             Logger.Warning("Rejected stale siege aftermath choice for {Settlement}: the capture owner or capturer changed",
                 settlement.Name?.ToString());
             return;
         }
 
-        Patches.SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
+        SiegeAftermathPatches.PendingAftermaths.TryRemove(settlement, out _);
 
         SiegeAftermathAction.ApplyAftermath(party, settlement, (SiegeAftermathAction.SiegeAftermath)aftermathType, pending.PreviousOwnerClan, pending.Contributions);
     }
 
+    public void EnterPendingCaptureLeader(MobileParty party, Settlement settlement)
+    {
+        if (!SiegeAftermathPatches.PendingAftermaths.TryGetValue(settlement, out var pending) ||
+            pending.LeaderParty != party || !pending.MatchesCurrentCapture(settlement))
+        {
+            Logger.Warning("Did not enter capture leader {Party} into {Settlement}: no matching pending aftermath",
+                party.StringId, settlement.StringId);
+            return;
+        }
+
+        // SiegeCompleted tries to enter before the battle detaches the capturer, so the entry patch refuses it.
+        settlementInterface.PartyEnterSettlement(party, settlement);
+    }
+
+    public void EnterAiCapturers(Settlement settlement, IFaction factionBeforeBattle, MobileParty[] besiegers)
+    {
+        if (settlement.MapFaction == factionBeforeBattle) return;
+
+        foreach (var party in besiegers)
+        {
+            if (!party.IsActive || party.IsPlayerParty()) continue;
+            // Vanilla leaves the player's army to the player's own encounter
+            if (party.Army != null && party.Army.Parties.Any(member => member.IsPlayerParty())) continue;
+
+            // SiegeCompleted tries to enter before the battle detaches the capturers, so the entry patch refuses it.
+            settlementInterface.PartyEnterSettlement(party, settlement);
+        }
+    }
+
     public PendingSiegeAftermathPrompt[] GetPendingSiegeAftermathPrompts()
     {
-        return Patches.SiegeAftermathPatches.PendingAftermaths
+        return SiegeAftermathPatches.PendingAftermaths
             .Where(pair => pair.Value.MatchesCurrentCapture(pair.Key))
             .Select(pair => new PendingSiegeAftermathPrompt(pair.Value.LeaderParty, pair.Key, pair.Value.PreviousOwnerClan))
             .ToArray();
@@ -646,6 +695,18 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         }
     }
 
+    public void PromptSiegeLeftByDiplomacy(IFaction faction)
+    {
+        // The menu's text names the faction vanilla's own continuity check would have recorded here.
+        Campaign.Current.GetCampaignBehavior<PartyDiplomaticHandlerCampaignBehavior>()
+            ._lastFactionMadePeaceWithCausedPlayerToLeaveEvent = faction;
+
+        using (new AllowedThread())
+        {
+            SwitchOrActivateMenu("hostile_action_end_by_peace");
+        }
+    }
+
     private static void FinishInterruptedActiveAssault(Settlement settlement)
     {
         var party = MobileParty.MainParty;
@@ -834,6 +895,14 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
         // finish before replacing the encounter menu, otherwise the menu reopens or the loot is dropped.
         if (SiegeCaptureTransitionRetryHandler.IsBattleStillResolving())
         {
+            var encounter = PlayerEncounter.Current;
+            if (SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter) &&
+                encounter._mapEvent.MapEventSettlement == settlement)
+            {
+                // The replicated destroy can arrive before the client dispatches OnMapEventEnded.
+                SetLocalAftermathNarrationContext(settlement, encounter._mapEvent);
+            }
+
             Logger.Information("Parked the capture aftermath menu for {Settlement} until the battle finishes resolving", settlement.StringId);
             SiegeCaptureTransitionRetryHandler.Arm(leaderParty, settlement);
             return;
@@ -891,6 +960,7 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
                 ?? aftermathBehavior._prevSettlementOwnerClan
                 ?? settlement.OwnerClan;
             aftermathBehavior._wasPlayerArmyMember = false;
+            aftermathBehavior._settlementProsperityCache = -1f;
         }
 
         using (new AllowedThread())

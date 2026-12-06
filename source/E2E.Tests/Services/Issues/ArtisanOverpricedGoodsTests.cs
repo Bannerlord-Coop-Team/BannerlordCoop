@@ -682,6 +682,19 @@ public class ArtisanOverpricedGoodsTests : IDisposable
             request => request.Operation != LordSolutionOperation.Start);
         Assert.Equal(acceptMerchant ? LordSolutionOperation.AcceptCounterOffer : LordSolutionOperation.RefuseCounterOffer, decision.Operation);
         Assert.Equal(0f, decision.Difficulty);
+        if (!acceptMerchant && leaveTown)
+        {
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+            Assert.Equal(100, Get<Clan>(Server, clanId).Influence);
+            Assert.True(ownerIssue.IsSolvingWithLordSolution);
+            Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
+            Assert.Equal(10000, Get<Hero>(Server, scenario.OwnerHeroId).Gold);
+            Assert.Equal(1, ownerIssue.JournalEntries.Count);
+            Assert.Empty(observerIssue.JournalEntries);
+            ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+            return;
+        }
         var outcome = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome;
         Assert.Equal(acceptMerchant ? IssueOutcome.LordAcceptedCounterOffer : IssueOutcome.LordRefusedCounterOffer, outcome);
         AssertFinished(acceptMerchant ? 2470 : 2530, acceptMerchant ? 10000 : 10900);
@@ -1156,29 +1169,6 @@ public class ArtisanOverpricedGoodsTests : IDisposable
                 Assert.Equal(0, observer.GetBaseHeroRelation(merchant));
             });
         }
-    }
-
-    // The bootstrap stub skips HeroFieldPatches, so this scenario needs the native state transition.
-    private sealed class NativeHeroStateScope : IDisposable
-    {
-        private readonly System.Reflection.MethodInfo target = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        private readonly Patch stub;
-        private readonly Harmony harmony;
-
-        public NativeHeroStateScope()
-        {
-            stub = Assert.Single(Harmony.GetPatchInfo(target).Prefixes,
-                patch => patch.PatchMethod.DeclaringType.FullName == "GameInterface.Tests.Bootstrap.Patches.HeroPatches");
-            harmony = new Harmony(stub.owner);
-            harmony.Unpatch(target, stub.PatchMethod);
-        }
-
-        public void Dispose() => harmony.Patch(target, prefix: new HarmonyMethod(stub.PatchMethod)
-        {
-            priority = stub.priority,
-            before = stub.before,
-            after = stub.after,
-        });
     }
 
     private static T Get<T>(EnvironmentInstance instance, string id) where T : class => instance.GetRegisteredObject<T>(id);

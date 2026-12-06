@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
@@ -120,13 +121,7 @@ internal class KillCharacterActionPatches
             ChangeGovernorAction.RemoveGovernorOf(victim);
         }
 
-        if ((actionDetail == KillCharacterAction.KillCharacterActionDetail.Executed || actionDetail == KillCharacterAction.KillCharacterActionDetail.ExecutionAfterMapEvent) && killer != null && killer.IsPlayerHero() && victim.Clan != null && victim.GetTraitLevel(DefaultTraits.Honor) >= 0)
-        {
-            using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
-            {
-                TraitLevelingHelper.OnLordExecuted();
-            }
-        }
+        ApplyExecutionTraitPenalty(victim, killer, actionDetail);
 
         if (victim.Clan != null && !victim.Clan.IsEliminated && !victim.Clan.IsBanditFaction && !victim.Clan.IsPlayerClan())
         {
@@ -170,6 +165,22 @@ internal class KillCharacterActionPatches
         }
 
         return false;
+    }
+
+    // Vanilla charges this in OnPlayerExecutedHero for Hero.MainHero, so a player's execution is charged here, once per blood feud.
+    // It runs before DestroyClanAction, which unregisters the victim's clan and so would hide an existing feud with it from OnHeroKilled.
+    private static void ApplyExecutionTraitPenalty(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail actionDetail)
+    {
+        if (actionDetail != KillCharacterAction.KillCharacterActionDetail.Executed) return;
+        if (victim.Clan == null || killer?.Clan == null) return;
+        if (!killer.IsPlayerHero()) return;
+        if (!ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface)) return;
+        if (playerClanInterface.HasBloodFeud(killer.Clan, victim.Clan)) return;
+
+        using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
+        {
+            TraitLevelingHelper.OnBloodFeudStarted(victim);
+        }
     }
 
     public static void HandleKingdomLeaderDeath(Hero victim)

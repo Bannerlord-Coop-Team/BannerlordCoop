@@ -3,8 +3,10 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;
+using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.Settlements;
+using GameInterface.Services.Ferries.Interfaces;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents;
@@ -33,6 +35,7 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IKingdomCreationSettlementTracker settlementTracker;
     private readonly ISettlementEncounterDistanceValidator distanceValidator;
+    private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
 
     public ServerSettlementExitEnterHandler(
@@ -42,7 +45,8 @@ public class ServerSettlementExitEnterHandler : IHandler
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IKingdomCreationSettlementTracker settlementTracker,
-        ISettlementEncounterDistanceValidator distanceValidator)
+        ISettlementEncounterDistanceValidator distanceValidator,
+        IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -51,6 +55,8 @@ public class ServerSettlementExitEnterHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.settlementTracker = settlementTracker;
         this.distanceValidator = distanceValidator;
+        // Only registered while War Sails is on, which is the only time a client asks for a ferry
+        this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<NetworkRequestStartSettlementEncounter>(Handle);
         messageBroker.Subscribe<NetworkRequestEndSettlementEncounter>(Handle);
 
@@ -137,6 +143,7 @@ public class ServerSettlementExitEnterHandler : IHandler
                     payload.PartyId,
                     payload.SettlementId,
                     rejectionReason);
+                settlementInterface.CorrectPartyPosition(mobileParty);
                 RejectSettlementEncounter(peer, payload, rejectionReason);
                 return;
             }
@@ -145,16 +152,19 @@ public class ServerSettlementExitEnterHandler : IHandler
             Logger.Debug("SettlementEncounterRecovery phase=approve branch=validated-entry partyHandle={PartyHandle} settlementHandle={SettlementHandle}",
                 payload.PartyId, payload.SettlementId);
 #endif
-            network.Send(peer, new NetworkStartSettlementEncounter(payload));
-
             // Vanilla starts under-siege and under-raid encounters outside the settlement.
-            if (settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid)) return;
+            bool startsOutside = settlement.IsUnderSiege || (settlement.IsVillage && settlement.IsUnderRaid);
+            if (!startsOutside)
+            {
+                network.SendAllBut(peer, new NetworkPartyEnterSettlement(
+                    payload.SettlementId,
+                    payload.PartyId));
 
-            network.SendAllBut(peer, new NetworkPartyEnterSettlement(
-                payload.SettlementId,
-                payload.PartyId));
+                settlementInterface.PartyEnterSettlement(mobileParty, settlement);
+            }
 
-            settlementInterface.PartyEnterSettlement(mobileParty, settlement);
+            // The approval opens the client's town menu, whose Set sail option reads the fleet the entry anchored, so it goes last
+            network.Send(peer, new NetworkStartSettlementEncounter(payload));
         }, context: nameof(NetworkRequestStartSettlementEncounter));
     }
 
@@ -215,7 +225,17 @@ public class ServerSettlementExitEnterHandler : IHandler
             }
 
             var leftSettlement = mobileParty.CurrentSettlement;
-            LeaveSettlementMapEvent(mobileParty);
+
+            // A ferry the party can't take keeps it in the village menu, like vanilla's disabled option
+            bool takesFerry = payload.LeaveType == SettlementLeaveType.Ferry;
+            if (takesFerry && (playerFerryInterface == null || !playerFerryInterface.CanTakeFerry(mobileParty, leftSettlement)))
+            {
+                RejectSettlementEncounterLeave(peer, payload.PartyId, "the ferry can't take your party");
+                return;
+            }
+
+            LeaveRaidDefenderMapEvent(mobileParty);
+            LeaveHideoutMapEvent(mobileParty);
 
             // Vanilla disembarks before leaving, otherwise leaving at sea resets the anchor
             if (payload.LeaveType == SettlementLeaveType.Disembark && leftSettlement != null)
@@ -223,11 +243,18 @@ public class ServerSettlementExitEnterHandler : IHandler
                 settlementInterface.PartyDisembark(mobileParty, leftSettlement);
             }
 
-            settlementInterface.PartyLeaveSettlement(mobileParty);
-
-            if (payload.LeaveType == SettlementLeaveType.SetSail && leftSettlement != null)
+            if (payload.LeaveType == SettlementLeaveType.SetSail)
             {
-                settlementInterface.PartySetSail(mobileParty, leftSettlement);
+                settlementInterface.PartyLeaveAndSetSail(mobileParty);
+            }
+            else
+            {
+                settlementInterface.PartyLeaveSettlement(mobileParty);
+            }
+
+            if (takesFerry)
+            {
+                playerFerryInterface.StartFerry(mobileParty, leftSettlement);
             }
 
             network.Send(
@@ -244,17 +271,19 @@ public class ServerSettlementExitEnterHandler : IHandler
         }, context: nameof(NetworkRequestEndSettlementEncounter));
     }
 
-    private void LeaveSettlementMapEvent(MobileParty mobileParty)
+    private void LeaveRaidDefenderMapEvent(MobileParty mobileParty)
     {
-        var party = mobileParty?.Party;
-        var mapEvent = party?.MapEvent;
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         // Detach a leaving village defender before the settlement reply closes its menus.
-        if (mapEvent.IsRaidHostileAction() && !mapEvent.IsFinalized && party.MapEventSide == mapEvent.DefenderSide)
-        {
+        if (mapEvent.IsLiveRaid() && party.MapEventSide == mapEvent.DefenderSide)
             messageBroker.Publish(this, new PlayerLeaveBattleAttempted(party, finishLocalMenus: false));
-            return;
-        }
+    }
 
+    private void LeaveHideoutMapEvent(MobileParty mobileParty)
+    {
+        var party = mobileParty.Party;
+        var mapEvent = party.MapEvent;
         if (mapEvent?.EventType != MapEvent.BattleTypes.Hideout) return;
 
         foreach (var player in playerManager.Players)

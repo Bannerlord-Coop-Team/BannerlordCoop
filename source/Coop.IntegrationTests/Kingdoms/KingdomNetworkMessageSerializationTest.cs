@@ -1,4 +1,4 @@
-﻿using Coop.Core.Server.Services.Kingdoms.Messages;
+﻿using GameInterface.Services.Kingdoms.Messages;
 using GameInterface.Services.Kingdoms.Data;
 using ProtoBuf;
 using TaleWorlds.CampaignSystem.Election;
@@ -12,7 +12,6 @@ public class KingdomNetworkMessageSerializationTest
     public void NetworkRequestCreateKingdom_RoundTrips()
     {
         var original = new NetworkRequestCreateKingdom(
-            "Player",
             "Real Kingdom",
             "empire",
             "main_party",
@@ -20,7 +19,6 @@ public class KingdomNetworkMessageSerializationTest
 
         var copy = RoundTrip(original);
 
-        Assert.Equal("Player", copy.ControllerId);
         Assert.Equal("Real Kingdom", copy.KingdomName);
         Assert.Equal("empire", copy.CultureId);
         Assert.Equal("main_party", copy.PartyId);
@@ -54,7 +52,6 @@ public class KingdomNetworkMessageSerializationTest
     public void NetworkRequestKingdomDecisionVote_RoundTrips()
     {
         var original = new NetworkRequestKingdomDecisionVote(
-            "Player",
             new KingdomDecisionVoteData(
                 "Kingdom_empire",
                 2,
@@ -66,7 +63,6 @@ public class KingdomNetworkMessageSerializationTest
 
         var copy = RoundTrip(original);
 
-        Assert.Equal("Player", copy.ControllerId);
         AssertVoteData(original.VoteData, copy.VoteData);
     }
 
@@ -99,7 +95,8 @@ public class KingdomNetworkMessageSerializationTest
             2,
             true,
             "KingSelectionDecisionOutcome:King=hero_1",
-            "The council has reached a decision.");
+            "The council has reached a decision.",
+            KingdomDecision.SupportStatus.Minority);
 
         var copy = RoundTrip(original);
 
@@ -109,6 +106,7 @@ public class KingdomNetworkMessageSerializationTest
         Assert.True(copy.IsPlayerDecision);
         Assert.Equal("KingSelectionDecisionOutcome:King=hero_1", copy.OutcomeKey);
         Assert.Equal("The council has reached a decision.", copy.NotificationText);
+        Assert.Equal(KingdomDecision.SupportStatus.Minority, copy.SupportStatus);
     }
 
     [Fact]

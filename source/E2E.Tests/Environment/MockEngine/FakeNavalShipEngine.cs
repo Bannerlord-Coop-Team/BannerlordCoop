@@ -16,6 +16,15 @@ namespace E2E.Tests.Environment.MockEngine;
 /// </summary>
 public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEngine
 {
+    public bool TryDescribeObject(MissionObject hull, MissionObject missionObject, out string objectKey, out int objectIndex)
+    {
+        objectKey = null!;
+        objectIndex = -1;
+        return false;
+    }
+
+    public MissionObject ResolveObject(MissionObject hull, string objectKey, int objectIndex) => null!;
+
     public const string HullId = "northern_light_ship";
     public const float FullHitPoints = 100f;
     public const float FullSailHitPoints = 50f;
@@ -97,13 +106,12 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
         return Enumerable.Range(0, 8).First(index => !taken.Contains(index));
     }
 
-    // The headless team's formation shell, carrying its team and index as a live Formation does (both readonly fields).
+    // The headless team's formation shell, carrying its team as a live Formation does (a readonly field).
     private static Formation? FormationOf(Team team, int formationIndex)
     {
         if (!MockTeam.ForShell(team, out var mockTeam)) return null;
 
         var formation = mockTeam.GetFormation((FormationClass)formationIndex).Shell;
-        AccessTools.Field(typeof(Formation), nameof(Formation.FormationIndex)).SetValue(formation, (FormationClass)formationIndex);
         AccessTools.Field(typeof(Formation), nameof(Formation.Team)).SetValue(formation, team);
         return formation;
     }
@@ -171,7 +179,8 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
     // The ship controller type names the live engine reports: none on a copy, AI on a hull this client simulates.
     public string ControllerName(MissionObject hull) => Of(hull).IsCopy ? "None" : "AI";
 
-    public MissionObject GetSupportHull(Agent agent) => null!;
+    // The hull whose deck the test or a placement stood the agent on, as the live engine reads its stepped ship.
+    public MissionObject GetSupportHull(Agent agent) => DeckOf(agent)?.Hull!;
 
     // Fake hulls have no physics box, so no deck pose is refused for its distance.
     public bool TryGetFootprint(MissionObject hull, out Vec2 min, out Vec2 max)
@@ -212,6 +221,8 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
         if (inUse)
         {
             fake.Seats[point] = agent;
+            if (fake.Hooks.Contains(point)) return;
+
             var spawn = SpawnSeatPose(fake, point);
             SeatPoses[agent] = WalksIn.Contains(agent) ? WithPose(spawn, isSitting: false, spawn.Position + WalkInRaise) : spawn;
         }
@@ -274,9 +285,15 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
 
     public bool IsStruck(Agent agent) => SeatPoses.TryGetValue(agent, out var pose) && pose.IsStruck;
 
+    // A station's origin on its hull, as its spawn pose frames it.
+    public Vec3 GetStationPosition(UsableMissionObject point) => HullOfStation(point).Frame.origin + StationOffset;
+
+    // Records the placement, which stands the agent on the hull of the station it holds.
     public void PlaceSeatedAgent(Agent agent, Vec3 position)
     {
         SeatPlacements.Add((agent, position));
+        var seatHull = hulls.FirstOrDefault(fake => fake.Seats.Values.Any(seated => ReferenceEquals(seated, agent)));
+        if (seatHull != null) decks[agent] = seatHull;
         if (SeatPoses.TryGetValue(agent, out var pose)) SeatPoses[agent] = WithPose(pose, pose.IsSitting, position);
     }
 
@@ -287,8 +304,11 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
 
     public bool IsMainAgent(Agent agent) => agent != null && agent == Mission.Current?.MainAgent;
 
-    // A fake hull has no agent physics, so nothing drifts off a station to pin back.
-    public void PinToStation(Agent agent, UsableMissionObject point) { }
+    /// <summary>Runs each re-pin through a real engine's pinning; unset, nothing is pinned, as a fake hull has no agent physics.</summary>
+    public Action<Agent, UsableMissionObject>? Pin { get; set; }
+
+    // Hands the re-pin to the test's pinning, if any.
+    public void PinToStation(Agent agent, UsableMissionObject point) => Pin?.Invoke(agent, point);
 
     public void ReleaseHull(MissionObject hull)
     {
@@ -470,6 +490,9 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
         if (crewHull != null) crews[agent] = Of(crewHull);
     }
 
+    /// <summary>Takes <paramref name="agent"/> off every deck, as one that fell into the water.</summary>
+    public void Overboard(Agent agent) => decks.Remove(agent);
+
     /// <summary>Makes <paramref name="agent"/> crew of <paramref name="crewHull"/> without standing it on a deck, as a swimmer.</summary>
     public void AssignCrew(Agent agent, MissionObject crewHull) => crews[agent] = Of(crewHull);
 
@@ -586,8 +609,6 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
     }
 
     public string CampaignShipIdOf(MissionObject hull) => Of(hull).CampaignShipId!;
-
-    public float ReadMitigatedDamage(MissionObject hull) => Of(hull).MitigatedDamage;
 
     // The live engine fades the agent out of the mission, which the mission fixture's FadeOut patch mirrors.
     public void WithdrawAgent(Agent agent)
@@ -794,8 +815,6 @@ public sealed class FakeHull
     public BattleShipSpawnData? SpawnData { get; set; }
     /// <summary>The registry id of the campaign ship the hull stands for, or null.</summary>
     public string? CampaignShipId { get; set; }
-    /// <summary>The damage the ship upgrades mitigated on hits this client applied, as the snapshot XP patch sums it.</summary>
-    public float MitigatedDamage { get; set; }
     public BattleRopeState[] Ropes { get; set; } = Array.Empty<BattleRopeState>();
     /// <summary>An own hull's body motion its samples send, or the motion a copy's latest sample carried.</summary>
     public BattleShipMotion Motion { get; set; }
@@ -806,6 +825,8 @@ public sealed class FakeHull
     public List<MissionObject?> AppliedHitters { get; } = new();
     public Dictionary<(string Key, int Index), UsableMissionObject> Stations { get; } = new();
     public Dictionary<UsableMissionObject, Agent> Seats { get; } = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The grappling hook stations, whose pilots have no pilot seat pose, unlike the oars every other station stands for.</summary>
+    public HashSet<UsableMissionObject> Hooks { get; } = new(ReferenceEqualityComparer.Instance);
     /// <summary>The hull's ship siege weapon, a constructor-skipped ballista, once <see cref="ArmWeapon"/> mounted it.</summary>
     public RangedSiegeWeapon? Weapon { get; private set; }
     public string WeaponKey { get; private set; } = null!;
@@ -832,6 +853,14 @@ public sealed class FakeHull
             Stations.Add((key, index), point);
         }
 
+        return point;
+    }
+
+    /// <summary>The grappling hook station at a content path, created on first use.</summary>
+    public UsableMissionObject Hook(string key, int index = 0)
+    {
+        var point = Station(key, index);
+        Hooks.Add(point);
         return point;
     }
 

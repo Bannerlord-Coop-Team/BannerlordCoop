@@ -17,7 +17,7 @@ internal class HeroExecutionScenePatch
     {
         if (ModInformation.IsServer) return false;
 
-        if (__instance._runAffirmativeActionAtClose)
+        if (__instance._runAffirmativeActionAtClose && !__instance._isVisualOnly)
         {
             if (__instance._onAffirmativeAction != null)
             {

@@ -228,6 +228,16 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
     public void RunAsOwners<TQuest>(Action<TQuest> listener) where TQuest : QuestBase
     {
+        RunAsOwners(listener, _ => true);
+    }
+
+    public void RunAsOwner<TQuest>(Hero owner, Action<TQuest> listener) where TQuest : QuestBase
+    {
+        RunAsOwners(listener, ownerHero => ownerHero == owner);
+    }
+
+    private void RunAsOwners<TQuest>(Action<TQuest> listener, Func<Hero, bool> isOwnerIncluded) where TQuest : QuestBase
+    {
         if (ModInformation.IsClient)
         {
             return;
@@ -247,7 +257,11 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
                     continue;
                 }
 
-                using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
+                if (!isOwnerIncluded(ownerHero)) continue;
+
+                // Native capture takes the hero out of their party before it raises its event, so use the registered party
+                if (!ownerResolver.TryResolveOwnerParty(issue, out var ownerParty)) ownerParty = ownerHero.PartyBelongedTo;
+                using (new MainHeroSubstitutionScope(ownerHero, ownerParty))
                 {
                     listener((TQuest)issue.IssueQuest);
                 }

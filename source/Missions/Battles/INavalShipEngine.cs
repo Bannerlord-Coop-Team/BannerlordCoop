@@ -66,6 +66,12 @@ public interface INavalShipEngine
     /// <summary>The usable point at <paramref name="stationKey"/> below <paramref name="hull"/>; null when it is not there.</summary>
     UsableMissionObject ResolveStation(MissionObject hull, string stationKey, int pointIndex);
 
+    /// <summary>The object's content path and script index below a hull; false outside that hull.</summary>
+    bool TryDescribeObject(MissionObject hull, MissionObject missionObject, out string objectKey, out int objectIndex);
+
+    /// <summary>The mission object at a content path and script index below a hull; null when unavailable.</summary>
+    MissionObject ResolveObject(MissionObject hull, string objectKey, int objectIndex);
+
     /// <summary>[Game thread] Seats a puppet at, or releases it from, a station the way the owner did.</summary>
     void ApplyStationUse(Agent agent, UsableMissionObject point, bool inUse);
 
@@ -89,6 +95,9 @@ public interface INavalShipEngine
 
     /// <summary>[Game thread] Moves a seated agent to <paramref name="position"/>, leaving its seat and actions as they are.</summary>
     void PlaceSeatedAgent(Agent agent, Vec3 position);
+
+    /// <summary>[Game thread] Where the point stands on its hull now, where vanilla's helm spawn seating puts its pilot.</summary>
+    Vec3 GetStationPosition(UsableMissionObject point);
 
     /// <summary>[Game thread] Hands a hull's simulation away from this client: it becomes a copy steered toward its owner's samples.</summary>
     void ReleaseHull(MissionObject hull);
@@ -179,9 +188,6 @@ public interface INavalShipEngine
 
     /// <summary>The object-manager id of the campaign ship the hull stands for, or null when it stands for none.</summary>
     string CampaignShipIdOf(MissionObject hull);
-
-    /// <summary>The damage the hull's ship upgrades mitigated on hits this client applied so far, the base of Boatswain XP.</summary>
-    float ReadMitigatedDamage(MissionObject hull);
 
     /// <summary>
     /// [Game thread] Takes an agent out of the battle the way vanilla takes a removed hull's crew: it fades out, which reads as

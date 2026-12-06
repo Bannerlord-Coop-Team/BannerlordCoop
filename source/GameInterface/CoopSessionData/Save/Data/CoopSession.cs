@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Alleys;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Statistics;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
@@ -12,6 +13,7 @@ using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.Smithing;
 using GameInterface.Services.Traits;
+using GameInterface.Services.ViewData;
 using GameInterface.Services.Workshops;
 using ProtoBuf;
 using System;
@@ -42,6 +44,8 @@ public interface ICoopSession
     OrderOfBattlePlayerData OrderOfBattlePlayerData { get; }
     StatisticsPlayerData StatisticsPlayerData { get; }
     IncidentsPlayerData IncidentsPlayerData { get; }
+    ViewDataPlayerData ViewDataPlayerData { get; }
+    BloodFeudPlayerData BloodFeudPlayerData { get; }
 }
 
 [ProtoContract(SkipConstructor = true)]
@@ -60,7 +64,7 @@ public class CoopSession : ICoopSession
         new InteractionsPlayerData(new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new()),
         new TradePlayerData(new(), new(), new(), new(), new()),
         new InventoryPlayerData(new(), new()),
-        new HeroMeetingData(new()),
+        new HeroMeetingData(new(), new()),
         new AgingPlayerData(new()),
         new NavalPlayerData(new(), new(), new(), new()));
 
@@ -98,6 +102,10 @@ public class CoopSession : ICoopSession
     public IncidentsPlayerData IncidentsPlayerData { get; }
     [ProtoMember(17)]
     public NavalPlayerData NavalPlayerData { get; }
+    [ProtoMember(18)]
+    public ViewDataPlayerData ViewDataPlayerData { get; }
+    [ProtoMember(19)]
+    public BloodFeudPlayerData BloodFeudPlayerData { get; }
 
     public CoopSession(
         string uniqueGameId,
@@ -116,7 +124,9 @@ public class CoopSession : ICoopSession
         PlayerTraitData playerTraitData = null,
         OrderOfBattlePlayerData orderOfBattlePlayerData = null,
         StatisticsPlayerData statisticsPlayerData = null,
-        IncidentsPlayerData incidentsPlayerData = null)
+        IncidentsPlayerData incidentsPlayerData = null,
+        ViewDataPlayerData viewDataPlayerData = null,
+        BloodFeudPlayerData bloodFeudPlayerData = null)
     {
         UniqueGameId = uniqueGameId;
         Players = players;
@@ -135,5 +145,7 @@ public class CoopSession : ICoopSession
         OrderOfBattlePlayerData = orderOfBattlePlayerData ?? new OrderOfBattlePlayerData(new());
         StatisticsPlayerData = statisticsPlayerData ?? new StatisticsPlayerData(new());
         IncidentsPlayerData = incidentsPlayerData ?? new IncidentsPlayerData(new(), new(), new(), new(), new());
+        ViewDataPlayerData = viewDataPlayerData ?? new ViewDataPlayerData(new());
+        BloodFeudPlayerData = bloodFeudPlayerData ?? new BloodFeudPlayerData(new(), new(), new());
     }
 }

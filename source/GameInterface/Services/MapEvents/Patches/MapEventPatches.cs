@@ -19,6 +19,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,7 @@ using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Patches;
@@ -87,7 +89,7 @@ internal class MapEventPatches
             __instance._sides.SelectMany(side => side.Parties).ToList());
         MessageBroker.Instance.Publish(__instance, message);
 
-        if (isPlayerJoin && !InteractionPatches.IsInitializingPlayerBattle(__instance))
+        if (isPlayerJoin && !InteractionPatches.IsInitializingBattle(__instance))
         {
             InteractionPatches.OpenAiJoinWindowAndPublish(
                 __instance,
@@ -141,12 +143,13 @@ internal class MapEventPatches
             return false;
 
         // A receive callback's AllowedThread does not authorize ending a server-owned raid.
-        if (ModInformation.IsClient && __instance.IsRaidHostileAction() &&
+        if (ModInformation.IsClient && __instance.IsLiveRaid() &&
             AllowedThread.IsThisThreadAllowed() &&
             !CallOriginalPolicy.IsOriginalAllowedForOwnershipGate())
         {
-            Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
-                __instance.StringId, System.Environment.StackTrace);
+            if (Logger.IsEnabled(LogEventLevel.Debug))
+                Logger.Debug("Ignored received raid finalization for {MapEventId}. {StackTrace}",
+                    __instance.StringId, Environment.StackTrace);
             return false;
         }
 
@@ -393,10 +396,15 @@ internal class MapEventPatches
             __instance._sides.Select(side => side?.RenownValue ?? 0f).ToArray(), 
             __instance._sides.Select(side => side?.InfluenceValue ?? 0f).ToArray());
 
-        foreach (RemovedMapEventParty removedParty in removedParties)
+        foreach (IGrouping<MapEventSide, RemovedMapEventParty> retreatedSide in removedParties.GroupBy(removedParty => removedParty.Side))
         {
-            int side = (int)removedParty.Side.MissionSide;
-            __instance.StrengthOfSide[side] -= removedParty.Party.Party.GetCustomStrength(removedParty.Side.MissionSide, __instance.SimulationContext);
+            MapEventSide side = retreatedSide.Key;
+            float retreatedStrength = retreatedSide.Sum(removedParty => removedParty.Party.Party.GetCustomStrength(side.MissionSide, __instance.SimulationContext));
+            float remainingStrength = side.RecalculateStrengthOfSide();
+            // A retreater can count for more than it added when it joined (its morale got back over 30), and a side below
+            // its remaining parties makes the winners' rewards negative, or NaN once it drops under 0 (#4999)
+            int index = (int)side.MissionSide;
+            __instance.StrengthOfSide[index] = Math.Max(__instance.StrengthOfSide[index] - retreatedStrength, remainingStrength);
         }
 
         foreach (MapEventSide side in __instance._sides)
@@ -704,7 +712,7 @@ internal class MapEventPatches
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(MapEvent.Initialize))]
-    static bool PrefixInitialize(MapEvent __instance, PartyBase attackerParty, PartyBase defenderParty, MapEventComponent component, MapEvent.BattleTypes mapEventType)
+    static bool PrefixInitialize(MapEvent __instance, PartyBase attackerParty, PartyBase defenderParty, MapEventComponent component)
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
@@ -760,7 +768,7 @@ internal class InteractionPatches
     }
 
     private static readonly ConditionalWeakTable<MapEvent, PlayerBattleWindows> playerBattleWindows = new();
-    private static readonly ConditionalWeakTable<MapEvent, object> initializingPlayerBattles = new();
+    private static readonly ConditionalWeakTable<MapEvent, object> initializingBattles = new();
 
     /// <summary>True while a player's battle is still within its post-start window for AI parties to join as
     /// reinforcements (<see cref="ModConfigProvider.ModOptions.PlayerBattleAiJoinWindowHours"/>). The window is opened after
@@ -768,8 +776,8 @@ internal class InteractionPatches
     public static bool IsWithinAiJoinWindow(MapEvent mapEvent)
         => playerBattleWindows.TryGetValue(mapEvent, out var window) && !window.AiJoinWindowExpired;
 
-    internal static bool IsInitializingPlayerBattle(MapEvent mapEvent)
-        => initializingPlayerBattles.TryGetValue(mapEvent, out _);
+    internal static bool IsInitializingBattle(MapEvent mapEvent)
+        => initializingBattles.TryGetValue(mapEvent, out _);
 
     public static bool IsWithinGoldFoodConsumptionWindow(MapEvent mapEvent)
         => playerBattleWindows.TryGetValue(mapEvent, out var window) && !window.GoldFoodConsumptionExpired;
@@ -840,46 +848,45 @@ internal class InteractionPatches
             return;
         }
 
-        if (__instance.IsRaidHostileAction() && MapEventConfig.AllowRaidAiIntervention)
-            return;
-
-        // Allow AI to join if no players are involved
-        if (!__instance.ContainsPlayerParty())
-            return;
-
-        // A player's battle stays open to AI reinforcements for a campaign day after it begins. While the
-        // window is open, AI may keep joining; once it expires —
-        // or if no window was opened for this event — no more AI may join a player's battle.
-        if (IsInitializingPlayerBattle(__instance) || IsWithinAiJoinWindow(__instance))
-            return;
-
-        __result = false;
+        if (IsClosedToAiJoins(__instance))
+            __result = false;
     }
 
+    internal static bool IsClosedToAiJoins(MapEvent mapEvent)
+    {
+        if (mapEvent.IsRaidHostileAction() && MapEventConfig.AllowRaidAiIntervention)
+            return false;
+
+        return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
+    }
+
+    // A party arriving at a siege joins the camp leader's battle, or the settlement's own when defending its port.
+    internal static bool IsSiegeClosedToAiJoins(Settlement settlement) =>
+        settlement?.SiegeEvent != null &&
+        (IsClosedToAiJoins(settlement.SiegeEvent.BesiegerCamp?.LeaderParty?.MapEvent) || IsClosedToAiJoins(settlement.Party?.MapEvent));
+
+    // Every server battle is marked, because a player can be added partway through, e.g. attached to an AI army leader.
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.Initialize))]
     [HarmonyPrefix]
-    private static void Prefix_Initialize(
-        MapEvent __instance,
-        PartyBase attackerParty,
-        PartyBase defenderParty)
+    private static void Prefix_Initialize(MapEvent __instance)
     {
-        if (ModInformation.IsClient || !StartsWithPlayerParty(attackerParty, defenderParty))
+        if (ModInformation.IsClient)
             return;
 
-        initializingPlayerBattles.GetValue(__instance, _ => new object());
+        initializingBattles.GetValue(__instance, _ => new object());
     }
 
     [HarmonyPatch(typeof(MapEvent), nameof(MapEvent.Initialize))]
     [HarmonyPostfix]
-    private static void Postfix_Initialize(
-        MapEvent __instance,
-        PartyBase attackerParty,
-        PartyBase defenderParty)
+    private static void Postfix_Initialize(MapEvent __instance)
     {
-        if (ModInformation.IsClient || !StartsWithPlayerParty(attackerParty, defenderParty))
+        if (ModInformation.IsClient)
             return;
 
-        initializingPlayerBattles.Remove(__instance);
+        initializingBattles.Remove(__instance);
+        if (!__instance.ContainsPlayerParty())
+            return;
+
         OpenAiJoinWindowAndPublish(
             __instance,
             () => MessageBroker.Instance.Publish(__instance, new PlayerJoinedBattle()));
@@ -897,10 +904,6 @@ internal class InteractionPatches
     [HarmonyFinalizer]
     private static void Finalizer_Initialize(MapEvent __instance)
     {
-        initializingPlayerBattles.Remove(__instance);
+        initializingBattles.Remove(__instance);
     }
-
-    private static bool StartsWithPlayerParty(PartyBase attackerParty, PartyBase defenderParty)
-        => attackerParty.MobileParty?.IsPlayerParty() == true ||
-           defenderParty.MobileParty?.IsPlayerParty() == true;
 }

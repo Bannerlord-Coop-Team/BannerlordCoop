@@ -108,7 +108,7 @@ public class ArmyDisbandCostTests : IDisposable
             Assert.True(Server.ObjectManager.TryGetId(memberHero, out var heroId));
             var playerManager = Server.Resolve<IPlayerManager>();
             Assert.True(playerManager.AddPlayer(new Player("Member", heroId, memberPartyId, null, null)));
-            playerManager.SetPeer("Member", Member.NetPeer);
+            playerManager.BindRegisteredPeer("Member", Member.NetPeer);
 
             ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>().RegisterEvents();
             CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, (_, _, isPlayersArmy) => dispersals.Add(isPlayersArmy));

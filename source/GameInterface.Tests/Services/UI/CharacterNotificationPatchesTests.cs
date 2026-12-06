@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
@@ -8,6 +9,7 @@ using GameInterface.Services.UI.Notifications.Patches;
 using Moq;
 using Serilog;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
@@ -30,13 +32,14 @@ public class CharacterNotificationPatchesTests
         objects.Setup(manager => manager.TryGetObjectWithLogging<Hero>("hero", out hero)).Returns(true);
         var controller = new ControllerIdProvider();
         controller.SetControllerId(isLocalPlayer ? "player" : "other");
-        var players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, controller);
+        var players = new PlayerManager(Mock.Of<ILogger>(), objects.Object, controller, Mock.Of<IMessageBroker>());
         var player = new Player("player", "hero", string.Empty, string.Empty, string.Empty);
         if (isPlayer) Assert.True(players.AddPlayer(player));
         try
         {
             ModInformation.IsServer = isServer;
-            Assert.Equal(expected, CharacterNotificationPatches.Prefix(hero));
+            var tracker = ObjectHelper.SkipConstructor<ViewDataTrackerCampaignBehavior>();
+            Assert.Equal(expected, CharacterNotificationPatches.Prefix(tracker, hero, out _));
         }
         finally
         {

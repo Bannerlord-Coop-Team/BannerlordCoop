@@ -5,7 +5,10 @@ using Common.Network;
 using Common.Network.Messages;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using Coop.Core.Server.Connections.Messages;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Interfaces;
+using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
@@ -16,8 +19,10 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Villages.Handlers;
 
@@ -32,6 +37,7 @@ internal class ServerVillageHostileActionHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
     private readonly IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface;
+    private readonly IBattleHostRegistry battleHostRegistry;
     private readonly ConcurrentDictionary<string, PendingForceTransferRequester> pendingForceRequesters = new ConcurrentDictionary<string, PendingForceTransferRequester>();
     // Covers the approve-to-outcome window, which includes the battle itself.
     private static readonly TimeSpan ForceRequesterTimeout = TimeSpan.FromMinutes(30);
@@ -43,7 +49,8 @@ internal class ServerVillageHostileActionHandler : IHandler
         IPlayerManager playerManager,
         ISettlementInterface settlementInterface,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface)
+        IRaidAiInterventionConfigInterface raidAiInterventionConfigInterface,
+        IBattleHostRegistry battleHostRegistry)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -52,8 +59,10 @@ internal class ServerVillageHostileActionHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.villageHostileActionInterface = villageHostileActionInterface;
         this.raidAiInterventionConfigInterface = raidAiInterventionConfigInterface;
+        this.battleHostRegistry = battleHostRegistry;
 
         messageBroker.Subscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
+        messageBroker.Subscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
         messageBroker.Subscribe<VillageHostileActionCooldownsChanged>(Handle_VillageHostileActionCooldownsChanged);
         messageBroker.Subscribe<PlayerCampaignEntered>(Handle_PlayerCampaignEntered);
         messageBroker.Subscribe<ForceTransferOutcomeReady>(Handle_ForceTransferOutcomeReady);
@@ -63,6 +72,7 @@ internal class ServerVillageHostileActionHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<NetworkRequestVillageHostileAction>(Handle_NetworkRequestVillageHostileAction);
+        messageBroker.Unsubscribe<NetworkRequestConcludeForceAction>(Handle_NetworkRequestConcludeForceAction);
         messageBroker.Unsubscribe<VillageHostileActionCooldownsChanged>(Handle_VillageHostileActionCooldownsChanged);
         messageBroker.Unsubscribe<PlayerCampaignEntered>(Handle_PlayerCampaignEntered);
         messageBroker.Unsubscribe<ForceTransferOutcomeReady>(Handle_ForceTransferOutcomeReady);
@@ -86,7 +96,50 @@ internal class ServerVillageHostileActionHandler : IHandler
             return;
         }
 
-        GameThread.RunSafe(() => TryStartHostileAction(peer, request), blocking: true, context: nameof(Handle_NetworkRequestVillageHostileAction));
+        GameThread.RunSafe(() => TryStartHostileAction(peer, request), context: nameof(Handle_NetworkRequestVillageHostileAction));
+    }
+
+    private void Handle_NetworkRequestConcludeForceAction(MessagePayload<NetworkRequestConcludeForceAction> payload)
+    {
+        var peer = (NetPeer)payload.Who;
+        var mapEventId = payload.What.MapEventId;
+        GameThread.RunSafe(
+            () => TryConcludeForceAction(peer, mapEventId),
+            context: nameof(Handle_NetworkRequestConcludeForceAction));
+    }
+
+    private void TryConcludeForceAction(NetPeer peer, string mapEventId)
+    {
+        // A reconnect can replace the peer while the request waits on the game thread.
+        if (!playerManager.TryGetCurrentController(peer, out var controllerId) ||
+            !playerManager.TryGetPlayer(controllerId, out var player))
+        {
+            Logger.Debug("Ignoring force-action Continue for {MapEventId} from stale or unregistered peer {Peer}",
+                mapEventId, peer);
+            return;
+        }
+
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var requesterParty))
+            return;
+
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Ignoring force-action Continue for missing battle {MapEventId}", mapEventId);
+            return;
+        }
+
+        switch (villageHostileActionInterface.EvaluateUndefendedForceActionConclusion(mapEvent, requesterParty.Party))
+        {
+            case ForceActionConclusionDecision.Ignore:
+                break;
+            case ForceActionConclusionDecision.Deny:
+                network.Send(peer, new NetworkConcludeForceActionDenied(mapEventId));
+                break;
+            case ForceActionConclusionDecision.Conclude:
+                messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
+                    mapEventId, BattleState.AttackerVictory, battleHostRegistry.CurrentEpochOrZero(mapEventId)));
+                break;
+        }
     }
 
     private bool TryValidateRequester(string controllerId, string mobilePartyId)
@@ -125,6 +178,24 @@ internal class ServerVillageHostileActionHandler : IHandler
                     request.SettlementId,
                     reason);
                 Deny(peer, reason);
+                return;
+            }
+
+            bool villageGivesIn = request.Action != VillageHostileAction.Raid &&
+                !villageHostileActionInterface.WillVillageResist(mobileParty, settlement);
+            if (villageGivesIn)
+            {
+                // The requester is noted first: the outcome announces the transfer pool for that peer.
+                NoteForceTransferRequester(peer, request);
+                // Sent before the outcome, so the client is back in the village menu before the transfer is authorized
+                network.Send(peer, new NetworkVillageHostileActionStarted(
+                    request.Action, request.MobilePartyId, request.SettlementId, unresisted: true));
+                villageHostileActionInterface.ApplyUnresistedForceAction(mobileParty, settlement, request.Action);
+                Logger.Information(
+                    "Applied unresisted hostile action {Action} (Party={PartyId}, Settlement={SettlementId})",
+                    request.Action,
+                    request.MobilePartyId,
+                    request.SettlementId);
                 return;
             }
 

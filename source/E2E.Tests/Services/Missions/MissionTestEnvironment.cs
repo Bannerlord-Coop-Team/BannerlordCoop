@@ -8,18 +8,27 @@ using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Patches;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
+using Missions;
 using Missions.Battles;
+using Missions.Hideouts;
 using Missions.Messages;
+using Missions.Services.Network;
+using Moq;
 using SandBox.GauntletUI.Map;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions;
@@ -36,6 +45,9 @@ namespace E2E.Tests.Services.Missions;
 /// </summary>
 public class MissionTestEnvironment : E2ETestEnvironment
 {
+    protected const string RaidInstanceId = "raid";
+    protected const int InitialHideoutPopulation = 25;
+
     /// <summary>Methods to suppress when constructing a <see cref="MapEvent"/> headlessly.</summary>
     protected IReadOnlyList<MethodBase> MapEventDisabledMethods { get; }
 
@@ -47,6 +59,15 @@ public class MissionTestEnvironment : E2ETestEnvironment
             // The real map-event visual needs a live render context; the mocked visual NREs in Initialize.
             AccessTools.Method(typeof(GauntletMapEventVisual), nameof(GauntletMapEventVisual.Initialize)),
         };
+    }
+
+    protected static void PollReadingEachActionTypeOnce(MirrorAgent mirror, Action poll)
+    {
+        mirror.Action0TypeReads = 0;
+        mirror.Action1TypeReads = 0;
+        poll();
+        Assert.Equal(1, mirror.Action0TypeReads);
+        Assert.Equal(1, mirror.Action1TypeReads);
     }
 
     /// <summary>
@@ -67,6 +88,22 @@ public class MissionTestEnvironment : E2ETestEnvironment
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
             .Append(AccessTools.Method(typeof(MapEventRegistry), "CloseDestroyedMapEventEncounterIfNeeded"))
             .ToList();
+
+    /// <summary>
+    /// Registers a pre-existing skill on every instance, which the headless environment skips at join. Each instance
+    /// has its own game, so <paramref name="skill"/> is read inside each one.
+    /// </summary>
+    protected void RegisterSkill(Func<SkillObject> skill, string id)
+    {
+        uint handle = 0;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.AddExisting(id, skill()));
+            Assert.True(Server.ObjectManager.TryGetHandle(skill(), out handle));
+        });
+        foreach (var client in Clients)
+            client.Call(() => Assert.True(client.ObjectManager.AddExisting(id, skill(), handle)));
+    }
 
     /// <summary>Sets a client's network identity — the value host election ranks by.</summary>
     protected void SetControllerId(EnvironmentInstance instance, string controllerId)
@@ -96,6 +133,56 @@ public class MissionTestEnvironment : E2ETestEnvironment
         mesh.Start();
         mesh.ConnectToInstance(instanceId);
         return mission;
+    }
+
+    /// <summary>
+    /// Builds an initialized co-op hideout raid in <paramref name="mock"/>, with the real native assault (direct) or
+    /// ambush controller as its <see cref="CoopHideoutMissionLogic.Native"/>, starting in <paramref name="phase"/>.
+    /// </summary>
+    internal static (CoopHideoutMissionLogic logic, MissionLogic native, Team attackerTeam, Team defenderTeam) CreateHideout(
+        MockMission mock, IMessageBroker broker, bool direct, HideoutPhase phase, IBattleNetwork network = null,
+        IMissionContext missionContext = null)
+    {
+        var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
+        mock.PlayerTeam = mock.AttackerTeam;
+        var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
+        var attacker = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Attacker, null, null);
+        var defender = new CoopTroopSupplier(RaidInstanceId, BattleSideEnum.Defender, null, null);
+        var logic = new CoopHideoutMissionLogic(network ?? Mock.Of<IBattleNetwork>(), broker,
+            missionContext ?? Mock.Of<IMissionContext>(), defender, attacker, direct);
+        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mock.Shell);
+        AccessTools.Field(typeof(CoopHideoutMissionLogic), "initialized").SetValue(logic, true);
+        var suppliers = new IMissionTroopSupplier[] { logic.Defender, logic.Attacker };
+        var native = direct ? (MissionLogic)new CoopHideoutAssaultController(logic, suppliers)
+            : new CoopHideoutAmbushController(logic, suppliers);
+        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(native, mock.Shell);
+        logic.Native = (ICoopHideoutNativeController)native;
+        mock.Shell.MissionBehaviors.Add(logic);
+        mock.Shell.MissionBehaviors.Add(native);
+        logic.Native.Apply(phase, null, InitialHideoutPopulation);
+        return (logic, native, attackerTeam, defenderTeam);
+    }
+
+    /// <summary>Gives a hideout raid a skip-constructor battle controller running <paramref name="session"/>.</summary>
+    internal static CoopBattleController AttachBattle(CoopHideoutMissionLogic logic, IBattleSession session)
+    {
+        var battle = ObjectHelper.SkipConstructor<CoopBattleController>();
+        AccessTools.Field(typeof(CoopBattleController), "<Session>k__BackingField").SetValue(battle, session);
+        AccessTools.Field(typeof(CoopHideoutMissionLogic), "battle").SetValue(logic, battle);
+        return battle;
+    }
+
+    /// <summary>Attaches the real battle end logic with a headless troop spawner.</summary>
+    protected static BattleEndLogic AttachBattleEndLogic(MockMission mission, CoopBattleController controller)
+    {
+        var endLogic = new BattleEndLogic
+        {
+            Mission = mission.Shell,
+            _missionAgentSpawnLogic = Mock.Of<IMissionAgentSpawnLogic>(),
+        };
+        mission.Shell.MissionBehaviors.Add(endLogic);
+        controller.Mission = mission.Shell;
+        return endLogic;
     }
 
     /// <summary>Decodes a received battle-agent batch from its actual wire payload.</summary>
@@ -138,7 +225,7 @@ public class MissionTestEnvironment : E2ETestEnvironment
 
             var mapEvent = GameObjectCreator.CreateInitializedObject<MapEvent>();
             mapEvent.MapEventVisual = ObjectHelper.SkipConstructor<GauntletMapEventVisual>();
-            mapEvent.Initialize(parties[0].Party, parties[1].Party);
+            mapEvent.Initialize(parties[0].Party, parties[1].Party, new FieldBattleEventComponent(mapEvent));
 
             // Any additional players reinforce the attacker side (coop allies).
             for (int i = 2; i < parties.Length; i++)
@@ -161,8 +248,17 @@ public class MissionTestEnvironment : E2ETestEnvironment
             RegisterAsPlayerParty(controllerIds[i], heroIds[i], partyIds[i]);
         }
 
+        OpenAiJoinWindow(mapEventId!);
+
         return (mapEventId!, partyIds, heroIds);
     }
+
+    /// <summary>
+    /// Opens the AI join window a live player battle opens when it starts. Fixtures that register their players after
+    /// <see cref="MapEvent.Initialize"/> never get one, so the server would block their later AI joins.
+    /// </summary>
+    protected void OpenAiJoinWindow(string mapEventId) =>
+        Server.Call(() => InteractionPatches.OpenAiJoinWindowAndPublish(Server.GetRegisteredObject<MapEvent>(mapEventId), () => { }));
 
     /// <summary>Registers a hero/party pair as a player on every instance (controller id → party).</summary>
     protected void RegisterAsPlayerParty(
@@ -272,5 +368,54 @@ public class MissionTestEnvironment : E2ETestEnvironment
             var registry = instance.Resolve<IBattleHostRegistry>();
             Assert.Equal(expected, registry.IsHost(mapEventId));
         });
+    }
+
+    /// <summary>
+    /// The harness boots a <see cref="Campaign"/> without the campaign-start flow that would populate
+    /// <c>Campaign.Models</c>, so give the server the models the native scorer runs through
+    /// (xp-from-hit, troop power and max hitpoints), with every hit worth <paramref name="xpPerHit"/>. Clients never run the scorer.
+    /// </summary>
+    protected void EnsureServerCampaignModels(int xpPerHit)
+    {
+        Server.Call(() =>
+        {
+            var gameModels = new GameModels(new List<GameModel>
+            {
+                new FixedCombatXpModel(xpPerHit),
+                new DefaultMilitaryPowerModel(),
+                new DefaultCharacterStatsModel(),
+            });
+            Server.GameInstance.Game._gameModelManagers[typeof(GameModels)] = gameModels;
+            Campaign.Current._gameModels = gameModels;
+        });
+    }
+
+    protected sealed class FixedCombatXpModel : CombatXpModel
+    {
+        private readonly int xpPerHit;
+
+        /// <summary>The captain of the last hit, which v1.5.7 hands to the model for the captain perk bonus.</summary>
+        public CharacterObject? LastCaptain { get; private set; }
+
+        public FixedCombatXpModel(int xpPerHit) => this.xpPerHit = xpPerHit;
+
+        public override float CaptainRadius => 0f;
+
+        public override SkillObject GetSkillForWeapon(WeaponComponentData weapon, bool isSiegeEngineHit) => null;
+
+        public override ExplainedNumber GetXpFromHit(
+            CharacterObject attackerTroop,
+            CharacterObject captain,
+            CharacterObject attackedTroop,
+            PartyBase attackerParty,
+            int damage,
+            bool isFatal,
+            MissionTypeEnum missionType)
+        {
+            LastCaptain = captain;
+            return new ExplainedNumber(xpPerHit);
+        }
+
+        public override float GetXpMultiplierFromShotDifficulty(float shotDifficulty) => 1f;
     }
 }

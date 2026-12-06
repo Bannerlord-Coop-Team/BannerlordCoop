@@ -39,14 +39,11 @@ public readonly struct MovementTrafficFrame
             Math.Max(MaximumDeferredAgeSeconds, other.MaximumDeferredAgeSeconds));
 }
 
-/// <summary>Per-route token bucket that leaves most of Steam's minimum send rate available to reliable traffic.</summary>
+/// <summary>Token bucket limiting movement payload bytes for one route, or for all routes combined.</summary>
 public sealed class MovementTrafficBudget : IMovementTrafficBudget
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MovementTrafficBudget>();
 
-    // Each recipient owns one budget, so reported bytes already represent its actual route traffic.
-    internal const int DefaultBytesPerSecond = 1024 * 1024;
-    internal const int DefaultBurstBytes = 128 * 1024;
     private const float ReportIntervalSeconds = 1f;
 
     private double bytesPerSecond;
@@ -58,9 +55,7 @@ public sealed class MovementTrafficBudget : IMovementTrafficBudget
     private int maximumDeferredSnapshots;
     private float maximumDeferredAgeSeconds;
 
-    public MovementTrafficBudget(
-        double bytesPerSecond = DefaultBytesPerSecond,
-        int burstBytes = DefaultBurstBytes)
+    public MovementTrafficBudget(double bytesPerSecond, int burstBytes)
     {
         if (double.IsNaN(bytesPerSecond) ||
             double.IsInfinity(bytesPerSecond) ||
@@ -125,9 +120,11 @@ public sealed class MovementTrafficBudget : IMovementTrafficBudget
         if (reportElapsed < ReportIntervalSeconds) return frame;
 
         Logger.Information(
-            "[BattleTraffic] Movement {BytesPerSecond:0} payload bytes/s per route, {Deferred} deferred snapshot(s), " +
+            "[BattleTraffic] Movement {BytesPerSecond:0} payload bytes/s per route, effective budget " +
+            "{BudgetBytesPerSecond:0} bytes/s, {Deferred} deferred snapshot(s), " +
             "maximum deferred age {MaximumAge:0.000}s, {Available} budget bytes available",
             sentBytes / Math.Max(reportElapsed, 0.001f),
+            bytesPerSecond,
             maximumDeferredSnapshots,
             this.maximumDeferredAgeSeconds,
             AvailableBytes);

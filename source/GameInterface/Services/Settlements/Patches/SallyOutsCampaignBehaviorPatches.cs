@@ -34,7 +34,6 @@ internal class SallyOutsCampaignBehaviorPatches
         if (defenseLeader != null && defenseLeader.IsPlayerHero() && defenseLeader.CurrentSettlement == settlement) return false;
 
         __instance.CheckSallyOut(settlement, checkForNavalSallyOut: false, out var salliedOut);
-
         if (!salliedOut && settlement.HasPort && settlement.SiegeEvent.IsBlockadeActive)
         {
             __instance.CheckSallyOut(settlement, checkForNavalSallyOut: true, out _);

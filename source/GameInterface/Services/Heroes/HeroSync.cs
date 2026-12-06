@@ -17,7 +17,8 @@ namespace GameInterface.Services.Heroes
             AccessTools.Method(typeof(HeroDeveloper), nameof(HeroDeveloper.ClearHeroLevel)),
             AccessTools.Method(typeof(MakePregnantAction), nameof(MakePregnantAction.ApplyInternal)),
             AccessTools.Method(typeof(PregnancyCampaignBehavior), nameof(PregnancyCampaignBehavior.CheckOffspringsToDeliver)),
-            AccessTools.Method(typeof(HeroCreator), nameof(HeroCreator.CreateRelativeNotableHero))
+            AccessTools.Method(typeof(HeroCreator), nameof(HeroCreator.CreateRelativeNotableHero)),
+            AccessTools.Method(typeof(HeroCreator), nameof(HeroCreator.InitializeHeroFromSettings))
         };
 
         public HeroSync(AutoSyncRegistry autoSyncBuilder)
@@ -39,6 +40,11 @@ namespace GameInterface.Services.Heroes
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.PreferredUpgradeFormation)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.HeroState)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.IsMinorFactionHero)));
+            // Party commands, set from the clan screen through UpdatePartyConfigurationOnSelection.
+            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.CanJoinArmy)));
+            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.CanRaid)));
+            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.CanDonateTroopsToGarrison)));
+            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.CanHaveFleet)));
             //autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.Issue)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.CompanionOf)));
             autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Hero), nameof(Hero.Occupation)));

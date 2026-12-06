@@ -8,6 +8,7 @@ using GameInterface.Services.Players.Data;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
+using System.Reflection;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
 namespace E2E.Tests.Services.Issues;
@@ -52,6 +53,16 @@ internal sealed class QuestScenario
         }
     }
 
+    public QuestScenario(E2ETestEnvironment testEnvironment, Action<EnvironmentInstance, string> setupIssue)
+    {
+        this.testEnvironment = testEnvironment;
+        NotableId = testEnvironment.CreateRegisteredObject<Hero>();
+        PlayerA = RegisterPlayer(ClientA, ControllerA);
+        PlayerB = RegisterPlayer(ClientB, ControllerB);
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+            instance.Call(() => setupIssue(instance, NotableId));
+    }
+
     // Gives another hero an issue nobody has taken, on every machine
     public void AddIssue(string heroId, string issueId)
     {
@@ -61,14 +72,20 @@ internal sealed class QuestScenario
         }
     }
 
-    public void Accept(EnvironmentInstance client)
+    public QuestScenario(E2ETestEnvironment testEnvironment, Func<Hero, IssueBase> issueFactory)
+        : this(testEnvironment, (_, hero) => issueFactory(hero))
     {
+    }
+
+    public void Accept(EnvironmentInstance client, IEnumerable<MethodBase>? disabledMethods = null) =>
+        AcceptIssue(client, NotableId, disabledMethods);
+
+    public static void AcceptIssue(EnvironmentInstance client, string notableId, IEnumerable<MethodBase>? disabledMethods = null) =>
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(client.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             notable.Issue.StartIssueWithQuest();
-        });
-    }
+        }, disabledMethods);
 
     public string AddIssue()
     {
@@ -77,13 +94,15 @@ internal sealed class QuestScenario
         return notableId;
     }
 
-    public QuestBase QuestOf(EnvironmentInstance instance)
+    public QuestBase QuestOf(EnvironmentInstance instance) => QuestOf(instance, NotableId);
+
+    public static QuestBase QuestOf(EnvironmentInstance instance, string notableId)
     {
         QuestBase quest = null!;
 
         instance.Call(() =>
         {
-            Assert.True(instance.ObjectManager.TryGetObject<Hero>(NotableId, out var notable));
+            Assert.True(instance.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
             quest = notable.Issue.IssueQuest;
         });
 
@@ -91,7 +110,7 @@ internal sealed class QuestScenario
         return quest;
     }
 
-    public QuestBase AttachQuest(EnvironmentInstance instance)
+    public QuestBase AttachQuest(EnvironmentInstance instance, Func<Hero, QuestBase>? createQuest = null)
     {
         QuestBase quest = null!;
 
@@ -101,7 +120,7 @@ internal sealed class QuestScenario
 
             using (new AllowedThread())
             {
-                quest = new UnstartedQuest("quest_attached", notable);
+                quest = createQuest == null ? new UnstartedQuest("quest_attached", notable) : createQuest(notable);
                 notable.Issue.IssueQuest = quest;
             }
         });
@@ -126,6 +145,16 @@ internal sealed class QuestScenario
         var heroId = testEnvironment.CreateRegisteredObject<Hero>();
         var partyId = testEnvironment.CreateRegisteredObject<MobileParty>();
 
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+                using (new AllowedThread()) hero._partyBelongedTo = party;
+            });
+        }
+
         var player = new Player(controllerId, heroId, partyId, "", "");
         Server.Call(() => Assert.True(Server.Resolve<IPlayerManager>().AddPlayer(player)));
         testEnvironment.ConnectRegisteredPlayer(client, controllerId);
@@ -133,7 +162,7 @@ internal sealed class QuestScenario
         return player;
     }
 
-    private static void AddIssue(EnvironmentInstance instance, string heroId, string issueId,
+    private void AddIssue(EnvironmentInstance instance, string heroId, string issueId,
         Func<EnvironmentInstance, Hero, IssueBase>? createIssue)
     {
         instance.Call(() =>

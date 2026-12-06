@@ -26,7 +26,7 @@ namespace GameInterface.Services.Issues.Framework.Finalization;
 /// The owning player's client reports how its quest ended, the server runs that ending as the owner and
 /// announces it, and then every client ends its copy of the issue without running vanilla's consequences again.
 /// </summary>
-internal class FinalizationCoordinator : IHandler
+internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
 {
     private static readonly ILogger Logger = LogManager.GetLogger<FinalizationCoordinator>();
 
@@ -46,6 +46,7 @@ internal class FinalizationCoordinator : IHandler
     private readonly object ownerPeersLock = new();
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
+    private readonly ITextObjectComparer textComparer;
 
     public FinalizationCoordinator(
         IMessageBroker messageBroker,
@@ -57,7 +58,8 @@ internal class FinalizationCoordinator : IHandler
         IControllerIdProvider controller,
         IAlternativeSolutionCommitments commitments,
         IIssueConversationGuard conversationGuard,
-        IQuestSolutionAcceptCoordinator acceptCoordinator)
+        IQuestSolutionAcceptCoordinator acceptCoordinator,
+        ITextObjectComparer textComparer)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -69,6 +71,7 @@ internal class FinalizationCoordinator : IHandler
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
         this.acceptCoordinator = acceptCoordinator;
+        this.textComparer = textComparer;
 
         messageBroker.Subscribe<QuestOutcomeRequested>(Handle_QuestOutcomeRequested);
         messageBroker.Subscribe<QuestBranchRequested>(Handle_QuestBranchRequested);
@@ -277,11 +280,11 @@ internal class FinalizationCoordinator : IHandler
                         {
                             var matches = remaining.Where(existing =>
                                 existing.Type == log.Type && existing.Range == log.Range &&
-                                SameText(existing.LogText, log.Text) && SameText(existing.TaskName, log.TaskName)).ToArray();
+                                textComparer.SameText(existing.LogText, log.Text) && textComparer.SameText(existing.TaskName, log.TaskName)).ToArray();
                             if (matches.Length == 0)
                                 matches = remaining.Where(existing =>
                                     existing.Type == log.Type && existing.Range == log.Range &&
-                                    SameKey(existing.LogText, log.Text) && SameKey(existing.TaskName, log.TaskName)).ToArray();
+                                    textComparer.SameKey(existing.LogText, log.Text) && textComparer.SameKey(existing.TaskName, log.TaskName)).ToArray();
                             var existing = matches.FirstOrDefault(entry => entry.LogTime.NumTicks == log.Time.NumTicks);
                             if (existing == null && matches.Length == 1) existing = matches[0];
                             if (existing == null && matches.Length > 0)
@@ -323,28 +326,6 @@ internal class FinalizationCoordinator : IHandler
             }
         }, context: nameof(FinalizationCoordinator));
     }
-
-    private static bool SameText(TextObject first, TextObject second)
-    {
-        if (ReferenceEquals(first, second)) return true;
-        if (first == null || second == null || first.Value != second.Value ||
-            (first.Attributes == null) != (second.Attributes == null) ||
-            (first.Attributes?.Count ?? 0) != (second.Attributes?.Count ?? 0)) return false;
-        if (first.Attributes == null) return true;
-        foreach (var pair in first.Attributes)
-        {
-            if (second.Attributes == null || !second.Attributes.TryGetValue(pair.Key, out var value)) return false;
-            if (pair.Value is TextObject text)
-            {
-                if (!(value is TextObject other) || !SameText(text, other)) return false;
-            }
-            else if (!Equals(pair.Value, value)) return false;
-        }
-        return true;
-    }
-
-    private static bool SameKey(TextObject first, TextObject second) =>
-        ReferenceEquals(first, second) || (first != null && second != null && first.Value == second.Value);
 
     // Server only.
     private void Handle_IssueOutcomeObserved(MessagePayload<IssueOutcomeObserved> payload)
@@ -452,16 +433,26 @@ internal class FinalizationCoordinator : IHandler
 
         GameThread.RunSafe(() =>
         {
-            // The owner's running quest ends mid dialog as in vanilla. Anything else waits, because the lines on screen read the issue or its quest
-            if (IsOwnersRunningQuest(data))
-            {
-                conversationGuard.RunInOrder(() => ReplayEnding(data), data.IssueOwnerId);
-            }
-            else
-            {
-                conversationGuard.RunWhenNotTalkingTo(() => ReplayEnding(data), data.IssueOwnerId);
-            }
+            QueueReplay(data.IssueOwnerId, IsOwnersRunningQuest(data.IssueOwnerId, data.IssueId), () => ReplayEnding(data));
         }, context: nameof(FinalizationCoordinator));
+    }
+
+    public void ReplayLocalCancel(string issueOwnerId, string issueId, bool wasOwner)
+    {
+        if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _)) return;
+
+        var quest = issue.IssueQuest;
+        var ownersRunningQuest = wasOwner && IsRunningLocally(quest);
+        // Keep this issue instance because a deferred replay may run after a replacement issue arrives.
+        QueueReplay(issueOwnerId, ownersRunningQuest,
+            () => ReplayEnding(issue, IssueOutcome.QuestCancel, wasOwner));
+    }
+
+    private void QueueReplay(string issueOwnerId, bool ownerQuest, Action replay)
+    {
+        // Vanilla ends the owner's running quest mid dialogue; other removals wait for its lines to close.
+        if (ownerQuest) conversationGuard.RunInOrder(replay, issueOwnerId);
+        else conversationGuard.RunWhenNotTalkingTo(replay, issueOwnerId);
     }
 
     private void ReplayEnding(NetworkIssueFinalized data)
@@ -475,26 +466,33 @@ internal class FinalizationCoordinator : IHandler
             return;
         }
 
+        ReplayEnding(issue, data.Outcome, isOwner);
+    }
+
+    private void ReplayEnding(IssueBase issue, IssueOutcome outcome, bool isOwner)
+    {
         using (new AllowedThread())
         using (new QuestEndingReplay())
         using (new QuestJournalReplay())
         {
-            Replay(issue, data.Outcome, isOwner);
+            Replay(issue, outcome, isOwner);
         }
     }
 
     // The quest Replay drives, a hand in for example, rather than one it would only discard
-    private bool IsOwnersRunningQuest(NetworkIssueFinalized data)
+    private bool IsOwnersRunningQuest(string issueOwnerId, string issueId)
     {
-        if (!ownership.TryGetOwner(data.IssueOwnerId, data.IssueId, out var owner) || owner != controller.ControllerId ||
-            !objectManager.TryGetObject<Hero>(data.IssueOwnerId, out var issueOwner) || issueOwner.Issue?.StringId != data.IssueId)
+        if (!ownership.TryGetOwner(issueOwnerId, issueId, out var owner) || owner != controller.ControllerId ||
+            !objectManager.TryGetObject<Hero>(issueOwnerId, out var issueOwner) || issueOwner.Issue?.StringId != issueId)
         {
             return false;
         }
 
-        var quest = issueOwner.Issue.IssueQuest;
-        return quest != null && Campaign.Current.QuestManager.Quests.Contains(quest);
+        return IsRunningLocally(issueOwner.Issue.IssueQuest);
     }
+
+    private static bool IsRunningLocally(QuestBase quest) =>
+        quest != null && Campaign.Current.QuestManager.Quests.Contains(quest);
 
     private bool TryGetPlayer(object who, string messageName, out Player player)
     {

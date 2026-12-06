@@ -2,6 +2,7 @@
 
 using Common.Messaging;
 using GameInterface.Services.Alleys;
+using GameInterface.Services.BloodFeuds;
 using GameInterface.Services.CampaignService.Data;
 using GameInterface.Services.Caravans;
 using GameInterface.Services.Clans;
@@ -14,6 +15,7 @@ using GameInterface.Services.NavalDLC;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.OrderOfBattle;
 using GameInterface.Services.Smithing;
+using GameInterface.Services.ViewData;
 using GameInterface.Services.Workshops;
 using ProtoBuf;
 
@@ -59,6 +61,10 @@ public record NetworkGameSaveDataReceived : IEvent
     public NavalPlayerData NavalPlayerData { get; }
     [ProtoMember(17)]
     public string[] HeldLootShipIds { get; }
+    [ProtoMember(18)]
+    public ViewDataPlayerData ViewDataPlayerData { get; }
+    [ProtoMember(19)]
+    public BloodFeudPlayerData BloodFeudPlayerData { get; }
 
     public NetworkGameSaveDataReceived(
         byte[] gameSaveData,
@@ -77,7 +83,9 @@ public record NetworkGameSaveDataReceived : IEvent
         ServerOptions serverOptions,
         Dictionary<string, ClanFinanceSettings> clanFinance = null,
         OrderOfBattlePlayerData orderOfBattlePlayerData = null,
-        string[] heldLootShipIds = null)
+        string[] heldLootShipIds = null,
+        ViewDataPlayerData viewDataPlayerData = null,
+        BloodFeudPlayerData bloodFeudPlayerData = null)
     {
         GameSaveData = gameSaveData;
         CampaignID = campaignID;
@@ -96,5 +104,7 @@ public record NetworkGameSaveDataReceived : IEvent
         ClanFinance = clanFinance;
         OrderOfBattlePlayerData = orderOfBattlePlayerData;
         HeldLootShipIds = heldLootShipIds;
+        ViewDataPlayerData = viewDataPlayerData;
+        BloodFeudPlayerData = bloodFeudPlayerData;
     }
 }

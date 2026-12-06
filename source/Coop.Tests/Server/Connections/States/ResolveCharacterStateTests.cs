@@ -1,11 +1,16 @@
 ﻿using Autofac;
+using Common;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Client.Services.Heroes.Messages;
+using Coop.Core.Common.Network.Packets;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Connections.States;
+using Coop.Core.Server.Services.Players.Messages;
+using Coop.Tests.Extensions;
 using Coop.Tests.Mocks;
+using GameInterface.Services.Entity;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Modules;
 using GameInterface.Services.ObjectManager;
@@ -19,6 +24,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
@@ -68,7 +74,7 @@ namespace Coop.Tests.Server.Connections.States
             connectionLogic.SetState<ResolveCharacterState>();
 
             // Act
-            connectionLogic.TransferSave();
+            connectionLogic.TransferSave(serverComponent.BindPeerToPlayer(playerPeer));
 
             // Assert — TransferSave sends the save (TransferSaveState) then immediately advances to
             // LoadingState to await the client entering the campaign.
@@ -326,6 +332,8 @@ namespace Coop.Tests.Server.Connections.States
                     returnedPlayer = player;
                 })
                 .Returns(true);
+            playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
+            playerManagerMock.Setup(i => i.TrySetPeer(player, It.IsAny<NetPeer>())).Returns(true);
 
             var objectManager = serverComponent.Container.Resolve<IObjectManager>();
             var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
@@ -383,22 +391,7 @@ namespace Coop.Tests.Server.Connections.States
             var currentState = connectionLogic.SetState<ResolveCharacterState>();
             var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
             var repaired = new Player("MyPlayer", "MyHero", "RecoveredParty", "MyClan", "MyCharacter");
-            var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
-            var registeredPlayer = player;
-            playerManager
-                .Setup(manager => manager.TryGetPlayer(player.ControllerId, out registeredPlayer))
-                .Returns(true);
-            playerManager.Setup(manager => manager.ReplacePlayer(player, repaired)).Returns(true);
-
-            var objectManager = serverComponent.Container.Resolve<IObjectManager>();
-            var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
-            Assert.True(objectManager.AddExisting(player.HeroId, hero));
-            var restoredPlayer = repaired;
-
-            serverComponent.Container
-                .Resolve<Mock<IPlayerPartyRestorer>>()
-                .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
-                .Returns(true);
+            var playerManager = SetupStalePartyRepair(player, repaired);
 
             currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
                 playerPeer,
@@ -416,7 +409,86 @@ namespace Coop.Tests.Server.Connections.States
                 serverComponent.TestNetwork.GetPeerMessages(differentPeer)
                     .OfType<NetworkPlayerRegistrationUpdated>());
             Assert.Same(repaired, update.Player);
-            Assert.IsNotType<CreateCharacterState>(connectionLogic.State);
+            Assert.Single(serverComponent.TestNetwork.GetPeerPacketsFromType<GameSaveDataChunkPacket>(playerPeer));
+            Assert.Equal(ConnectionState.Connected, playerPeer.ConnectionState);
+            Assert.IsType<LoadingState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public void NetworkClientValidate_RegisteredHeroWithStaleParty_BroadcastsRepairOnGameThreadBeforeQueuedFollowup()
+        {
+            Assert.False(GameThread.Instance.IsGameThread, "the caller must model the network thread");
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MissingParty", "MyClan", "MyCharacter");
+            var repaired = new Player("MyPlayer", "MyHero", "RecoveredParty", "MyClan", "MyCharacter");
+            var heir = new Player("MyPlayer", "HeirHero", "HeirParty", "MyClan", "HeirCharacter");
+            bool? repairBroadcastOnGameThread = null;
+            serverComponent.TestNetwork.OnMessageSent = (peer, message) =>
+            {
+                if (peer == differentPeer
+                    && message is NetworkPlayerRegistrationUpdated { Player: var sent }
+                    && ReferenceEquals(sent, repaired))
+                {
+                    repairBroadcastOnGameThread = GameThread.Instance.IsGameThread;
+                }
+            };
+            SetupStalePartyRepair(player, repaired, onReplace: () =>
+            {
+                // Queue a follow-up registration broadcast (such as an heir swap) right behind the repair step.
+                GameThread.EnqueueSafe(
+                    () => serverComponent.TestNetwork.SendAll(new NetworkPlayerRegistrationUpdated(heir)));
+            });
+
+            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                playerPeer,
+                new NetworkClientValidate(player.ControllerId)));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.True(repairBroadcastOnGameThread);
+            var updates = serverComponent.TestNetwork
+                .GetPeerMessagesFromType<NetworkPlayerRegistrationUpdated>(differentPeer)
+                .Select(update => update.Player)
+                .ToArray();
+            Assert.Equal(new[] { repaired, heir }, updates);
+        }
+
+        private Mock<IPlayerManager> SetupStalePartyRepair(
+            Player player, Player repaired, Action? onReplace = null)
+        {
+            var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            var registry = new PlayerManager(Mock.Of<Serilog.ILogger>(), Mock.Of<IObjectManager>(),
+                new ControllerIdProvider(), Mock.Of<IMessageBroker>());
+            Assert.True(registry.AddPlayer(player));
+            playerManager
+                .Setup(manager => manager.TryGetPlayer(player.ControllerId, out It.Ref<Player>.IsAny))
+                .Returns((string id, out Player current) => registry.TryGetPlayer(id, out current));
+            playerManager
+                .Setup(manager => manager.ReplacePlayer(player, repaired))
+                .Returns(() =>
+                {
+                    var replaced = registry.ReplacePlayer(player, repaired);
+                    onReplace?.Invoke();
+                    return replaced;
+                });
+            playerManager
+                .Setup(manager => manager.IsCurrentRegistration(It.IsAny<Player>()))
+                .Returns((Player candidate) => registry.IsCurrentRegistration(candidate));
+            playerManager.Setup(manager => manager.TrySetPeer(repaired, It.IsAny<NetPeer>()))
+                .Returns((Player candidate, NetPeer peer) => registry.TrySetPeer(candidate, peer));
+            playerManager
+                .Setup(manager => manager.TryGetCurrentPlayer(IsPeer(playerPeer), out It.Ref<Player>.IsAny))
+                .Returns((NetPeer peer, out Player current) => registry.TryGetCurrentPlayer(peer, out current));
+
+            var objectManager = serverComponent.Container.Resolve<IObjectManager>();
+            var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
+            Assert.True(objectManager.AddExisting(player.HeroId, hero));
+            var restoredPlayer = repaired;
+            serverComponent.Container
+                .Resolve<Mock<IPlayerPartyRestorer>>()
+                .Setup(restorer => restorer.TryRestore(player, out restoredPlayer))
+                .Returns(true);
+
+            return playerManager;
         }
 
         [Fact]
@@ -437,8 +509,14 @@ namespace Coop.Tests.Server.Connections.States
                     returnedPlayer = player;
                 })
                 .Returns(true);
+            playerManagerMock.Setup(i => i.IsCurrentRegistration(player)).Returns(true);
+            bool removedOnGameThread = false;
+            playerManagerMock.Setup(i => i.RemovePlayer(player))
+                .Callback(() => removedOnGameThread = GameThread.Instance.IsGameThread)
+                .Returns(true);
 
             // Act
+            Assert.False(GameThread.Instance.IsGameThread, "the caller must model the network thread");
             var payload = new MessagePayload<NetworkClientValidate>(
                 playerPeer, new NetworkClientValidate(player.ControllerId));
             currentState.Handle_ClientValidate(payload);
@@ -446,14 +524,118 @@ namespace Coop.Tests.Server.Connections.States
             // Assert — the dead registration must be dropped before character creation, otherwise
             // the character created next registers this controller a second time and every later
             // lookup for it is ambiguous.
+            Assert.True(removedOnGameThread);
             playerManagerMock.Verify(i => i.RemovePlayer(player), Times.Once);
-            playerManagerMock.Verify(i => i.SetPeer(It.IsAny<string>(), It.IsAny<NetPeer>()), Times.Never);
+            playerManagerMock.Verify(i => i.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
 
             var message = Assert.Single(
                 serverComponent.TestNetwork.GetPeerMessages(playerPeer).OfType<NetworkClientValidated>());
             Assert.False(message.HeroExists);
 
             Assert.IsType<CreateCharacterState>(connectionLogic.State);
+        }
+
+        [Fact]
+        public async Task NetworkClientValidate_RepairFinishingAfterPeerDisconnect_DoesNotBindAndRequestsOfflineParking()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "MyHero", "MyParty", "MyClan", "MyCharacter");
+            var repaired = new Player("MyPlayer", "MyHero", "RecoveryParty", "MyClan", "MyCharacter");
+            var playerManager = SetupStalePartyRepair(player, repaired);
+            using var repairStarted = new ManualResetEventSlim(false);
+            using var releaseRepair = new ManualResetEventSlim(false);
+            using var pumpFinished = new ManualResetEventSlim(false);
+            var parkingRequests = new List<(Player Player, bool OnGameThread)>();
+            var broker = serverComponent.Container.Resolve<IMessageBroker>();
+            void OnParking(MessagePayload<OfflinePlayerPartyParkingRequested> payload) =>
+                parkingRequests.Add((payload.What.Player, GameThread.Instance.IsGameThread));
+            broker.Subscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            serverComponent.Container
+                .Resolve<Mock<IPlayerPartyRestorer>>()
+                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
+                .Callback((Player p, out Player restored) =>
+                {
+                    repairStarted.Set();
+                    releaseRepair.Wait(TimeSpan.FromSeconds(5));
+                    restored = repaired;
+                })
+                .Returns(true);
+
+            var queue = new GameThread.QueueContext();
+            IDisposable? shortWait = null;
+
+            try
+            {
+                Task validateTask;
+                using (GameThread.ActivateQueue(queue))
+                {
+                    shortWait = GameThread.Instance.LimitFrameDrain(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+                    validateTask = Task.Run(() => currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                        playerPeer, new NetworkClientValidate(player.ControllerId))));
+                    Assert.True(SpinWait.SpinUntil(() => queue.Count == 1, TimeSpan.FromSeconds(5)),
+                        "repair action did not queue onto the isolated game-thread queue");
+                }
+
+                GameThread.EnqueueSafe(() =>
+                {
+                    using (GameThread.ActivateQueue(queue))
+                        GameThread.Instance.Update(TimeSpan.Zero);
+                    pumpFinished.Set();
+                });
+                try
+                {
+                    Assert.True(repairStarted.Wait(TimeSpan.FromSeconds(5)), "repair did not start on game thread");
+                    await validateTask.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+                }
+                finally
+                {
+                    releaseRepair.Set();
+                }
+
+                Assert.True(pumpFinished.Wait(TimeSpan.FromSeconds(5)), "late repair did not finish on game thread");
+
+                playerManager.Verify(manager => manager.ReplacePlayer(player, repaired), Times.Once);
+                playerManager.Verify(manager => manager.TrySetPeer(repaired, IsPeer(playerPeer)), Times.Once);
+                var parked = Assert.Single(parkingRequests);
+                Assert.Same(repaired, parked.Player);
+                Assert.True(parked.OnGameThread);
+                var messages = serverComponent.TestNetwork.SentNetworkMessages
+                    .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+                Assert.Empty(messages.OfType<NetworkClientValidated>());
+                Assert.IsType<ResolveCharacterState>(connectionLogic.State);
+            }
+            finally
+            {
+                shortWait?.Dispose();
+                broker.Unsubscribe<OfflinePlayerPartyParkingRequested>(OnParking);
+            }
+        }
+
+        [Fact]
+        public void NetworkClientValidate_RepairThrowsBeforeWaitExits_DisconnectsWithoutResponding()
+        {
+            var currentState = connectionLogic.SetState<ResolveCharacterState>();
+            var player = new Player("MyPlayer", "EarlyThrowHero", "MyParty", "MyClan", "MyCharacter");
+            var playerManager = serverComponent.Container.Resolve<Mock<IPlayerManager>>();
+            var registeredPlayer = player;
+            playerManager.Setup(manager => manager.TryGetPlayer(player.ControllerId, out registeredPlayer)).Returns(true);
+            playerManager.Setup(manager => manager.IsCurrentRegistration(player)).Returns(true);
+            var hero = (Hero)FormatterServices.GetUninitializedObject(typeof(Hero));
+            Assert.True(serverComponent.Container.Resolve<IObjectManager>().AddExisting(player.HeroId, hero));
+            serverComponent.Container
+                .Resolve<Mock<IPlayerPartyRestorer>>()
+                .Setup(restorer => restorer.TryRestore(player, out It.Ref<Player>.IsAny))
+                .Throws(new InvalidOperationException());
+
+            currentState.Handle_ClientValidate(new MessagePayload<NetworkClientValidate>(
+                playerPeer, new NetworkClientValidate(player.ControllerId)));
+
+            Assert.Equal(ConnectionState.ShutdownRequested, playerPeer.ConnectionState);
+            playerManager.Verify(manager => manager.TrySetPeer(It.IsAny<Player>(), It.IsAny<NetPeer>()), Times.Never);
+            var messages = serverComponent.TestNetwork.SentNetworkMessages
+                .GetValueOrDefault(playerPeer.Id) ?? Enumerable.Empty<IMessage>();
+            Assert.Empty(messages.OfType<NetworkClientValidated>());
         }
 
         [Fact]

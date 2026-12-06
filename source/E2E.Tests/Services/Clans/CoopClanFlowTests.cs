@@ -1,9 +1,13 @@
 ﻿using Common.Messaging;
 using Common.Network;
 using Common.Util;
-using Coop.Core.Server.Services.Kingdoms.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
+using GameInterface.Configuration;
+using GameInterface.CoopSessionData;
+using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Buildings.Messages;
 using GameInterface.Services.Buildings.Patches;
 using GameInterface.Services.Clans;
@@ -24,16 +28,20 @@ using HarmonyLib;
 using Moq;
 using SandBox.GauntletUI.Menu;
 using SandBox.View.Menu;
+using System.Xml;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.CampaignSystem.ViewModelCollection.GameMenu.TownManagement;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Clans;
@@ -325,6 +333,59 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
         }
     }
 
+    [Fact]
+    public void Join_BothClansFeudWithTheCompanionsCaptor_TheLeadersClanTakesOverThePendingExecution()
+    {
+        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var captorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        long executionDateTicks = 0;
+        Server.Call(() =>
+        {
+            var companion = Get<Hero>(Server, companionId);
+            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+            var town = GameObjectCreator.CreateInitializedObject<Town>();
+            using (new AllowedThread())
+            {
+                companion.CompanionOf = Get<Hero>(Server, member.HeroId).Clan;
+                settlement.Town = town;
+                settlement.SetSettlementComponent(town);
+                town.OwnerClan = Get<Clan>(Server, captorClanId);
+            }
+            TakePrisonerAction.Apply(settlement.Party, companion);
+
+            var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
+            data.PlayerClanBloodFeuds[member.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
+            data.PlayerClanBloodFeuds[leader.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
+            executionDateTicks = CampaignTime.DaysFromNow(3).NumTicks;
+            data.PendingSettlementExecutions[companionId] = new PendingSettlementExecution(captorClanId, executionDateTicks);
+        });
+        leaderClient.InternalMessages.Clear();
+        memberClient.InternalMessages.Clear();
+
+        // A countdown only carries over while the host allows executing player clan members
+        var previousOptions = ModConfigProvider.ModOptions;
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { EnableHeroExecutions = true, EnablePlayerClanMemberExecutions = true });
+        try
+        {
+            Join();
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
+
+        // The joining player is still in their old clan when the companion moves, and keeps the countdown
+        Assert.Empty(memberClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
+        Server.Call(() =>
+        {
+            var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
+            var moved = data.PendingSettlementExecutions[companionId];
+            Assert.Equal((captorClanId, executionDateTicks), (moved.CapturerClanId, moved.ExecutionDateTicks));
+        });
+        var notice = Assert.Single(leaderClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionStarted>());
+        Assert.Equal(companionId, notice.ClanMemberId);
+    }
+
     // A03, A04, A08: transfer into empty/occupied warehouses, including a harmless repeated transfer.
     [Fact]
     public void WarehouseTransfer_MergesStockOnAllClientsWithoutReturningItOnDeparture()
@@ -518,6 +579,7 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
             heir.SetBirthDay(CampaignTime.YearsFromNow(-20));
             heir.Father = original;
             heir.Clan = original.Clan;
+            heir.CanRaid = false;
             Get<MobileParty>(Server, player.MobilePartyId).MemberRoster.AddToCounts(heir.CharacterObject, 1);
             Server.Resolve<IHeirSelectionCampaignBehaviorInterface>().PrepareSuccession(original);
             original.AddDeathMark(null, KillCharacterAction.KillCharacterActionDetail.DiedInBattle);
@@ -538,6 +600,8 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                 var heir = Get<Hero>(instance, heirId);
                 Assert.Same(heir, Get<MobileParty>(instance, player.MobilePartyId).LeaderHero);
                 Assert.Equal(leaderDies, heir.Clan.Leader == heir);
+                // The new player character's party commands are reset.
+                Assert.True(heir.CanRaid);
             });
         }
         if (!leaderDies)
@@ -700,6 +764,146 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
         }
     }
 
+    // #4656: the member's map must redraw markers whose war stance flips on a clan join or leave, which vanilla only does on war, peace or kingdom changes.
+    [Fact]
+    public void JoinThenLeave_MapRedrawsOnlyMarkersWhoseStanceFlips()
+    {
+        var enemyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var sharedEnemyPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var neutralPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var townId = TestEnvironment.CreateRegisteredObject<Town>();
+        var enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var markerPartyIds = new[] { enemyPartyId, sharedEnemyPartyId, neutralPartyId };
+        // The enemy clan rules a kingdom, like Sturgia, and owns the town, so both markers' stance comes from the kingdom.
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                using var scope = new AllowedThread();
+                var town = Get<Town>(instance, townId);
+                var enemyClan = Get<MobileParty>(instance, enemyPartyId).LeaderHero.Clan;
+                var enemyKingdom = Get<Kingdom>(instance, enemyKingdomId);
+                enemyClan._kingdom = enemyKingdom;
+                enemyKingdom._rulingClan = enemyClan;
+                enemyKingdom._clans ??= new();
+                if (!enemyKingdom._clans.Contains(enemyClan)) enemyKingdom._clans.Add(enemyClan);
+                Get<Settlement>(instance, settlementId).SetSettlementComponent(town);
+                town._ownerClan = enemyClan;
+            });
+        }
+        // The enemy kingdom fights only the joined clan, so its markers flip on join. The shared enemy fights both clans, so its marker
+        // stays an enemy and must not be redrawn (and the joiner's only war is one the target shares, as IncompatibleWars requires).
+        Server.Call(() =>
+        {
+            var joinedClan = Get<Clan>(Server, leader.ClanId);
+            var enemyKingdom = Get<Kingdom>(Server, enemyKingdomId);
+            var sharedEnemyClan = Get<MobileParty>(Server, sharedEnemyPartyId).LeaderHero.Clan;
+            DeclareWarAction.ApplyByPlayerHostility(joinedClan, enemyKingdom);
+            DeclareWarAction.ApplyByPlayerHostility(joinedClan, sharedEnemyClan);
+            DeclareWarAction.ApplyByPlayerHostility(Get<Clan>(Server, member.ClanId), sharedEnemyClan);
+        });
+        Flush();
+        memberClient.Call(() =>
+        {
+            var settlement = Get<Settlement>(memberClient, settlementId);
+            // The harness doesn't list created settlements in Settlement.All, which the map walks.
+            var settlements = new MBList<Settlement>(Settlement.All ?? new MBList<Settlement>());
+            settlements.Add(settlement);
+            Campaign.Current.CampaignObjectManager.Settlements = settlements;
+            settlement._isVisible = true;
+            foreach (var id in markerPartyIds)
+                Get<MobileParty>(memberClient, id)._isVisible = true;
+        });
+
+        // Preconditions: the enemy markers resolve to the enemy kingdom, which isn't at war with the member yet, and the shared enemy already is.
+        memberClient.Call(() =>
+        {
+            var settlement = Get<Settlement>(memberClient, settlementId);
+            var sharedEnemyParty = Get<MobileParty>(memberClient, sharedEnemyPartyId);
+            var enemyKingdom = Get<Kingdom>(memberClient, enemyKingdomId);
+            Assert.Same(enemyKingdom, settlement.MapFaction);
+            Assert.Same(enemyKingdom, Get<MobileParty>(memberClient, enemyPartyId).MapFaction);
+            Assert.False(FactionManager.IsAtWarAgainstFaction(settlement.MapFaction, Hero.MainHero.MapFaction));
+            Assert.True(FactionManager.IsAtWarAgainstFaction(sharedEnemyParty.MapFaction, Hero.MainHero.MapFaction));
+        });
+
+        // Clears the member's marker dirty flags so the following asserts prove the next clan change redrew them.
+        void ClearMarkerFlags() => memberClient.Call(() =>
+        {
+            Get<Settlement>(memberClient, settlementId).Party.OnVisualsUpdated();
+            foreach (var id in markerPartyIds)
+                Get<MobileParty>(memberClient, id).Party.OnVisualsUpdated();
+        });
+
+        ClearMarkerFlags();
+        Join();
+
+        memberClient.Call(() =>
+        {
+            var settlement = Get<Settlement>(memberClient, settlementId);
+            Assert.True(FactionManager.IsAtWarAgainstFaction(settlement.MapFaction, Hero.MainHero.MapFaction));
+            Assert.True(Get<MobileParty>(memberClient, enemyPartyId).Party.IsVisualDirty);
+            Assert.True(settlement.Party.IsVisualDirty);
+            Assert.False(Get<MobileParty>(memberClient, sharedEnemyPartyId).Party.IsVisualDirty);
+            Assert.False(Get<MobileParty>(memberClient, neutralPartyId).Party.IsVisualDirty);
+        });
+
+        ClearMarkerFlags();
+        Send(memberClient, new RequestClanMemberLeave(member.HeroId, member.HeroId));
+        Flush();
+
+        memberClient.Call(() =>
+        {
+            var enemyParty = Get<MobileParty>(memberClient, enemyPartyId);
+            Assert.Same(Get<Clan>(memberClient, member.ClanId), Hero.MainHero.Clan);
+            Assert.False(FactionManager.IsAtWarAgainstFaction(enemyParty.MapFaction, Hero.MainHero.MapFaction));
+            Assert.True(enemyParty.Party.IsVisualDirty);
+            Assert.True(Get<Settlement>(memberClient, settlementId).Party.IsVisualDirty);
+        });
+    }
+
+    // #4859: a member is shown why caravans and workshop purchases are leader only, instead of a missing option or a "Yes" that does nothing.
+    [Fact]
+    public void JoinedMember_CaravanAndWorkshopPurchaseExplainLeaderOnly()
+    {
+        Join();
+        var workshopId = TestEnvironment.CreateRegisteredObject<Workshop>();
+
+        foreach (var (client, isLeader) in new[] { (leaderClient, true), (memberClient, false) })
+        {
+            client.Call(() =>
+            {
+                var previousTexts = GameTexts._gameTextManager;
+                var previousWorkshopModel = Campaign.Current.Models.WorkshopModel;
+                try
+                {
+                    GameTexts._gameTextManager = new GameTextManager();
+                    var strings = new XmlDocument();
+                    strings.Load(Path.Combine(AppContext.BaseDirectory, "global_strings.xml"));
+                    GameTexts._gameTextManager.LoadFromXML(strings);
+                    var workshopModel = new Mock<WorkshopModel>();
+                    workshopModel.Setup(model => model.GetMaxWorkshopCountForClanTier(It.IsAny<int>())).Returns(1);
+                    Campaign.Current.Models.WorkshopModel = workshopModel.Object;
+                    Hero.MainHero._ownedWorkshops ??= new MBList<Workshop>();
+
+                    Assert.Equal(isLeader, new CaravanConversationsCampaignBehavior()
+                        .conversation_caravan_build_clickable_condition(out var caravanReason));
+                    Assert.Equal(isLeader ? null : "Only the clan leader can form caravans.", caravanReason?.ToString());
+
+                    Assert.Equal(isLeader, new WorkshopsCharactersCampaignBehavior()
+                        .can_player_buy_workshop_clickable_condition(Get<Workshop>(client, workshopId), out var workshopReason));
+                    Assert.Equal(isLeader ? null : "Only the clan leader can buy workshops.", workshopReason?.ToString());
+                }
+                finally
+                {
+                    GameTexts._gameTextManager = previousTexts;
+                    Campaign.Current.Models.WorkshopModel = previousWorkshopModel;
+                }
+            });
+        }
+    }
+
     private Player CreatePlayer(EnvironmentInstance client, string controllerId)
     {
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -730,7 +934,7 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                 }
             });
         }
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
         return player;
     }
 

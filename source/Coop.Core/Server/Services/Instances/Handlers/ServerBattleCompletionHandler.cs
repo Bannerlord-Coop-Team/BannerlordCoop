@@ -1,14 +1,18 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Common.Network;
 using Common.Network.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
+using GameInterface.Services.SiegeEvents.Messages;
 using LiteNetLib;
 using Missions.Messages;
 using Serilog;
@@ -27,11 +31,13 @@ public class ServerBattleCompletionHandler : IHandler
     private static readonly ILogger Logger = LogManager.GetLogger<ServerBattleCompletionHandler>();
 
     private readonly IMessageBroker messageBroker;
+    private readonly INetwork network;
     private readonly IMissionManager missionManager;
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly IBattleHostRegistry hostRegistry;
     private readonly IBattleCompletionTracker completionTracker;
+    private readonly IBattleTroopReserveBuilder reserveBuilder;
     private readonly object pendingJoinersGate = new object();
     private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc)>> pendingJoiners = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
@@ -45,18 +51,22 @@ public class ServerBattleCompletionHandler : IHandler
 
     public ServerBattleCompletionHandler(
         IMessageBroker messageBroker,
+        INetwork network,
         IMissionManager missionManager,
         IObjectManager objectManager,
         IPlayerManager playerManager,
         IBattleHostRegistry hostRegistry,
-        IBattleCompletionTracker completionTracker)
+        IBattleCompletionTracker completionTracker,
+        IBattleTroopReserveBuilder reserveBuilder)
     {
         this.messageBroker = messageBroker;
+        this.network = network;
         this.missionManager = missionManager;
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.hostRegistry = hostRegistry;
         this.completionTracker = completionTracker;
+        this.reserveBuilder = reserveBuilder;
 
         messageBroker.Subscribe<NetworkBattleResultReady>(Handle_NetworkBattleResultReady);
         messageBroker.Subscribe<MissionMemberDeparted>(Handle_MissionMemberDeparted);
@@ -69,6 +79,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Subscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
+        messageBroker.Subscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
     }
 
     public void Dispose()
@@ -84,6 +95,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Unsubscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
+        messageBroker.Unsubscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
     }
 
     private void Handle_NetworkBattleResultReady(MessagePayload<NetworkBattleResultReady> payload)
@@ -156,8 +168,8 @@ public class ServerBattleCompletionHandler : IHandler
 
         return battleState == BattleState.DefenderPullBack
             && objectManager.TryGetObject<MapEvent>(instanceId, out var mapEvent)
-            && mapEvent.IsSiegeAmbush
-            && mapEvent.BattleState == BattleState.None;
+            && mapEvent.BattleState == BattleState.None
+            && mapEvent.ConcludesPullBackOnServer();
     }
 
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
@@ -371,12 +383,55 @@ public class ServerBattleCompletionHandler : IHandler
             if (!objectManager.TryGetId(mapEvent, out var mapEventId))
                 return;
 
+            var joinerPeers = new List<NetPeer>();
             lock (pendingJoinersGate)
+            {
+                if (pendingJoiners.TryGetValue(mapEventId, out var joiners))
+                    joinerPeers.AddRange(joiners.Values.Select(joiner => joiner.Peer));
                 pendingJoiners.Remove(mapEventId);
+            }
             conclusionRetries.Remove(mapEventId);
             keptHostDeadlines.Remove(mapEventId);
             completionTracker.Clear(mapEventId);
+            EndMissionsOfFinalizedBattle(mapEvent, mapEventId, joinerPeers);
         });
+    }
+
+    // Something other than our own conclusion (peace, say) finalized the battle while players were in or joining its
+    // mission. Our conclusion already holds the instance's fence, so winning it here tells the two apart.
+    private void EndMissionsOfFinalizedBattle(MapEvent mapEvent, string mapEventId, List<NetPeer> joinerPeers)
+    {
+        bool hasMembers = missionManager.TryGetControllers(mapEventId, out var members);
+        if (!hasMembers && joinerPeers.Count == 0)
+            return;
+
+        // Membership only changes on the game thread, so the members read above are the ones the fence checks.
+        // With only pending joiners the battle may never have had an instance; its fence record then lasts until
+        // ConclusionRetention expires and MaxConcludedInstances caps the records, so it does not leak.
+        bool fenced = hasMembers
+            ? missionManager.TryBeginActiveInstanceConclusion(mapEventId, members)
+            : missionManager.TryBeginEmptyInstanceConclusion(mapEventId);
+        if (!fenced)
+        {
+            Logger.Debug("Battle {Instance} was finalized while its conclusion held the fence; its missions end with that result",
+                mapEventId);
+            return;
+        }
+
+        // The fence now refuses late results and entries, and the members' later departures find no host to migrate.
+        missionManager.CompleteInstanceConclusion(mapEventId, succeeded: true);
+        hostRegistry.Remove(mapEventId);
+        reserveBuilder.ForgetMapEvent(mapEvent);
+        Logger.Warning("Battle {Instance} was finalized with {Members} player(s) in its mission and {Joiners} joining; ending their missions",
+            mapEventId, members.Count, joinerPeers.Count);
+        foreach (var controllerId in members)
+        {
+            if (playerManager.TryGetPeer(controllerId, out var peer))
+                joinerPeers.Add(peer);
+        }
+
+        foreach (var peer in joinerPeers.Distinct())
+            network.Send(peer, new NetworkEndBattleMission(mapEventId));
     }
 
     private void Handle_BattleStateChangeProcessed(MessagePayload<BattleStateChangeProcessed> payload)
@@ -478,11 +533,7 @@ public class ServerBattleCompletionHandler : IHandler
             mapEvent.BattleState == BattleState.AttackerVictory ||
             mapEvent.BattleState == BattleState.DefenderVictory)
         {
-            conclusionRetries.Remove(mapEventId);
-            keptHostDeadlines.Remove(mapEventId);
-            lock (pendingJoinersGate)
-                pendingJoiners.Remove(mapEventId);
-            completionTracker.Clear(mapEventId);
+            ForgetConclusionState(mapEventId);
             Logger.Warning("Battle conclusion for {Instance} was not applied because the map event is no longer active",
                 mapEventId);
             return;
@@ -560,11 +611,54 @@ public class ServerBattleCompletionHandler : IHandler
             memberCount, concludedState, instanceId, hostEpoch);
         if (concludedState == BattleState.DefenderPullBack)
         {
-            messageBroker.Publish(this, new AuthoritativeSiegeAmbushCompletionRequested(instanceId));
+            // Branch on what can't change between attempts: a retried keep has already moved the siege into the hall.
+            if (objectManager.TryGetObject<MapEvent>(instanceId, out var mapEvent) && mapEvent.IsSiegeAmbush)
+                messageBroker.Publish(this, new AuthoritativeSiegeAmbushCompletionRequested(instanceId));
+            else
+                messageBroker.Publish(this, new AuthoritativeSiegeKeepRequested(instanceId, hostEpoch));
             return;
         }
 
         messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(instanceId, concludedState, hostEpoch));
+    }
+
+    // The walls instance isnt recorded as concluded, otherwise the keep mission on the same map event id gets
+    // refused. The walls host and reports are dropped too.
+    private void Handle_SiegeKeepStageOpened(MessagePayload<SiegeKeepStageOpened> payload)
+    {
+        var result = payload.What;
+        var mapEventId = result.MapEventId;
+        RunSerialized(() =>
+        {
+            if (!result.Opened)
+            {
+                // Nobody can lead the keep, so the walls end the way an AI-led assault does.
+                Logger.Information("Keep stage for {Instance} did not open; concluding the walls as an attacker victory",
+                    mapEventId);
+                messageBroker.Publish(this, new AuthoritativeBattleConclusionRequested(
+                    mapEventId, BattleState.AttackerVictory, result.HostEpoch));
+                return;
+            }
+
+            if (!missionManager.ReleaseInstanceForNextStage(mapEventId))
+            {
+                // A stalled walls conclusion already rolled back, so its recovery must not retry the walls under the keep.
+                missionManager.TryTakeExpiredConclusion(mapEventId);
+                Logger.Warning("Walls conclusion for {Instance} was no longer concluding when its keep opened", mapEventId);
+            }
+            hostRegistry.Remove(mapEventId);
+            ForgetConclusionState(mapEventId);
+        });
+    }
+
+    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, joins and reports.
+    private void ForgetConclusionState(string mapEventId)
+    {
+        conclusionRetries.Remove(mapEventId);
+        keptHostDeadlines.Remove(mapEventId);
+        lock (pendingJoinersGate)
+            pendingJoiners.Remove(mapEventId);
+        completionTracker.Clear(mapEventId);
     }
 
     private void ConcludeAbandonedBattle(

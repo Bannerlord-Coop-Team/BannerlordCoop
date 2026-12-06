@@ -70,9 +70,9 @@ public sealed class NavalScenarioConfig
     [ProtoMember(19)]
     public bool DisconnectNonHost { get; set; }
 
-    /// <summary>The coastal town the blockade preset uses; empty to let the server pick one.</summary>
+    /// <summary>The coastal town or castle the blockade preset uses; empty to let the server pick one.</summary>
     [ProtoMember(22)]
-    public string BlockadeTownId { get; set; }
+    public string BlockadeSettlementId { get; set; }
 
     /// <summary>
     /// How many of each player's and the AI fleet's ships carry a fore ballista; 0 leaves the ships as they are. The blockade's
@@ -102,6 +102,21 @@ public sealed class NavalScenarioConfig
     /// <summary>Fails the battle host's first AI fleet spawn attempt through its exception path, before any hulls spawn.</summary>
     [ProtoMember(27)]
     public bool FailNpcFleet { get; set; }
+
+    /// <summary>How many ships the allied lord of <see cref="AlliedNpc"/> is topped up to.</summary>
+    [ProtoMember(28)]
+    public int AlliedShips { get; set; }
+
+    /// <summary>
+    /// Every party in the scenario's battle may field 8 ships, vanilla's IgnoreDeploymentLimits base limit before perks: each
+    /// client's naval launcher turns that switch on for the battle.
+    /// </summary>
+    [ProtoMember(29)]
+    public bool IgnoreShipLimits { get; set; }
+
+    /// <summary>The first player's clan joins the allied lord's kingdom and leads an army with the allied lord as its member.</summary>
+    [ProtoMember(30)]
+    public bool PlayerArmy { get; set; }
 
     public string InitiatorControllerId => ControllerIds.Length == 0 ? null : ControllerIds[0];
 

@@ -103,7 +103,7 @@ public class CompanionDismissalSyncTests : IDisposable
             var encounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             Campaign.Current.PlayerEncounter = encounter;
 
-            new PlayerEncounterInterface().UpdateInternalAfterBattle(encounter);
+            new PlayerEncounterInterface(null).UpdateInternalAfterBattle(encounter);
 
             Assert.Same(encounter, PlayerEncounter.Current);
             Assert.True(encounter._stateHandled);
@@ -267,7 +267,7 @@ public class CompanionDismissalSyncTests : IDisposable
         {
             var playerManager = Server.Resolve<IPlayerManager>();
             Assert.True(playerManager.AddPlayer(new Player("ClanLeader", leaderId, null, clanId, null)));
-            playerManager.SetPeer("ClanLeader", Clients[0].NetPeer);
+            playerManager.BindRegisteredPeer("ClanLeader", Clients[0].NetPeer);
         });
 
         return new CompanionContext(partyId, clanId, heroId, characterId);

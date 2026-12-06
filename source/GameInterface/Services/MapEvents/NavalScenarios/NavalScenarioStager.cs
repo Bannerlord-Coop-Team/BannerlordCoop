@@ -208,7 +208,7 @@ public class NavalScenarioStager : INavalScenarioStager
         state.Advance(NavalScenarioPhase.Ended);
     }
 
-    // A player released at sea sails on a raft until it lands, and PlayerRaftVisibilityPatches turns an engage order on a
+    // A player released at sea sails on a raft until it lands, and PlayerNavalAutoTravelVisibilityPatches turns an engage order on a
     // player's raft into GoToPoint, which left the encounter preset's fleet idle (R41b P4). Ends the raft as landing does.
     private void LeaveRafts(NavalScenarioConfig config, MobileParty[] players, StringBuilder log)
     {
@@ -434,24 +434,24 @@ public class NavalScenarioStager : INavalScenarioStager
         out string error)
     {
         var player = players[0];
-        if (!TryFindBlockade(config, players, hull, log, out var town, out var besieger, out bool isNewSiege, out error)) return false;
+        if (!TryFindBlockade(config, players, hull, log, out var besiegedSettlement, out var besieger, out bool isNewSiege, out error)) return false;
 
-        // BlockadeBattleMapEvent.OnInitialize lifts the blockade with no battle when the attackers are this much stronger.
+        // BlockadeBattleEventComponent.OnInitialize lifts the blockade with no battle when the attackers are this much stronger.
         float attackerPower = players.Sum(party =>
             party.Party.GetCustomStrength(BattleSideEnum.Attacker, MapEvent.PowerCalculationContext.SeaBattle));
-        float blockadePower = town.SiegeEvent.BesiegerCamp.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.BlockadeBattle)
+        float blockadePower = besiegedSettlement.SiegeEvent.BesiegerCamp.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.BlockadeBattle)
             .Sum(party => party.GetCustomStrength(BattleSideEnum.Defender, MapEvent.PowerCalculationContext.SeaBattle));
         log.Append($" seaPower={attackerPower:0}vs{blockadePower:0}");
         if (IsBlockadeLiftedWithoutBattle(attackerPower, blockadePower))
         {
             error = $"the players' sea power {attackerPower:0} is over {LiftBlockadePowerRatio} x the blockade's {blockadePower:0}, so " +
-                "BlockadeBattleMapEvent.CheckLiftingBlockade would lift the blockade with no battle; " +
-                (isNewSiege ? "raise hulls=n" : $"hulls=n cannot grow {town.StringId}'s existing blockade, pick town=<id> without one");
+                "BlockadeBattleEventComponent.CheckLiftingBlockade would lift the blockade with no battle; " +
+                (isNewSiege ? "raise hulls=n" : $"hulls=n cannot grow {besiegedSettlement.StringId}'s existing blockade, pick town=<id> without one");
             return false;
         }
 
         foreach (var party in players)
-            staging.PlaceAtSea(party, town.PortPosition);
+            staging.PlaceAtSea(party, besiegedSettlement.PortPosition);
 
         var flags = new BattleCreationFlags(forceRaid: false, forceSallyOut: false, forceVolunteers: false, forceSupplies: false,
             isSallyOutAmbush: false, forceBlockadeAttack: true, forceBlockadeSallyOutAttack: false, forceHideoutSendTroops: false);
@@ -460,7 +460,7 @@ public class NavalScenarioStager : INavalScenarioStager
         {
             error = mapEvent == null
                 ? "MapEventBattleFactory refused the blockade attack (an attack prevention rule or a party already in a map event)"
-                : $"the blockade battle ended at once (state {mapEvent.State}, blockade active {town.SiegeEvent?.IsBlockadeActive})";
+                : $"the blockade battle ended at once (state {mapEvent.State}, blockade active {besiegedSettlement.SiegeEvent?.IsBlockadeActive})";
             return false;
         }
 
@@ -471,7 +471,7 @@ public class NavalScenarioStager : INavalScenarioStager
         }
 
         config.MapEventId = mapEventId;
-        config.BlockadeTownId = town.StringId;
+        config.BlockadeSettlementId = besiegedSettlement.StringId;
         log.Append($" naval={mapEvent.IsNavalMapEvent} type={mapEvent.EventType}");
         for (int i = 1; i < players.Length; i++)
         {
@@ -488,101 +488,103 @@ public class NavalScenarioStager : INavalScenarioStager
     internal static bool IsBlockadeLiftedWithoutBattle(float attackerPower, float blockadePower) =>
         attackerPower > blockadePower * LiftBlockadePowerRatio;
 
-    // An AI siege already blockading a port, or a new one: the lord at war with the town and the players nearest to a coastal
-    // town, else the nearest third-faction lord after its missing wars are declared, gets its hulls and besieges it, which
+    // An AI siege already blockading a port, or a new one: the lord at war with the settlement and the players nearest to a
+    // coastal town or castle, else the nearest third-faction lord after its missing wars are declared, gets its hulls and besieges it, which
     // activates the blockade since a besieger has ships (SiegeEvent's constructor).
     private bool TryFindBlockade(NavalScenarioConfig config, MobileParty[] players, ShipHull hull, StringBuilder log,
-        out Settlement town, out MobileParty besieger, out bool isNewSiege, out string error)
+        out Settlement besiegedSettlement, out MobileParty besieger, out bool isNewSiege, out string error)
     {
-        town = null;
+        besiegedSettlement = null;
         besieger = null;
         isNewSiege = false;
         var player = players[0];
         var position = player.Position.ToVec2();
-        var towns = Settlement.All
-            .Where(settlement => settlement.IsTown && settlement.HasPort)
-            .Where(settlement => string.IsNullOrEmpty(config.BlockadeTownId) || settlement.StringId == config.BlockadeTownId)
+        var ports = Settlement.All
+            .Where(settlement => settlement.IsFortification && settlement.HasPort)
+            .Where(settlement => string.IsNullOrEmpty(config.BlockadeSettlementId) || settlement.StringId == config.BlockadeSettlementId)
             .OrderBy(settlement => settlement.Position.ToVec2().DistanceSquared(position))
             .ToList();
-        if (towns.Count == 0)
+        if (ports.Count == 0)
         {
-            error = string.IsNullOrEmpty(config.BlockadeTownId) ? "No town has a port." : $"{config.BlockadeTownId} is not a town with a port.";
+            error = string.IsNullOrEmpty(config.BlockadeSettlementId)
+                ? "No town or castle has a port."
+                : $"{config.BlockadeSettlementId} is not a town or castle with a port.";
             return false;
         }
 
-        foreach (var candidate in towns)
+        foreach (var candidate in ports)
         {
             var leader = candidate.SiegeEvent?.BesiegerCamp?.LeaderParty;
             if (candidate.SiegeEvent?.IsBlockadeActive != true || leader == null || !IsBlockadeAttackable(leader, player)) continue;
 
-            town = candidate;
+            besiegedSettlement = candidate;
             besieger = leader;
-            log.Append($" blockade={town.StringId}(existing, besieger={besieger.StringId},ships={besieger.Ships.Count})");
+            log.Append($" blockade={besiegedSettlement.StringId}(existing, besieger={besieger.StringId},ships={besieger.Ships.Count})");
             error = null;
             return true;
         }
 
         var playerFactions = players.Select(party => party.MapFaction).Where(faction => faction != null).Distinct().ToArray();
-        var freeTowns = towns.Where(settlement => settlement.SiegeEvent == null && !playerFactions.Contains(settlement.MapFaction));
-        if (!TryPickBlockadeSiege(freeTowns.ToList(), MobileParty.AllLordParties.Where(IsFreeLord).ToList(), playerFactions,
-                out var siegeTown, out var lord))
+        var freePorts = ports.Where(settlement => settlement.SiegeEvent == null && !playerFactions.Contains(settlement.MapFaction));
+        if (!TryPickBlockadeSiege(freePorts.ToList(), MobileParty.AllLordParties.Where(IsFreeLord).ToList(), playerFactions,
+                out var siegeSettlement, out var lord))
         {
-            error = "No free AI lord party is at war with both a coastal town's faction and the players' faction " +
+            error = "No free AI lord party is at war with both a coastal town or castle's faction and the players' faction " +
                 $"{player.MapFaction?.Name} or belongs to a third faction, and no AI siege already blockades a port the players can attack.";
             return false;
         }
 
-        if (!TryDeclareBlockadeWars(lord, siegeTown, playerFactions, log, out error)) return false;
+        if (!TryDeclareBlockadeWars(lord, siegeSettlement, playerFactions, log, out error)) return false;
 
         SizeFleet(lord.Party, Math.Max(1, config.EnemyHulls), hull);
-        lord.Position = siegeTown.GatePosition;
-        lord.SetMoveBesiegeSettlement(siegeTown, MobileParty.NavigationType.Default);
-        Campaign.Current.SiegeEventManager.StartSiegeEvent(siegeTown, lord);
-        if (siegeTown.SiegeEvent?.IsBlockadeActive != true)
+        lord.Position = siegeSettlement.GatePosition;
+        lord.SetMoveBesiegeSettlement(siegeSettlement, MobileParty.NavigationType.Default);
+        Campaign.Current.SiegeEventManager.StartSiegeEvent(siegeSettlement, lord);
+        if (siegeSettlement.SiegeEvent?.IsBlockadeActive != true)
         {
-            error = $"{lord.StringId} besieged {siegeTown.StringId} with {lord.Ships.Count} ship(s), but the siege started with no " +
-                $"active blockade (siege started {siegeTown.SiegeEvent != null})";
+            error = $"{lord.StringId} besieged {siegeSettlement.StringId} with {lord.Ships.Count} ship(s), but the siege started with no " +
+                $"active blockade (siege started {siegeSettlement.SiegeEvent != null})";
             return false;
         }
 
-        town = siegeTown;
+        besiegedSettlement = siegeSettlement;
         besieger = lord;
         isNewSiege = true;
-        log.Append($" blockade={town.StringId}(new siege, besieger={besieger.StringId},ships={besieger.Ships.Count}," +
+        log.Append($" blockade={besiegedSettlement.StringId}(new siege, besieger={besieger.StringId},ships={besieger.Ships.Count}," +
             $"troops={besieger.MemberRoster.TotalManCount})");
         error = null;
         return true;
     }
 
-    // A lord already at war with both sides near any town wins over a third-faction lord, so the towns are tried twice.
-    private static bool TryPickBlockadeSiege(List<Settlement> towns, List<MobileParty> lords, IFaction[] playerFactions,
-        out Settlement town, out MobileParty lord)
+    // A lord already at war with both sides near any port wins over a third-faction lord, so the ports are tried twice.
+    private static bool TryPickBlockadeSiege(List<Settlement> ports, List<MobileParty> lords, IFaction[] playerFactions,
+        out Settlement settlement, out MobileParty lord)
     {
         foreach (bool allowThirdFaction in new[] { false, true })
         {
-            foreach (var candidate in towns)
+            foreach (var candidate in ports)
             {
-                var townPosition = candidate.Position.ToVec2();
+                var settlementPosition = candidate.Position.ToVec2();
                 lord = PickBlockadeLord(lords, party => StandingOf(party.MapFaction, candidate.MapFaction, playerFactions),
-                    party => party.Position.ToVec2().DistanceSquared(townPosition), allowThirdFaction);
+                    party => party.Position.ToVec2().DistanceSquared(settlementPosition), allowThirdFaction);
                 if (lord == null) continue;
 
-                town = candidate;
+                settlement = candidate;
                 return true;
             }
         }
 
-        town = null;
+        settlement = null;
         lord = null;
         return false;
     }
 
-    // Like duel, the scenario declares the wars a third-faction besieger lacks with the town and with each player's faction.
-    private static bool TryDeclareBlockadeWars(MobileParty lord, Settlement town, IFaction[] playerFactions, StringBuilder log,
+    // Like duel, the scenario declares the wars a third-faction besieger lacks with the settlement and with each player's faction.
+    private static bool TryDeclareBlockadeWars(MobileParty lord, Settlement settlement, IFaction[] playerFactions, StringBuilder log,
         out string error)
     {
         var declared = new List<string>();
-        foreach (var enemy in new[] { town.MapFaction }.Concat(playerFactions).Distinct())
+        foreach (var enemy in new[] { settlement.MapFaction }.Concat(playerFactions).Distinct())
         {
             if (FactionManager.IsAtWarAgainstFaction(lord.MapFaction, enemy)) continue;
 
@@ -600,10 +602,10 @@ public class NavalScenarioStager : INavalScenarioStager
         return true;
     }
 
-    // Reads the lord's wars with the town's and every player's faction for ClassifyBlockadeLord.
-    private static BlockadeLordStanding StandingOf(IFaction lordFaction, IFaction townFaction, IFaction[] playerFactions) =>
-        ClassifyBlockadeLord(lordFaction == townFaction || playerFactions.Contains(lordFaction),
-            FactionManager.IsAtWarAgainstFaction(lordFaction, townFaction) &&
+    // Reads the lord's wars with the settlement's and every player's faction for ClassifyBlockadeLord.
+    private static BlockadeLordStanding StandingOf(IFaction lordFaction, IFaction settlementFaction, IFaction[] playerFactions) =>
+        ClassifyBlockadeLord(lordFaction == settlementFaction || playerFactions.Contains(lordFaction),
+            FactionManager.IsAtWarAgainstFaction(lordFaction, settlementFaction) &&
             playerFactions.All(faction => FactionManager.IsAtWarAgainstFaction(lordFaction, faction)));
 
     /// <summary>How a lord's faction stands to a blockade: usable as it is, usable once wars are declared, or never.</summary>
@@ -614,16 +616,16 @@ public class NavalScenarioStager : INavalScenarioStager
         ThirdFaction = 2,
     }
 
-    /// <summary>The town's and the players' own factions never besiege; any other is at war with both already or a third faction.</summary>
-    internal static BlockadeLordStanding ClassifyBlockadeLord(bool isTownOrPlayersFaction, bool atWarWithTownAndPlayers)
+    /// <summary>The settlement's and the players' own factions never besiege; any other is at war with both already or a third faction.</summary>
+    internal static BlockadeLordStanding ClassifyBlockadeLord(bool isSettlementOrPlayersFaction, bool atWarWithSettlementAndPlayers)
     {
-        if (isTownOrPlayersFaction) return BlockadeLordStanding.Excluded;
+        if (isSettlementOrPlayersFaction) return BlockadeLordStanding.Excluded;
 
-        return atWarWithTownAndPlayers ? BlockadeLordStanding.AtWarWithBoth : BlockadeLordStanding.ThirdFaction;
+        return atWarWithSettlementAndPlayers ? BlockadeLordStanding.AtWarWithBoth : BlockadeLordStanding.ThirdFaction;
     }
 
     /// <summary>
-    /// The nearest lord already at war with the town and the players, else, when <paramref name="allowThirdFaction"/>, the
+    /// The nearest lord already at war with the settlement and the players, else, when <paramref name="allowThirdFaction"/>, the
     /// nearest third-faction lord; null when none qualifies.
     /// </summary>
     internal static T PickBlockadeLord<T>(IEnumerable<T> lords, Func<T, BlockadeLordStanding> standingOf,
@@ -693,7 +695,7 @@ public class NavalScenarioStager : INavalScenarioStager
         }
 
         if (config.AlliedNpc)
-            log.Append(" alliedNpc=").Append(JoinAlliedNpc(mapEvent, players[0], enemy, hull));
+            log.Append(" alliedNpc=").Append(JoinAlliedNpc(config, mapEvent, players[0], enemy, hull));
 
         error = null;
         return true;
@@ -789,8 +791,9 @@ public class NavalScenarioStager : INavalScenarioStager
         Logger.Information("[NavalScenario] Late join of {ControllerId}: {Outcome}", config.LateJoinerControllerId, error ?? "joined");
     }
 
-    // Allied NPC fleets are not fielded yet, so this only records how the battle treats the joined party.
-    private string JoinAlliedNpc(MapEvent mapEvent, MobileParty player, MobileParty enemy, ShipHull hull)
+    // Joins the nearest free allied lord with allies=n ships to the players' side, with army=1 as a member of the first player's
+    // army; the battle host fields its fleet on the ally team.
+    private string JoinAlliedNpc(NavalScenarioConfig config, MapEvent mapEvent, MobileParty player, MobileParty enemy, ShipHull hull)
     {
         var playerPosition = player.Position.ToVec2();
         var ally = MobileParty.All
@@ -799,12 +802,30 @@ public class NavalScenarioStager : INavalScenarioStager
             .FirstOrDefault();
         if (ally == null) return "none(no friendly lord party is free)";
 
-        TopUpShips(ally.Party, 1, hull);
+        TopUpShips(ally.Party, config.AlliedShips, hull);
         staging.PlaceAtSea(ally, enemy.Position);
+        string army = "army=none";
+        if (config.PlayerArmy) army = JoinPlayerArmy(player, ally);
+
         ally.Party.MapEventSide = player.Party.MapEventSide;
         return ally.MapEvent == mapEvent
-            ? $"{ally.StringId}(ships={ally.Ships.Count},troops={ally.MemberRoster.TotalManCount})"
-            : $"{ally.StringId}(not added to the map event)";
+            ? $"{ally.StringId}(ships={ally.Ships.Count},troops={ally.MemberRoster.TotalManCount},{army})"
+            : $"{ally.StringId}(not added to the map event,{army})";
+    }
+
+    // Puts the allied lord in an army the player leads, through the vanilla actions the clan and army syncs replicate; the
+    // player's clan joins the lord's kingdom first, as only a kingdom's lords lead its armies.
+    private static string JoinPlayerArmy(MobileParty player, MobileParty ally)
+    {
+        if (ally.MapFaction is not Kingdom kingdom) return "army=none(the allied lord has no kingdom)";
+
+        var clan = player.LeaderHero.Clan;
+        if (clan.Kingdom != kingdom) ChangeKingdomAction.ApplyByJoinToKingdom(clan, kingdom);
+        kingdom.CreateArmy(player.LeaderHero, ally.HomeSettlement ?? kingdom.FactionMidSettlement, Army.ArmyTypes.Patrolling);
+        if (player.Army == null) return "army=none(the army was not created)";
+
+        ally.Army = player.Army;
+        return $"army={player.Army.Name}(leader={player.StringId},members={player.Army.Parties.Count})";
     }
 
     // A free AI lord party friendly to the player and at war with the AI fleet.

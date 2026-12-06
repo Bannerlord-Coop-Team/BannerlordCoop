@@ -1,5 +1,6 @@
 ﻿using Common.Util;
 using Coop.Core.Client.Services.MobileParties.Messages;
+using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.IntegrationTests.Environment;
 using Coop.IntegrationTests.Environment.Instance;
@@ -396,7 +397,9 @@ namespace Coop.IntegrationTests.MobileParties
             var firstClient = clients[0];
             var secondClient = clients[1];
             var firstParty = ObjectHelper.SkipConstructor<MobileParty>();
+            firstParty.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var secondParty = ObjectHelper.SkipConstructor<MobileParty>();
+            secondParty.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var hideout = ObjectHelper.SkipConstructor<Settlement>();
             hideout.Hideout = ObjectHelper.SkipConstructor<Hideout>();
             RegisterPartyForClient(firstClient, firstParty, "party1", "player1");
@@ -479,6 +482,7 @@ namespace Coop.IntegrationTests.MobileParties
             var client1 = TestEnvironment.Clients.First();
 
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             RegisterPartyForClient(client1, party, "party1");
 
             // Act
@@ -494,10 +498,11 @@ namespace Coop.IntegrationTests.MobileParties
         }
 
         [Fact]
-        public void SetSailLeave_SetsSailFromLeftSettlement_OnServer()
+        public void SetSailLeave_LeavesAndSetsSailInOneCall_OnServer()
         {
             var client1 = TestEnvironment.Clients.First();
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var settlement = ObjectHelper.SkipConstructor<Settlement>();
             RegisterPartyForClient(client1, party, "party1");
             TestEnvironment.RegisterObjectInNetwork(settlement, "settlement1");
@@ -510,8 +515,8 @@ namespace Coop.IntegrationTests.MobileParties
                 Assert.Single(client1.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>()).LeaveType);
 
             var serverSettlementInterface = TestEnvironment.Server.Resolve<Mock<ISettlementInterface>>();
-            serverSettlementInterface.Verify(s => s.PartyLeaveSettlement(party), Times.Once);
-            serverSettlementInterface.Verify(s => s.PartySetSail(party, settlement), Times.Once);
+            serverSettlementInterface.Verify(s => s.PartyLeaveAndSetSail(party), Times.Once);
+            serverSettlementInterface.Verify(s => s.PartyLeaveSettlement(party), Times.Never);
             serverSettlementInterface.Verify(s => s.PartyDisembark(party, settlement), Times.Never);
         }
 
@@ -520,6 +525,7 @@ namespace Coop.IntegrationTests.MobileParties
         {
             var client1 = TestEnvironment.Clients.First();
             var party = ObjectHelper.SkipConstructor<MobileParty>();
+            party.Party = ObjectHelper.SkipConstructor<PartyBase>();
             var settlement = ObjectHelper.SkipConstructor<Settlement>();
             RegisterPartyForClient(client1, party, "party1");
             TestEnvironment.RegisterObjectInNetwork(settlement, "settlement1");
@@ -536,7 +542,7 @@ namespace Coop.IntegrationTests.MobileParties
             Assert.Equal(SettlementLeaveType.Disembark,
                 Assert.Single(client1.NetworkSentMessages.GetMessages<NetworkRequestEndSettlementEncounter>()).LeaveType);
             Assert.Equal(new[] { "disembark", "leave" }, calls);
-            serverSettlementInterface.Verify(s => s.PartySetSail(party, settlement), Times.Never);
+            serverSettlementInterface.Verify(s => s.PartyLeaveAndSetSail(party), Times.Never);
         }
 
         private void RegisterPartyForClient(
@@ -549,14 +555,14 @@ namespace Coop.IntegrationTests.MobileParties
             TestEnvironment.Server.Call(() =>
             {
                 var playerManager = TestEnvironment.Server.Resolve<IPlayerManager>();
-                Assert.True(playerManager.AddPlayer(
-                    new Player(
-                        controllerId,
-                        string.Empty,
-                        partyId,
-                        string.Empty,
-                        string.Empty)));
-                playerManager.SetPeer(controllerId, client.NetPeer);
+                var player = new Player(
+                    controllerId,
+                    string.Empty,
+                    partyId,
+                    string.Empty,
+                    string.Empty);
+                Assert.True(playerManager.AddPlayer(player));
+                Assert.True(playerManager.TrySetPeer(player, client.NetPeer));
             });
         }
 

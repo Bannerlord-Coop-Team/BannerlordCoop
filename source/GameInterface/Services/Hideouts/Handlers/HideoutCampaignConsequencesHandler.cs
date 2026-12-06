@@ -42,6 +42,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IPlayerManager playerManager;
     private readonly INetworkConfig configuration;
+    private readonly IHideoutPreparation preparation;
     private readonly ISendCoalescer sendCoalescer;
     private readonly ConcurrentDictionary<string, PendingPreparation> pendingPreparations = new();
     private readonly Dictionary<MapEvent, ClearRewardSnapshot> pendingClearRewards = new();
@@ -53,6 +54,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
         IObjectManager objectManager,
         IPlayerManager playerManager,
         INetworkConfig configuration,
+        IHideoutPreparation preparation,
         ISendCoalescer sendCoalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -60,6 +62,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
         this.objectManager = objectManager;
         this.playerManager = playerManager;
         this.configuration = configuration;
+        this.preparation = preparation;
         this.sendCoalescer = sendCoalescer;
 
         messageBroker.Subscribe<HideoutCampaignConsequenceRequested>(Handle_HideoutCampaignConsequenceRequested);
@@ -248,7 +251,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
         {
             case HideoutCampaignConsequence.PrepareMission:
             case HideoutCampaignConsequence.PrepareDirectAssaultMission:
-                if (!settlement.Hideout.IsInfested || !settlement.Hideout.NextPossibleAttackTime.IsPast)
+                if (!preparation.CanBeAttacked(settlement))
                     return ConsequenceResult.Rejected;
 
                 behavior.ArrangeHideoutTroopCountsForMission();
@@ -266,15 +269,19 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
                 return ConsequenceResult.AcceptedWith(GetHealthyDefenderCount(settlement));
 
             case HideoutCampaignConsequence.SetAttackCooldown:
-                if (!settlement.Hideout.IsInfested || !settlement.Hideout.NextPossibleAttackTime.IsPast)
+                if (!preparation.CanBeAttacked(settlement))
+                {
+                    Logger.Warning("Rejected hideout cooldown for {SettlementId}, it has no bandits or is already cooling down",
+                        request.SettlementId);
                     return ConsequenceResult.Rejected;
+                }
 
                 settlement.Hideout.SetNextPossibleAttackTime(
                     Campaign.Current.Models.HideoutModel.HideoutHiddenDuration);
                 return ConsequenceResult.AcceptedWithoutParity;
 
             case HideoutCampaignConsequence.GrantClearRewards:
-                if (settlement.Hideout.IsInfested)
+                if (preparation.HasBandits(settlement))
                     return ConsequenceResult.Rejected;
 
                 var rewards = clearRewards.GetValue(settlement, _ => new ClearRewardSnapshot(settlement));
@@ -292,21 +299,16 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
 
     private void Handle_CommitMapEventResults(MessagePayload<CommitMapEventResults> payload)
     {
+        if (ModInformation.IsClient) return;
+
         var mapEvent = payload.What.MapEvent;
         var settlement = mapEvent.MapEventSettlement;
-        if (ModInformation.IsClient || mapEvent.EventType != MapEvent.BattleTypes.Hideout ||
-            settlement?.IsHideout != true ||
-            (clearRewards.TryGetValue(settlement, out var previous) && previous.MapEvent == mapEvent))
-            return;
+        if (mapEvent.Component is not HideoutEventComponent component || settlement?.IsHideout != true) return;
+        if (clearRewards.TryGetValue(settlement, out var previous) && previous.MapEvent == mapEvent) return;
 
-        var rewards = new ClearRewardSnapshot(settlement) { MapEvent = mapEvent };
-        foreach (var player in playerManager.Players)
-        {
-            if (objectManager.TryGetObject<Hero>(player.HeroId, out var hero) &&
-                objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
-                party.Party.MapEventSide == mapEvent.AttackerSide)
-                rewards.Participants.Add((hero, party));
-        }
+        var rewards = new ClearRewardSnapshot(settlement) { Component = component };
+        foreach (var (_, hero, party) in playerManager.GetPlayersOnSide(mapEvent.AttackerSide))
+            rewards.Participants.Add((hero, party));
 
         pendingClearRewards[mapEvent] = rewards;
         clearRewards.Remove(settlement);
@@ -322,20 +324,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
         if (rewards.MapEvent.BattleState != BattleState.AttackerVictory)
             return;
 
-        // Native PlayerEncounter.DoEnd clears the hideout; the dedicated server has no player encounter.
-        foreach (var party in rewards.Settlement.Parties.ToArray())
-        {
-            LeaveSettlementAction.ApplyForParty(party);
-            party.Ai.SetDoNotAttackMainParty(3);
-            if (playerManager.Contains(party))
-            {
-                party.Position = rewards.Settlement.GatePosition;
-                party.SetMoveModeHold();
-            }
-        }
-        rewards.Settlement.Hideout.IsSpotted = false;
-        rewards.Settlement.IsVisible = false;
-
+        ClearHideout(rewards.Component, rewards.Settlement);
         foreach (var participant in rewards.Participants)
         {
             if (!rewards.ClaimedHeroes.Add(participant.Hero))
@@ -343,6 +332,23 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
 
             using var playerContext = new BarterPlayerContext(participant.Hero, participant.Party);
             SetCleanHideoutRelations(participant.Hero, rewards.Settlement);
+        }
+    }
+
+    // Native PlayerEncounter.DoEnd clears the hideout through its component; the dedicated server has no player encounter.
+    private void ClearHideout(HideoutEventComponent component, Settlement hideout)
+    {
+        // Snapshot before the clear, because OnHideoutCleared takes the parties out of Settlement.Parties.
+        var playersInside = hideout.Parties.Where(playerManager.Contains).ToArray();
+        component.OnHideoutCleared(hideout);
+        foreach (var party in playersInside)
+        {
+            // Native leaves army members that dont lead the army inside, and attached parties move with their leader.
+            bool leftOnItsOwn = party.CurrentSettlement == null && party.AttachedTo == null;
+            if (!leftOnItsOwn) continue;
+
+            party.Position = hideout.GatePosition;
+            party.SetMoveModeHold();
         }
     }
 
@@ -403,7 +409,7 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
     internal bool TryPrepareRaid(Settlement settlement, bool isDirectAssault)
     {
         var behavior = Campaign.Current?.GetCampaignBehavior<HideoutCampaignBehavior>();
-        if (behavior == null || !settlement.Hideout.IsInfested || !settlement.Hideout.NextPossibleAttackTime.IsPast)
+        if (behavior == null || !preparation.CanBeAttacked(settlement))
             return false;
         behavior.ArrangeHideoutTroopCountsForMission();
         if (isDirectAssault && !EnsureDirectAssaultMinimum(settlement)) return false;
@@ -493,7 +499,8 @@ internal sealed class HideoutCampaignConsequencesHandler : IHandler
     private sealed class ClearRewardSnapshot
     {
         public Settlement Settlement { get; }
-        public MapEvent MapEvent { get; set; }
+        public HideoutEventComponent Component { get; set; }
+        public MapEvent MapEvent => Component?.MapEvent;
         public List<(Hero Hero, MobileParty Party)> Participants { get; } = new();
         public HashSet<Hero> ClaimedHeroes { get; } = new();
 

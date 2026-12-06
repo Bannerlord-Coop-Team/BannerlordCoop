@@ -22,6 +22,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
+using GameInterface.Tests.Utils;
 
 namespace E2E.Tests.Services.Missions;
 
@@ -50,7 +51,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var battle));
-            battle._mapEventType = MapEvent.BattleTypes.Hideout;
+            battle.SetBattleType(MapEvent.BattleTypes.Hideout);
         });
         EnterBattle(clients[0], mapEventId);
         EnterBattle(clients[1], mapEventId);
@@ -82,7 +83,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            mapEvent._mapEventType = MapEvent.BattleTypes.Hideout;
+            mapEvent.SetBattleType(MapEvent.BattleTypes.Hideout);
             partyBaseIds = MapEventPlayerPartyCollector.CollectPartyIds(mapEvent, Server.ObjectManager);
         });
         EnterBattle(clients[0], mapEventId);
@@ -122,7 +123,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            playerManager.SetPeer("connected-ctrl", connected.NetPeer);
+            playerManager.BindRegisteredPeer("connected-ctrl", connected.NetPeer);
             Assert.True(playerManager.TryGetPlayer("connected-ctrl", out var player));
             Assert.True(playerManager.IsConnected(player));
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerJoinedBattle());
@@ -143,7 +144,7 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            playerManager.SetPeer("connected-ctrl", connected.NetPeer);
+            playerManager.BindRegisteredPeer("connected-ctrl", connected.NetPeer);
             Server.Resolve<ITimeControlInterface>().ServerSetTimeControl(TimeControlEnum.Play_2x);
             Server.Resolve<IMessageBroker>().Publish(this, new PlayerCampaignSynchronized(connected.NetPeer));
         });
@@ -388,8 +389,8 @@ public class BattleAbandonmentTests : MissionTestEnvironment
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            playerManager.SetPeer("ctrl-A", clients[0].NetPeer);
-            playerManager.SetPeer("ctrl-B", clients[1].NetPeer);
+            playerManager.BindRegisteredPeer("ctrl-A", clients[0].NetPeer);
+            playerManager.BindRegisteredPeer("ctrl-B", clients[1].NetPeer);
         });
         Server.Call(() => Assert.True(ServerBattleModeArbiter.TryClaimMission(mapEventId)));
 

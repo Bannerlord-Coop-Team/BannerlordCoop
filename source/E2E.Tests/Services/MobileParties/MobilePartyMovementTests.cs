@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
@@ -8,6 +9,10 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
+using TaleWorlds.SaveSystem;
+using TaleWorlds.SaveSystem.Definition;
+using TaleWorlds.SaveSystem.Load;
+using TaleWorlds.SaveSystem.Save;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MobileParties;
@@ -218,6 +223,92 @@ public class MobilePartyMovementTests : SyncTestBase
                 Assert.Null(pursuingParty.MoveTargetParty);
             });
         }
+    }
+
+    [Fact]
+    public void MapUpdate_RestoresPursuitTargetAfterLoad()
+    {
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MobileParty>(MobilePartyId);
+            var target = Server.GetRegisteredObject<MobileParty>(TargetPartyId);
+            target.Position = new CampaignVec2(new Vec2(4f, 5f), true);
+            party.SetMoveGoAroundParty(target, MobileParty.NavigationType.Default);
+
+            var definitions = new DefinitionContext();
+            definitions.FillWithCurrentTypes();
+            Assert.False(definitions.GotError, string.Join("\n", definitions.Errors));
+
+            var metadata = new MetaData();
+            var save = new SaveContext(definitions);
+            Assert.True(save.Save(party, metadata, out var error), error);
+            var driver = new InMemDriver();
+            Assert.Equal(SaveResult.Success,
+                driver.Save("pursuing_party", 1, metadata, save.SaveData).GetAwaiter().GetResult().SaveResult);
+
+            var load = new LoadContext(definitions, driver);
+            Assert.True(load.Load(driver.Load("pursuing_party"), loadAsLateInitialize: true));
+            var loadedParty = Assert.IsType<MobileParty>(load.RootObject);
+            Assert.Equal(AiBehavior.GoAroundParty, loadedParty.DefaultBehavior);
+            Assert.Null(loadedParty.Ai.AiBehaviorInteractable);
+            var loadedTarget = Assert.IsType<MobileParty>(loadedParty.TargetParty);
+            // Map repair updates the target's position before recalculating the pursuit destination.
+            loadedTarget._position = new CampaignVec2(new Vec2(7f, 7f), true);
+
+            loadedParty.CheckAiForMapChangeAndUpdateIfNeeded();
+
+            Assert.Equal(loadedTarget.Position, loadedParty.MoveTargetPoint);
+            Assert.Equal(loadedTarget.Position, loadedParty.Ai.BehaviorTarget);
+        });
+    }
+
+    [Fact]
+    public void MapUpdate_ClientKeepsOtherPartiesMovingToAPoint()
+    {
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+        var client = TestEnvironment.Clients.First();
+
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(MobilePartyId);
+            // A player-led army has no AI objective, so the joining client loads it with a null AiBehaviorObject
+            var armyLeader = client.GetRegisteredObject<Army>(armyId).LeaderParty;
+            var point = new CampaignVec2(new Vec2(4f, 5f), true);
+            using (new AllowedThread())
+            {
+                party.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+                armyLeader.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+            }
+            Assert.Null(armyLeader.Army.AiBehaviorObject);
+
+            party.CheckAiForMapChangeAndUpdateIfNeeded();
+            armyLeader.CheckAiForMapChangeAndUpdateIfNeeded();
+
+            Assert.Equal(AiBehavior.GoToPoint, party.DefaultBehavior);
+            Assert.Equal(point, party.MoveTargetPoint);
+            Assert.Equal(AiBehavior.GoToPoint, armyLeader.DefaultBehavior);
+            Assert.Equal(point, armyLeader.MoveTargetPoint);
+        });
+    }
+
+    [Fact]
+    public void MapUpdate_ServerKeepsArmyWithoutObjectiveMovingToAPoint()
+    {
+        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
+
+        Server.Call(() =>
+        {
+            // An in-game host repairs its own save, where a player's army can be moving to a point
+            var armyLeader = Server.GetRegisteredObject<Army>(armyId).LeaderParty;
+            var point = new CampaignVec2(new Vec2(4f, 5f), true);
+            armyLeader.SetMoveGoToPoint(point, MobileParty.NavigationType.Default);
+            Assert.Null(armyLeader.Army.AiBehaviorObject);
+
+            armyLeader.CheckAiForMapChangeAndUpdateIfNeeded();
+
+            Assert.Equal(AiBehavior.GoToPoint, armyLeader.DefaultBehavior);
+            Assert.Equal(point, armyLeader.MoveTargetPoint);
+        });
     }
 
     private void AssertPartyMovementValues(

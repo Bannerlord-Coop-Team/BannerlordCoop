@@ -654,52 +654,26 @@ public class NavalShipEngine : INavalShipEngine
         return false;
     }
 
-    /// <summary>
-    /// The entity's indexed, named child path below <paramref name="hullEntity"/>, or null outside it. Named child
-    /// paths are content identities, never process-local native pointers.
-    /// </summary>
-    internal static string EntityPath(WeakGameEntity entity, WeakGameEntity hullEntity)
+    public bool TryDescribeObject(MissionObject hull, MissionObject missionObject, out string objectKey, out int objectIndex)
     {
-        var parts = new List<string>();
-        while (entity.IsValid && parts.Count <= MaxPathDepth)
-        {
-            if (entity == hullEntity)
-            {
-                parts.Reverse();
-                return string.Join("/", parts);
-            }
-
-            var parent = entity.Parent;
-            if (!parent.IsValid) return null;
-            int index = parent.GetChildren().ToList().IndexOf(entity);
-            if (index < 0) return null;
-            parts.Add(index.ToString(CultureInfo.InvariantCulture) + ":" + entity.Name);
-            entity = parent;
-        }
-
-        return null;
+        objectKey = EntityPath(missionObject.GameEntity, hull.GameEntity);
+        objectIndex = objectKey == null ? -1
+            : missionObject.GameEntity.GetScriptComponents<MissionObject>().ToList().IndexOf(missionObject);
+        return objectIndex >= 0;
     }
 
-    /// <summary>The entity at <paramref name="path"/> below <paramref name="hullEntity"/>; invalid when it is not there.</summary>
-    internal static WeakGameEntity ResolvePath(WeakGameEntity hullEntity, string path)
+    public MissionObject ResolveObject(MissionObject hull, string objectKey, int objectIndex)
     {
-        var entity = hullEntity;
-        if (!entity.IsValid || path == null) return WeakGameEntity.Invalid;
-
-        foreach (var part in path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
-        {
-            int separator = part.IndexOf(':');
-            if (separator <= 0 || !int.TryParse(part.Substring(0, separator), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index)
-                || index >= entity.ChildCount)
-                return WeakGameEntity.Invalid;
-
-            var child = entity.GetChild(index);
-            if (!child.IsValid || child.Name != part.Substring(separator + 1)) return WeakGameEntity.Invalid;
-            entity = child;
-        }
-
-        return entity;
+        if (objectIndex < 0) return null;
+        var entity = ResolvePath(hull.GameEntity, objectKey);
+        return entity.IsValid ? entity.GetScriptComponents<MissionObject>().ElementAtOrDefault(objectIndex) : null;
     }
+
+    internal static string EntityPath(WeakGameEntity entity, WeakGameEntity hullEntity) =>
+        MissionObjectPath.EntityPath(entity, hullEntity);
+
+    internal static WeakGameEntity ResolvePath(WeakGameEntity hullEntity, string path) =>
+        MissionObjectPath.ResolvePath(hullEntity, path);
 
     public UsableMissionObject ResolveStation(MissionObject hull, string stationKey, int pointIndex)
     {
@@ -750,13 +724,15 @@ public class NavalShipEngine : INavalShipEngine
     public bool IsSeated(Agent agent, UsableMissionObject point) =>
         agent != null && point != null && agent.IsActive() && point.UserAgent == agent && agent.CurrentlyUsedGameObject == point;
 
-    // Re-pinned every tick, because vanilla's seat lock alone lets a seated foreign actor slide.
+    // Re-pinned every tick as vanilla's UsableMissionObject.OnTick pins, because its seat lock alone lets a seated foreign actor
+    // slide. A hook's seat only locks the position, so the puppet keeps its own facing there.
     public void PinToStation(Agent agent, UsableMissionObject point)
     {
-        if (!point.LockUserFrames) return;
+        if (!point.LockUserFrames && !point.LockUserPositions) return;
 
         var frame = point.GetUserFrameForAgent(agent);
-        agent.SetTargetPositionAndDirection(frame.Origin.AsVec2, in frame.Rotation.f);
+        if (point.LockUserFrames) agent.SetTargetPositionAndDirection(frame.Origin.AsVec2, in frame.Rotation.f);
+        else agent.SetTargetPosition(frame.Origin.AsVec2);
     }
 
     public StationSeatPose ReadSeatPose(Agent agent, UsableMissionObject point)
@@ -788,6 +764,9 @@ public class NavalShipEngine : INavalShipEngine
 
     // Vanilla's spawn seating teleports the same way; the seat lock keeps steering the agent's XY and facing afterwards.
     public void PlaceSeatedAgent(Agent agent, Vec3 position) => agent.TeleportToPosition(position);
+
+    // The point entity's current global origin, which the helm's OnPilotAssignedDuringSpawn teleports its pilot to.
+    public Vec3 GetStationPosition(UsableMissionObject point) => point.GameEntity.GetGlobalFrame().origin;
 
     public BattleRopeState[] CaptureRopes(MissionObject hull, Func<MissionObject, Guid> shipIdOf) =>
         ropeRegistry.Capture((MissionShip)hull, shipIdOf);
@@ -876,8 +855,6 @@ public class NavalShipEngine : INavalShipEngine
     }
 
     public string CampaignShipIdOf(MissionObject hull) => snapshots.CampaignShipIdOf(((MissionShip)hull).ShipOrigin as Ship);
-
-    public float ReadMitigatedDamage(MissionObject hull) => snapshots.MitigatedDamageOf(((MissionShip)hull).ShipOrigin as Ship);
 
     // NavalTeamAgents.OnShipRemoved fades a removed hull's crew this way.
     public void WithdrawAgent(Agent agent)

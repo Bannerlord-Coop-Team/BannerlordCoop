@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Messaging;
 using Common.PacketHandlers;
+using Common.Serialization;
 using Common.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations;
@@ -68,13 +69,14 @@ public interface IAgentActionHandler : IPacketHandler, IDisposable
 /// </summary>
 public class AgentActionHandler : IAgentActionHandler
 {
-    // Reliable delivery fragments, so this is only to avoid one-giant-packet; action changes per frame are few.
+    // Packets are also cut by bytes, so they leave as one datagram instead of reliable fragments.
     private const int MaxAgentsPerActionPacket = 8;
     private const float DiscreteActionSpeedDeltaThreshold = 0.001f;
     private const float AmbientActionSpeedDeltaThreshold = 0.05f;
     private const float AmbientActionSpeedSampleIntervalSeconds = 0.25f;
 
     private readonly IBattleNetwork client;
+    private readonly ICommonSerializer serializer;
     private readonly IPacketManager packetManager;
     private readonly IMessageBroker messageBroker;
     private readonly INetworkAgentRegistry agentRegistry;
@@ -131,6 +133,7 @@ public class AgentActionHandler : IAgentActionHandler
 
     public AgentActionHandler(
         IBattleNetwork client,
+        ICommonSerializer serializer,
         IPacketManager packetManager,
         IMessageBroker messageBroker,
         INetworkAgentRegistry agentRegistry,
@@ -140,6 +143,7 @@ public class AgentActionHandler : IAgentActionHandler
         ILocationNpcAuthorityState locationAuthorityState)
     {
         this.client = client;
+        this.serializer = serializer;
         this.packetManager = packetManager;
         this.messageBroker = messageBroker;
         this.agentRegistry = agentRegistry;
@@ -176,6 +180,9 @@ public class AgentActionHandler : IAgentActionHandler
         Mission mission = Mission.Current;
         if (mission == null) return;
 
+        // Keep inherited guard state through collision and clear it before capturing the new owner's actions.
+        remoteActionProcessor.ClearTransferredAgentStates();
+
         List<Guid> ids = null;
         List<AgentActionData> actions = null;
         List<long> sequences = null;
@@ -199,7 +206,6 @@ public class AgentActionHandler : IAgentActionHandler
         }
         else
         {
-            remoteActionProcessor.ClearLocalAgentStates();
             Agent mainAgent = mission.MainAgent;
             if (mainAgent == null
                 || mainAgent.Controller != AgentControllerType.Player
@@ -227,7 +233,8 @@ public class AgentActionHandler : IAgentActionHandler
             ids,
             actions,
             sequences,
-            packet => client.SendAll(packet));
+            client.GetMaxUnreliablePayloadBytes(),
+            (packet, data) => client.SendAll(packet, data));
     }
 
     private void PollAgentAction(
@@ -239,7 +246,6 @@ public class AgentActionHandler : IAgentActionHandler
         ref List<long> sequences)
     {
         Agent agent = info.Agent;
-        remoteActionProcessor.ClearForLocalAgent(info.AgentId, agent);
         // Registered mounts are not action-synced; the rider's MountData owns their presentation.
         bool actionSyncedAgent =
             agent != null
@@ -254,16 +260,19 @@ public class AgentActionHandler : IAgentActionHandler
 #endif
         if (!actionSyncedAgent || stationSeats?.IsOwnSeat(info.AgentId) == true) return;
 
-        int action0 = agent.GetCurrentAction(0).Index;
-        int action1 = agent.GetCurrentAction(1).Index;
+        var actionChannels = new AgentActionData.ActionChannels(agent);
         _localAgentStates.TryGetValue(info.AgentId, out var state);
         bool hadState = state.HasObservation;
         AgentPilotSeatData? pilotSeat = remoteActionProcessor.CapturePilotSeat(info, state.PilotSeat);
         bool pilotSeatChanged = !Nullable.Equals(state.PilotSeat, pilotSeat);
-        AgentEquipmentData? equipment = AgentEquipmentData.TryCapture(agent, out var capturedEquipment)
-            ? capturedEquipment : (AgentEquipmentData?)null;
+        // Capture again only when the live loadout differs from the last observed one, otherwise reuse it.
+        bool equipmentUnchanged = hadState
+            && (state.Equipment.HasValue ? state.Equipment.Value.MatchesLive(agent) : !agent.IsHuman);
+        AgentEquipmentData? equipment = equipmentUnchanged ? state.Equipment
+            : AgentEquipmentData.TryCapture(agent, out var capturedEquipment)
+                ? capturedEquipment : (AgentEquipmentData?)null;
         bool equipmentChanged = hadState
-            ? !Nullable.Equals(state.Equipment, equipment)
+            ? !equipmentUnchanged
             : equipment.HasValue
                 && (equipment.Value.MainHandIndex != (int)EquipmentIndex.None
                     || equipment.Value.OffHandIndex != (int)EquipmentIndex.None);
@@ -279,7 +288,7 @@ public class AgentActionHandler : IAgentActionHandler
             && agent == Mission.Current.MainAgent
             && state.HasInputBoundaryObservation;
         Agent.GuardMode actionGuardMode =
-            AgentActionData.GetGuardModeFromDefendingAction(agent);
+            AgentActionData.GetGuardModeFromDefendingAction(agent, actionChannels);
         Agent.MovementControlFlag defendFlags;
         Agent.GuardMode guardMode;
         if (!afterNativeTick && isPlayerControlled)
@@ -302,7 +311,7 @@ public class AgentActionHandler : IAgentActionHandler
         else
         {
             defendFlags =
-                AgentActionData.GetEffectiveDefendMovementFlags(agent);
+                AgentActionData.GetEffectiveDefendMovementFlags(agent, actionChannels);
             guardMode = GetEffectiveGuardMode(
                 info.AgentId,
                 agent,
@@ -364,22 +373,16 @@ public class AgentActionHandler : IAgentActionHandler
                 || AgentActionData.IsGuardMode(guardMode)
                 || state.DefendFlags != Agent.MovementControlFlag.None
                 || AgentActionData.IsGuardMode(state.GuardMode));
-        bool action0Changed = !hadState || state.Action0 != action0;
-        bool action1Changed = !hadState || state.Action1 != action1;
-        Agent.ActionCodeType action0Type =
-            agent.GetCurrentActionType(0);
-        Agent.ActionCodeType action1Type =
-            agent.GetCurrentActionType(1);
-        bool action0Discrete = IsDiscreteAction(action0Type, action0);
-        bool action1Discrete = IsDiscreteAction(action1Type, action1);
+        bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
+        bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
+        bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
+        bool action1Discrete = IsDiscreteAction(actionChannels.Channel1);
 
         // Native command actions are untyped, so recognize the main agent's order gesture by action name.
         if (agent == Mission.Current.MainAgent)
         {
-            action0Discrete |= IsOrderGesture(
-                AgentActionData.GetActionNameWithCode(action0));
-            action1Discrete |= IsOrderGesture(
-                AgentActionData.GetActionNameWithCode(action1));
+            action0Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel0.Index);
+            action1Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel1.Index);
         }
 
         // Point-driven location performances replicate semantically. Only non-point ambient actions use this stream.
@@ -389,12 +392,12 @@ public class AgentActionHandler : IAgentActionHandler
             && agent.CurrentlyUsedGameObject == null;
         bool publishAction0Speed =
             CanPublishActionSpeed(
-                action0,
+                actionChannels.Channel0.Index,
                 action0Discrete,
                 locationAmbientAgent);
         bool publishAction1Speed =
             CanPublishActionSpeed(
-                action1,
+                actionChannels.Channel1.Index,
                 action1Discrete,
                 locationAmbientAgent);
         float action0Speed = ReadActionSpeed(
@@ -439,11 +442,12 @@ public class AgentActionHandler : IAgentActionHandler
         }
 
         bool action0Defending =
-            AgentActionData.IsDefendingAction(action0Type);
+            AgentActionData.IsDefendingAction(actionChannels.Channel0.Type);
         bool action1Defending =
-            AgentActionData.IsDefendingAction(action1Type);
+            AgentActionData.IsDefendingAction(actionChannels.Channel1.Type);
         int guardReactionChannel = GetGuardReactionChannel(
             agent,
+            actionChannels,
             hadState,
             state);
 
@@ -458,7 +462,7 @@ public class AgentActionHandler : IAgentActionHandler
             IsMountedGuardLocomotionChurn(
                 heldMountedGuardUnchanged,
                 action0Changed,
-                action0,
+                actionChannels.Channel0.Index,
                 action0Discrete,
                 action0Defending,
                 state.Action0WasDefending,
@@ -468,7 +472,7 @@ public class AgentActionHandler : IAgentActionHandler
             IsMountedGuardLocomotionChurn(
                 heldMountedGuardUnchanged,
                 action1Changed,
-                action1,
+                actionChannels.Channel1.Index,
                 action1Discrete,
                 action1Defending,
                 state.Action1WasDefending,
@@ -502,8 +506,8 @@ public class AgentActionHandler : IAgentActionHandler
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
         state.Equipment = equipment;
-        state.Action0 = action0;
-        state.Action1 = action1;
+        state.Action0 = actionChannels.Channel0.Index;
+        state.Action1 = actionChannels.Channel1.Index;
         UpdateActionSpeedObservation(
             ref state.Action0Speed,
             ref state.HasAction0PublishedSpeed,
@@ -526,13 +530,11 @@ public class AgentActionHandler : IAgentActionHandler
         state.IsMounted = agent.HasMount;
         state.IsPlayerControlled = isPlayerControlled;
         UpdateDefendingAction(
-            action0,
-            action0Type,
+            actionChannels.Channel0,
             ref state.HasAction0DefendingAction,
             ref state.Action0DefendingAction);
         UpdateDefendingAction(
-            action1,
-            action1Type,
+            actionChannels.Channel1,
             ref state.HasAction1DefendingAction,
             ref state.Action1DefendingAction);
         if (defendFlags == Agent.MovementControlFlag.None
@@ -551,11 +553,13 @@ public class AgentActionHandler : IAgentActionHandler
         long sequence = NextActionSequence(info.AgentId);
         var actionData = new AgentActionData(
             agent,
+            actionChannels,
             defendFlags,
             guardMode,
             guardReactionChannel,
             publishAction0Speed ? action0Speed : (float?)null,
-            publishAction1Speed ? action1Speed : (float?)null);
+            publishAction1Speed ? action1Speed : (float?)null,
+            equipment);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -588,6 +592,7 @@ public class AgentActionHandler : IAgentActionHandler
                 bool useInputBoundary =
                     agent.Controller == AgentControllerType.Player
                     && state.HasInputBoundaryObservation;
+                var actionChannels = new AgentActionData.ActionChannels(agent);
                 Agent.MovementControlFlag defendFlags;
                 Agent.GuardMode guardMode;
                 if (useInputBoundary)
@@ -598,9 +603,9 @@ public class AgentActionHandler : IAgentActionHandler
                 else
                 {
                     defendFlags =
-                        AgentActionData.GetEffectiveDefendMovementFlags(agent);
+                        AgentActionData.GetEffectiveDefendMovementFlags(agent, actionChannels);
                     Agent.GuardMode actionGuardMode =
-                        AgentActionData.GetGuardModeFromDefendingAction(agent);
+                        AgentActionData.GetGuardModeFromDefendingAction(agent, actionChannels);
                     guardMode = GetEffectiveGuardMode(
                         info.AgentId,
                         agent,
@@ -615,8 +620,8 @@ public class AgentActionHandler : IAgentActionHandler
                     locationAuthorityState.IsCoopLocationMissionActive
                     && agent.Controller != AgentControllerType.Player
                     && agent.CurrentlyUsedGameObject == null
-                    && (agent.GetCurrentAction(0) != ActionIndexCache.act_none
-                        || agent.GetCurrentAction(1) != ActionIndexCache.act_none);
+                    && (actionChannels.Channel0.Index != ActionIndexCache.act_none.Index
+                        || actionChannels.Channel1.Index != ActionIndexCache.act_none.Index);
                 if (defendFlags == Agent.MovementControlFlag.None
                     && !AgentActionData.IsGuardMode(guardMode)
                     && !locationAmbient
@@ -626,8 +631,10 @@ public class AgentActionHandler : IAgentActionHandler
 
                 (ids ??= new List<Guid>()).Add(info.AgentId);
                 (actions ??= new List<AgentActionData>()).Add(
-                    PrepareEquipmentSnapshot(info,
-                        new AgentActionData(agent, defendFlags, guardMode).WithPilotSeat(pilotSeat), catchUp: true));
+                    PrepareEquipmentSnapshot(
+                        info,
+                        new AgentActionData(agent, actionChannels, defendFlags, guardMode).WithPilotSeat(pilotSeat),
+                        catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
 
@@ -637,7 +644,8 @@ public class AgentActionHandler : IAgentActionHandler
                 ids,
                 actions,
                 sequences,
-                packet => client.Send(controllerId, packet));
+                client.GetMaxUnreliablePayloadBytes(controllerId),
+                (packet, data) => client.Send(controllerId, packet, data));
         });
     }
 
@@ -673,25 +681,54 @@ public class AgentActionHandler : IAgentActionHandler
         List<Guid> ids,
         List<AgentActionData> actions,
         List<long> sequences,
-        Action<AgentActionPacket> send)
+        int maxPacketBytes,
+        Action<AgentActionPacket, byte[]> send)
     {
+        // Direct routes cap at 1000 B, under the 1020 B reliable limit, and relay budgets include the relay wrapper.
         int battleHostEpoch = remoteActionProcessor.GetOutgoingBattleHostEpoch();
-        for (int start = 0; start < ids.Count; start += MaxAgentsPerActionPacket)
+        for (int start = 0; start < ids.Count;)
         {
             int count = Math.Min(MaxAgentsPerActionPacket, ids.Count - start);
-            var idChunk = new Guid[count];
-            var dataChunk = new AgentActionData[count];
-            var sequenceChunk = new long[count];
-            ids.CopyTo(start, idChunk, 0, count);
-            actions.CopyTo(start, dataChunk, 0, count);
-            sequences.CopyTo(start, sequenceChunk, 0, count);
-            send(new AgentActionPacket(
-                controllerId,
-                idChunk,
-                dataChunk,
-                sequenceChunk,
-                battleHostEpoch));
+            AgentActionPacket packet = CreateActionPacket(
+                controllerId, ids, actions, sequences, start, count, battleHostEpoch);
+            byte[] data = serializer.Serialize(packet);
+            while (count > 1 && maxPacketBytes > 0 && data.Length > maxPacketBytes)
+            {
+                // Entries vary in size (equipment snapshots), so shrink by the overshoot and measure again.
+                count = Math.Max(1, Math.Min(count - 1, (count * maxPacketBytes) / data.Length));
+                packet = CreateActionPacket(
+                    controllerId, ids, actions, sequences, start, count, battleHostEpoch);
+                data = serializer.Serialize(packet);
+            }
+#if DEBUG
+            MissionActionDiagnostics.RecordActionPacketSent(packet, data.Length);
+#endif
+            send(packet, data);
+            start += count;
         }
+    }
+
+    private static AgentActionPacket CreateActionPacket(
+        string controllerId,
+        List<Guid> ids,
+        List<AgentActionData> actions,
+        List<long> sequences,
+        int start,
+        int count,
+        int battleHostEpoch)
+    {
+        var idChunk = new Guid[count];
+        var dataChunk = new AgentActionData[count];
+        var sequenceChunk = new long[count];
+        ids.CopyTo(start, idChunk, 0, count);
+        actions.CopyTo(start, dataChunk, 0, count);
+        sequences.CopyTo(start, sequenceChunk, 0, count);
+        return new AgentActionPacket(
+            controllerId,
+            idChunk,
+            dataChunk,
+            sequenceChunk,
+            battleHostEpoch);
     }
 
     private long NextActionSequence(Guid agentId)
@@ -864,12 +901,14 @@ public class AgentActionHandler : IAgentActionHandler
     }
 
     // Ranged siege use is also Other; recognize its actions without publishing ordinary locomotion.
-    private static bool IsDiscreteAction(Agent.ActionCodeType type, int actionIndex = -1)
-    {
-        if (type != Agent.ActionCodeType.Other && type != Agent.ActionCodeType.Idle) return true;
-        if (actionIndex < 0) return false;
+    private static bool IsDiscreteAction(AgentActionData.ActionChannel action) =>
+        IsDiscreteActionType(action.Type) || AgentActionData.IsRangedSiegeUsageAction(action.Index);
 
-        string actionName = AgentActionData.GetActionNameWithCode(actionIndex);
+    private static bool IsDiscreteActionType(Agent.ActionCodeType type) =>
+        type != Agent.ActionCodeType.Other && type != Agent.ActionCodeType.Idle;
+
+    internal static bool IsRangedSiegeUsage(string actionName)
+    {
         return actionName?.StartsWith("act_usage_ballista_", StringComparison.Ordinal) == true
             || actionName?.StartsWith("act_usage_mangonel_", StringComparison.Ordinal) == true;
     }
@@ -898,11 +937,13 @@ public class AgentActionHandler : IAgentActionHandler
 
     private static int GetGuardReactionChannel(
         Agent agent,
+        AgentActionData.ActionChannels actionChannels,
         bool hadState,
         LocalAgentActionState state)
     {
         if (IsGuardReactionTransition(
                 agent,
+                actionChannels,
                 channel: 1,
                 hadState,
                 state.Action1,
@@ -913,6 +954,7 @@ public class AgentActionHandler : IAgentActionHandler
 
         return IsGuardReactionTransition(
             agent,
+            actionChannels,
             channel: 0,
             hadState,
             state.Action0,
@@ -923,22 +965,21 @@ public class AgentActionHandler : IAgentActionHandler
 
     private static bool IsGuardReactionTransition(
         Agent agent,
+        AgentActionData.ActionChannels actionChannels,
         int channel,
         bool hadState,
         int previousAction,
         bool previousActionWasDefending)
     {
-        Agent.ActionCodeType actionType =
-            agent.GetCurrentActionType(channel);
-        if (AgentActionData.IsGuardReactionAction(actionType))
+        var action = actionChannels.ForChannel(channel);
+        if (AgentActionData.IsGuardReactionAction(action.Type))
             return true;
 
-        int action = agent.GetCurrentAction(channel).Index;
         return hadState
             && previousActionWasDefending
-            && action >= 0
-            && action != previousAction
-            && AgentActionData.IsDefendingAction(actionType)
+            && action.Index >= 0
+            && action.Index != previousAction
+            && AgentActionData.IsDefendingAction(action.Type)
             && agent.GetCurrentActionStage(channel)
                 == Agent.ActionStage.DefendParry;
     }
@@ -974,7 +1015,8 @@ public class AgentActionHandler : IAgentActionHandler
     {
         Agent.GuardMode guardMode = AgentActionData.GetEffectiveGuardMode(
             agent,
-            defendFlags);
+            defendFlags,
+            actionGuardMode);
         if (agent.HasMount
             && AgentActionData.IsGuardMode(actionGuardMode)
             && _localAgentStates.TryGetValue(
@@ -1052,17 +1094,16 @@ public class AgentActionHandler : IAgentActionHandler
     }
 
     private static void UpdateDefendingAction(
-        int action,
-        Agent.ActionCodeType actionType,
+        AgentActionData.ActionChannel action,
         ref bool hasDefendingAction,
         ref int defendingAction)
     {
-        if (AgentActionData.IsDefendingAction(actionType))
+        if (AgentActionData.IsDefendingAction(action.Type))
         {
             hasDefendingAction = true;
-            defendingAction = action;
+            defendingAction = action.Index;
         }
-        else if (IsDiscreteAction(actionType))
+        else if (IsDiscreteActionType(action.Type))
         {
             // A strike or reaction ended the retained episode. The next guard action must be sent.
             hasDefendingAction = false;

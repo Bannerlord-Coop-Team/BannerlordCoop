@@ -1,11 +1,10 @@
 ﻿using Common.Messaging;
 using GameInterface.Registry.Auto;
-using GameInterface.Services.Armies;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using Helpers;
+using HarmonyLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -23,9 +22,9 @@ public interface IMapEventLoadCleaner
     // Finalizes loaded player battles and releases every party still linked to a battle that already ended.
     void CleanUpLoadedMapEvents();
 
-    // Releases every party still linked to a battle that already ended, calling onReleased for each one
-    // as it is released. A throw from onReleased is logged and the rest are still released. Also run live by coop.unstuck.
-    PartyBase[] ReleaseEndedMapEventLinks(Action<PartyBase> onReleased);
+    // Releases every party still linked to a battle that already ended, and returns them with the ids
+    // of the battles that failed to release. Also run live by coop.unstuck.
+    (PartyBase[] ReleasedParties, string[] FailedMapEventIds) ReleaseEndedMapEventLinks();
 
     // Releases the parties of a battle whose finalize threw after it already ended, and publishes its end for the clients.
     void ReleaseFailedFinalization(MapEvent mapEvent);
@@ -33,11 +32,15 @@ public interface IMapEventLoadCleaner
 
 internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
 {
+    // Not the property, because on the server its getter postfix logs an error and builds a tracker when it reads null,
+    // and the setter's AutoSync prefix reads that getter.
+    private static readonly AccessTools.FieldRef<MapEvent, TroopUpgradeTracker> TrackerField =
+        AccessTools.FieldRefAccess<MapEvent, TroopUpgradeTracker>("<TroopUpgradeTracker>k__BackingField");
+
     private readonly ILogger logger;
     private readonly IMessageBroker messageBroker;
     private readonly IPlayerManager playerManager;
     private readonly IObjectManager objectManager;
-    private readonly IArmyDisbander armyDisbander;
     private readonly IStalledMapEventResolver stalledMapEventResolver;
 
     public MapEventLoadCleaner(
@@ -45,14 +48,12 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         IMessageBroker messageBroker,
         IPlayerManager playerManager,
         IObjectManager objectManager,
-        IArmyDisbander armyDisbander,
         IStalledMapEventResolver stalledMapEventResolver)
     {
         this.logger = logger;
         this.messageBroker = messageBroker;
         this.playerManager = playerManager;
         this.objectManager = objectManager;
-        this.armyDisbander = armyDisbander;
         this.stalledMapEventResolver = stalledMapEventResolver;
     }
 
@@ -61,71 +62,99 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         if (Campaign.Current?.MapEventManager == null)
             return;
 
-        var loadedPlayerMapEvents = GetLoadedPlayerMapEvents();
-
-        foreach (var mapEvent in loadedPlayerMapEvents)
+        foreach (var mapEvent in GetLoadedPlayerMapEvents())
         {
-            RepairPartySideLinks(mapEvent);
-
-            var involvedMobileParties = mapEvent.InvolvedParties
-                .Where(party => party.IsMobile && party.MobileParty.IsActive)
-                .Select(party => party.MobileParty)
-                .ToArray();
-            var playerLedArmies = involvedMobileParties
-                .Select(mobileParty => mobileParty.Army)
-                .Where(army => army != null && army.LeaderParty.IsPlayerParty())
-                .Distinct()
-                .ToArray();
-            var releasedArmyParties = playerLedArmies
-                .SelectMany(army => army.Parties)
-                .Where(mobileParty => mobileParty.IsActive && !mobileParty.IsPlayerParty())
-                .Distinct()
-                .ToArray();
-
-            FinalizeOrRepairEvent(mapEvent);
-
-            foreach (var army in playerLedArmies)
-            {
-                logger.Information(
-                    "Dispersing loaded player-led army {ArmyName} released from map event {MapEventId}",
-                    army.Name,
-                    mapEvent.StringId);
-                armyDisbander.Disband(army, Army.ArmyDispersionReason.Unknown);
-            }
-
-            foreach (var mobileParty in involvedMobileParties.Concat(releasedArmyParties).Distinct())
-            {
-                if (!mobileParty.IsActive || mobileParty.IsPlayerParty())
-                    continue;
-
-                if (releasedArmyParties.Contains(mobileParty) &&
-                    TrySetReleasedPartySettlementObjective(mobileParty, out var settlement))
-                {
-                    logger.Information(
-                        "Sending released army party {PartyId} to {SettlementId} after finalizing map event {MapEventId}",
-                        mobileParty.StringId,
-                        settlement.StringId,
-                        mapEvent.StringId);
-                    continue;
-                }
-
-                mobileParty.ResetNavigationToHold();
-            }
+            CleanUpLoadedPlayerMapEvent(mapEvent);
         }
 
         // A save can hold an AI battle left with no healthy troops on one side, which nothing ends on its own.
         stalledMapEventResolver.ResolveStalledMapEvents();
-        ReleaseEndedMapEventLinks(_ => { });
+        ReleaseEndedMapEventLinks();
+    }
+
+    // Each stage is caught on its own, so one broken battle cannot stop the server from starting.
+    private void CleanUpLoadedPlayerMapEvent(MapEvent mapEvent)
+    {
+        var repaired = TryStage(mapEvent, "party link repair", () =>
+        {
+            var (repairedLinks, removedEntries) = RepairPartySideLinks(mapEvent);
+            if (repairedLinks > 0 || removedEntries > 0)
+            {
+                logger.Warning(
+                    "Repaired {RepairedLinkCount} party-side links and removed {RemovedEntryCount} stale or duplicate participants from loaded map event {MapEventId} before finalization",
+                    repairedLinks,
+                    removedEntries,
+                    mapEvent.StringId);
+            }
+        });
+        // A failed repair skips the finalize and release, which would act on broken links
+        if (!repaired) return;
+        if (!TryStage(mapEvent, "party collection", () => CollectPlayerMapEventParties(mapEvent), out var parties)) return;
+
+        TryStage(mapEvent, "finalize", () =>
+        {
+            RestoreUnsavedStateIfUnlisted(mapEvent);
+            FinalizeOrRepairEvent(mapEvent);
+        });
+
+        TryStage(mapEvent, "party release", () =>
+        {
+            // Player-led armies stay together, PlayerPartyVisibilityHandler parks the offline leader on MapEventFinalized
+            foreach (var mobileParty in parties)
+            {
+                if (mobileParty.IsActive && !mobileParty.IsPlayerParty())
+                    mobileParty.ResetNavigationToHold();
+            }
+        });
+    }
+
+    // Runs one cleanup stage of a loaded player battle and logs its failure instead of throwing.
+    private bool TryStage<T>(MapEvent mapEvent, string stage, Func<T> action, out T result)
+    {
+        try
+        {
+            result = action();
+            return true;
+        }
+        catch (Exception e)
+        {
+            logger.Error(e, "Loaded player map event {MapEventId} failed its {Stage}", mapEvent.StringId, stage);
+            result = default;
+            return false;
+        }
+    }
+
+    private bool TryStage(MapEvent mapEvent, string stage, Action action) =>
+        TryStage(mapEvent, stage, () => { action(); return true; }, out _);
+
+    // Collected before the finalize detaches the parties, so the release still knows which ones fought.
+    private static MobileParty[] CollectPlayerMapEventParties(MapEvent mapEvent) =>
+        mapEvent.InvolvedParties
+            .Where(party => party.IsMobile && party.MobileParty.IsActive)
+            .Select(party => party.MobileParty)
+            .Distinct()
+            .ToArray();
+
+    // The event's sides can list a party that holds no link to it; detaching releases that party as well.
+    private static PartyBase[] CollectReleaseCandidates(MapEvent mapEvent, IEnumerable<PartyBase> linkedParties)
+    {
+        var sideParties = (mapEvent._sides ?? Array.Empty<MapEventSide>())
+            .Where(side => side != null)
+            .SelectMany(side => side.Parties)
+            .Select(mapEventParty => mapEventParty?.Party)
+            .Where(party => party != null);
+
+        return linkedParties.Concat(sideParties).Distinct().ToArray();
     }
 
     // A save can hold parties still linked to a battle that already ended (finalized, or no longer
     // in the map event manager). Nothing ends that battle again, so the party never moves again and
     // the map shows an empty 0/0 battle. Covers AI parties too, not only player battles.
-    public PartyBase[] ReleaseEndedMapEventLinks(Action<PartyBase> onReleased)
+    public (PartyBase[] ReleasedParties, string[] FailedMapEventIds) ReleaseEndedMapEventLinks()
     {
         var releasedParties = new List<PartyBase>();
+        var failedMapEventIds = new List<string>();
         var liveMapEvents = new HashSet<MapEvent>(Campaign.Current.MapEventManager.MapEvents);
-
         var endedMapEvents = GetLinkedParties()
             .GroupBy(party => party.MapEventSide.MapEvent)
             .Where(group => group.Key.IsFinalized || !liveMapEvents.Contains(group.Key))
@@ -134,19 +163,36 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         foreach (var group in endedMapEvents)
         {
             var mapEvent = group.Key;
-
-            // The battle already ended, so mark it finalized before detaching. Removing the last
-            // party then cannot run FinalizeEvent again and replay its results.
-            if (!mapEvent.IsFinalized)
+            var linkedParties = group.ToArray();
+            try
             {
-                ResetVillageState(mapEvent);
-                mapEvent.State = MapEventState.WaitingRemoval;
-            }
+                // First, because the settlement a v1.4.8 save kept on MapEvent must be refilled before ResetVillageState
+                // reads it. It also has to come before the WaitingRemoval below, since vanilla only derives the settlement
+                // while the event isn't finalized.
+                RestoreUnsavedStateIfUnlisted(mapEvent);
 
-            releasedParties.AddRange(ReleaseLinkedParties(mapEvent, group.ToArray(), onReleased));
+                // The battle already ended, so mark it finalized before detaching. Removing the last
+                // party then cannot run FinalizeEvent again and replay its results.
+                if (!mapEvent.IsFinalized)
+                {
+                    logger.Warning(
+                        "Map event {MapEventId} is linked to {PartyCount} parties but is neither listed by the map event manager nor finalized, ending it",
+                        mapEvent.StringId,
+                        linkedParties.Length);
+                    ResetVillageState(mapEvent);
+                    mapEvent.State = MapEventState.WaitingRemoval;
+                }
+
+                releasedParties.AddRange(ReleaseLinkedParties(mapEvent, linkedParties));
+            }
+            catch (Exception e)
+            {
+                logger.Error(e, "Failed to release the parties of ended map event {MapEventId}", mapEvent.StringId);
+                failedMapEventIds.Add(mapEvent.StringId);
+            }
         }
 
-        return releasedParties.ToArray();
+        return (releasedParties.ToArray(), failedMapEventIds.ToArray());
     }
 
     // FinalizeEventAux sets WaitingRemoval before its listeners, the component's OnFinalize and the party
@@ -158,7 +204,7 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         var linkedParties = GetLinkedParties()
             .Where(party => ReferenceEquals(party.MapEventSide.MapEvent, mapEvent))
             .ToArray();
-        ReleaseLinkedParties(mapEvent, linkedParties, _ => { });
+        ReleaseLinkedParties(mapEvent, linkedParties);
     }
 
     private static PartyBase[] GetLinkedParties() =>
@@ -171,38 +217,59 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             .Where(party => party?.MapEventSide?.MapEvent != null)
             .ToArray();
 
-    private PartyBase[] ReleaseLinkedParties(MapEvent mapEvent, PartyBase[] linkedParties, Action<PartyBase> onReleased)
+    private PartyBase[] ReleaseLinkedParties(MapEvent mapEvent, IReadOnlyList<PartyBase> linkedParties)
     {
-        logger.Warning(
-            "Releasing {PartyCount} parties from ended map event {MapEventId}",
-            linkedParties.Length,
-            mapEvent.StringId);
+        var candidates = CollectReleaseCandidates(mapEvent, linkedParties);
+        var componentName = mapEvent.Component?.GetType().Name;
+        var battleState = mapEvent.BattleState;
 
-        RepairPartySideLinks(mapEvent);
+        var (repairedLinks, removedEntries) = RepairPartySideLinks(mapEvent);
+        ClearLinksWithoutEntry(mapEvent, candidates);
         DetachFromFinalizedEvent(mapEvent);
 
-        foreach (var party in linkedParties)
+        foreach (var party in candidates)
         {
             // A link the event's sides never listed has no membership left to remove.
             if (ReferenceEquals(party.MapEventSide?.MapEvent, mapEvent))
                 party._mapEventSide = null;
+        }
 
+        // A party that now belongs to another live event was not released from this one.
+        var released = candidates.Where(party => party.MapEventSide == null).ToArray();
+
+        logger.Warning(
+            "Released {PartyCount} parties from ended map event {MapEventId} ({Component}, {BattleState}, repaired {RepairedLinkCount} links, removed {RemovedEntryCount} entries): {PartyIds}",
+            released.Length,
+            mapEvent.StringId,
+            componentName,
+            battleState,
+            repairedLinks,
+            removedEntries,
+            string.Join(", ", released.Select(party => party.Id)));
+
+        foreach (var party in released)
+        {
             var mobileParty = party.MobileParty;
             if (mobileParty != null && mobileParty.IsActive && !mobileParty.IsPlayerParty())
                 mobileParty.ResetNavigationToHold();
-
-            // A failed broadcast must not leave the rest of the parties linked to the ended battle.
-            try
-            {
-                onReleased(party);
-            }
-            catch (Exception ex)
-            {
-                logger.Warning(ex, "Could not report released party {PartyId} from ended map event {MapEventId}", party.Id, mapEvent.StringId);
-            }
         }
 
-        return linkedParties;
+        return released;
+    }
+
+    // Releasing an army leader also releases its attached parties, and vanilla removal of a linked
+    // party that has no entry in its side reads index -1.
+    private static void ClearLinksWithoutEntry(MapEvent mapEvent, IEnumerable<PartyBase> parties)
+    {
+        foreach (var party in parties)
+        {
+            var side = party._mapEventSide;
+            if (side == null || !ReferenceEquals(side._mapEvent, mapEvent))
+                continue;
+
+            if (!side._battleParties.Any(entry => ReferenceEquals(entry?.Party, party)))
+                party._mapEventSide = null;
+        }
     }
 
     // WaitingRemoval skips the component's OnBeforeFinalize and OnFinalize, the only calls that move
@@ -227,7 +294,41 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
         }
     }
 
-    private void RepairPartySideLinks(MapEvent mapEvent)
+    // Gives an unlisted event the unsaved state the load restores only for listed ones: the component's back-reference
+    // (read on every field battle party add and remove), position lists, tracker and a v1.4.8 save's settlement.
+    private void RestoreUnsavedStateIfUnlisted(MapEvent mapEvent)
+    {
+        if (Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent))
+            return;
+
+        if (TrackerField(mapEvent) == null)
+            TrackerField(mapEvent) = new TroopUpgradeTracker();
+
+        var component = mapEvent.Component;
+        if (component == null)
+            return;
+
+        // The steps of the component's AfterLoad, split so only the settlement step is caught.
+        component.MapEvent = mapEvent;
+
+        // A settlement that fails to derive, as for a side without a leader party, is only logged.
+        // OnAfterLoad still runs, because the detach reads the position lists it builds.
+        if (!mapEvent.IsFinalized)
+        {
+            try
+            {
+                component.UpdateMapEventSettlement();
+            }
+            catch (Exception e)
+            {
+                logger.Warning(e, "Could not derive the settlement of unlisted map event {MapEventId}", mapEvent.StringId);
+            }
+        }
+
+        component.OnAfterLoad();
+    }
+
+    private (int RepairedLinks, int RemovedEntries) RepairPartySideLinks(MapEvent mapEvent)
     {
         var repairedLinks = 0;
         var removedEntries = 0;
@@ -310,16 +411,10 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             repairedLinks++;
         }
 
-        if (repairedLinks > 0 || removedEntries > 0)
-        {
-            logger.Warning(
-                "Repaired {RepairedLinkCount} party-side links and removed {RemovedEntryCount} stale or duplicate participants from loaded map event {MapEventId} before finalization",
-                repairedLinks,
-                removedEntries,
-                mapEvent.StringId);
-        }
+        return (repairedLinks, removedEntries);
     }
 
+    // Finalizes a loaded player battle, or only detaches its parties when it is already finalized.
     private void FinalizeOrRepairEvent(MapEvent mapEvent)
     {
         if (!mapEvent.IsFinalized)
@@ -394,65 +489,5 @@ internal sealed class MapEventLoadCleaner : IMapEventLoadCleaner
             "Resolved saved player party {PartyId} from CampaignObjectManager because it was missing from the network object manager",
             partyId);
         return true;
-    }
-
-    private static bool TrySetReleasedPartySettlementObjective(
-        MobileParty mobileParty,
-        out Settlement settlement)
-    {
-        var navigationType = mobileParty.IsCurrentlyAtSea
-            ? MobileParty.NavigationType.Naval
-            : MobileParty.NavigationType.Default;
-
-        settlement = FindDestination(mobileParty, navigationType, requireFriendly: true) ??
-            FindDestination(mobileParty, navigationType, requireFriendly: false);
-        if (settlement == null)
-            return false;
-
-        SetPartyAiAction.GetActionForVisitingSettlement(
-            mobileParty,
-            settlement,
-            navigationType,
-            isFromPort: false,
-            isTargetingPort: mobileParty.IsCurrentlyAtSea);
-        return true;
-    }
-
-    private static Settlement FindDestination(
-        MobileParty mobileParty,
-        MobileParty.NavigationType navigationType,
-        bool requireFriendly)
-    {
-        bool IsEligible(Settlement candidate) =>
-            IsEligibleDestination(mobileParty, candidate, requireFriendly);
-
-        if (IsEligible(mobileParty.HomeSettlement))
-            return mobileParty.HomeSettlement;
-
-        return SettlementHelper.FindNearestSettlementToMobileParty(
-                mobileParty,
-                navigationType,
-                IsEligible) ??
-            SettlementHelper.FindNearestSettlementToPoint(mobileParty.Position, IsEligible);
-    }
-
-    private static bool IsEligibleDestination(
-        MobileParty mobileParty,
-        Settlement settlement,
-        bool requireFriendly)
-    {
-        if (settlement == null ||
-            (!settlement.IsFortification && !settlement.IsVillage) ||
-            settlement.IsUnderSiege ||
-            settlement.IsUnderRaid ||
-            (mobileParty.IsCurrentlyAtSea && !settlement.HasPort))
-        {
-            return false;
-        }
-
-        return !requireFriendly ||
-            mobileParty.MapFaction == null ||
-            settlement.MapFaction == null ||
-            !FactionManager.IsAtWarAgainstFaction(mobileParty.MapFaction, settlement.MapFaction);
     }
 }

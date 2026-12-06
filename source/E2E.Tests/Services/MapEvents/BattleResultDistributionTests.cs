@@ -7,6 +7,7 @@ using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
+using GameInterface.Tests.Utils;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Data;
 using GameInterface.Services.MapEvents.Interfaces;
@@ -252,7 +253,7 @@ public class BattleResultDistributionTests : MapEventTestBase
                 instance.Call(() =>
                 {
                     Assert.True(instance.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-                    mapEvent._mapEventType = MapEvent.BattleTypes.Hideout;
+                    mapEvent.SetBattleType(MapEvent.BattleTypes.Hideout);
                 });
         }
 
@@ -546,7 +547,7 @@ public class BattleResultDistributionTests : MapEventTestBase
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-            mapEvent._mapEventType = MapEvent.BattleTypes.Hideout;
+            mapEvent.SetBattleType(MapEvent.BattleTypes.Hideout);
             mapEvent._battleState = BattleState.AttackerVictory;
             var encounter = PlayerEncounter.Current;
             encounter.EncounterState = PlayerEncounterState.ApplyResults;
@@ -562,6 +563,62 @@ public class BattleResultDistributionTests : MapEventTestBase
             nameof(CampaignEventDispatcher.OnPlayerBattleEnd))).ToArray());
     }
 
+    // #4860: a naval member back on the map before the server concluded (the kept host) ran native results locally, and
+    // the battle's teardown closed its encounter, so the server's loot and ships never reached it.
+    [Fact]
+    public void NavalResults_WaitForServerOnTheMap_AndKeepTheStagedLootThroughTheTeardown()
+    {
+        var (ctx, _) = SetupTwoAlliedPlayersOnAttackerSide();
+        var client = Clients.First();
+        var shipId = TestEnvironment.CreateRegisteredObject<Ship>();
+        Server.Call(() =>
+        {
+            // An off-land position makes the battle naval, which syncs to the client.
+            Server.GetRegisteredObject<MapEvent>(ctx.MapEventId).Position = new CampaignVec2(default, isOnLand: false);
+        }, MapEventDisabledMethods);
+        SetMockPlayerEncounter(client, mapEventId: ctx.MapEventId);
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(ctx.MapEventId);
+            Assert.True(mapEvent.IsNavalMapEvent);
+            mapEvent._battleState = BattleState.AttackerVictory;
+            var encounter = PlayerEncounter.Current;
+            encounter._alternativeReceivedLootShips = new List<Ship>();
+            encounter.EncounterState = PlayerEncounterState.ApplyResults;
+            encounter._stateHandled = false;
+
+            encounter.DoApplyMapEventResults();
+
+            Assert.Equal(PlayerEncounterState.ApplyResults, encounter.EncounterState);
+            Assert.True(encounter._stateHandled);
+            Assert.False(mapEvent._mapEventResultsApplied);
+        }, MapEventDisabledMethods.Append(AccessTools.Method(typeof(CampaignEventDispatcher),
+            nameof(CampaignEventDispatcher.OnPlayerBattleEnd))).ToArray());
+
+        Server.Call(() =>
+        {
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(ctx.MapEventId);
+            var mapEventPartyId = ResolveMapEventPartyId(mapEvent.AttackerSide, ctx.AttackerPartyId);
+            var loot = new NetworkPlayerLootData(new(), new(), new(), new()
+            {
+                [mapEventPartyId] = new LootedShipsData(new[] { shipId }),
+            });
+            Server.Resolve<INetwork>().Send(client.NetPeer, new NetworkCommitMapEventResults(
+                ctx.MapEventId, BattleSideEnum.Attacker, BattleSideEnum.Attacker, mapEventPartyId, loot));
+        }, MapEventDisabledMethods);
+
+        client.Call(() =>
+        {
+            var mapEvent = client.GetRegisteredObject<MapEvent>(ctx.MapEventId);
+            client.Resolve<MapEventRegistry>().OnClientDestroyed(mapEvent, ctx.MapEventId);
+
+            var encounter = PlayerEncounter.Current;
+            Assert.NotNull(encounter);
+            Assert.Equal(PlayerEncounterState.CaptureHeroes, encounter.EncounterState);
+            Assert.Equal(new[] { client.GetRegisteredObject<Ship>(shipId) }, encounter.ReceivedLootShips);
+        }, MapEventDisabledMethods);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -571,7 +628,7 @@ public class BattleResultDistributionTests : MapEventTestBase
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(ctx.MapEventId, out var mapEvent));
-            mapEvent._mapEventType = hideout ? MapEvent.BattleTypes.Hideout : MapEvent.BattleTypes.FieldBattle;
+            mapEvent.SetBattleType(hideout ? MapEvent.BattleTypes.Hideout : MapEvent.BattleTypes.FieldBattle);
             mapEvent._battleState = BattleState.AttackerVictory;
             var parties = mapEvent.AttackerSide.Parties.ToArray();
             Assert.Equal(2, parties.Length);
@@ -663,8 +720,8 @@ public class BattleResultDistributionTests : MapEventTestBase
 
         RegisterAsPlayerParty("1", TestEnvironment.CreateRegisteredObject<Hero>(), ctx.AttackerPartyId);
         RegisterAsPlayerParty("2", TestEnvironment.CreateRegisteredObject<Hero>(), player2PartyId);
-        Server.Resolve<IPlayerManager>().SetPeer("1", Clients.First().NetPeer);
-        Server.Resolve<IPlayerManager>().SetPeer("2", Clients.Last().NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("1", Clients.First().NetPeer);
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("2", Clients.Last().NetPeer);
 
         SetMainPartyInBattle(Clients.First(), ctx.AttackerPartyId);
         SetMainPartyInBattle(Clients.Last(), player2PartyId);
