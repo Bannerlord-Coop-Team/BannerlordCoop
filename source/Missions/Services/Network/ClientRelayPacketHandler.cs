@@ -29,6 +29,7 @@ public class ClientRelayPacketHandler : IPacketHandler
     private readonly IMissionContext missionContext;
     private readonly ICommonSerializer serializer;
     private readonly IBattleBenchmarkRecorder battleBenchmark;
+    private readonly Func<DateTime> getUtcNow;
 
     // Relay and membership traffic both arrive on the network poller; the lock keeps Dispose safe beside it.
     private readonly object gate = new();
@@ -37,7 +38,7 @@ public class ClientRelayPacketHandler : IPacketHandler
 
     public PacketType PacketType => PacketType.Relay;
 
-    // Registers for relay packets and for the membership events that release or drop a sender's held payloads.
+    // Resolved by Autofac with the real clock.
     public ClientRelayPacketHandler(
         IPacketManager packetManager,
         IMessagePacketHandler messagePacketHandler,
@@ -45,6 +46,26 @@ public class ClientRelayPacketHandler : IPacketHandler
         IMissionContext missionContext,
         ICommonSerializer serializer,
         IBattleBenchmarkRecorder battleBenchmark)
+        : this(
+            packetManager,
+            messagePacketHandler,
+            messageBroker,
+            missionContext,
+            serializer,
+            battleBenchmark,
+            () => DateTime.UtcNow)
+    {
+    }
+
+    // Registers for relay packets and for the membership events that release or drop a sender's held payloads.
+    internal ClientRelayPacketHandler(
+        IPacketManager packetManager,
+        IMessagePacketHandler messagePacketHandler,
+        IMessageBroker messageBroker,
+        IMissionContext missionContext,
+        ICommonSerializer serializer,
+        IBattleBenchmarkRecorder battleBenchmark,
+        Func<DateTime> getUtcNow)
     {
         this.packetManager = packetManager;
         this.messagePacketHandler = messagePacketHandler;
@@ -52,6 +73,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         this.missionContext = missionContext;
         this.serializer = serializer;
         this.battleBenchmark = battleBenchmark;
+        this.getUtcNow = getUtcNow;
 
         packetManager.RegisterPacketHandler(this);
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
@@ -73,43 +95,28 @@ public class ClientRelayPacketHandler : IPacketHandler
         }
     }
 
-    // Handles a relay packet the server forwarded, timestamping any hold with the current time.
-    public void HandlePacket(NetPeer peer, IPacket packet) => HandlePacket(peer, (RelayPacket)packet, DateTime.UtcNow);
-
     // Dispatches a member's payload behind its released holds, or holds a non-member's reliable payload; the relay
     // channel is not ordered against the membership messages, so a sender's traffic can beat its announced entry.
-    internal void HandlePacket(NetPeer peer, RelayPacket relay, DateTime utcNow)
+    public void HandlePacket(NetPeer peer, IPacket packet)
     {
+        var relay = (RelayPacket)packet;
         string sender = relay.ControllerId;
         if (!missionContext.ControllersInMission.Contains(sender))
         {
-            bool reliable = relay.DeliveryMethod != DeliveryMethod.Unreliable &&
-                            relay.DeliveryMethod != DeliveryMethod.Sequenced;
+            int generation = missionContext.Generation;
             lock (gate)
             {
+                DateTime utcNow = getUtcNow();
                 DropExpired(utcNow);
-                if (reliable) Hold(sender, new HeldPayload(peer, relay.InstanceId, relay.Payload, utcNow));
+                if (relay.IsReliable)
+                    Hold(sender, new HeldPayload(peer, relay.InstanceId, generation, relay.Payload, utcNow));
             }
             return;
         }
 
         // A sender that is a member again releases what it left held, so its order survives.
-        ReleaseHeld(sender, relay.InstanceId, utcNow);
+        ReleaseHeld(sender, relay.InstanceId);
         Dispatch(peer, relay.Payload);
-    }
-
-    // Dispatches the sender's unexpired held payloads for the instance it is in, so an expired hold is never applied.
-    internal void ReleaseHeld(string sender, string instanceId, DateTime utcNow)
-    {
-        HeldPayload[] released;
-        lock (gate)
-        {
-            DropExpired(utcNow);
-            released = TakeHeld(sender, instanceId);
-        }
-
-        foreach (var payload in released)
-            Dispatch(payload.Peer, payload.Data);
     }
 
     // Defers releasing an entering sender's held payloads to Handle_MissionPeerEnteredLast, which runs after every
@@ -129,10 +136,11 @@ public class ClientRelayPacketHandler : IPacketHandler
     private void Handle_MissionPeerEnteredLast(MessagePayload<NetworkMissionPeerEntered> payload)
     {
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
-        ReleaseHeld(payload.What.ControllerId, payload.What.InstanceId, DateTime.UtcNow);
+        ReleaseHeld(payload.What.ControllerId, payload.What.InstanceId);
     }
 
-    // Drops a sender's held payloads when it leaves, so a quick rejoin cannot release the visit that just ended.
+    // Drops a sender's held payloads when it leaves. Its relays still in flight from before the leave can arrive after
+    // this, and are released if it re-enters the same instance within HoldTimeout.
     private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
         DropDeparted(payload.What.ControllerId);
 
@@ -140,43 +148,69 @@ public class ClientRelayPacketHandler : IPacketHandler
     private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
         DropDeparted(payload.What.ControllerId);
 
+    // Dispatches the sender's unexpired held payloads for this visit, so an expired or earlier visit's hold never applies.
+    private void ReleaseHeld(string sender, string instanceId)
+    {
+        HeldPayload[] released;
+        lock (gate)
+        {
+            DropExpired(getUtcNow());
+            released = TakeHeld(sender, instanceId);
+        }
+
+        foreach (var payload in released)
+        {
+            try
+            {
+                Dispatch(payload.Peer, payload.Data);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to process a held relay payload from {Sender}", sender);
+            }
+        }
+    }
+
     // Removes a departed sender's held payloads, logging how many were dropped.
     private void DropDeparted(string sender)
     {
         lock (gate)
         {
             var departed = RemoveHeld(sender);
-            if (departed == null || departed.Count == 0) return;
+            if (departed == null) return;
 
-            Logger.Warning("Dropped {Count} held relay payload(s) from {Sender}: it left the mission before they applied",
-                departed.Count, sender);
+            Logger.Warning(
+                "Dropped {Count} held relay payload(s) and {Overflowed} past the {Max} cap from {Sender}: it left the mission",
+                departed.Payloads.Count, departed.Overflowed, LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer, sender);
         }
     }
 
-    // Removes the sender's held payloads, returning those for the instance it is now in and dropping any older visit's.
+    // Removes the sender's held payloads, returning those for its current instance and this client's current visit.
     private HeldPayload[] TakeHeld(string sender, string instanceId)
     {
-        var queue = RemoveHeld(sender);
-        if (queue == null) return Array.Empty<HeldPayload>();
+        var senderHeld = RemoveHeld(sender);
+        if (senderHeld == null) return Array.Empty<HeldPayload>();
 
-        var released = queue.Where(payload => payload.InstanceId == instanceId).ToArray();
-        int stale = queue.Count - released.Length;
-        if (stale > 0)
-            Logger.Warning("Dropped {Count} held relay payload(s) from {Sender} for an instance other than {InstanceId}",
-                stale, sender, instanceId);
+        int generation = missionContext.Generation;
+        var released = senderHeld.Payloads
+            .Where(payload => payload.InstanceId == instanceId && payload.Generation == generation)
+            .ToArray();
+        int stale = senderHeld.Payloads.Count - released.Length;
+        if (stale > 0 || senderHeld.Overflowed > 0)
+            Logger.Warning(
+                "Dropped {Count} held relay payload(s) from {Sender} for an earlier visit or an instance other than " +
+                "{InstanceId}, and {Overflowed} past the {Max} cap",
+                stale, sender, instanceId, senderHeld.Overflowed, LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer);
         return released;
     }
 
-    // Removes the sender's hold and returns its queue, logging once how many payloads overflowed the hold cap.
-    private Queue<HeldPayload> RemoveHeld(string sender)
+    // Removes and returns the sender's held payloads, or null when none are held.
+    private HeldPayloads RemoveHeld(string sender)
     {
         if (!held.TryGetValue(sender, out var senderHeld)) return null;
 
         held.Remove(sender);
-        if (senderHeld.Overflowed > 0)
-            Logger.Warning("Dropped {Count} relay payload(s) from {Sender}: {Max} were already held until it joined",
-                senderHeld.Overflowed, sender, LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer);
-        return senderHeld.Payloads;
+        return senderHeld;
     }
 
     // Queues a payload until its sender joins, counting instead of logging those past the direct mesh's cap.
@@ -200,9 +234,12 @@ public class ClientRelayPacketHandler : IPacketHandler
     // A sender that never joins, or left for good, would otherwise hold its traffic for the rest of the session.
     private void DropExpired(DateTime utcNow)
     {
+        if (held.Count == 0) return;
+
         foreach (var sender in held.Keys.ToArray())
         {
-            var queue = held[sender].Payloads;
+            var senderHeld = held[sender];
+            var queue = senderHeld.Payloads;
             int dropped = 0;
             while (queue.Count > 0 && utcNow - queue.Peek().HeldSinceUtc >= HoldTimeout)
             {
@@ -210,32 +247,31 @@ public class ClientRelayPacketHandler : IPacketHandler
                 dropped++;
             }
 
+            if (dropped == 0) continue;
+
             if (queue.Count == 0) RemoveHeld(sender);
-            if (dropped > 0)
-                Logger.Warning("Dropped {Count} relay payload(s) from {Sender}: it was not a mission member within {Seconds:0}s",
-                    dropped, sender, HoldTimeout.TotalSeconds);
+            // Reported here, so a sender still held does not report the same overflow again later.
+            int overflowed = senderHeld.Overflowed;
+            senderHeld.Overflowed = 0;
+            Logger.Warning(
+                "Dropped {Count} relay payload(s) and {Overflowed} past the {Max} cap from {Sender}: it was not a " +
+                "mission member within {Seconds:0}s",
+                dropped, overflowed, LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer, sender, HoldTimeout.TotalSeconds);
         }
     }
 
     // Dispatches the forwarded payload exactly as if it had arrived on its own from the server.
     private void Dispatch(NetPeer peer, byte[] payload)
     {
-        try
-        {
-            object received = serializer.Deserialize(payload);
-            battleBenchmark.RecordPayloadReceived(received, payload.Length);
+        object received = serializer.Deserialize(payload);
+        battleBenchmark.RecordPayloadReceived(received, payload.Length);
 
-            if (received is IPacket packet)
-                packetManager.HandleReceive(peer, packet);
-            else if (received is IMessage message)
-                messagePacketHandler.PublishEvent(peer, message);
-            else
-                Logger.Error("Relayed payload deserialized to neither IPacket nor IMessage: {Type}", received?.GetType());
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to process relayed payload");
-        }
+        if (received is IPacket packet)
+            packetManager.HandleReceive(peer, packet);
+        else if (received is IMessage message)
+            messagePacketHandler.PublishEvent(peer, message);
+        else
+            Logger.Error("Relayed payload deserialized to neither IPacket nor IMessage: {Type}", received?.GetType());
     }
 
     // One sender's held payloads in arrival order, plus how many arrived past the cap and were dropped.
@@ -245,19 +281,21 @@ public class ClientRelayPacketHandler : IPacketHandler
         public int Overflowed;
     }
 
-    // A relayed payload held until its sender joins, with the instance it was sent for and when it was held.
+    // A relayed payload held until its sender joins, with the instance and local visit it arrived in and when.
     private readonly struct HeldPayload
     {
-        public HeldPayload(NetPeer peer, string instanceId, byte[] data, DateTime heldSinceUtc)
+        public HeldPayload(NetPeer peer, string instanceId, int generation, byte[] data, DateTime heldSinceUtc)
         {
             Peer = peer;
             InstanceId = instanceId;
+            Generation = generation;
             Data = data;
             HeldSinceUtc = heldSinceUtc;
         }
 
         public NetPeer Peer { get; }
         public string InstanceId { get; }
+        public int Generation { get; }
         public byte[] Data { get; }
         public DateTime HeldSinceUtc { get; }
     }

@@ -23,6 +23,7 @@ public class ClientRelayPacketHandlerTests
     private readonly List<string> applied = new List<string>();
     private readonly NetPeer server = new TestNetwork().CreatePeer();
     private readonly ClientRelayPacketHandler handler;
+    private DateTime utcNow = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
     public ClientRelayPacketHandlerTests()
     {
@@ -45,7 +46,8 @@ public class ClientRelayPacketHandlerTests
             broker,
             missionContext,
             serializer.Object,
-            Mock.Of<IBattleBenchmarkRecorder>());
+            Mock.Of<IBattleBenchmarkRecorder>(),
+            () => utcNow);
     }
 
     [Fact]
@@ -55,19 +57,21 @@ public class ClientRelayPacketHandlerTests
         Action<MessagePayload<NetworkMissionPeerEntered>> missionSubscriber = _ => applied.Add("entered");
         broker.Subscribe(missionSubscriber);
 
-        handler.HandlePacket(server, Relay("sender", 1), DateTime.UtcNow);
+        handler.HandlePacket(server, Relay("sender", 1));
         Assert.Empty(applied);
 
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
 
         Assert.Equal(new[] { "entered", "payload 1" }, applied);
+        // The broker holds subscribers weakly.
         GC.KeepAlive(missionSubscriber);
     }
 
     [Fact]
     public void RelayHeldPastItsTimeoutIsNotAppliedWhenItsSenderEnters()
     {
-        handler.HandlePacket(server, Relay("sender", 1), DateTime.UtcNow - ClientRelayPacketHandler.HoldTimeout);
+        handler.HandlePacket(server, Relay("sender", 1));
+        utcNow += ClientRelayPacketHandler.HoldTimeout;
 
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
 

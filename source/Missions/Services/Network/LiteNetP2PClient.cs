@@ -1453,11 +1453,12 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         {
             if (!relayPayloadBudgets.TryGetValue(key, out int payloadBytes))
             {
-                // The server forwards the same envelope naming this controller instead, so it must fit both ways.
-                payloadBytes = Math.Min(
-                    CalculateMaxRelayPayloadBytes(serializer, currentInstanceId, controllerId, SafeSinglePacketBytes),
-                    CalculateMaxRelayPayloadBytes(
-                        serializer, currentInstanceId, ControllerId, SafeSinglePacketBytes));
+                // The envelope names the target on the way to the server and this client on the way back, so it must fit both.
+                int toTarget = CalculateMaxRelayPayloadBytes(
+                    serializer, currentInstanceId, controllerId, SafeSinglePacketBytes);
+                int backFromServer = CalculateMaxRelayPayloadBytes(
+                    serializer, currentInstanceId, ControllerId, SafeSinglePacketBytes);
+                payloadBytes = Math.Min(toTarget, backFromServer);
                 relayPayloadBudgets[key] = payloadBytes;
                 if (payloadBytes <= 0)
                 {

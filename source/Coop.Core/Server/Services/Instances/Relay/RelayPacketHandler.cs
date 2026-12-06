@@ -1,7 +1,5 @@
-﻿using Common.BattleBenchmark;
-using Common.Network;
+﻿using Common.Network;
 using Common.PacketHandlers;
-using Common.Serialization;
 using Coop.Core.Common.Network;
 using LiteNetLib;
 
@@ -17,24 +15,21 @@ internal class RelayPacketHandler : IPacketHandler
 {
     private readonly IPacketManager packetManager;
     private readonly IMissionManager missionManager;
-    private readonly IBattleBenchmarkRecorder battleBenchmark;
     private readonly IRelayDropLog dropLog;
-    private readonly ICommonSerializer serializer;
+    private readonly INetwork network;
 
     public PacketType PacketType => PacketType.Relay;
 
     public RelayPacketHandler(
         IPacketManager packetManager,
         IMissionManager missionManager,
-        IBattleBenchmarkRecorder battleBenchmark,
         IRelayDropLog dropLog,
-        ICommonSerializer serializer)
+        INetwork network)
     {
         this.packetManager = packetManager;
         this.missionManager = missionManager;
-        this.battleBenchmark = battleBenchmark;
         this.dropLog = dropLog;
-        this.serializer = serializer;
+        this.network = network;
 
         packetManager.RegisterPacketHandler(this);
     }
@@ -44,6 +39,7 @@ internal class RelayPacketHandler : IPacketHandler
         packetManager.RemovePacketHandler(this);
     }
 
+    // Forwards the payload to its target in an envelope naming the source, or counts it as dropped when there is none.
     public void HandlePacket(NetPeer peer, IPacket packet)
     {
         RelayPacket relayPacket = (RelayPacket)packet;
@@ -55,13 +51,8 @@ internal class RelayPacketHandler : IPacketHandler
             return;
         }
 
-        byte[] forwarded = serializer.Serialize(new RelayPacket(
-            relayPacket.DeliveryMethod,
-            relayPacket.InstanceId,
-            sourceControllerId,
-            relayPacket.Payload));
-        target.Send(forwarded, CoopNetworkBase.RelayChannel, relayPacket.DeliveryMethod);
-        // The payload is never deserialized here, so the benchmark counts it as relay traffic.
-        battleBenchmark.RecordTypeSent(typeof(RelayPacket), forwarded.Length);
+        // SendImmediate, because Send routes through the join queue; the network picks the relay channel itself.
+        network.SendImmediate(target, new RelayPacket(
+            relayPacket.DeliveryMethod, relayPacket.InstanceId, sourceControllerId, relayPacket.Payload));
     }
 }

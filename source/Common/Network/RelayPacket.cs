@@ -39,6 +39,9 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(4)]
     public byte[] Payload { get; }
 
+    /// <summary>Whether <see cref="DeliveryMethod"/> guarantees delivery; derived, so it never goes on the wire.</summary>
+    public bool IsReliable => DeliveryMethod != DeliveryMethod.Unreliable && DeliveryMethod != DeliveryMethod.Sequenced;
+
     public RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload)
     {
         DeliveryMethod = deliveryMethod;

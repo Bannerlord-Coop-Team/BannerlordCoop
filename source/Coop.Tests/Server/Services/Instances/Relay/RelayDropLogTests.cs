@@ -25,22 +25,25 @@ public class RelayDropLogTests
             dropLog.RecordDrop(source, "battle", "left");
         dropLog.RecordDrop(source, "battle", "other");
         dropLog.RecordDrop(otherSource, "battle", "left");
+        dropLog.RecordDrop(source, "siege", "left");
         dropLog.LogSummary();
         dropLog.LogSummary();
 
         var counts = sink.Events
             .Select(logEvent => (
                 Source: (int)((ScalarValue)logEvent.Properties["PeerId"]).Value,
+                Instance: (string)((ScalarValue)logEvent.Properties["InstanceId"]).Value,
                 Controller: (string)((ScalarValue)logEvent.Properties["ControllerId"]).Value,
                 Count: (int)((ScalarValue)logEvent.Properties["Count"]).Value))
-            .OrderBy(line => line.Source).ThenBy(line => line.Controller)
+            .OrderBy(line => line.Source).ThenBy(line => line.Instance).ThenBy(line => line.Controller)
             .ToArray();
         Assert.Equal(new[]
         {
-            (source.Id, "left", 500),
-            (source.Id, "other", 1),
-            (otherSource.Id, "left", 1),
-        }.OrderBy(line => line.Id).ThenBy(line => line.Item2), counts);
+            (source.Id, "battle", "left", 500),
+            (source.Id, "battle", "other", 1),
+            (source.Id, "siege", "left", 1),
+            (otherSource.Id, "battle", "left", 1),
+        }, counts);
         Assert.All(sink.Events, logEvent => Assert.Equal(LogEventLevel.Warning, logEvent.Level));
     }
 

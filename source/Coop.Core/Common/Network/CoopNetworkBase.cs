@@ -164,6 +164,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         SendInternal(netPeer, MessagePacket.Create(message, serializer), immediate: true);
     }
 
+    // Describes each connected peer's reliable backlog per channel for the packet profiler's stats line.
     private string DescribePeerQueues()
     {
         var peers = new List<NetPeer>();
@@ -172,14 +173,12 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
         return "peer queues: " + string.Join(", ", peers.Select(peer =>
         {
-            var worldQueued = peer.GetPacketsCountInReliableQueue(0, true) +
-                              peer.GetPacketsCountInReliableQueue(0, false);
-            var bulkQueued = peer.GetPacketsCountInReliableQueue(BulkChannel, true) +
-                             peer.GetPacketsCountInReliableQueue(BulkChannel, false);
-            var relayQueued = peer.GetPacketsCountInReliableQueue(RelayChannel, true) +
-                              peer.GetPacketsCountInReliableQueue(RelayChannel, false);
-            return $"{peer.Id}@{peer.Address} worldQueue={worldQueued} bulkQueue={bulkQueued} " +
-                   $"relayQueue={relayQueued} ping={peer.Ping}ms";
+            // Counts the peer's ordered and unordered reliable packets still queued on one channel.
+            int Queued(byte channel) =>
+                peer.GetPacketsCountInReliableQueue(channel, true) + peer.GetPacketsCountInReliableQueue(channel, false);
+
+            return $"{peer.Id}@{peer.Address} worldQueue={Queued(0)} bulkQueue={Queued(BulkChannel)} " +
+                   $"relayQueue={Queued(RelayChannel)} ping={peer.Ping}ms";
         }));
     }
 
@@ -218,7 +217,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
         // A mission send relayed through the server counts on its mission route, measured from the buffer sent here.
         if (packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
-            battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod != DeliveryMethod.Unreliable, data.Length,
+            battleBenchmark.RecordSent(relay.ControllerId, relay.IsReliable, data.Length,
                 netPeer.GetMaxSinglePacketSize(relay.DeliveryMethod), relayed: true);
 
         // Buffered messages were logically sent before this packet; when it rides the reliable
