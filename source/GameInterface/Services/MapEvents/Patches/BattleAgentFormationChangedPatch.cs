@@ -20,8 +20,10 @@ internal class BattleAgentFormationChangedPatch
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive
             || BattleSpawnGate.SuppressCapture || __state == __instance.Formation) return;
 
-        if (__instance.Formation == null && BattleSpawnGate.SuppressedFleeingClear == __instance) return;
-        MessageBroker.Instance.Publish(__instance, new BattleAgentFormationChanged(__instance));
+        MessageBroker.Instance.Publish(__instance, new BattleAgentFormationChanged(__instance)
+        {
+            ReplicatedByFleeing = __instance.Formation == null && BattleSpawnGate.SuppressedFleeingClear == __instance,
+        });
     }
 }
 

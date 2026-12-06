@@ -125,6 +125,8 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
     {
+        if (payload.What.ReplicatedByFleeing) return;
+
         var agent = payload.What.Agent;
         if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
             && info.CurrentAuthority == session.OwnControllerId)

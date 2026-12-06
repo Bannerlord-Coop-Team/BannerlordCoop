@@ -9,6 +9,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -232,7 +233,24 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 var other = CreateFormedAgent(otherId);
                 other.Formation = ranged;
                 panicked.Formation = ranged;
-                mission.Shell.OnAgentFleeing(panicked);
+
+                var broker = owner.Resolve<IMessageBroker>();
+                int localClears = 0;
+                Action<MessagePayload<BattleAgentFormationChanged>> recordClear = payload =>
+                {
+                    if (payload.What.Agent == panicked && panicked.Formation == null)
+                        localClears++;
+                };
+                broker.Subscribe(recordClear);
+                try
+                {
+                    mission.Shell.OnAgentFleeing(panicked);
+                }
+                finally
+                {
+                    broker.Unsubscribe(recordClear);
+                }
+                Assert.Equal(1, localClears);
                 Assert.Null(panicked.Formation);
 
                 other.Formation = null;
