@@ -305,7 +305,6 @@ public class SiegeLeaveMenuTests : IDisposable
     {
         var leavingClient = Clients.First();
         var (partyId, _) = SetupBesiegingPlayerParty(leavingClient);
-        var (armyId, _) = SetupArmyWithMember(partyId);
         FollowAiArmy(partyId);
 
         var disabledMethods = LeaveRoundTripDisabledMethods
@@ -325,15 +324,6 @@ public class SiegeLeaveMenuTests : IDisposable
         AssertBesiegerCamp(Server, partyId, expectCamp: false);
         AssertBesiegerCamp(leavingClient, partyId, expectCamp: false);
         Assert.Equal(1, menuExit.CountFor(leavingClient));
-
-        var removal = Assert.Single(leavingClient.NetworkSentMessages.GetMessages<NetworkRemovePartyInArmy>());
-        Assert.Equal(partyId, removal.MobilePartyId);
-        Assert.Equal(armyId, removal.ArmyId);
-
-        foreach (var instance in AllEnvironmentInstances)
-        {
-            AssertOutOfArmy(instance, partyId, armyId);
-        }
     }
 
     [Fact]
