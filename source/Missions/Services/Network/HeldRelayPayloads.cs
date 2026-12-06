@@ -75,8 +75,14 @@ internal class HeldRelayPayloads
         LogDropped(senderHold.Payloads.Count, senderHold.Overflowed, sender, reason);
     }
 
-    // Discards everything held, without logging.
-    public void Clear() => held.Clear();
+    // Removes and logs everything held, with why it was dropped.
+    public void DropAll(string reason)
+    {
+        foreach (var entry in held)
+            LogDropped(entry.Value.Payloads.Count, entry.Value.Overflowed, entry.Key, reason);
+
+        held.Clear();
+    }
 
     // Drops and logs payloads held for HoldTimeout or longer, so a sender that never joins or left for good frees its hold.
     private void DropExpired(DateTime utcNow)

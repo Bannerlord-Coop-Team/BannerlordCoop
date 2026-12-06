@@ -12,4 +12,12 @@ public static class DeliveryMethodExtensions
         deliveryMethod == DeliveryMethod.ReliableOrdered ||
         deliveryMethod == DeliveryMethod.ReliableUnordered ||
         deliveryMethod == DeliveryMethod.ReliableSequenced;
+
+    /// <summary>
+    /// Whether the method rides the reliable message stream, ReliableOrdered or ReliableUnordered, so buffered messages
+    /// must flush ahead of it to keep their send order.
+    /// </summary>
+    public static bool IsReliableStream(this DeliveryMethod deliveryMethod) =>
+        deliveryMethod == DeliveryMethod.ReliableOrdered ||
+        deliveryMethod == DeliveryMethod.ReliableUnordered;
 }

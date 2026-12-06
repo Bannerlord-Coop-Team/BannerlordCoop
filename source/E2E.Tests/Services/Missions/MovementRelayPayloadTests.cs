@@ -38,6 +38,7 @@ public class MovementRelayPayloadTests
             serializer,
             instanceId,
             controllerId,
+            controllerId,
             ceiling);
 
         byte[] exact = serializer.Serialize(new RelayPacket(
@@ -63,27 +64,9 @@ public class MovementRelayPayloadTests
         // Longer than the target's id, so the server's return envelope naming this client is the larger one.
         string ownControllerId = new string('o', 200);
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-        var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
-        var config = new Mock<INetworkConfig>();
-        config.SetupGet(value => value.IsTunneled).Returns(true);
-        var controllerIdProvider = new Mock<IControllerIdProvider>();
-        controllerIdProvider.SetupGet(value => value.ControllerId).Returns(ownControllerId);
 
-        using var client = new LiteNetP2PClient(
-            config.Object,
-            new Mock<IRelayNetwork>().Object,
-            new Mock<IMissionContext>().Object,
-            serializer,
-            new Mock<IMessageBroker>().Object,
-            new Mock<IPacketManager>().Object,
-            new Mock<IMessagePacketHandler>().Object,
-            controllerIdProvider.Object,
-            new Mock<ISteamMissionBridge>().Object,
-            compressor,
-            new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
-        client.ConnectToInstance(instanceId);
-
-        int payloadBudget = client.GetMaxUnreliablePayloadBytes(targetControllerId);
+        int payloadBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
+            serializer, instanceId, targetControllerId, ownControllerId, LiteNetP2PClient.SafeSinglePacketBytes);
         byte[] returnEnvelope = serializer.Serialize(new RelayPacket(
             DeliveryMethod.Unreliable,
             instanceId,
@@ -107,10 +90,12 @@ public class MovementRelayPayloadTests
             serializer,
             instanceId,
             usableControllerId,
+            usableControllerId,
             LiteNetP2PClient.SafeSinglePacketBytes);
         int unusableBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
             serializer,
             instanceId,
+            unusableControllerId,
             unusableControllerId,
             LiteNetP2PClient.SafeSinglePacketBytes);
         Assert.True(usableBudget > 0);
@@ -172,6 +157,7 @@ public class MovementRelayPayloadTests
         int relayBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
             serializer,
             instanceId,
+            controllerId,
             controllerId,
             LiteNetP2PClient.SafeSinglePacketBytes);
 
@@ -263,8 +249,8 @@ public class MovementRelayPayloadTests
         foreach (int ceiling in new[] { 0, 16, 127, 128, 300, LiteNetP2PClient.SafeSinglePacketBytes, 20_000 })
         {
             Assert.Equal(
-                LiteNetP2PClient.CalculateMaxRelayPayloadBytes(legacy, "MapEvent_Created_0000", "76561198000000042", ceiling),
-                LiteNetP2PClient.CalculateMaxRelayPayloadBytes(current, "MapEvent_Created_0000", "76561198000000042", ceiling));
+                LiteNetP2PClient.CalculateMaxRelayPayloadBytes(legacy, "MapEvent_Created_0000", "76561198000000042", "76561198000000042", ceiling),
+                LiteNetP2PClient.CalculateMaxRelayPayloadBytes(current, "MapEvent_Created_0000", "76561198000000042", "76561198000000042", ceiling));
         }
     }
 
@@ -326,7 +312,7 @@ public class MovementRelayPayloadTests
                 recorder.Object);
             client.ConnectToInstance(instanceId);
             int relayBudget = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
-                serializer, instanceId, relayControllerId, LiteNetP2PClient.SafeSinglePacketBytes);
+                serializer, instanceId, relayControllerId, relayControllerId, LiteNetP2PClient.SafeSinglePacketBytes);
             var movement = new MovementPacket("scope", new ushort[] { 1 }, new AgentData[1]);
             var overDatagram = new MovementPacket(
                 MovementTrafficTests.CreateIncompressibleString(LiteNetP2PClient.SafeSinglePacketBytes + 100),

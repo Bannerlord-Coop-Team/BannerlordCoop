@@ -90,7 +90,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         messageBroker.Unsubscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
         lock (gate)
         {
-            held.Clear();
+            held.DropAll("the relay handler was disposed");
             entryBarrier.FlushDrops();
         }
     }
@@ -110,29 +110,25 @@ public class ClientRelayPacketHandler : IPacketHandler
             return;
         }
 
-        int generation;
+        bool fromMember;
         lock (gate)
         {
             // Read once, so a local leave after this check cannot stamp an earlier entry's relay with the new generation.
-            generation = missionContext.Generation;
+            int generation = missionContext.Generation;
             if (relay.QueuesBehindEntryBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId))
                 return;
+
+            fromMember = missionContext.ControllersInMission.Contains(relay.ControllerId);
+            // A non-member's reliable payload is held, stamped with that generation, until its entry applies; its unreliable
+            // traffic is dropped, as on the mesh.
+            if (!fromMember && relay.DeliveryMethod.IsReliable())
+                held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
         }
 
-        if (missionContext.ControllersInMission.Contains(relay.ControllerId))
-        {
-            Dispatch(peer, relay.Payload);
-            return;
-        }
+        if (!fromMember) return;
 
-        // A non-member's unreliable traffic is dropped, as on the mesh.
-        if (!relay.DeliveryMethod.IsReliable()) return;
-
-        // Held, stamped with the generation read for it, until the sender's entry applies.
-        lock (gate)
-        {
-            held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
-        }
+        // Outside the lock, because dispatching publishes and re-enters handlers that take the gate.
+        Dispatch(peer, relay.Payload);
     }
 
     // Defers releasing an entering sender's held payloads to Handle_MissionPeerEnteredLast, which runs after every

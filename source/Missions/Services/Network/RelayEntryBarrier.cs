@@ -25,7 +25,14 @@ internal class RelayEntryBarrier
     // Accepts a barrier that echoes the current generation, letting this visit's ordered relays through; ignores any other.
     public void Accept(int echoedGeneration, int currentGeneration)
     {
-        if (echoedGeneration != currentGeneration)
+        if (echoedGeneration > currentGeneration)
+        {
+            logger.Warning("Ignored a relay entry barrier for generation {EchoedGeneration}, newer than this client's " +
+                "{CurrentGeneration}; the entry generation echo is broken", echoedGeneration, currentGeneration);
+            return;
+        }
+
+        if (echoedGeneration < currentGeneration)
         {
             logger.Debug("Ignored a relay entry barrier for generation {EchoedGeneration}; this client is at {CurrentGeneration}",
                 echoedGeneration, currentGeneration);

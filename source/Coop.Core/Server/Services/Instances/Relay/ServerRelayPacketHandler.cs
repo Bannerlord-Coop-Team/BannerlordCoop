@@ -35,6 +35,7 @@ internal class ServerRelayPacketHandler : IPacketHandler
         packetManager.RegisterPacketHandler(this);
     }
 
+    // Stops receiving relay packets.
     public void Dispose()
     {
         packetManager.RemovePacketHandler(this);

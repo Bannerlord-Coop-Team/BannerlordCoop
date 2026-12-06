@@ -229,9 +229,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         // it). Unreliable/sequenced packets and relayed battle traffic have no ordering relationship
         // to the message stream, so flushing for them would only fragment batches.
         byte channel = GetChannel(packet);
-        bool ordersWithMessageStream = channel != RelayChannel &&
-            (packet.DeliveryMethod == DeliveryMethod.ReliableOrdered ||
-             packet.DeliveryMethod == DeliveryMethod.ReliableUnordered);
+        bool ordersWithMessageStream = channel != RelayChannel && packet.DeliveryMethod.IsReliableStream();
         if (ordersWithMessageStream)
         {
             reliableMessageBatcher.FlushThen(

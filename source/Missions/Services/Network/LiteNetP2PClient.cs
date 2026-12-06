@@ -1204,8 +1204,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             return;
         }
 
-        if (packet.DeliveryMethod == DeliveryMethod.ReliableOrdered ||
-            packet.DeliveryMethod == DeliveryMethod.ReliableUnordered)
+        if (packet.DeliveryMethod.IsReliableStream())
         {
             battleBenchmark?.RecordReliableMessageSent(controllerId, data.Length);
             reliableMessageBatcher.FlushThen(
@@ -1444,7 +1443,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 #endif
 
-    // Caches the largest relay payload whose envelope fits one packet for this route, both sent and forwarded.
+    // Caches this route's relay payload budget, which this client's own controller id bounds on the server's return leg.
     private int GetMaxRelayPayloadBytes(string currentInstanceId, string targetControllerId)
     {
         var key = (currentInstanceId, targetControllerId);
@@ -1452,12 +1451,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         {
             if (!relayPayloadBudgets.TryGetValue(key, out int payloadBytes))
             {
-                // The envelope names the target on the way to the server and this client on the way back, so it must fit both.
-                int toTarget = CalculateMaxRelayPayloadBytes(
-                    serializer, currentInstanceId, targetControllerId, SafeSinglePacketBytes);
-                int backFromServer = CalculateMaxRelayPayloadBytes(
-                    serializer, currentInstanceId, ControllerId, SafeSinglePacketBytes);
-                payloadBytes = Math.Min(toTarget, backFromServer);
+                payloadBytes = CalculateMaxRelayPayloadBytes(
+                    serializer, currentInstanceId, targetControllerId, ControllerId, SafeSinglePacketBytes);
                 relayPayloadBudgets[key] = payloadBytes;
                 if (payloadBytes <= 0)
                 {
@@ -1473,7 +1468,20 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         }
     }
 
+    // Largest payload whose relay envelope fits one datagram both ways: naming the target on the way to the server, and the
+    // source on the way back.
     internal static int CalculateMaxRelayPayloadBytes(
+        ICommonSerializer serializer,
+        string instanceId,
+        string targetControllerId,
+        string sourceControllerId,
+        int maxDatagramBytes) =>
+        Math.Min(
+            CalculateMaxEnvelopePayloadBytes(serializer, instanceId, targetControllerId, maxDatagramBytes),
+            CalculateMaxEnvelopePayloadBytes(serializer, instanceId, sourceControllerId, maxDatagramBytes));
+
+    // Binary-searches the largest payload whose relay envelope naming the controller fits one datagram.
+    private static int CalculateMaxEnvelopePayloadBytes(
         ICommonSerializer serializer,
         string instanceId,
         string controllerId,
