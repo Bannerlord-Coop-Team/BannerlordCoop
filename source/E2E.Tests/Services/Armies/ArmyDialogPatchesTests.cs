@@ -239,7 +239,7 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         ArmyDisbandCostTests.SetMainParty(client, leaderPartyId);
         Server.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty);
         Server.ObjectManager.TryGetId(leaderParty.LeaderHero, out var leaderHeroId);
-        RegisterPlayer(client, "leaderhero", leaderHeroId, null);
+        RegisterPlayer(client, "leaderhero", leaderHeroId);
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
@@ -279,7 +279,7 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         ArmyDisbandCostTests.SetMainParty(client, partyId);
         Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var Party);
         Server.ObjectManager.TryGetId(Party.LeaderHero, out var leaderHeroId);
-        RegisterPlayer(client, "leaderhero", leaderHeroId, null);
+        RegisterPlayer(client, "leaderhero", leaderHeroId);
         ClearMessages();
 
         client.Call(() => InvokeMethod(
@@ -429,13 +429,14 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         return false;
     }
 
-    private void RegisterPlayer(EnvironmentInstance client, string controllerId, string heroId, string? playerClanId)
+    private void RegisterPlayer(EnvironmentInstance client, string controllerId, string heroId)
     {
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            Assert.True(playerManager.AddPlayer(new Player(controllerId, heroId, null, playerClanId, null)));
-            playerManager.SetPeer(controllerId, client.NetPeer);
+            var player = new Player(controllerId, heroId, null, null, null);
+            Assert.True(playerManager.AddPlayer(player));
+            playerManager.TrySetPeer(player, client.NetPeer);
         });
     }
 }
