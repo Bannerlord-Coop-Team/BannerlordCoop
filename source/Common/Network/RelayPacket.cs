@@ -72,4 +72,10 @@ public readonly struct RelayPacket : IPacket
     /// </summary>
     public static RelayPacket EntryBarrier(string instanceId, int generation) =>
         new RelayPacket(DeliveryMethod.ReliableOrdered, instanceId, null, Array.Empty<byte>(), generation);
+
+    /// <summary>
+    /// Whether this relay arrives after an earlier <see cref="EntryBarrier"/>: the barrier is ReliableOrdered, and LiteNetLib
+    /// orders packets only within one delivery method. Derived, so it never goes on the wire.
+    /// </summary>
+    public bool QueuesBehindEntryBarrier => DeliveryMethod == DeliveryMethod.ReliableOrdered;
 }

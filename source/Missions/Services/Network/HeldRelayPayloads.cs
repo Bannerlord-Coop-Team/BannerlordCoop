@@ -7,8 +7,9 @@ using System.Linq;
 namespace Missions.Services.Network;
 
 /// <summary>
-/// Per-sender store of reliable relayed payloads held until the sender is a mission member, capped like the direct mesh
-/// and expired after <see cref="HoldTimeout"/>. Not thread-safe; its owner locks around it.
+/// Per-sender store of reliable relayed payloads held until the sender is a mission member, capped at the mesh's per-peer
+/// <see cref="LiteNetP2PClient.MaxPendingReliablePayloadsPerPeer"/> and expired after <see cref="HoldTimeout"/>. Not
+/// thread-safe; its owner locks around it.
 /// </summary>
 internal class HeldRelayPayloads
 {

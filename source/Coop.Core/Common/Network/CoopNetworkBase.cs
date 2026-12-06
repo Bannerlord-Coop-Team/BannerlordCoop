@@ -66,8 +66,8 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
             // Reliable lanes: 0 for the world-change stream, BulkChannel for large transfers and
             // RelayChannel for relayed battle traffic. Each channel has its own (small, fixed) reliable
             // window, so a backlog on one lane cannot head-of-line block world sync or be counted
-            // against the channel-0 queue depth that triggers the catch-up pause.
-            ChannelsCount = 3,
+            // against the channel-0 queue depth that triggers the catch-up pause. RelayChannel is the last lane.
+            ChannelsCount = RelayChannel + 1,
             // LiteNetLib's internal logic-thread cycle: resends, merges and window advances happen at
             // this cadence, so it directly bounds how fast a backed-up reliable channel drains.
             UpdateTime = (int)configuration.UpdateTime.TotalMilliseconds
@@ -219,8 +219,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         byte[] data = serializer.Serialize(packet);
         packetProfiler.Record(packet, data.Length);
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
-        // A client's mission send relayed through the server counts on its mission route, the target it names, measured
-        // from the buffer sent here. The server's forwards and barriers name no route of its own, so it never records one.
+        // Records a relayed mission send on its route, measured from the buffer sent here.
         if (RecordsRelayRoutes && packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
             battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod.IsReliable(), data.Length,
                 netPeer.GetMaxSinglePacketSize(relay.DeliveryMethod), relayed: true);

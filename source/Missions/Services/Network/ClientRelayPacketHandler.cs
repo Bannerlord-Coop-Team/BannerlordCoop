@@ -102,7 +102,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         var relay = (RelayPacket)packet;
         if (relay.IsEntryBarrier)
         {
-            // A barrier echoing an earlier visit's generation arrived after this client left that visit, so it is ignored.
+            // Accept admits this visit's barrier and ignores one echoing an earlier visit.
             lock (gate)
             {
                 entryBarrier.Accept(relay.Generation, missionContext.Generation);
@@ -115,9 +115,8 @@ public class ClientRelayPacketHandler : IPacketHandler
         {
             // Read once, so a local leave after this check cannot stamp an earlier entry's relay with the new generation.
             generation = missionContext.Generation;
-            // LiteNetLib orders only within a delivery method, so only ReliableOrdered relays queue behind the barrier.
-            bool queuedBehindBarrier = relay.DeliveryMethod == DeliveryMethod.ReliableOrdered;
-            if (queuedBehindBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId)) return;
+            if (relay.QueuesBehindEntryBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId))
+                return;
         }
 
         if (missionContext.ControllersInMission.Contains(relay.ControllerId))

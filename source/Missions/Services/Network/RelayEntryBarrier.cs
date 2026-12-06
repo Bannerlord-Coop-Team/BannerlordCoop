@@ -46,6 +46,15 @@ internal class RelayEntryBarrier
         return false;
     }
 
+    // Logs and resets the drops counted after the current generation's first.
+    public void FlushDrops()
+    {
+        if (droppedAfterFirst == 0) return;
+
+        logger.Warning("Dropped {Count} more relay payload(s) forwarded before this client's entry", droppedAfterFirst);
+        droppedAfterFirst = 0;
+    }
+
     // Logs a generation's first drop and counts the rest, first flushing an earlier generation's count so each visit
     // reports its own.
     private void RecordDrop(int generation, string sender, string instanceId)
@@ -62,14 +71,5 @@ internal class RelayEntryBarrier
             "Dropped a relay payload from {Sender} for {InstanceId}: it was forwarded before this client's current " +
             "entry; counting further drops until the next entry barrier",
             sender, instanceId);
-    }
-
-    // Logs and resets the drops counted after the current generation's first.
-    public void FlushDrops()
-    {
-        if (droppedAfterFirst == 0) return;
-
-        logger.Warning("Dropped {Count} more relay payload(s) forwarded before this client's entry", droppedAfterFirst);
-        droppedAfterFirst = 0;
     }
 }

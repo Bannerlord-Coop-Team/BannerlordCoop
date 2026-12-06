@@ -43,7 +43,7 @@ public class ClientModule : CommonModule
         base.Load(builder);
 
         builder.RegisterModule<MissionModule>();
-        // Client-only, so registered here: ServerModule loads MissionModule too, where it would sit beside RelayPacketHandler.
+        // Client-only, so registered here: ServerModule loads MissionModule too, where it would sit beside ServerRelayPacketHandler.
         builder.RegisterType<ClientRelayPacketHandler>()
             .AsSelf()
             .SingleInstance()

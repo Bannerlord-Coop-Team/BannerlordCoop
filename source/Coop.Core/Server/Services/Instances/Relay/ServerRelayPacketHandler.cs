@@ -11,7 +11,7 @@ namespace Coop.Core.Server.Services.Instances.Relay;
 /// <see cref="CoopNetworkBase.RelayChannel"/>. The payload is never deserialized here; it is re-wrapped in a
 /// <see cref="RelayPacket"/> naming the source controller, so the receiver can hold it until that sender is a member.
 /// </summary>
-internal class RelayPacketHandler : IPacketHandler
+internal class ServerRelayPacketHandler : IPacketHandler
 {
     private readonly IPacketManager packetManager;
     private readonly IMissionManager missionManager;
@@ -21,7 +21,7 @@ internal class RelayPacketHandler : IPacketHandler
     public PacketType PacketType => PacketType.Relay;
 
     // Registers for relay packets, which it forwards through the network and counts as dropped when they have no target.
-    public RelayPacketHandler(
+    public ServerRelayPacketHandler(
         IPacketManager packetManager,
         IMissionManager missionManager,
         IRelayDropLog dropLog,

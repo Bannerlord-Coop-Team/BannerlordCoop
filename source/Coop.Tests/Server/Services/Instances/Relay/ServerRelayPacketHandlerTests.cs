@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Coop.Tests.Server.Services.Instances.Relay;
 
-public class RelayPacketHandlerTests
+public class ServerRelayPacketHandlerTests
 {
     private const string InstanceId = "MapEvent_Created_0000";
 
@@ -24,7 +24,7 @@ public class RelayPacketHandlerTests
         missionManager
             .Setup(manager => manager.TryGetRelayTarget(source, InstanceId, "target", out target, out sourceControllerId))
             .Returns(true);
-        var handler = new RelayPacketHandler(
+        var handler = new ServerRelayPacketHandler(
             Mock.Of<IPacketManager>(), missionManager.Object, Mock.Of<IRelayDropLog>(), network);
         byte[] payload = { 1, 2, 3 };
 
