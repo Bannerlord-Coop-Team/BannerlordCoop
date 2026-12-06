@@ -539,6 +539,186 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void PeerFailCounter_FollowsTheHostsAlarmedSentriesAndCountdown()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.Last();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            var team = mission.AddTeam(BattleSideEnum.Defender);
+            var origin = Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == 7);
+            var sentry = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(team).TroopOrigin(origin)
+                .Controller(AgentControllerType.None));
+            var counter = new StealthFailCounterMissionLogic { FailCounterSeconds = 15f };
+
+            // The sentry's AI is idle on a peer, so only the host's snapshot can start the countdown.
+            CoopHideoutAmbushController.ApplyFailCounter(counter, FailCounterState(alarmed: true, elapsed: 4f), mission.Agents, 10f);
+            Assert.True(counter.IsActive);
+            Assert.Same(sentry, Assert.Single(counter._alarmedAgents));
+            Assert.Equal(6f, counter._failCounter.StartTime);
+            Assert.Equal(4f, counter.FailCounterElapsedTime);
+            Assert.Equal(15f, counter._failCounter.Duration);
+
+            // An idle host countdown stops the bar even while the sentry is still alarmed.
+            CoopHideoutAmbushController.ApplyFailCounter(counter,
+                FailCounterState(alarmed: true, elapsed: CoopHideoutAmbushController.FailCounterNotRunning), mission.Agents, 11f);
+            Assert.False(counter.IsActive);
+            Assert.Null(counter._failCounter);
+
+            CoopHideoutAmbushController.ApplyFailCounter(counter,
+                FailCounterState(alarmed: false, elapsed: CoopHideoutAmbushController.FailCounterNotRunning), mission.Agents, 12f);
+            Assert.False(counter.IsActive);
+            Assert.Empty(counter._alarmedAgents);
+            Assert.Null(counter._failCounter);
+        });
+    }
+
+    private static NetworkHideoutState FailCounterState(bool alarmed, float elapsed)
+        => new("raid", "host", 1, 1, HideoutPhase.Stealth, 0, 0, null, BattleSideEnum.None, 25,
+            defenders: new[] { new HideoutDefenderState(7, 0, alarmed, -1, false) }, failCounterElapsed: elapsed);
+
+    [Fact]
+    public void BossCutscene_MovesAPeersHeroBehindTheLeaderOnceTheCutsceneEnds()
+    {
+        RunBossCutscene((hero, leader, boss) =>
+        {
+            var join = new HideoutBossSceneJoin();
+            join.Tick(HideoutPhase.Cinematic, hero, leader, boss);
+            Assert.Equal(default, hero.Position);
+            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
+            Assert.Equal(HideoutBossSceneJoin.BehindLeader(leader.Position, boss.Position, hero.Origin?.UniqueSeed ?? 0), hero.Position);
+
+            // The player may walk off afterwards without being pulled back.
+            hero.TeleportToPosition(new Vec3(50f, 50f, 1f));
+            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
+            Assert.Equal(new Vec3(50f, 50f, 1f), hero.Position);
+        });
+    }
+
+    [Fact]
+    public void BossCutscene_PlayerArrivingAfterTheCutscene_KeepsItsSpawn()
+    {
+        RunBossCutscene((hero, leader, boss) =>
+        {
+            new HideoutBossSceneJoin().Tick(HideoutPhase.BossBattle, hero, leader, boss);
+            Assert.Equal(default, hero.Position);
+        });
+    }
+
+    [Fact]
+    public void BossCutscene_WithNoLeader_PlacesTheHeroBesideTheBoss()
+    {
+        RunBossCutscene((hero, _, boss) =>
+        {
+            var join = new HideoutBossSceneJoin();
+            join.Tick(HideoutPhase.Cinematic, hero, null, boss);
+            join.Tick(HideoutPhase.Conversation, hero, null, boss);
+            Assert.Equal(new Vec3(10f, 20f - HideoutBossSceneJoin.DistanceFromBoss, 1f), hero.Position);
+        });
+    }
+
+    private void RunBossCutscene(Action<Agent, Agent, Agent> test)
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.Last();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            var attackers = mission.AddTeam(BattleSideEnum.Attacker);
+            var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers));
+            var leader = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers)
+                .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 10f, 1f)));
+            var boss = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AddTeam(BattleSideEnum.Defender))
+                .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 20f, 1f)).InitialDirection(new Vec2(0f, -1f)));
+            test(hero, leader, boss);
+        });
+    }
+
+    [Fact]
+    public void LostRaid_PeerCanLeaveWithBanditsStillNearby()
+    {
+        var (_, partyIds, _) = SetupCoopBattleWithHeroes(HostControllerId, "joiner");
+        var joiner = Clients.Last();
+        using var fixture = new MissionEngineFixture();
+        // The engine reads agent hostility from the team relation the stand-down clears.
+        fixture.UseProximityAgentApi(() => raidHostile);
+        var harmony = new Harmony($"hideout-lost-raid.{Guid.NewGuid()}");
+        harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.SetMissionMode)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(SetTestMissionMode)));
+        // The mock engine has no team relations, so track the raid's attacker/defender hostility here.
+        harmony.Patch(AccessTools.Method(typeof(Team), nameof(Team.IsEnemyOf)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadRaidHostility)));
+        harmony.Patch(AccessTools.Method(typeof(Team), nameof(Team.SetIsEnemyOf)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(WriteRaidHostility)));
+        try
+        {
+            joiner.Call(() => RunWithSceneShims(() =>
+            {
+                var previousMainParty = Campaign.Current.MainParty;
+                Campaign.Current.MainParty = joiner.GetRegisteredObject<MobileParty>(partyIds[1]);
+                Assert.NotNull(MapEvent.PlayerMapEvent);
+                var mock = fixture.CreateMission(joiner);
+                var (logic, _, attackerTeam, defenderTeam) = CreateHideout(mock, joiner.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
+                var battle = AttachHideoutLogic(logic, mock, Mock.Of<IBattleSession>(value => value.HasInstance &&
+                    value.InstanceId == RaidInstanceId && value.HostControllerId == HostControllerId && value.HostEpoch == 1));
+                var endLogic = AttachBattleEndLogic(mock, battle);
+                raidTeams = (attackerTeam, defenderTeam);
+                raidHostile = true;
+                foreach (var source in new[] { "attackerSource", "defenderSource" })
+                    ((CoopTroopSupplier)AccessTools.Field(typeof(CoopHideoutMissionLogic), source).GetValue(logic))
+                        .SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
+                var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+                Assert.True(AgentMirror.TryGet(hero, out var heroMirror));
+                NativeAgentFields.BackForProximityCheck(hero, heroMirror);
+                mock.Shell._mainAgent = mock.MainAgent = hero;
+                var bandit = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.None));
+                Assert.True(AgentMirror.TryGet(bandit, out var banditMirror));
+                NativeAgentFields.BackForProximityCheck(bandit, banditMirror);
+                mock.NearbyAgent = bandit;
+                try
+                {
+                    joiner.Resolve<IMessageBroker>().Publish(this, new NetworkHideoutState(RaidInstanceId, HostControllerId, 1, 1,
+                        HideoutPhase.Resolved, 0, 0, null, BattleSideEnum.Defender, InitialHideoutPopulation));
+                    logic.OnMissionTick(0.1f);
+
+                    Assert.False(attackerTeam.IsEnemyOf(defenderTeam));
+                    Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
+                    // Native CheckMissionEnded sets this once the end check sees the depleted attackers.
+                    mock.Shell._missionEnded = true;
+                    Assert.True(bandit.IsActive());
+                    Assert.Equal(BattleEndLogic.ExitResult.True, endLogic.TryExit());
+                    Assert.True(mock.EndMissionCalled);
+                }
+                finally
+                {
+                    logic.OnRemoveBehavior();
+                    Campaign.Current.MainParty = previousMainParty;
+                    raidTeams = default;
+                }
+            }));
+        }
+        finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    private static (Team attackers, Team defenders) raidTeams;
+    private static bool raidHostile;
+    private static bool IsRaidPair(Team a, Team b)
+        => raidTeams.attackers != null && ((a, b) == raidTeams || (b, a) == raidTeams);
+    private static bool ReadRaidHostility(Team __instance, Team __0, ref bool __result)
+    {
+        if (!IsRaidPair(__instance, __0)) return true;
+        __result = raidHostile;
+        return false;
+    }
+    private static bool WriteRaidHostility(Team __instance, Team __0, bool __1)
+    {
+        if (!IsRaidPair(__instance, __0)) return true;
+        raidHostile = __1;
+        return false;
+    }
+
+    [Fact]
     public void SignalFire_LitWhileASentryStillGuardsIt_CallsTheTroopsAndFadesTheSentry()
     {
         using var fixture = new MissionEngineFixture();
@@ -610,12 +790,13 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         return false;
     }
 
-    private static void AttachHideoutLogic(CoopHideoutMissionLogic logic, MockMission mission, IBattleSession session)
+    private static CoopBattleController AttachHideoutLogic(CoopHideoutMissionLogic logic, MockMission mission, IBattleSession session)
     {
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mission.Shell);
-        AttachBattle(logic, session);
+        var battle = AttachBattle(logic, session);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "deployed").SetValue(logic, true);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "heroEntered").SetValue(logic, true);
+        return battle;
     }
 
     [Fact]
@@ -854,6 +1035,36 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
 /// <summary>Hideout runtime rules that only need mocks and skip-ctor game objects, so no game instances.</summary>
 public sealed class HideoutMissionLogicTests
 {
+    [Theory]
+    [InlineData(CoopHideoutAmbushController.FailCounterNotRunning)]
+    [InlineData(0f)]
+    [InlineData(7.5f)]
+    public void StateSnapshot_RoundTripKeepsTheFailCountdown(float elapsed)
+    {
+        var original = new NetworkHideoutState("raid", "host", 1, 2, HideoutPhase.Stealth, 0, 0, null, BattleSideEnum.None, 25,
+            failCounterElapsed: elapsed);
+        using var stream = new System.IO.MemoryStream();
+        ProtoBuf.Serializer.Serialize(stream, original);
+        stream.Position = 0;
+
+        Assert.Equal(elapsed, ProtoBuf.Serializer.Deserialize<NetworkHideoutState>(stream).FailCounterElapsed);
+    }
+
+    [Theory]
+    [InlineData(0, 12f)]
+    [InlineData(2, 10f)]
+    [InlineData(4, 8f)]
+    [InlineData(-6, 11f)]
+    public void BossSceneSlot_IsBehindTheLeaderInARowSpreadByHeroSeed(int heroSeed, float expectedX)
+    {
+        // The boss is due north of the leader, so behind is south and the row of slots runs east to west.
+        var slot = HideoutBossSceneJoin.BehindLeader(new Vec3(10f, 10f, 1f), new Vec3(10f, 20f, 1f), heroSeed);
+
+        Assert.Equal(expectedX, slot.x, 3);
+        Assert.Equal(10f - HideoutBossSceneJoin.DistanceBehindLeader, slot.y, 3);
+        Assert.Equal(1f, slot.z, 3);
+    }
+
     [Fact]
     public void NativeAmbushAfterStart_DoesNotConsumeOrSpawnBeforeMissionReadiness()
     {

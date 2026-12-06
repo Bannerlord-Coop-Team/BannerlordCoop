@@ -336,21 +336,29 @@ public sealed class MissionEngineFixture : IDisposable
     }
 
     /// <summary>Installs the headless agent API for vanilla proximity checks until the fixture is disposed.</summary>
-    public void UseProximityAgentApi()
+    /// <param name="isEnemy">Answers the engine's agent hostility check; every agent is an enemy when omitted.</param>
+    public void UseProximityAgentApi(Func<bool>? isEnemy = null)
     {
         if (restoreProximityAgentApi != null) return;
 
         var originalAgentApi = MBAPI.IMBAgent;
         MBAPI.IMBAgent = DispatchProxy.Create<IMBAgent, ProximityAgentApi>();
-        restoreProximityAgentApi = () => MBAPI.IMBAgent = originalAgentApi;
+        ProximityAgentApi.IsEnemy = isEnemy ?? (() => true);
+        restoreProximityAgentApi = () =>
+        {
+            MBAPI.IMBAgent = originalAgentApi;
+            ProximityAgentApi.IsEnemy = () => true;
+        };
     }
 
     /// <summary>Represents a nearby hostile agent before the engine has started moving it in retreat mode.</summary>
     public class ProximityAgentApi : DispatchProxy
     {
+        internal static Func<bool> IsEnemy = () => true;
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
         {
-            nameof(IMBAgent.IsEnemy) => true,
+            nameof(IMBAgent.IsEnemy) => IsEnemy(),
             nameof(IMBAgent.GetAIStateFlags) => Agent.AIStateFlag.Alarmed,
             nameof(IMBAgent.IsRetreating) => false,
             nameof(IMBAgent.SetRetreatMode) => null,
