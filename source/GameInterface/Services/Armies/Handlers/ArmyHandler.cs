@@ -41,6 +41,8 @@ public class ArmyHandler : IHandler
         messageBroker.Subscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
         messageBroker.Subscribe<MobilePartyInArmyRemoved>(HandleRemoveMobilePartyInArmy);
         messageBroker.Subscribe<NetworkRemovePartyInArmy>(HandleChangeRemoveMobilePartyInArmy);
+        messageBroker.Subscribe<AbandonArmy>(HandleAbandonArmy);
+        messageBroker.Subscribe<NetworkAbandonArmy>(HandleNetworkAbandonArmy);
         messageBroker.Subscribe<ArmyAiBehaviorObjectChanged>(HandleArmyAiBehaviorObjectChanged);
         messageBroker.Subscribe<NetworkSetArmyAiBehaviorObject>(HandleNetworkSetArmyAiBehaviorObject);
         messageBroker.Subscribe<PlayerCreatedArmy>(HandlePlayerCreatedArmy);
@@ -61,6 +63,8 @@ public class ArmyHandler : IHandler
         messageBroker.Unsubscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
         messageBroker.Unsubscribe<MobilePartyInArmyRemoved>(HandleRemoveMobilePartyInArmy);
         messageBroker.Unsubscribe<NetworkRemovePartyInArmy>(HandleChangeRemoveMobilePartyInArmy);
+        messageBroker.Unsubscribe<AbandonArmy>(HandleAbandonArmy);
+        messageBroker.Unsubscribe<NetworkAbandonArmy>(HandleNetworkAbandonArmy);
         messageBroker.Unsubscribe<ArmyAiBehaviorObjectChanged>(HandleArmyAiBehaviorObjectChanged);
         messageBroker.Unsubscribe<NetworkSetArmyAiBehaviorObject>(HandleNetworkSetArmyAiBehaviorObject);
         messageBroker.Unsubscribe<PlayerCreatedArmy>(HandlePlayerCreatedArmy);
@@ -124,7 +128,7 @@ public class ArmyHandler : IHandler
             if (!objectManager.TryGetIdWithLogging(obj.What.ClientMobileParty, out clientMobilePartyId)) return;
         }
 
-        var message = new NetworkRemovePartyInArmy(armyId, mobilePartyId, clientMobilePartyId, obj.What.AbandonArmy);
+        var message = new NetworkRemovePartyInArmy(armyId, mobilePartyId, clientMobilePartyId);
         // Broadcast to all the clients that the state was changed
         network.SendAll(message);
     }
@@ -141,22 +145,7 @@ public class ArmyHandler : IHandler
             {
                 objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
             }
-            //The only publishers that set abandonArmy: true are client menu prefixes,
-            // so there is no need for ChargeAbandonCost in HandleRemoveMobilePartyInArmy
-            if (data.AbandonArmy && ModInformation.IsServer)
-            {
-                var hero = mobileParty.LeaderHero;
-                if (hero != null
-                    && objectManager.TryGetIdWithLogging(hero, out var heroId)
-                    && playerManager.IsSenderControllingHero(payload.Who, heroId))
-                {
-                    ChargeAbandonCost(mobileParty, army);
-                }
-                else
-                {
-                    Logger.Warning("Abandon charge skipped for {PartyId}, sender does not control its leader", data.MobilePartyId);
-                }
-            }
+            
             // Keep the receive allowance on the thread that performs the mutation.
             using (ModInformation.IsClient ? new AllowedThread() : null)
             {
@@ -164,7 +153,56 @@ public class ArmyHandler : IHandler
             }
             if (ModInformation.IsServer)
             {
-                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId, data.AbandonArmy));
+                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
+            }
+        });
+    }
+
+    private void HandleAbandonArmy(MessagePayload<AbandonArmy> obj)
+    {
+        if (!objectManager.TryGetIdWithLogging(obj.What.Army, out var armyId)) return;
+        if (!objectManager.TryGetIdWithLogging(obj.What.MobileParty, out var mobilePartyId)) return;
+        var clientMobilePartyId = string.Empty;
+        if (obj.What.ClientMobileParty != null)
+        {
+            if (!objectManager.TryGetIdWithLogging(obj.What.ClientMobileParty, out clientMobilePartyId)) return;
+        }
+
+        var message = new NetworkAbandonArmy(armyId, mobilePartyId, clientMobilePartyId);
+        // Broadcast to the server
+        network.SendAll(message);
+    }
+
+    private void HandleNetworkAbandonArmy(MessagePayload<NetworkAbandonArmy> payload)
+    {
+        var data = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            if (objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty) == false) return;
+            if (objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army) == false) return;
+            MobileParty clientMobileParty = null;
+            if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
+            {
+                objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
+            }
+            //The only publishers that set abandonArmy: true are client menu prefixes,
+            // so there is no need for ChargeAbandonCost in HandleRemoveMobilePartyInArmy
+            var hero = mobileParty.LeaderHero;
+            if (hero != null
+                && objectManager.TryGetIdWithLogging(hero, out var heroId)
+                && playerManager.IsSenderControllingHero(payload.Who, heroId))
+            {
+                ChargeAbandonCost(mobileParty, army);
+            }
+            else
+            {
+                Logger.Warning("Abandon charge skipped for {PartyId}, sender does not control its leader", data.MobilePartyId);
+            }
+            ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
+
+            if (ModInformation.IsServer)
+            {
+                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
             }
         });
     }

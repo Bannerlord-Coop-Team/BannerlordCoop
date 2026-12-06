@@ -339,6 +339,7 @@ public class SiegeLeaveMenuTests : IDisposable
     {
         var leavingClient = Clients.First();
         var (partyId, _) = SetupBesiegingPlayerParty(leavingClient);
+        var (armyId, _) = SetupArmyWithMember(partyId);
         var disabledMethods = LeaveRoundTripDisabledMethods
             .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.BeginWait)))
             .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.SetMoveModeHold)))
@@ -349,10 +350,8 @@ public class SiegeLeaveMenuTests : IDisposable
         leavingClient.Call(() =>
         {
             Assert.True(leavingClient.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            party._army = ObjectHelper.SkipConstructor<Army>();
             Campaign.Current.PlayerEncounter = ObjectHelper.SkipConstructor<PlayerEncounter>();
             PlayerEncounter.Current._mapEvent = ObjectHelper.SkipConstructor<MapEvent>();
-
             InvokePatchedArmyEncounterAbandon();
         }, disabledMethods);
 
@@ -360,12 +359,20 @@ public class SiegeLeaveMenuTests : IDisposable
         Assert.Equal(partyId, request.PartyId);
         Assert.False(request.FinishLocalMenus);
         var approval = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBreakSiegeApproved>());
-        Assert.Equal(SiegeBreakOutcome.Applied, approval.Outcome);
+        Assert.Equal(SiegeBreakOutcome.AlreadyLeft, approval.Outcome); //removing a party from an army makes SetAttachedToInternal set party.besiegercamp to null before NetworkRequestBreakSiege runs
         Assert.False(approval.FinishLocalMenus);
         Assert.False(approval.BattleLeaveApplied);
         AssertBesiegerCamp(Server, partyId, expectCamp: false);
         AssertBesiegerCamp(leavingClient, partyId, expectCamp: false);
         Assert.Equal(1, encounterFinish.CountFor(leavingClient));
+        var removal = Assert.Single(leavingClient.NetworkSentMessages.GetMessages<NetworkRemovePartyInArmy>());
+        Assert.Equal(partyId, removal.MobilePartyId);
+        Assert.Equal(armyId, removal.ArmyId);
+
+        foreach (var instance in AllEnvironmentInstances)
+        {
+            AssertOutOfArmy(instance, partyId, armyId);
+        }
     }
 
     [Fact]
@@ -846,9 +853,9 @@ public class SiegeLeaveMenuTests : IDisposable
                     army._parties.Add(party);
                     leaderParty._army = army;
                     party._army = army;
-                    party.AttachedTo = leaderParty;
+                    party.AttachedTo = leaderParty; // calls SetAttachedInternal, which clears the besiegercamp
 
-                    party._besiegerCamp = camp;       
+                    party._besiegerCamp = camp; // assign the besiegercamp again since it got cleared
                 }
 
                 Assert.Same(leaderParty, army.LeaderParty);
@@ -870,7 +877,6 @@ public class SiegeLeaveMenuTests : IDisposable
             Assert.DoesNotContain(party, army._parties);
         });
     }
-
 
     /// <summary>Makes the party the instance's <see cref="MobileParty.MainParty"/>. Runs in the
     /// instance's static scope, where <c>Campaign.Current</c> resolves to that instance.</summary>

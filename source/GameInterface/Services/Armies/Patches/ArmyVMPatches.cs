@@ -83,7 +83,7 @@ internal class ArmyManagementVMPatch
             {
                 if (party == MobileParty.MainParty)
                 { 
-                    MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party, MobileParty.MainParty, abandonArmy: false));
+                    MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party, MobileParty.MainParty));
                     flag = true;
                 }
             }
@@ -94,7 +94,7 @@ internal class ArmyManagementVMPatch
                     Army army = MobileParty.MainParty.Army;
                     if (army != null && army.Parties.Contains(party2))
                     {
-                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party2, MobileParty.MainParty, abandonArmy: false));
+                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party2, MobileParty.MainParty));
                     }
                 }
             }
@@ -119,7 +119,7 @@ public class GameMenuOverlayArmyDismissPatch
         var party = __instance._contextMenuItem?.Party?.MobileParty;
         if (party?.Army == null) return true;
         var army = party.Army;
-        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty, abandonArmy: false));
+        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty));
         // cleanup
         if (!__instance._closedHandled)
         {

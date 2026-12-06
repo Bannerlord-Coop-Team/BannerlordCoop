@@ -13,6 +13,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
 
 namespace GameInterface.Services.Armies.Patches;
 
@@ -41,16 +42,18 @@ internal class ArmyDialogPatches
     private static bool Prefixlord_considers_army_on_consequence(LordConversationsCampaignBehavior __instance)
     {
         var army = Hero.OneToOneConversationHero.PartyBelongedTo.Army;
-        var message = new MobilePartyInArmyAdded(Hero.OneToOneConversationHero.PartyBelongedTo.Army, MobileParty.MainParty, addPartyToMergedPartiesBool: true);
+        var message = new MobilePartyInArmyAdded(army, MobileParty.MainParty, addPartyToMergedPartiesBool: true);
         MessageBroker.Instance.Publish(__instance, message);
-        if (!GameThread.WaitWhilePumping(() => MobileParty.MainParty.Army == army, DateTime.UtcNow.AddSeconds(5)))
-        {
-            Logger.Error("Player could not join army {Army}", army.Name);
-            return false;
-        }
-
         if (PlayerEncounter.InsideSettlement)
+        {
+            if (!GameThread.WaitWhilePumping(() => MobileParty.MainParty.Army == army, DateTime.UtcNow.AddSeconds(5)))
+            {
+                InformationManager.DisplayMessage(new InformationMessage($"Failed to join {army.LeaderParty.Name}'s army"));
+                Logger.Error("Player could not join army {Army}", army.Name);
+                return false;
+            }
             GameMenu.SwitchToMenu("army_wait_at_settlement");
+        }
         return false;
     }
 
@@ -58,7 +61,8 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefixconversation_lord_tell_gathering_player_joined_on_consequence(LordConversationsCampaignBehavior __instance)
     {
-        var message = new MobilePartyInArmyAdded(Hero.OneToOneConversationHero.PartyBelongedTo.Army, MobileParty.MainParty, addPartyToMergedPartiesBool: false);
+        var army = Hero.OneToOneConversationHero.PartyBelongedTo.Army;
+        var message = new MobilePartyInArmyAdded(army, MobileParty.MainParty, addPartyToMergedPartiesBool: false);
         MessageBroker.Instance.Publish(__instance, message);
         return false;
     }
@@ -80,7 +84,7 @@ internal class ArmyDialogPatches
         var mainParty = MobileParty.MainParty;
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
-        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty, abandonArmy: false);
+        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty);
         MessageBroker.Instance.Publish(__instance, message);
         PlayerEncounter.Finish(true);
         if (mainParty.BesiegerCamp != null)
@@ -96,6 +100,7 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefixleave_army_after_attack_on_consequence(EncounterGameMenuBehavior __instance)
     {
+        var mainParty = MobileParty.MainParty;
         if (PlayerEncounter.Current != null)
         {
             PlayerEncounter.Finish(true);
@@ -106,10 +111,10 @@ internal class ArmyDialogPatches
         }
         if (Settlement.CurrentSettlement != null)
         {
-            MessageBroker.Instance.Publish(MobileParty.MainParty, new EndSettlementEncounterAttempted(MobileParty.MainParty));
+            MessageBroker.Instance.Publish(mainParty, new EndSettlementEncounterAttempted(mainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty, abandonArmy: false);
+        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty);
         MessageBroker.Instance.Publish(__instance, message);
         return false;
     }

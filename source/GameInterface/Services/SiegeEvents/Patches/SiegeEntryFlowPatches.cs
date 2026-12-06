@@ -4,7 +4,6 @@ using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
@@ -159,7 +158,7 @@ internal class SiegeEntryFlowPatches
         var army = mainParty.Army;
         if (army != null)
         {
-            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty, abandonArmy: false));
+            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty));
         }
         PlayerSiege.FinalizePlayerSiege();
 
@@ -211,6 +210,7 @@ internal class SiegeEntryFlowPatches
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
     {
+        var mainParty = MobileParty.MainParty;
         if (ModInformation.IsServer) return true;
 
         GameMenu.ExitToLast();
@@ -224,10 +224,7 @@ internal class SiegeEntryFlowPatches
             new BreakSiegeAttempted(MobileParty.MainParty, finishLocalMenus: false));
 
         MessageBroker.Instance.Publish(null,
-            new MobilePartyInArmyRemoved(MobileParty.MainParty.Army,
-            MobileParty.MainParty,
-            MobileParty.MainParty,
-            abandonArmy: false));
+            new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty));
         return false;
     }
 
@@ -282,7 +279,7 @@ internal class SiegeEntryFlowPatches
         var army = mainParty.Army;
         if (army != null && army.LeaderParty != mainParty)
         {
-            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty, abandonArmy: false));
+            MessageBroker.Instance.Publish(army, new MobilePartyInArmyRemoved(army, mainParty, mainParty));
         }
 
         // A besieger prompted into join_siege_event can already sit on a side of the sally-out/relief map

@@ -4,7 +4,6 @@ using GameInterface.Policies;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using HarmonyLib;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -34,9 +33,11 @@ internal class VillageRaidEndPatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
-        var army = MobileParty.MainParty.Army;
+        var party = MobileParty.MainParty;
+        var army = party.Army;
+
         EndRaid();
-        PublishArmyRemoval(army, abandon: false);
+        MessageBroker.Instance.Publish(party, new MobilePartyInArmyRemoved(army, party, party));
         return false;
     }
 
@@ -47,9 +48,11 @@ internal class VillageRaidEndPatch
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
-        var army = MobileParty.MainParty.Army;
+        var party = MobileParty.MainParty;
+        var army = party.Army;
+
         EndRaid();
-        PublishArmyRemoval(army, abandon: true);
+        MessageBroker.Instance.Publish(party, new AbandonArmy(army, party, party));
         return false;
     }
 
@@ -60,12 +63,6 @@ internal class VillageRaidEndPatch
             MessageBroker.Instance.Publish(mapEvent, new MapEventFinalizeAttempted(mapEvent));
         else
             CloseLocalRaidMenu();
-    }
-
-    private static void PublishArmyRemoval(Army army, bool abandon)
-    {
-        var party = MobileParty.MainParty;
-        MessageBroker.Instance.Publish(party, new MobilePartyInArmyRemoved(army, party, party, abandonArmy: abandon));
     }
 
     private static void CloseLocalRaidMenu()

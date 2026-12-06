@@ -195,7 +195,7 @@ internal class PlayerArmyWaitBehaviorPatches
             PartyBase.MainParty.SetVisualAsDirty();
         }
 
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty, abandonArmy: false);
+        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
         MessageBroker.Instance.Publish(__instance, message);
         return false;
     }
@@ -212,7 +212,8 @@ internal class PlayerArmyWaitBehaviorPatches
         {
             GameMenu.ExitToLast();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty, abandonArmy: true);
+
+        var message = new AbandonArmy(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
         
         MessageBroker.Instance.Publish(__instance, message);
         return false;
@@ -222,7 +223,7 @@ internal class PlayerArmyWaitBehaviorPatches
     [HarmonyPrefix]
     private static bool Prefixplayer_kicked_out_from_army_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty, abandonArmy: false);
+        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
 
         MessageBroker.Instance.Publish(__instance, message);
         PlayerArmyWaitBehavior.army_dispersed_continue_on_consequence(args);

@@ -42,7 +42,7 @@ internal sealed class ArmyDisbander : IArmyDisbander
         {
             foreach (var party in parties)
             {
-                messageBroker.Publish(party, new MobilePartyInArmyRemoved(army, party, null, abandonArmy: false));
+                messageBroker.Publish(party, new MobilePartyInArmyRemoved(army, party, null));
                 ArmyPatches.RemoveMobilePartyInArmyImmediate(party, army, null);
             }
 

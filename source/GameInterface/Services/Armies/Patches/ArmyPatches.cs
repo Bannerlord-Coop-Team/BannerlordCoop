@@ -62,7 +62,7 @@ public class ArmyPatches
             return false;
         }
 
-        var message = new MobilePartyInArmyRemoved(__instance, mobileParty, null, abandonArmy: false); // mobileparty.mainparty is only needed for the client for ui stuff
+        var message = new MobilePartyInArmyRemoved(__instance, mobileParty, null); // mobileparty.mainparty is only needed for the client for ui stuff
 
         MessageBroker.Instance.Publish(mobileParty, message);
 
