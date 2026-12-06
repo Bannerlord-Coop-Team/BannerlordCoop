@@ -100,9 +100,8 @@ public class ServerMissionMembershipHandler : IHandler
             return;
         }
 
-        // Marks the start of this visit on the relay channel before admission, since relays forward on this Poller thread and
-        // a reconnect's members already relay to the controller; a refused entry just gets a harmless barrier. SendImmediate,
-        // because Send routes through the join queue.
+        // Sent before admission so it reaches the relay channel ahead of any relay forwarded to this peer, since forwarding
+        // runs on this Poller thread. SendImmediate, because Send routes through the join queue.
         network.SendImmediate(peer, RelayPacket.EntryBarrier(message.InstanceId, message.Generation));
 
         GameThread.RunSafe(() =>

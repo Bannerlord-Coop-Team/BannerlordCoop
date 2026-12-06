@@ -40,15 +40,15 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(4)]
     public byte[] Payload { get; }
 
+    /// <summary>Entry barrier only: the entrant's mission generation echoed from its entry, so a late barrier is ignored.</summary>
+    [ProtoMember(5)]
+    public int Generation { get; }
+
     /// <summary>
     /// Whether this is the server's entry barrier (see <see cref="EntryBarrier"/>), which carries no payload; derived, so
     /// it never goes on the wire. Null counts too, since an empty payload can arrive either way.
     /// </summary>
     public bool IsEntryBarrier => Payload == null || Payload.Length == 0;
-
-    /// <summary>Entry barrier only: the entrant's mission generation echoed from its entry, so a late barrier is ignored.</summary>
-    [ProtoMember(5)]
-    public int Generation { get; }
 
     // Builds a payload relay, which carries no generation.
     public RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload)

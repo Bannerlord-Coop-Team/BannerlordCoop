@@ -114,6 +114,20 @@ public class ClientRelayPacketHandlerTests
     }
 
     [Fact]
+    public void RelayHeldBeforeThisClientsLeaveIsNotAppliedWhenItsSenderEntersTheNextVisit()
+    {
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        handler.HandlePacket(server, Relay("sender", 1));
+        missionContext.EndInstance();
+
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 1));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 2));
+
+        Assert.Equal(new[] { "payload 2" }, applied);
+    }
+
+    [Fact]
     public void HeldRelayIsNotAppliedAfterItsSenderLeavesAndReenters()
     {
         handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));

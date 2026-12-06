@@ -29,12 +29,7 @@ public class ClientRelayPacketHandler : IPacketHandler
     // Relay and membership traffic both arrive on the network poller; the lock keeps Dispose safe beside it.
     private readonly object gate = new();
     private readonly HeldRelayPayloads held;
-    // Mission generation of the last accepted entry barrier; no real generation matches before the first.
-    private int barrierGeneration = -1;
-    // Generation whose first pre-barrier drop was logged on its own; none before the first drop.
-    private int firstDropLoggedGeneration = -1;
-    // Pre-barrier drops counted after that first one, logged at the next barrier or on Dispose.
-    private int droppedBeforeBarrier;
+    private readonly RelayEntryBarrier entryBarrier;
 
     public PacketType PacketType => PacketType.Relay;
 
@@ -77,6 +72,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         this.battleBenchmark = battleBenchmark;
         this.logger = logger;
         held = new HeldRelayPayloads(logger, getUtcNow);
+        entryBarrier = new RelayEntryBarrier(logger);
 
         packetManager.RegisterPacketHandler(this);
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
@@ -95,7 +91,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         lock (gate)
         {
             held.Clear();
-            LogDroppedBeforeBarrier();
+            entryBarrier.FlushDrops();
         }
     }
 
@@ -106,7 +102,11 @@ public class ClientRelayPacketHandler : IPacketHandler
         var relay = (RelayPacket)packet;
         if (relay.IsEntryBarrier)
         {
-            AcceptEntryBarrier(relay.Generation);
+            // A barrier echoing an earlier visit's generation arrived after this client left that visit, so it is ignored.
+            lock (gate)
+            {
+                entryBarrier.Accept(relay.Generation, missionContext.Generation);
+            }
             return;
         }
 
@@ -116,10 +116,11 @@ public class ClientRelayPacketHandler : IPacketHandler
         {
             // Read once, so a local leave after this check cannot stamp an earlier entry's relay with the new generation.
             generation = missionContext.Generation;
-            // Only reliable relays queue behind the ReliableOrdered barrier; a stale unreliable one is harmless movement.
-            if (reliable && barrierGeneration != generation)
+            // LiteNetLib orders only within a delivery method, so only ReliableOrdered relays queue behind the barrier.
+            bool queuedBehindBarrier = relay.DeliveryMethod == DeliveryMethod.ReliableOrdered;
+            if (queuedBehindBarrier && !entryBarrier.HasArrived(generation))
             {
-                RecordDropBeforeEntry(generation, relay);
+                entryBarrier.RecordDrop(generation, relay.ControllerId, relay.InstanceId);
                 return;
             }
         }
@@ -138,46 +139,6 @@ public class ClientRelayPacketHandler : IPacketHandler
         {
             held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
         }
-    }
-
-    // The server sends the barrier ReliableOrdered on the relay channel, so reliable relays after it belong to the entry
-    // whose generation it echoes; a barrier for an earlier visit arrives after this client left it and is ignored.
-    private void AcceptEntryBarrier(int entryGeneration)
-    {
-        lock (gate)
-        {
-            if (entryGeneration != missionContext.Generation) return;
-
-            barrierGeneration = entryGeneration;
-            LogDroppedBeforeBarrier();
-        }
-    }
-
-    // Logs the first relay dropped for being forwarded before this client's current entry, per generation, and counts the
-    // rest. The caller holds the gate.
-    private void RecordDropBeforeEntry(int generation, RelayPacket relay)
-    {
-        if (firstDropLoggedGeneration == generation)
-        {
-            droppedBeforeBarrier++;
-            return;
-        }
-
-        firstDropLoggedGeneration = generation;
-        logger.Warning(
-            "Dropped a relay payload from {Sender} for {InstanceId}: it was forwarded before this client's current " +
-            "entry; counting further drops until the next entry barrier",
-            relay.ControllerId, relay.InstanceId);
-    }
-
-    // Logs and resets the pre-barrier drops counted after the first one was logged. The caller holds the gate.
-    private void LogDroppedBeforeBarrier()
-    {
-        if (droppedBeforeBarrier == 0) return;
-
-        logger.Warning("Dropped {Count} more relay payload(s) forwarded before this client's current entry",
-            droppedBeforeBarrier);
-        droppedBeforeBarrier = 0;
     }
 
     // Defers releasing an entering sender's held payloads to Handle_MissionPeerEnteredLast, which runs after every

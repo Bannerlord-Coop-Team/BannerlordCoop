@@ -23,7 +23,8 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
     public INetworkConfig Config { get; }
     public abstract int Priority { get; }
 
-    // Whether a sent RelayPacket names this side's mission route: a client's names its target, a server forward its source.
+    // Whether a sent RelayPacket's controller is this side's mission route: a client's relay names its target, while a
+    // server forward names its source.
     protected virtual bool RecordsRelayRoutes => false;
 
     protected readonly ICommonSerializer serializer;

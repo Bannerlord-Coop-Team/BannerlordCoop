@@ -77,7 +77,7 @@ internal class HeldRelayPayloads
     // Discards everything held, without logging.
     public void Clear() => held.Clear();
 
-    // A sender that never joins, or left for good, would otherwise hold its traffic for the rest of the session.
+    // Drops and logs payloads held for HoldTimeout or longer, so a sender that never joins or left for good frees its hold.
     private void DropExpired(DateTime utcNow)
     {
         var emptied = new List<string>();
