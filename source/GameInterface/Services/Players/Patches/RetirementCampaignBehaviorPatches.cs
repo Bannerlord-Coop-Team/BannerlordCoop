@@ -9,6 +9,7 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.Settlements;
 
 namespace GameInterface.Services.Players.Patches;
 
@@ -17,7 +18,19 @@ internal class RetirementCampaignBehaviorPatches
 {
     [HarmonyPatch(nameof(RetirementCampaignBehavior.OnSessionLaunched))]
     [HarmonyPrefix]
-    public static bool OnSessionLaunchedPrefix() => ModInformation.IsClient;
+    public static bool OnSessionLaunchedPrefix()
+    {
+        if (ModInformation.IsClient) return true;
+
+        // Reveal the retreat on older saves made before 1.5. Nothing else sets IsVisible
+        var retreat = Settlement.Find(CampaignData.RetreatSettlement);
+        if (retreat != null)
+        {
+            retreat.IsVisible = true;
+        }
+
+        return false;
+    }
 
     [HarmonyPatch(nameof(RetirementCampaignBehavior.GameMenuOpened))]
     [HarmonyPrefix]
