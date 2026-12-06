@@ -23,6 +23,9 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
     public INetworkConfig Config { get; }
     public abstract int Priority { get; }
 
+    // Whether a sent RelayPacket names this side's mission route: a client's names its target, a server forward its source.
+    protected virtual bool RecordsRelayRoutes => false;
+
     protected readonly ICommonSerializer serializer;
 
     private readonly Poller poller;
@@ -215,10 +218,9 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         byte[] data = serializer.Serialize(packet);
         packetProfiler.Record(packet, data.Length);
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
-        // A mission send relayed through the server counts on its mission route, measured from the buffer sent here. The
-        // route is the client's target; only clients record, and the barrier check keeps a payload-less envelope, which
-        // names no route, out even so.
-        if (packet is RelayPacket relay && !relay.IsEntryBarrier && battleBenchmark?.IsRecording == true)
+        // A client's mission send relayed through the server counts on its mission route, the target it names, measured
+        // from the buffer sent here. The server's forwards and barriers name no route of its own, so it never records one.
+        if (RecordsRelayRoutes && packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
             battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod.IsReliable(), data.Length,
                 netPeer.GetMaxSinglePacketSize(relay.DeliveryMethod), relayed: true);
 

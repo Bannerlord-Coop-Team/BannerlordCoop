@@ -100,6 +100,11 @@ public class ServerMissionMembershipHandler : IHandler
             return;
         }
 
+        // Marks the start of this visit on the relay channel before admission, since relays forward on this Poller thread and
+        // a reconnect's members already relay to the controller; a refused entry just gets a harmless barrier. SendImmediate,
+        // because Send routes through the join queue.
+        network.SendImmediate(peer, RelayPacket.EntryBarrier(message.InstanceId, message.Generation));
+
         GameThread.RunSafe(() =>
         {
             if (!missionManager.TryEnterMission(peer, controllerId, message.InstanceId, out var result))
@@ -108,10 +113,6 @@ public class ServerMissionMembershipHandler : IHandler
                 network.Send(peer, new NetworkEndBattleMission(message.InstanceId));
                 return;
             }
-
-            // Marks the start of this visit on the relay channel, ahead of the peer-entered sends that let members relay to
-            // the entrant. SendImmediate, because Send routes through the join queue.
-            network.SendImmediate(peer, RelayPacket.EntryBarrier(result.InstanceId));
 
             // This is sent first on the same ReliableOrdered campaign connection. The client does not
             // initiate or accept a mapped mission link until it has this server-issued credential.

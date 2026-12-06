@@ -46,18 +46,30 @@ public readonly struct RelayPacket : IPacket
     /// </summary>
     public bool IsEntryBarrier => Payload == null || Payload.Length == 0;
 
+    /// <summary>Entry barrier only: the entrant's mission generation echoed from its entry, so a late barrier is ignored.</summary>
+    [ProtoMember(5)]
+    public int Generation { get; }
+
+    // Builds a payload relay, which carries no generation.
     public RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload)
+        : this(deliveryMethod, instanceId, controllerId, payload, generation: 0)
+    {
+    }
+
+    // Sets every field; only the entry barrier passes a generation.
+    private RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload, int generation)
     {
         DeliveryMethod = deliveryMethod;
         InstanceId = instanceId;
         ControllerId = controllerId;
         Payload = payload;
+        Generation = generation;
     }
 
     /// <summary>
-    /// The server sends this to a mission entrant on the relay channel ahead of any relayed traffic for that visit, so the
-    /// client can tell an earlier visit's relays still in flight apart from this one's.
+    /// The server sends this to a mission entrant on the relay channel ahead of any relayed traffic for that visit, echoing
+    /// the entry's <paramref name="generation"/>, so the client can tell an earlier visit's relays apart from this one's.
     /// </summary>
-    public static RelayPacket EntryBarrier(string instanceId) =>
-        new RelayPacket(DeliveryMethod.ReliableOrdered, instanceId, null, Array.Empty<byte>());
+    public static RelayPacket EntryBarrier(string instanceId, int generation) =>
+        new RelayPacket(DeliveryMethod.ReliableOrdered, instanceId, null, Array.Empty<byte>(), generation);
 }

@@ -59,7 +59,7 @@ public class ClientRelayPacketHandlerTests
         Action<MessagePayload<NetworkMissionPeerEntered>> missionSubscriber = _ => applied.Add("entered");
         broker.Subscribe(missionSubscriber);
 
-        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
         handler.HandlePacket(server, Relay("sender", 1));
         Assert.Empty(applied);
 
@@ -73,7 +73,7 @@ public class ClientRelayPacketHandlerTests
     [Fact]
     public void RelayHeldPastItsTimeoutIsNotAppliedWhenItsSenderEnters()
     {
-        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
         handler.HandlePacket(server, Relay("sender", 1));
         utcNow += HeldRelayPayloads.HoldTimeout;
 
@@ -86,16 +86,43 @@ public class ClientRelayPacketHandlerTests
     [Fact]
     public void RelayForwardedBeforeThisClientsReentryIsNotApplied()
     {
-        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
         missionContext.EndInstance();
         handler.HandlePacket(server, Relay("sender", 1));
 
-        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 1));
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
         handler.HandlePacket(server, Relay("sender", 2));
 
         Assert.Equal(new[] { "payload 2" }, applied);
+    }
+
+    [Fact]
+    public void LateBarrierFromAnEarlierVisitDoesNotAdmitThatVisitsRelays()
+    {
+        // The client entered at generation 0 and left before that entry's barrier made it through the relay backlog.
+        missionContext.EndInstance();
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        handler.HandlePacket(server, Relay("sender", 1));
+
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 1));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 2));
+
+        Assert.Equal(new[] { "payload 2" }, applied);
+    }
+
+    [Fact]
+    public void HeldRelayIsNotAppliedAfterItsSenderLeavesAndReenters()
+    {
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId, generation: 0));
+        handler.HandlePacket(server, Relay("sender", 1));
+
+        broker.Publish(this, new MissionPeerLeft("sender", InstanceId));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+
+        Assert.Empty(applied);
     }
 
     private static RelayPacket Relay(string sender, byte marker) =>

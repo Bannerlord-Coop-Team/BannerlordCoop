@@ -191,6 +191,9 @@ public class CoopNetworkBaseTests
 
         public override int Priority => 0;
 
+        // Sends relays as a client does.
+        protected override bool RecordsRelayRoutes => true;
+
         public override void Start()
         {
         }

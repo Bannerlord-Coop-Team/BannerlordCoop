@@ -74,10 +74,13 @@ internal class HeldRelayPayloads
         LogDropped(senderHold.Payloads.Count, senderHold.Overflowed, sender, reason);
     }
 
+    // Discards everything held, without logging.
+    public void Clear() => held.Clear();
+
     // A sender that never joins, or left for good, would otherwise hold its traffic for the rest of the session.
     private void DropExpired(DateTime utcNow)
     {
-        List<string> emptied = null;
+        var emptied = new List<string>();
         foreach (var entry in held)
         {
             var senderHold = entry.Value;
@@ -89,17 +92,12 @@ internal class HeldRelayPayloads
             // Reported now, so a sender still held does not report the same overflow again later.
             senderHold.Overflowed = 0;
             if (senderHold.Payloads.Count == 0)
-                (emptied ??= new List<string>()).Add(entry.Key);
+                emptied.Add(entry.Key);
         }
-
-        if (emptied == null) return;
 
         foreach (var sender in emptied)
             held.Remove(sender);
     }
-
-    // Discards everything held, without logging.
-    public void Clear() => held.Clear();
 
     // Dequeues the expired payloads from the front of an arrival-ordered queue, returning how many.
     private static int DequeueExpired(Queue<HeldPayload> payloads, DateTime utcNow)

@@ -82,9 +82,9 @@ public class SettlementMissionReconnectTests
         try
         {
             Punch(missionManager, natPunchModule, oldAInternal, oldAExternal, oldAPeer, "A");
-            messageBroker.Publish(oldAPeer, new NetworkMissionEntered("A", InstanceId));
+            messageBroker.Publish(oldAPeer, new NetworkMissionEntered("A", InstanceId, 0));
             Punch(missionManager, natPunchModule, bInternal, bExternal, bPeer, "B");
-            messageBroker.Publish(bPeer, new NetworkMissionEntered("B", InstanceId));
+            messageBroker.Publish(bPeer, new NetworkMissionEntered("B", InstanceId, 0));
             DrainGameThread();
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var initialControllers));
@@ -136,7 +136,7 @@ public class SettlementMissionReconnectTests
             CapturedIntroductions.Clear();
             messageBroker.Publish(
                 replacementAPeer,
-                new NetworkMissionEntered("A", InstanceId));
+                new NetworkMissionEntered("A", InstanceId, 0));
             DrainGameThread();
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var reconnectedControllers));
@@ -171,7 +171,7 @@ public class SettlementMissionReconnectTests
             messageBroker, missionManager, network, playerManager.Object, LandPolicy);
         var oldRequestId = Guid.NewGuid();
         messageBroker.Publish(peer, new NetworkRequestMissionIntroduction(InstanceId, oldRequestId));
-        messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId));
+        messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId, 0));
         DrainGameThread();
         var oldAuthorization = Assert.Single(
             network.GetPeerMessagesFromType<NetworkMissionIntroductionAuthorized>(peer));
@@ -189,7 +189,7 @@ public class SettlementMissionReconnectTests
             Assert.True(gameThreadBlocked.Wait(TimeSpan.FromSeconds(10)));
             messageBroker.Publish(peer, new NetworkMissionLeft("A", InstanceId));
             messageBroker.Publish(peer, new NetworkRequestMissionIntroduction(InstanceId, newRequestId));
-            messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId));
+            messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId, 0));
         }
         finally
         {

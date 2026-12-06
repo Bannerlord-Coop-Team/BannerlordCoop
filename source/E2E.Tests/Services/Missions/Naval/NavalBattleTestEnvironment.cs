@@ -131,7 +131,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             if (lateJoiners.Contains(id)) continue;
 
             EnterBattle(client, battle.MapEventId);
-            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId));
+            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId, 0));
         }
         var members = playerIds.Except(lateJoiners).ToArray();
         AssertHost(Server, battle.MapEventId, members[0], members.Skip(1).ToArray());
