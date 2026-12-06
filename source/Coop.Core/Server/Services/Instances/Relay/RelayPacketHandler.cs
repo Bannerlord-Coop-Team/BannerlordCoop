@@ -20,6 +20,7 @@ internal class RelayPacketHandler : IPacketHandler
 
     public PacketType PacketType => PacketType.Relay;
 
+    // Registers for relay packets, which it forwards through the network and counts as dropped when they have no target.
     public RelayPacketHandler(
         IPacketManager packetManager,
         IMissionManager missionManager,

@@ -133,6 +133,7 @@ internal class HeldRelayPayloads
     // A relayed payload held until its sender joins, with the instance and local visit it arrived in and when.
     internal readonly struct HeldPayload
     {
+        // Records the payload with the instance and local visit it arrived in and when it was held.
         public HeldPayload(NetPeer peer, string instanceId, int generation, byte[] data, DateTime heldSinceUtc)
         {
             Peer = peer;

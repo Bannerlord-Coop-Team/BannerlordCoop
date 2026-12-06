@@ -29,6 +29,7 @@ public readonly struct NetworkMissionEntered : IEvent
     [ProtoMember(3)]
     public readonly int Generation;
 
+    // Names the entering controller, the instance and the client's mission generation for this entry.
     public NetworkMissionEntered(string controllerId, string instanceId, int generation)
     {
         ControllerId = controllerId;

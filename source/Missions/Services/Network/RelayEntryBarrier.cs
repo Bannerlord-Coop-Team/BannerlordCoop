@@ -25,18 +25,30 @@ internal class RelayEntryBarrier
     // Accepts a barrier that echoes the current generation, letting this visit's ordered relays through; ignores any other.
     public void Accept(int echoedGeneration, int currentGeneration)
     {
-        if (echoedGeneration != currentGeneration) return;
+        if (echoedGeneration != currentGeneration)
+        {
+            logger.Debug("Ignored a relay entry barrier for generation {EchoedGeneration}; this client is at {CurrentGeneration}",
+                echoedGeneration, currentGeneration);
+            return;
+        }
 
         acceptedGeneration = echoedGeneration;
         FlushDrops();
     }
 
-    // Whether the barrier for the given generation's entry has arrived, so an ordered relay read at it belongs to that entry.
-    public bool HasArrived(int generation) => acceptedGeneration == generation;
+    // Passes an ordered relay read at a generation whose barrier has arrived; otherwise it was forwarded before this entry,
+    // so the drop is recorded and refused.
+    public bool TryPass(int generation, string sender, string instanceId)
+    {
+        if (acceptedGeneration == generation) return true;
+
+        RecordDrop(generation, sender, instanceId);
+        return false;
+    }
 
     // Logs a generation's first drop and counts the rest, first flushing an earlier generation's count so each visit
     // reports its own.
-    public void RecordDrop(int generation, string sender, string instanceId)
+    private void RecordDrop(int generation, string sender, string instanceId)
     {
         if (droppingGeneration == generation)
         {

@@ -56,6 +56,46 @@ public class MovementRelayPayloadTests
     }
 
     [Fact]
+    public void RelayPayloadBudget_FitsTheServersReturnEnvelopeNamingALongOwnControllerId()
+    {
+        const string instanceId = "MapEvent_Created_0000";
+        const string targetControllerId = "76561198000000042";
+        // Longer than the target's id, so the server's return envelope naming this client is the larger one.
+        string ownControllerId = new string('o', 200);
+        var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
+        var compressor = new MovementPacketCompressor(serializer, new MovementSnapshotCodec());
+        var config = new Mock<INetworkConfig>();
+        config.SetupGet(value => value.IsTunneled).Returns(true);
+        var controllerIdProvider = new Mock<IControllerIdProvider>();
+        controllerIdProvider.SetupGet(value => value.ControllerId).Returns(ownControllerId);
+
+        using var client = new LiteNetP2PClient(
+            config.Object,
+            new Mock<IRelayNetwork>().Object,
+            new Mock<IMissionContext>().Object,
+            serializer,
+            new Mock<IMessageBroker>().Object,
+            new Mock<IPacketManager>().Object,
+            new Mock<IMessagePacketHandler>().Object,
+            controllerIdProvider.Object,
+            new Mock<ISteamMissionBridge>().Object,
+            compressor,
+            new ReliableMessageBatcher<string>(serializer), () => new Common.Logging.ReceivePathDiagnostics());
+        client.ConnectToInstance(instanceId);
+
+        int payloadBudget = client.GetMaxUnreliablePayloadBytes(targetControllerId);
+        byte[] returnEnvelope = serializer.Serialize(new RelayPacket(
+            DeliveryMethod.Unreliable,
+            instanceId,
+            ownControllerId,
+            new byte[payloadBudget]));
+
+        Assert.True(payloadBudget > 0);
+        Assert.True(returnEnvelope.Length <= LiteNetP2PClient.SafeSinglePacketBytes,
+            $"The server's {returnEnvelope.Length}-byte return envelope exceeds {LiteNetP2PClient.SafeSinglePacketBytes} bytes.");
+    }
+
+    [Fact]
     public void UnreliablePayloadBudget_IgnoresAnUnusableRouteWhenAnotherRouteCanSend()
     {
         const string instanceId = "MapEvent_Created_0000";

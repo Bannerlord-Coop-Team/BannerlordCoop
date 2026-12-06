@@ -173,9 +173,9 @@ public class ServerMissionMembershipHandlerTests
     }
 
     [Fact]
-    public void MissionEntered_ReconnectGetsOneBarrierEchoingItsGenerationBeforeAdmissionAndPublishesCompletionReset()
+    public void MissionEntered_SendsOneBarrierEchoingItsGenerationBeforeAdmission()
     {
-        var peer = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51013), 13);
+        var peer = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51018), 18);
         var messageBroker = new TestMessageBroker();
         var missionManager = new Mock<IMissionManager>();
         var playerManager = CreatePlayerManager(peer, "current");
@@ -193,20 +193,46 @@ public class ServerMissionMembershipHandlerTests
             .Setup(manager => manager.TryEnterMission(peer, "current", InstanceId, out entry))
             .Callback(() => barriersAtAdmission = network.ImmediateSends.Count(send => send.Payload is RelayPacket))
             .Returns(true);
-        MissionMemberEntered? entered = null;
-        messageBroker.Subscribe<MissionMemberEntered>(payload => entered = payload.What);
         using var handler = new ServerMissionMembershipHandler(
             messageBroker, missionManager.Object, network, playerManager.Object, LandPolicy);
 
         messageBroker.Publish(peer, new NetworkMissionEntered("current", InstanceId, 3));
         DrainGameThread();
 
-        // Relays forward on the Poller thread, so one reaching the entrant's new route must find the barrier ahead of it.
+        // Relays forward on the Poller thread, so one reaching a reconnect's new route must find the barrier ahead of it.
         Assert.Equal(1, barriersAtAdmission);
         var barrier = Assert.Single(network.GetPeerPacketsFromType<RelayPacket>(peer));
         Assert.True(barrier.IsEntryBarrier);
         Assert.Equal(InstanceId, barrier.InstanceId);
         Assert.Equal(3, barrier.Generation);
+    }
+
+    [Fact]
+    public void MissionEntered_ReconnectPublishesCompletionResetEvent()
+    {
+        var peer = CreatePeer(new IPEndPoint(IPAddress.Loopback, 51013), 13);
+        var messageBroker = new TestMessageBroker();
+        var missionManager = new Mock<IMissionManager>();
+        var playerManager = CreatePlayerManager(peer, "current");
+        var entry = new MissionEntryResult(
+            "current",
+            InstanceId,
+            MissionEntryStatus.Reconnected,
+            Guid.NewGuid(),
+            Array.Empty<(string, NetPeer, Guid)>(),
+            Array.Empty<MissionDeparture>(),
+            isFirstMember: false);
+        missionManager
+            .Setup(manager => manager.TryEnterMission(peer, "current", InstanceId, out entry))
+            .Returns(true);
+        MissionMemberEntered? entered = null;
+        messageBroker.Subscribe<MissionMemberEntered>(payload => entered = payload.What);
+        using var handler = new ServerMissionMembershipHandler(
+            messageBroker, missionManager.Object, new TestNetwork(), playerManager.Object, LandPolicy);
+
+        messageBroker.Publish(peer, new NetworkMissionEntered("current", InstanceId, 0));
+        DrainGameThread();
+
         Assert.True(entered.HasValue);
         Assert.Equal("current", entered.Value.ControllerId);
         Assert.Equal(InstanceId, entered.Value.InstanceId);

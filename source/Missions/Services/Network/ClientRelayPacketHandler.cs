@@ -110,7 +110,6 @@ public class ClientRelayPacketHandler : IPacketHandler
             return;
         }
 
-        bool reliable = relay.DeliveryMethod.IsReliable();
         int generation;
         lock (gate)
         {
@@ -118,11 +117,7 @@ public class ClientRelayPacketHandler : IPacketHandler
             generation = missionContext.Generation;
             // LiteNetLib orders only within a delivery method, so only ReliableOrdered relays queue behind the barrier.
             bool queuedBehindBarrier = relay.DeliveryMethod == DeliveryMethod.ReliableOrdered;
-            if (queuedBehindBarrier && !entryBarrier.HasArrived(generation))
-            {
-                entryBarrier.RecordDrop(generation, relay.ControllerId, relay.InstanceId);
-                return;
-            }
+            if (queuedBehindBarrier && !entryBarrier.TryPass(generation, relay.ControllerId, relay.InstanceId)) return;
         }
 
         if (missionContext.ControllersInMission.Contains(relay.ControllerId))
@@ -132,7 +127,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         }
 
         // A non-member's unreliable traffic is dropped, as on the mesh.
-        if (!reliable) return;
+        if (!relay.DeliveryMethod.IsReliable()) return;
 
         // Held, stamped with the generation read for it, until the sender's entry applies.
         lock (gate)
