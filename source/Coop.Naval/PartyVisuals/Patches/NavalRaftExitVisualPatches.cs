@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using Coop.Naval.MobileParties;
+using Coop.Naval.PartyVisuals.Interfaces;
 using GameInterface;
 using HarmonyLib;
 using NavalDLC.View.Map.Visuals;

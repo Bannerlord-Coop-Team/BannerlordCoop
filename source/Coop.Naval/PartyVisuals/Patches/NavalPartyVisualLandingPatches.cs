@@ -1,15 +1,17 @@
 ﻿using Common;
+using Coop.Naval.PartyVisuals.Interfaces;
 using GameInterface;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.Party;
 
-namespace Coop.Naval.MobileParties.Patches;
+namespace Coop.Naval.PartyVisuals.Patches;
 
 /// <summary>
-/// Set of patches for MobileParty that are specific to the NavalDLC
+/// Clears stale naval party visuals that could otherwise be duplicated after landing in a village.
 /// </summary>
 [HarmonyPatch(typeof(MobileParty))]
-internal class NavalMobilePartyPatches
+[HarmonyPatchCategory(GameInterface.GameInterface.HARMONY_NAVAL_CATEGORY)]
+internal class NavalPartyVisualLandingPatches
 {
     [HarmonyPatch(nameof(MobileParty.IsCurrentlyAtSea), MethodType.Setter)]
     [HarmonyPrefix]
@@ -18,16 +20,14 @@ internal class NavalMobilePartyPatches
         __state = __instance.IsCurrentlyAtSea;
     }
 
-    /// <summary>
-    /// Used to clear stale naval party visuals when disembarking
-    /// </summary>
     [HarmonyPatch(nameof(MobileParty.IsCurrentlyAtSea), MethodType.Setter)]
     [HarmonyPostfix]
     public static void IsCurrentlyAtSeaSetterPostfix(MobileParty __instance, bool __state)
     {
         if (ModInformation.IsServer) return;
 
-        if (!__state || __instance.IsCurrentlyAtSea || __instance.Ships.Count == 0) return;
+        var landedWithShips = __state && !__instance.IsCurrentlyAtSea && __instance.Ships.Count > 0;
+        if (!landedWithShips) return;
 
         if (!ContainerProvider.TryResolve<INavalMobilePartyVisualInterface>(out var navalMobilePartyVisualInterface)) return;
         if (!navalMobilePartyVisualInterface.TryGetNavalVisual(__instance, out var visual)) return;

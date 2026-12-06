@@ -4,7 +4,7 @@ using NavalDLC.View.Map.Visuals;
 using SandBox.View;
 using TaleWorlds.CampaignSystem.Party;
 
-namespace Coop.Naval.MobileParties;
+namespace Coop.Naval.PartyVisuals.Interfaces;
 
 internal interface INavalMobilePartyVisualInterface : IGameAbstraction
 {
