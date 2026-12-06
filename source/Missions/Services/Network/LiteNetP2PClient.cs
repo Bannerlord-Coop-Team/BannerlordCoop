@@ -63,7 +63,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private readonly HashSet<NetPeer> connectedPendingPeers = new();
     private readonly HashSet<NetPeer> rotatingPendingPeers = new();
     private const int MaxPendingReliableBytesPerPeer = 16 * 1024 * 1024;
-    private const int MaxPendingReliablePayloadsPerPeer = 4096;
+    internal const int MaxPendingReliablePayloadsPerPeer = 4096;
     private readonly Dictionary<NetPeer, PendingReliablePayloads> pendingReliablePayloads = new();
     private int pendingReliableBytes;
     private int pendingReliablePayloadCount;
@@ -1445,6 +1445,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 #endif
 
+    // Caches the largest relay payload whose envelope fits one packet for this route, both sent and forwarded.
     private int GetMaxRelayPayloadBytes(string currentInstanceId, string controllerId)
     {
         var key = (currentInstanceId, controllerId);
@@ -1456,7 +1457,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 payloadBytes = Math.Min(
                     CalculateMaxRelayPayloadBytes(serializer, currentInstanceId, controllerId, SafeSinglePacketBytes),
                     CalculateMaxRelayPayloadBytes(
-                        serializer, currentInstanceId, controllerIdProvider.ControllerId, SafeSinglePacketBytes));
+                        serializer, currentInstanceId, ControllerId, SafeSinglePacketBytes));
                 relayPayloadBudgets[key] = payloadBytes;
                 if (payloadBytes <= 0)
                 {

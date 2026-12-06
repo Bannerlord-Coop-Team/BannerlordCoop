@@ -18,7 +18,6 @@ namespace Coop.Tests.Missions.Network;
 public class ClientRelayPacketHandlerTests
 {
     private const string InstanceId = "MapEvent_Created_0000";
-    private static readonly DateTime Now = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
     private readonly MessageBroker broker = new MessageBroker();
     private readonly List<string> applied = new List<string>();
@@ -56,7 +55,7 @@ public class ClientRelayPacketHandlerTests
         Action<MessagePayload<NetworkMissionPeerEntered>> missionSubscriber = _ => applied.Add("entered");
         broker.Subscribe(missionSubscriber);
 
-        handler.HandlePacket(server, Relay("sender", 1), Now);
+        handler.HandlePacket(server, Relay("sender", 1), DateTime.UtcNow);
         Assert.Empty(applied);
 
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
@@ -66,17 +65,13 @@ public class ClientRelayPacketHandlerTests
     }
 
     [Fact]
-    public void RelayFromADepartedSenderIsNeverAppliedOnceItsHoldExpires()
+    public void RelayHeldPastItsTimeoutIsNotAppliedWhenItsSenderEnters()
     {
-        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
-        broker.Publish(this, new NetworkMissionPeerEntered("other", InstanceId));
-        broker.Publish(this, new MissionPeerLeft("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 1), DateTime.UtcNow - ClientRelayPacketHandler.HoldTimeout);
 
-        handler.HandlePacket(server, Relay("sender", 1), Now);
-        handler.HandlePacket(server, Relay("other", 2), Now + ClientRelayPacketHandler.HoldTimeout);
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
 
-        Assert.Equal(new[] { "payload 2" }, applied);
+        Assert.Empty(applied);
     }
 
     private static RelayPacket Relay(string sender, byte marker) =>

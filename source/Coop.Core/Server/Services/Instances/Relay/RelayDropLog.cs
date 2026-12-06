@@ -30,17 +30,20 @@ internal class RelayDropLog : IRelayDropLog
     private readonly object gate = new object();
     private Dictionary<(NetPeer Source, string InstanceId, string ControllerId), int> drops = new();
 
+    // Production constructor: starts the poller so summaries log on their own every SummaryInterval.
     public RelayDropLog() : this(LogManager.GetLogger<RelayDropLog>())
     {
         poller.Start();
     }
 
+    // Test constructor: leaves the poller stopped so tests drive LogSummary directly.
     internal RelayDropLog(ILogger logger)
     {
         this.logger = logger;
         poller = new Poller(_ => LogSummary(), SummaryInterval);
     }
 
+    // Adds one drop to the count for its source, instance and controller until the next summary.
     public void RecordDrop(NetPeer sourcePeer, string instanceId, string controllerId)
     {
         var key = (sourcePeer, instanceId, controllerId);
@@ -76,6 +79,7 @@ internal class RelayDropLog : IRelayDropLog
         }
     }
 
+    // Stops the summary poller and logs whatever was counted since its last tick.
     public void Dispose()
     {
         poller.Stop();

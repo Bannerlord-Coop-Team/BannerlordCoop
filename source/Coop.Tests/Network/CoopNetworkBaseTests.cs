@@ -82,8 +82,8 @@ public class CoopNetworkBaseTests
             received = reader.GetRemainingBytes();
             reader.Recycle();
         };
-        var serverTransport = new NetManager(serverListener) { ChannelsCount = CoopNetworkBase.RelayChannel + 1 };
-        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = CoopNetworkBase.RelayChannel + 1 };
+        var serverTransport = new NetManager(serverListener) { ChannelsCount = network.AppliedChannelsCount };
+        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = network.AppliedChannelsCount };
 
         try
         {
@@ -128,8 +128,8 @@ public class CoopNetworkBaseTests
             else relaysReceivedBeforeMessage ??= relaysReceived;
             reader.Recycle();
         };
-        var serverTransport = new NetManager(serverListener) { ChannelsCount = CoopNetworkBase.RelayChannel + 1 };
-        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = CoopNetworkBase.RelayChannel + 1 };
+        var serverTransport = new NetManager(serverListener) { ChannelsCount = network.AppliedChannelsCount };
+        var clientTransport = new NetManager(new EventBasedNetListener()) { ChannelsCount = network.AppliedChannelsCount };
 
         try
         {
@@ -186,6 +186,8 @@ public class CoopNetworkBaseTests
         }
 
         public int AppliedDisconnectTimeout => netManager.DisconnectTimeout;
+
+        public byte AppliedChannelsCount => (byte)netManager.ChannelsCount;
 
         public override int Priority => 0;
 
