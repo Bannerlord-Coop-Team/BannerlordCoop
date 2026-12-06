@@ -48,7 +48,8 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             puppetMirror.IsInWater = waterExitArrivesLate;
             puppetMirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
             if (!dismountArrivesLate)
-                observerComponent.AgentMovementHandler.Interpolator.SetRiderTarget(puppet, new AgentData(puppet));
+                observerComponent.AgentMovementHandler.Interpolator.SetRiderTarget(
+                    puppet, new global::Missions.Agents.Packets.AgentData(puppet));
         });
         owner.Call(() =>
         {
