@@ -4,7 +4,6 @@ using Common.Network;
 using Coop.Naval.PortScreen.Data;
 using Coop.Naval.PortScreen.Interfaces;
 using Coop.Naval.PortScreen.Messages;
-using GameInterface;
 using GameInterface.Services.GameMenus;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
