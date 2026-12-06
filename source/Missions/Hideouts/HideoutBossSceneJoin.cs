@@ -41,8 +41,8 @@ internal sealed class HideoutBossSceneJoin
         var toBoss = (boss - leader).AsVec2;
         float distanceToBoss = toBoss.Normalize();
         if (distanceToBoss < MinBossDistance) toBoss = new Vec2(0f, 1f);
-        // Each hero takes one of a row of slots so several players do not land on one spot.
-        int slot = Math.Abs(heroSeed % SideSlots) - SideSlots / 2;
+        // Each hero takes one of a row of slots centred on the leader, so several players do not land on one spot.
+        int slot = Math.Abs(heroSeed % SideSlots) - (SideSlots / 2);
         var back = toBoss * -DistanceBehindLeader;
         var sideways = toBoss.LeftVec() * (slot * SideSpacing);
         return leader + (back + sideways).ToVec3();

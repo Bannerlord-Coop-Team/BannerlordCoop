@@ -208,7 +208,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
 
     public void Initialize(bool authority, bool migration)
     {
-        var counter = Mission.GetMissionBehavior<StealthFailCounterMissionLogic>();
+        var counter = FailCounter;
         counter.FailCounterSeconds = StealthFailCounterSeconds;
         if (counter._failCounter != null)
             counter._failCounter.Duration = StealthFailCounterSeconds;

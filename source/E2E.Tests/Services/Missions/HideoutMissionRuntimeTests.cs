@@ -560,12 +560,23 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
             Assert.Equal(4f, counter.FailCounterElapsedTime);
             Assert.Equal(15f, counter._failCounter.Duration);
 
-            CoopHideoutAmbushController.ApplyFailCounter(counter, FailCounterState(alarmed: false, elapsed: -1f), mission.Agents, 11f);
+            // An idle host countdown stops the bar even while the sentry is still alarmed.
+            CoopHideoutAmbushController.ApplyFailCounter(counter,
+                FailCounterState(alarmed: true, elapsed: CoopHideoutAmbushController.FailCounterNotRunning), mission.Agents, 11f);
+            Assert.False(counter.IsActive);
+            Assert.Null(counter._failCounter);
+
+            CoopHideoutAmbushController.ApplyFailCounter(counter,
+                FailCounterState(alarmed: false, elapsed: CoopHideoutAmbushController.FailCounterNotRunning), mission.Agents, 12f);
             Assert.False(counter.IsActive);
             Assert.Empty(counter._alarmedAgents);
             Assert.Null(counter._failCounter);
         });
     }
+
+    private static NetworkHideoutState FailCounterState(bool alarmed, float elapsed)
+        => new("raid", "host", 1, 1, HideoutPhase.Stealth, 0, 0, null, BattleSideEnum.None, 25,
+            defenders: new[] { new HideoutDefenderState(7, 0, alarmed, -1, false) }, failCounterElapsed: elapsed);
 
     [Fact]
     public void BossCutscene_MovesAPeersHeroBehindTheLeaderOnceTheCutsceneEnds()
@@ -630,7 +641,8 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         var (_, partyIds, _) = SetupCoopBattleWithHeroes(HostControllerId, "joiner");
         var joiner = Clients.Last();
         using var fixture = new MissionEngineFixture();
-        fixture.UseProximityAgentApi();
+        // The engine reads agent hostility from the team relation the stand-down clears.
+        fixture.UseProximityAgentApi(() => raidHostile);
         var harmony = new Harmony($"hideout-lost-raid.{Guid.NewGuid()}");
         harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.SetMissionMode)),
             prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(SetTestMissionMode)));
@@ -648,13 +660,11 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 Assert.NotNull(MapEvent.PlayerMapEvent);
                 var mock = fixture.CreateMission(joiner);
                 var (logic, _, attackerTeam, defenderTeam) = CreateHideout(mock, joiner.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
-                var battle = AttachBattle(logic, Mock.Of<IBattleSession>(value => value.HasInstance &&
+                var battle = AttachHideoutLogic(logic, mock, Mock.Of<IBattleSession>(value => value.HasInstance &&
                     value.InstanceId == RaidInstanceId && value.HostControllerId == HostControllerId && value.HostEpoch == 1));
                 var endLogic = AttachBattleEndLogic(mock, battle);
                 raidTeams = (attackerTeam, defenderTeam);
                 raidHostile = true;
-                AccessTools.Field(typeof(CoopHideoutMissionLogic), "deployed").SetValue(logic, true);
-                AccessTools.Field(typeof(CoopHideoutMissionLogic), "heroEntered").SetValue(logic, true);
                 foreach (var source in new[] { "attackerSource", "defenderSource" })
                     ((CoopTroopSupplier)AccessTools.Field(typeof(CoopHideoutMissionLogic), source).GetValue(logic))
                         .SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
@@ -673,6 +683,9 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                     logic.OnMissionTick(0.1f);
 
                     Assert.False(attackerTeam.IsEnemyOf(defenderTeam));
+                    Assert.True(logic.IsSideDepleted(BattleSideEnum.Attacker));
+                    // Native CheckMissionEnded sets this once the end check sees the depleted attackers.
+                    mock.Shell._missionEnded = true;
                     Assert.True(bandit.IsActive());
                     Assert.Equal(BattleEndLogic.ExitResult.True, endLogic.TryExit());
                     Assert.True(mock.EndMissionCalled);
@@ -691,7 +704,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     private static (Team attackers, Team defenders) raidTeams;
     private static bool raidHostile;
     private static bool IsRaidPair(Team a, Team b)
-        => raidTeams.attackers != null && ((a == raidTeams.attackers && b == raidTeams.defenders) || (a == raidTeams.defenders && b == raidTeams.attackers));
+        => raidTeams.attackers != null && ((a, b) == raidTeams || (b, a) == raidTeams);
     private static bool ReadRaidHostility(Team __instance, Team __0, ref bool __result)
     {
         if (!IsRaidPair(__instance, __0)) return true;
@@ -704,10 +717,6 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         raidHostile = __1;
         return false;
     }
-
-    private static NetworkHideoutState FailCounterState(bool alarmed, float elapsed)
-        => new("raid", "host", 1, 1, HideoutPhase.Stealth, 0, 0, null, BattleSideEnum.None, 25,
-            defenders: new[] { new HideoutDefenderState(7, 0, alarmed, -1, false) }, failCounterElapsed: elapsed);
 
     [Fact]
     public void SignalFire_LitWhileASentryStillGuardsIt_CallsTheTroopsAndFadesTheSentry()
@@ -781,12 +790,13 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         return false;
     }
 
-    private static void AttachHideoutLogic(CoopHideoutMissionLogic logic, MockMission mission, IBattleSession session)
+    private static CoopBattleController AttachHideoutLogic(CoopHideoutMissionLogic logic, MockMission mission, IBattleSession session)
     {
         AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(logic, mission.Shell);
-        AttachBattle(logic, session);
+        var battle = AttachBattle(logic, session);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "deployed").SetValue(logic, true);
         AccessTools.Field(typeof(CoopHideoutMissionLogic), "heroEntered").SetValue(logic, true);
+        return battle;
     }
 
     [Fact]

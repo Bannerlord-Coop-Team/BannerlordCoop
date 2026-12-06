@@ -59,8 +59,6 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     public bool IsAuthority => battle?.Session.IsLocalHost == true;
     public bool HasPhaseSnapshot => initialized && ledger.Latest != null;
     public int InitialPopulation => defenderSource.SideTotalTroops;
-    // A lost raid, such as a stealth failure, can leave living heroes among the bandits.
-    public bool IsLostToDefenders => Native?.Phase == HideoutPhase.Resolved && winner == BattleSideEnum.Defender;
     public bool HasOtherPlayers => missionContext.ControllersInMission.Count > 0;
 
     public CoopHideoutMissionLogic(IBattleNetwork network, IMessageBroker broker, IMissionContext missionContext,
@@ -258,8 +256,11 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     public bool PreserveStealthPosture => Native.Phase is HideoutPhase.Stealth ||
         (direct && Native.Phase == HideoutPhase.Camp);
 
+    private bool HasVerdict => Native?.Phase == HideoutPhase.Resolved && winner != BattleSideEnum.None;
+    // A lost raid, such as a stealth failure, can leave living heroes among the bandits.
+    public bool IsLostToDefenders => HasVerdict && winner == BattleSideEnum.Defender;
     // A won duel leaves the leftover bandits surrendered (vanilla makes them teamless), so nothing may wake or charge them
-    public bool HoldsSurrenderedDefenders => Native?.Phase == HideoutPhase.Resolved && winner == BattleSideEnum.Attacker;
+    public bool HoldsSurrenderedDefenders => HasVerdict && winner == BattleSideEnum.Attacker;
 
     // A duel spectator is teamless, and a won duel's guards stay that way, so its real side is the team it was taken from
     public bool IsSurrenderedDefender(Agent agent) => HoldsSurrenderedDefenders &&
@@ -281,7 +282,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
 
     public bool IsSideDepleted(BattleSideEnum side)
     {
-        if (Native.Phase == HideoutPhase.Resolved && winner != BattleSideEnum.None)
+        if (HasVerdict)
             return side != winner;
         if (!initialized) return false;
         if (Native.Phase == HideoutPhase.CallingTroops) return false;
@@ -521,7 +522,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     // The native end check reads the verdict through IsSideDepleted.
     private void ApplyVerdict()
     {
-        if (Native.Phase != HideoutPhase.Resolved || winner == BattleSideEnum.None) return;
+        if (!HasVerdict) return;
         // MapEventPatches.Prefix_SetOverrideWinner skips an unchanged winner, so this only writes once.
         MapEvent.PlayerMapEvent.SetOverrideWinner(winner);
         // Native's ambush switches the end check off and only a finished fight turns it back on.
