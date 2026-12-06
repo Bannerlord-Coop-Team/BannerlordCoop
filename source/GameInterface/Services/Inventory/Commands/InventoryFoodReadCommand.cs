@@ -21,21 +21,24 @@ public sealed class InventoryFoodReadCommand : ICoopCommand
         new ExpectedArgs("party_id", "Registered player party id; required on the server.", isRequired: false),
     };
 
+    private static CoopCommandResult Failed(string output) =>
+        new CoopCommandResult(false, output, "command_failed");
+
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (!ContainerProvider.TryResolve<IObjectManager>(out var objects)) return new(false, "Object manager unavailable.", "command_failed");
+        if (!ContainerProvider.TryResolve<IObjectManager>(out var objects)) return Failed("Object manager unavailable.");
         MobileParty party;
         if (args.Count > 0)
         {
-            if (!objects.TryGetObject<MobileParty>(args[0], out party)) return new(false, "Player party not found.", "command_failed");
+            if (!objects.TryGetObject<MobileParty>(args[0], out party)) return Failed("Player party not found.");
         }
         else
         {
-            if (ModInformation.IsServer) return new(false, "Supply the registered client party id on the server.", "command_failed");
+            if (ModInformation.IsServer) return Failed("Supply the registered client party id on the server.");
             party = MobileParty.MainParty;
         }
-        if (party == null || !party.IsPlayerParty()) return new(false, "A player party is required.", "command_failed");
-        if (!objects.TryGetId(party, out var partyId)) return new(false, "Player party is unregistered.", "command_failed");
+        if (party == null || !party.IsPlayerParty()) return Failed("A player party is required.");
+        if (!objects.TryGetId(party, out var partyId)) return Failed("Player party is unregistered.");
         int before = party.ItemRoster.TotalFood;
         var logic = ModInformation.IsClient && party == MobileParty.MainParty
             ? (GameStateManager.Current?.ActiveState as InventoryState)?.InventoryLogic : null;
