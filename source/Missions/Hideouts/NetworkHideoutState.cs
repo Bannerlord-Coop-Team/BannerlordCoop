@@ -40,7 +40,7 @@ internal sealed class NetworkHideoutState : IEvent
     public NetworkHideoutState(string instanceId, string hostControllerId, int hostEpoch,
         long revision, HideoutPhase phase, int bossSeed, int speakerSeed, int[] spawnedSeeds,
         BattleSideEnum winner, int initialPopulation, int[] hiddenSeeds = null, HideoutDefenderState[] defenders = null,
-        int[] activeHeroSeeds = null, bool clearedAsGhost = false, float failCounterElapsed = -1f)
+        int[] activeHeroSeeds = null, bool clearedAsGhost = false, float failCounterElapsed = CoopHideoutAmbushController.FailCounterNotRunning)
     {
         InstanceId = instanceId;
         HostControllerId = hostControllerId;

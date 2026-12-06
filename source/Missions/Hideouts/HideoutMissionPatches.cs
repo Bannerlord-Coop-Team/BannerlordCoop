@@ -50,10 +50,12 @@ internal static class HideoutStealthFailurePatch
 [HarmonyPatchCategory(MissionModule.HideoutPatchCategory)]
 internal static class HideoutStealthFailurePopupPatch
 {
-    private static bool Prefix()
+    private static bool Prefix(StealthFailCounterMissionLogic __instance)
     {
         var coop = Mission.Current?.GetMissionBehavior<CoopHideoutMissionLogic>();
         if (coop == null) return true;
+        // Native's popup stops the counter first; without that the bar restarts.
+        __instance.IsActive = false;
         coop.OnStealthFailure();
         return false;
     }
@@ -83,11 +85,9 @@ internal static class HideoutBossDuelPatches
     // Native's duel answer has no condition, so attach one that hides it while other players share the mission.
     [HarmonyPatch(nameof(HideoutConversationsCampaignBehavior.AddDialogs))]
     [HarmonyPostfix]
-    private static void HideDuelWithOtherPlayers()
+    private static void HideDuelWithOtherPlayers(CampaignGameStarter campaignGameStarter)
     {
-        var sentences = Campaign.Current?.ConversationManager?._sentences;
-        if (sentences == null) return;
-        var line = sentences.FirstOrDefault(sentence => sentence.Id == DuelLineId);
+        var line = campaignGameStarter._conversationManager._sentences.FirstOrDefault(sentence => sentence.Id == DuelLineId);
         if (line == null)
         {
             Logger.Warning("Hideout duel line {Id} was not found, so the duel stays on offer with other players present", DuelLineId);

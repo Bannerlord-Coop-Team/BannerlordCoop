@@ -14,6 +14,7 @@ internal sealed class HideoutBossSceneJoin
     internal const float SideSpacing = 1f;
     internal const int SideSlots = 5;
     internal const float DistanceFromBoss = 2f;
+    internal const float MinBossDistance = 0.01f;
 
     private bool sawCutscene;
     private bool joined;
@@ -38,7 +39,8 @@ internal sealed class HideoutBossSceneJoin
     internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int heroSeed)
     {
         var toBoss = (boss - leader).AsVec2;
-        if (toBoss.Normalize() < 0.01f) toBoss = new Vec2(0f, 1f);
+        float distanceToBoss = toBoss.Normalize();
+        if (distanceToBoss < MinBossDistance) toBoss = new Vec2(0f, 1f);
         // Each hero takes one of a row of slots so several players do not land on one spot.
         int slot = Math.Abs(heroSeed % SideSlots) - SideSlots / 2;
         var back = toBoss * -DistanceBehindLeader;

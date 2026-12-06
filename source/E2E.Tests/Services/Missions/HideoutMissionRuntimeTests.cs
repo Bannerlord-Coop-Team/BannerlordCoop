@@ -570,6 +570,45 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     [Fact]
     public void BossCutscene_MovesAPeersHeroBehindTheLeaderOnceTheCutsceneEnds()
     {
+        RunBossCutscene((hero, leader, boss) =>
+        {
+            var join = new HideoutBossSceneJoin();
+            join.Tick(HideoutPhase.Cinematic, hero, leader, boss);
+            Assert.Equal(default, hero.Position);
+            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
+            Assert.Equal(HideoutBossSceneJoin.BehindLeader(leader.Position, boss.Position, hero.Origin?.UniqueSeed ?? 0), hero.Position);
+
+            // The player may walk off afterwards without being pulled back.
+            hero.TeleportToPosition(new Vec3(50f, 50f, 1f));
+            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
+            Assert.Equal(new Vec3(50f, 50f, 1f), hero.Position);
+        });
+    }
+
+    [Fact]
+    public void BossCutscene_PlayerArrivingAfterTheCutscene_KeepsItsSpawn()
+    {
+        RunBossCutscene((hero, leader, boss) =>
+        {
+            new HideoutBossSceneJoin().Tick(HideoutPhase.BossBattle, hero, leader, boss);
+            Assert.Equal(default, hero.Position);
+        });
+    }
+
+    [Fact]
+    public void BossCutscene_WithNoLeader_PlacesTheHeroBesideTheBoss()
+    {
+        RunBossCutscene((hero, _, boss) =>
+        {
+            var join = new HideoutBossSceneJoin();
+            join.Tick(HideoutPhase.Cinematic, hero, null, boss);
+            join.Tick(HideoutPhase.Conversation, hero, null, boss);
+            Assert.Equal(new Vec3(10f, 20f - HideoutBossSceneJoin.DistanceFromBoss, 1f), hero.Position);
+        });
+    }
+
+    private void RunBossCutscene(Action<Agent, Agent, Agent> test)
+    {
         using var fixture = new MissionEngineFixture();
         var client = Clients.Last();
         client.Call(() =>
@@ -581,29 +620,89 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
                 .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 10f, 1f)));
             var boss = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AddTeam(BattleSideEnum.Defender))
                 .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 20f, 1f)).InitialDirection(new Vec2(0f, -1f)));
-            int seed = hero.Origin?.UniqueSeed ?? 0;
-
-            // A player who arrives after the cutscene keeps the spot it spawned on.
-            new HideoutBossSceneJoin().Tick(HideoutPhase.BossBattle, hero, leader, boss);
-            Assert.Equal(default, hero.Position);
-
-            var join = new HideoutBossSceneJoin();
-            join.Tick(HideoutPhase.Cinematic, hero, leader, boss);
-            Assert.Equal(default, hero.Position);
-            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
-            Assert.Equal(HideoutBossSceneJoin.BehindLeader(leader.Position, boss.Position, seed), hero.Position);
-
-            // The player may walk off afterwards without being pulled back.
-            hero.TeleportToPosition(new Vec3(50f, 50f, 1f));
-            join.Tick(HideoutPhase.Conversation, hero, leader, boss);
-            Assert.Equal(new Vec3(50f, 50f, 1f), hero.Position);
-
-            // With no leader to stand behind, the hero lands in front of the boss.
-            var leaderless = new HideoutBossSceneJoin();
-            leaderless.Tick(HideoutPhase.Cinematic, hero, null, boss);
-            leaderless.Tick(HideoutPhase.Conversation, hero, null, boss);
-            Assert.Equal(new Vec3(10f, 20f - HideoutBossSceneJoin.DistanceFromBoss, 1f), hero.Position);
+            test(hero, leader, boss);
         });
+    }
+
+    [Fact]
+    public void LostRaid_PeerCanLeaveWithBanditsStillNearby()
+    {
+        var (_, partyIds, _) = SetupCoopBattleWithHeroes(HostControllerId, "joiner");
+        var joiner = Clients.Last();
+        using var fixture = new MissionEngineFixture();
+        fixture.UseProximityAgentApi();
+        var harmony = new Harmony($"hideout-lost-raid.{Guid.NewGuid()}");
+        harmony.Patch(AccessTools.Method(typeof(Mission), nameof(Mission.SetMissionMode)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(SetTestMissionMode)));
+        // The mock engine has no team relations, so track the raid's attacker/defender hostility here.
+        harmony.Patch(AccessTools.Method(typeof(Team), nameof(Team.IsEnemyOf)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(ReadRaidHostility)));
+        harmony.Patch(AccessTools.Method(typeof(Team), nameof(Team.SetIsEnemyOf)),
+            prefix: new HarmonyMethod(typeof(HideoutMissionRuntimeTests), nameof(WriteRaidHostility)));
+        try
+        {
+            joiner.Call(() => RunWithSceneShims(() =>
+            {
+                var previousMainParty = Campaign.Current.MainParty;
+                Campaign.Current.MainParty = joiner.GetRegisteredObject<MobileParty>(partyIds[1]);
+                Assert.NotNull(MapEvent.PlayerMapEvent);
+                var mock = fixture.CreateMission(joiner);
+                var (logic, _, attackerTeam, defenderTeam) = CreateHideout(mock, joiner.Resolve<IMessageBroker>(), direct: false, HideoutPhase.Stealth);
+                var battle = AttachBattle(logic, Mock.Of<IBattleSession>(value => value.HasInstance &&
+                    value.InstanceId == RaidInstanceId && value.HostControllerId == HostControllerId && value.HostEpoch == 1));
+                var endLogic = AttachBattleEndLogic(mock, battle);
+                raidTeams = (attackerTeam, defenderTeam);
+                raidHostile = true;
+                AccessTools.Field(typeof(CoopHideoutMissionLogic), "deployed").SetValue(logic, true);
+                AccessTools.Field(typeof(CoopHideoutMissionLogic), "heroEntered").SetValue(logic, true);
+                foreach (var source in new[] { "attackerSource", "defenderSource" })
+                    ((CoopTroopSupplier)AccessTools.Field(typeof(CoopHideoutMissionLogic), source).GetValue(logic))
+                        .SetReserve(Array.Empty<PartyReserve>(), 0, 0, 1000);
+                var hero = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
+                Assert.True(AgentMirror.TryGet(hero, out var heroMirror));
+                NativeAgentFields.BackForProximityCheck(hero, heroMirror);
+                mock.Shell._mainAgent = mock.MainAgent = hero;
+                var bandit = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.None));
+                Assert.True(AgentMirror.TryGet(bandit, out var banditMirror));
+                NativeAgentFields.BackForProximityCheck(bandit, banditMirror);
+                mock.NearbyAgent = bandit;
+                try
+                {
+                    joiner.Resolve<IMessageBroker>().Publish(this, new NetworkHideoutState(RaidInstanceId, HostControllerId, 1, 1,
+                        HideoutPhase.Resolved, 0, 0, null, BattleSideEnum.Defender, InitialHideoutPopulation));
+                    logic.OnMissionTick(0.1f);
+
+                    Assert.False(attackerTeam.IsEnemyOf(defenderTeam));
+                    Assert.True(bandit.IsActive());
+                    Assert.Equal(BattleEndLogic.ExitResult.True, endLogic.TryExit());
+                    Assert.True(mock.EndMissionCalled);
+                }
+                finally
+                {
+                    logic.OnRemoveBehavior();
+                    Campaign.Current.MainParty = previousMainParty;
+                    raidTeams = default;
+                }
+            }));
+        }
+        finally { harmony.UnpatchAll(harmony.Id); }
+    }
+
+    private static (Team attackers, Team defenders) raidTeams;
+    private static bool raidHostile;
+    private static bool IsRaidPair(Team a, Team b)
+        => raidTeams.attackers != null && ((a == raidTeams.attackers && b == raidTeams.defenders) || (a == raidTeams.defenders && b == raidTeams.attackers));
+    private static bool ReadRaidHostility(Team __instance, Team __0, ref bool __result)
+    {
+        if (!IsRaidPair(__instance, __0)) return true;
+        __result = raidHostile;
+        return false;
+    }
+    private static bool WriteRaidHostility(Team __instance, Team __0, bool __1)
+    {
+        if (!IsRaidPair(__instance, __0)) return true;
+        raidHostile = __1;
+        return false;
     }
 
     private static NetworkHideoutState FailCounterState(bool alarmed, float elapsed)

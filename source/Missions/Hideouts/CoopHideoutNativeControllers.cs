@@ -148,6 +148,7 @@ internal sealed class CoopHideoutAssaultController : HideoutMissionController, I
 internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionController, ICoopHideoutNativeController, IMissionAgentSpawnLogic
 {
     internal const float StealthFailCounterSeconds = 15f;
+    internal const float FailCounterNotRunning = -1f;
     // These base fields are readonly (set by the constructor); co-op fills them once it knows the battle.
     private static readonly AccessTools.FieldRef<HideoutAmbushMissionController, int> InitialHideoutPopulation =
         AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_initialHideoutPopulation));
@@ -329,13 +330,9 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
     }
 
-    internal const float FailCounterNotRunning = -1f;
-
     private StealthFailCounterMissionLogic FailCounter => Mission.GetMissionBehavior<StealthFailCounterMissionLogic>();
 
     internal float FailCounterElapsed => FailCounter.FailCounterElapsedTime;
-
-    internal void StopFailCounter() => FailCounter.IsActive = false;
 
     internal void ApplyFailCounter(NetworkHideoutState state)
     {

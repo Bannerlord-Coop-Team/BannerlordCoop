@@ -170,9 +170,10 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
             if (Native.Phase is HideoutPhase.Cinematic or HideoutPhase.Conversation or HideoutPhase.Duel)
                 speakerSeed = Mission.MainAgent?.Origin?.UniqueSeed ?? speakerSeed;
             snapshotTimer -= dt;
-            if (Native.Phase != lastPhase || snapshotTimer <= 0f)
+            bool phaseChanged = Native.Phase != lastPhase;
+            if (phaseChanged || snapshotTimer <= 0f)
             {
-                if (Native.Phase != lastPhase)
+                if (phaseChanged)
                     Logger.Debug("Hideout phase {Old} -> {New}, winner {Winner}", lastPhase, Native.Phase, winner);
                 lastPhase = Native.Phase;
                 snapshotTimer = 0.5f;
@@ -427,8 +428,9 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         if (Mission.Mode != mode)
             Mission.SetMissionMode(mode, false);
         (Native as CoopHideoutAmbushController)?.ApplyFailCounter(state);
-        bool enemies = state.Phase is not (HideoutPhase.Cinematic or HideoutPhase.Conversation) && !IsLostToDefenders;
-        Mission.AttackerTeam.SetIsEnemyOf(Mission.DefenderTeam, enemies);
+        // ApplyVerdict stands the attackers down after a lost raid.
+        if (!IsLostToDefenders)
+            Mission.AttackerTeam.SetIsEnemyOf(Mission.DefenderTeam, state.Phase is not (HideoutPhase.Cinematic or HideoutPhase.Conversation));
         foreach (var agent in Mission.Agents)
             if (agent.IsActive() && agent.Origin != null && hidden.Contains(agent.Origin.UniqueSeed))
                 agent.FadeOut(true, true);
@@ -512,8 +514,6 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         Campaign.Current.SkillLevelingManager.OnHideoutMissionEnd(isSucceeded: false);
         winner = BattleSideEnum.Defender;
         Native.Apply(HideoutPhase.Resolved, Native.Boss, InitialPopulation);
-        // The prefix skipped the native popup that stops the counter, so stop it here or the bar restarts.
-        (Native as CoopHideoutAmbushController)?.StopFailCounter();
         BroadcastState();
     }
 
@@ -522,11 +522,11 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
     private void ApplyVerdict()
     {
         if (Native.Phase != HideoutPhase.Resolved || winner == BattleSideEnum.None) return;
-        // The client prefix skips an unchanged winner, so this only writes once.
+        // MapEventPatches.Prefix_SetOverrideWinner skips an unchanged winner, so this only writes once.
         MapEvent.PlayerMapEvent.SetOverrideWinner(winner);
         // Native's ambush switches the end check off and only a finished fight turns it back on.
         Mission.GetMissionBehavior<BattleEndLogic>().ChangeCanCheckForEndCondition(true);
-        if (winner != BattleSideEnum.Defender || Mission.DefenderTeam == null) return;
+        if (!IsLostToDefenders) return;
         // Native ends a failed stealth mission at once; here it stays open for the results, so the bandits stand down.
         foreach (var team in new[] { Mission.AttackerTeam, Mission.AttackerAllyTeam })
             if (team != null && team.IsEnemyOf(Mission.DefenderTeam))
