@@ -23,6 +23,9 @@ namespace Missions.Agents.Packets
         internal static bool CaptureCrouchMode(Agent agent) =>
             agent.IsHuman && agent.CrouchMode && CanChangeStance(agent);
 
+        internal static bool HasScriptedCrouch(Agent agent) =>
+            (agent.GetScriptedFlags() & Agent.AIScriptedFrameFlags.Crouch) != 0;
+
         private static bool CanChangeStance(Agent agent) => !agent.HasMount && !agent.IsInWater();
 
         /// <summary>The action index and type captured for one channel.</summary>
@@ -559,7 +562,7 @@ namespace Missions.Agents.Packets
 
             Agent.EventControlFlag currentEvents = agent.EventControlFlags;
             bool stanceChanged = agent.CrouchMode != crouching;
-            bool scriptedCrouch = (agent.GetScriptedFlags() & Agent.AIScriptedFrameFlags.Crouch) != 0;
+            bool scriptedCrouch = HasScriptedCrouch(agent);
             if (!crouching && !stanceChanged && !scriptedCrouch
                 && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
                 return true;
@@ -568,7 +571,11 @@ namespace Missions.Agents.Packets
             // Match the native controller's persistent stance as well as its one-frame event.
             bool desiredCrouch = canChangeStance && crouching;
             if (scriptedCrouch != desiredCrouch)
+            {
+                if (desiredCrouch && agent.CurrentlyUsedGameObject == null)
+                    agent.ClearTargetFrame();
                 agent.SetCrouchMode(desiredCrouch);
+            }
 
             // Use the latest stance if several snapshots apply before the native tick.
             Agent.EventControlFlag events = currentEvents & ~StanceEvents;
@@ -577,7 +584,7 @@ namespace Missions.Agents.Packets
             if (events != currentEvents)
                 agent.EventControlFlags = events;
 
-            return !stanceChanged && (!crouching || canChangeStance);
+            return canChangeStance || (!crouching && !stanceChanged);
         }
 
         internal void ApplyActionChannels(

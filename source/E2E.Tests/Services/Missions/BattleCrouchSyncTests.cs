@@ -6,6 +6,7 @@ using Missions;
 using Missions.Agents.Packets;
 using Missions.Messages;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
@@ -46,6 +47,8 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(puppet, out puppetMirror));
             puppetMirror.IsInWater = waterExitArrivesLate;
             puppetMirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
+            if (!dismountArrivesLate)
+                observerComponent.AgentMovementHandler.Interpolator.SetRiderTarget(puppet, new AgentData(puppet));
         });
         owner.Call(() =>
         {
@@ -81,23 +84,20 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             {
                 GameThread.Run(() => { }, blocking: true);
                 Assert.Null(puppetMirror.MountAgent);
-                observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
             });
         }
 
         AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
-        observer.Call(() =>
-        {
-            // Model movement consuming the request before the native stance changes.
-            puppetMirror.EventControlFlags &= ~Agent.EventControlFlag.Crouch;
-            puppetMirror.ScriptedFlags &= ~Agent.AIScriptedFrameFlags.Crouch;
-            observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
-        });
-        AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
+        observer.Call(() => puppetMirror.EventControlFlags &= ~Agent.EventControlFlag.Crouch);
+        AssertPuppetStance(crouching: true, walk);
 
         PublishStance(crouching: false);
-        observer.Call(() => observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement());
         AssertPuppetStance(crouching: false, walk);
+        observer.Call(() =>
+        {
+            observerComponent.AgentMovementHandler.Interpolator.Tick(1f / 60f);
+            Assert.Equal(AgentMovementLockedState.FrameLocked, puppetMirror.MovementLockedState);
+        });
 
         PublishStance(crouching: true);
         AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
@@ -107,8 +107,59 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             puppetMirror.CrouchMode = true;
             puppetMirror.EventControlFlags = Agent.EventControlFlag.None;
         });
+        if (!dismountArrivesLate && !waterExitArrivesLate)
+            VerifyCrouchWalk();
+
         PublishStance(crouching: false);
         AssertPuppetStance(crouching: false, Agent.EventControlFlag.Stand);
+
+        void VerifyCrouchWalk()
+        {
+            const float stepSeconds = 0.25f;
+            const int steps = 8;
+            var velocity = new Vec3(1.5f, 0f, 0f);
+            Vec3 start = default;
+            int teleports = 0;
+            observer.Call(() =>
+            {
+                start = puppetMirror.Position;
+                teleports = puppetMirror.TeleportToPositionCalls;
+            });
+
+            for (int step = 0; step < steps; step++)
+            {
+                owner.Call(() =>
+                {
+                    ownerMirror.MovementDirection = velocity.AsVec2.Normalized();
+                    ownerMirror.RealGlobalVelocity = velocity;
+                    ownerMirror.InputVector = new Vec2(0f, 1f);
+                    ownerMirror.MovementFlags = Agent.MovementControlFlag.Forward;
+                    ownerMirror.Position += velocity * stepSeconds;
+                    ownerComponent.AgentMovementHandler.PollMovement(stepSeconds);
+                });
+                observer.Call(() =>
+                {
+                    GameThread.Run(() => { }, blocking: true);
+                    observerComponent.AgentMovementHandler.Interpolator.Tick(stepSeconds);
+                    observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+
+                    Assert.True(puppetMirror.CrouchMode);
+                    Assert.Equal(AgentMovementLockedState.None, puppetMirror.MovementLockedState);
+                    Assert.True(puppetMirror.MovementFlags.HasFlag(Agent.MovementControlFlag.Forward));
+                    // Advance the headless puppet using the replicated direction and throttle.
+                    float speed = puppetMirror.InputVector.y * puppetMirror.MaximumForwardUnlimitedSpeed;
+                    Vec2 direction = puppetMirror.MovementDirection;
+                    puppetMirror.Position += new Vec3(direction.x, direction.y, 0f) * (speed * stepSeconds);
+                });
+            }
+
+            observer.Call(() =>
+            {
+                Vec3 expected = start + velocity * (stepSeconds * steps);
+                Assert.InRange(puppetMirror.Position.Distance(expected), 0f, 0.1f);
+                Assert.Equal(teleports, puppetMirror.TeleportToPositionCalls);
+            });
+        }
 
         void PublishStance(bool crouching, Agent.EventControlFlag inputs = Agent.EventControlFlag.None)
         {
@@ -131,6 +182,11 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             observer.Call(() =>
             {
                 GameThread.Run(() => { }, blocking: true);
+                observerComponent.AgentMovementHandler.Interpolator.Tick(1f / 60f);
+                observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+
+                if (crouching)
+                    Assert.Equal(AgentMovementLockedState.None, puppetMirror.MovementLockedState);
                 Agent.AIScriptedFrameFlags expectedScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
                 if (crouching) expectedScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
                 Assert.Equal(expectedScriptedFlags, puppetMirror.ScriptedFlags);

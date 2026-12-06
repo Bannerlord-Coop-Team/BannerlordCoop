@@ -354,7 +354,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         ApplyRetainedRemoteGuardStates(
             RemoteGuardTickPhase.AfterMovement);
-        // Movement can replace the input before the native tick consumes it.
+        // SetMovementDirection clears the native event flags.
         ApplyPendingStances();
     }
 
@@ -805,7 +805,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             return RemoteActionApplyResult.AgentNotReady;
 
         RemoteAgentActionState state = GetOrCreateAgentState(agentId);
-        ApplyRemoteStance(agentId, state, agent, action);
+        QueueRemoteStance(agentId, state, action);
         SetPendingPilotSeat(agentId, state, null);
         if (action.Data.EquipmentRevision > 0)
         {
@@ -1394,14 +1394,12 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     && pending.Sequence >= action.Sequence));
     }
 
-    private void ApplyRemoteStance(Guid agentId, RemoteAgentActionState state, Agent agent, RemoteAction action)
+    private void QueueRemoteStance(Guid agentId, RemoteAgentActionState state, RemoteAction action)
     {
         if (state.LastStanceSequence?.IsAtOrAfter(action) == true) return;
 
-        bool crouching = action.Data.CrouchMode;
-        bool applied = AgentActionData.TryApplyStance(agent, crouching);
         state.LastStanceSequence = new RemoteActionSequence(action);
-        SetPendingStance(agentId, state, applied ? (bool?)null : crouching);
+        SetPendingStance(agentId, state, action.Data.CrouchMode);
     }
 
     private void SetPendingStance(Guid agentId, RemoteAgentActionState state, bool? crouchMode)
