@@ -183,7 +183,7 @@ internal class PlayerDeletionHandler : IHandler
         // Read while the player is still registered, so the play time up to now is included
         var statistics = statisticsInterface.GetStatistics(hero);
 
-        if (!playerManager.RemoveAndAnnounce(player))
+        if (!playerManager.RemovePlayer(player))
         {
             Logger.Warning("Could not remove player registration for {ControllerId} during retirement", player.ControllerId);
             return;
@@ -263,7 +263,7 @@ internal class PlayerDeletionHandler : IHandler
             TryStep("party settlement exit", () => LeaveSettlementAction.ApplyForParty(party));
         }
 
-        playerManager.RemoveAndAnnounce(player);
+        playerManager.RemovePlayer(player);
         sessionProvider.CoopSession.AgingPlayerData.PlayerSuccessions.Remove(player.HeroId);
         sessionProvider.CoopSession.StatisticsPlayerData.PlayerStatistics.Remove(player.HeroId);
 

@@ -62,17 +62,11 @@ public interface IPlayerManager
     /// Deletes a player's registration entirely: the Player entry, every peer link, and the
     /// controlled-object markers on its hero/party/clan. The game objects themselves are
     /// untouched. Used when a player's character is deleted; afterwards a rejoin with the same
-    /// controller id goes through character creation again. It publishes <see cref="PlayerRegistrationRemoved"/> but not <see cref="PlayerRemoved"/>,
-    /// so a server removal of a played character uses <see cref="RemoveAndAnnounce"/> to end that player's issues.
+    /// controller id goes through character creation again.
     /// </summary>
     /// <param name="player">The player to delete from the registry</param>
     /// <returns>true if the player was registered and is now removed</returns>
     bool RemovePlayer(Player player);
-
-    /// <summary>
-    /// Removes a player's registration (<see cref="RemovePlayer"/>) and publishes <see cref="PlayerRemoved"/> when it was registered.
-    /// </summary>
-    bool RemoveAndAnnounce(Player player);
 
     /// <summary>
     /// Resolves any peer bound to a player, superseded ones too; use <see cref="TryGetCurrentPlayer(NetPeer, out Player)"/> to authorize requests.
@@ -447,15 +441,6 @@ public class PlayerManager : IPlayerManager
         }
 
         messageBroker.Publish(this, new PlayerRegistrationRemoved(player.ControllerId, player.CharacterObjectId));
-        return true;
-    }
-
-    /// <inheritdoc cref="IPlayerManager.RemoveAndAnnounce(Player)"/>
-    public bool RemoveAndAnnounce(Player player)
-    {
-        if (!RemovePlayer(player)) return false;
-
-        messageBroker.Publish(this, new PlayerRemoved(player.ControllerId));
         return true;
     }
 

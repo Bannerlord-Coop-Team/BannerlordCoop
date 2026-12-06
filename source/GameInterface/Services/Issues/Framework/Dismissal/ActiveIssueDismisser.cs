@@ -41,14 +41,14 @@ internal class ActiveIssueDismisser : IHandler
 
         messageBroker.Subscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
-        messageBroker.Subscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Subscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<AllGameObjectsRegistered>(Handle_AllGameObjectsRegistered);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_PlayerDisconnected);
-        messageBroker.Unsubscribe<PlayerRemoved>(Handle_PlayerRemoved);
+        messageBroker.Unsubscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     private void Handle_AllGameObjectsRegistered(MessagePayload<AllGameObjectsRegistered> payload)
@@ -80,8 +80,13 @@ internal class ActiveIssueDismisser : IHandler
 
     // Owner entries point at a controller, so the removed player's issues would otherwise come back to the controller's next character.
     // Troops whose accept threw lost their owner entry, so the sweep also ends every issue of a gone player.
-    private void Handle_PlayerRemoved(MessagePayload<PlayerRemoved> payload)
+    private void Handle_PlayerRegistrationRemoved(MessagePayload<PlayerRegistrationRemoved> payload)
     {
+        if (ModInformation.IsClient)
+        {
+            return;
+        }
+
         var controllerId = payload.What.ControllerId;
         GameThread.RunSafe(() => EndIssuesWhere(issue => IsOwnedBy(issue, controllerId) || IsOfAGonePlayer(issue)),
             context: nameof(ActiveIssueDismisser));
