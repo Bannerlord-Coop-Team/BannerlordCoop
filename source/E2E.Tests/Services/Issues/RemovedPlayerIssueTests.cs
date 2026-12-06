@@ -52,6 +52,8 @@ public class RemovedPlayerIssueTests : IDisposable
         AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.GetCharacterProperties)),
     };
 
+    private const string OtherQuestIssueId = "issue_other_quest";
+
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
     private readonly List<IssueBase.IssueUpdateDetails> updates = new();
@@ -439,34 +441,8 @@ public class RemovedPlayerIssueTests : IDisposable
         // The game over player stays connected, so no disconnect sweep would ever end it
         TakeQuestAsPlayerA();
         var archive = AcceptQuestOnServer();
-        const string otherIssueId = "issue_other_quest";
-        var otherNotableId = environment.CreateRegisteredObject<Hero>();
-        scenario.AddIssue(otherNotableId, otherIssueId);
-        var otherQuests = new Dictionary<EnvironmentInstance, QuestBase>();
-        foreach (var instance in Instances)
-        {
-            instance.Call(() =>
-            {
-                var giver = instance.GetRegisteredObject<Hero>(otherNotableId);
-                using (new AllowedThread())
-                {
-                    giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
-                    var quest = new UnstartedQuest("quest_other_player", giver);
-                    quest._questState = QuestBase.QuestStates.Ongoing;
-                    giver.Issue.IssueQuest = quest;
-                    otherQuests.Add(instance, quest);
-                }
-                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
-                    otherNotableId, otherIssueId, QuestScenario.ControllerB));
-            });
-        }
-        JournalLogEntry unrelated = null!;
-        scenario.Server.Call(() =>
-        {
-            Assert.True(scenario.Server.Resolve<IPlayerManager>().IsConnected(scenario.PlayerB));
-            unrelated = new JournalLogEntry(new TextObject("Unrelated active quest"), null, null, false);
-            Campaign.Current.LogEntryHistory._logs.Add(unrelated);
-        });
+        var (otherNotableId, otherQuests) = GiveControllerBARunningQuest();
+        var unrelated = AddUnrelatedJournalRow();
         StageGameOver();
 
         Remove(Removal.GameOver);
@@ -479,7 +455,7 @@ public class RemovedPlayerIssueTests : IDisposable
                 Assert.True(Campaign.Current.IssueManager.Issues.TryGetValue(giver, out var issue));
                 Assert.Same(otherQuests[instance], issue.IssueQuest);
                 Assert.Equal(QuestBase.QuestStates.Ongoing, issue.IssueQuest._questState);
-                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TryGetOwner(otherNotableId, otherIssueId, out var owner));
+                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TryGetOwner(otherNotableId, OtherQuestIssueId, out var owner));
                 Assert.Equal(QuestScenario.ControllerB, owner);
             });
         }
@@ -491,6 +467,45 @@ public class RemovedPlayerIssueTests : IDisposable
             Assert.DoesNotContain(archive, rows);
             Assert.Contains(unrelated, rows);
         });
+    }
+
+    // A quest the still connected ControllerB is running, with its own quest instance on each side
+    private (string NotableId, Dictionary<EnvironmentInstance, QuestBase> Quests) GiveControllerBARunningQuest()
+    {
+        var notableId = environment.CreateRegisteredObject<Hero>();
+        scenario.AddIssue(notableId, OtherQuestIssueId);
+        var quests = new Dictionary<EnvironmentInstance, QuestBase>();
+        foreach (var instance in Instances)
+        {
+            instance.Call(() =>
+            {
+                var giver = instance.GetRegisteredObject<Hero>(notableId);
+                using (new AllowedThread())
+                {
+                    giver.Issue._issueState = IssueBase.IssueState.SolvingWithQuestSolution;
+                    var quest = new UnstartedQuest("quest_other_player", giver);
+                    quest._questState = QuestBase.QuestStates.Ongoing;
+                    giver.Issue.IssueQuest = quest;
+                    quests.Add(instance, quest);
+                }
+                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
+                    notableId, OtherQuestIssueId, QuestScenario.ControllerB));
+            });
+        }
+        scenario.Server.Call(() => Assert.True(scenario.Server.Resolve<IPlayerManager>().IsConnected(scenario.PlayerB)));
+        return (notableId, quests);
+    }
+
+    // An active journal row that belongs to no issue on the server
+    private JournalLogEntry AddUnrelatedJournalRow()
+    {
+        JournalLogEntry unrelated = null!;
+        scenario.Server.Call(() =>
+        {
+            unrelated = new JournalLogEntry(new TextObject("Unrelated active quest"), null, null, false);
+            Campaign.Current.LogEntryHistory._logs.Add(unrelated);
+        });
+        return unrelated;
     }
 
     [Fact]

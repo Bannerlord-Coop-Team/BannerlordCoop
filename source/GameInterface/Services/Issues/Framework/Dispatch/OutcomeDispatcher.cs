@@ -255,11 +255,11 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        var issues = Campaign.Current.IssueManager.Issues.Values
+        var runningIssues = Campaign.Current.IssueManager.Issues.Values
             .Where(issue => issue.IssueQuest is TQuest quest && quest.IsOngoing)
             .ToList();
 
-        foreach (var issue in issues)
+        foreach (var issue in runningIssues)
         {
             try
             {
