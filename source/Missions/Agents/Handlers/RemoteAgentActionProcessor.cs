@@ -344,7 +344,6 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         RefreshPilotSeats();
         ApplyPendingRemoteActions();
-        ApplyPendingStances();
         ApplyRetainedRemoteGuardStates(
             RemoteGuardTickPhase.BeforeNativeTick);
     }
@@ -355,6 +354,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
         ApplyRetainedRemoteGuardStates(
             RemoteGuardTickPhase.AfterMovement);
+        // Movement can replace the input before the native tick consumes it.
+        ApplyPendingStances();
     }
 
     public void AdvanceRemoteGuardStatesAfterNativeTick()

@@ -81,13 +81,22 @@ public class BattleCrouchSyncTests : MissionTestEnvironment
             {
                 GameThread.Run(() => { }, blocking: true);
                 Assert.Null(puppetMirror.MountAgent);
-                // Retry the stance before the next native tick, without another action packet.
-                observerComponent.AgentActionHandler.ApplyRemoteGuardStates();
+                observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
             });
         }
 
         AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
+        observer.Call(() =>
+        {
+            // Model movement consuming the request before the native stance changes.
+            puppetMirror.EventControlFlags &= ~Agent.EventControlFlag.Crouch;
+            puppetMirror.ScriptedFlags &= ~Agent.AIScriptedFrameFlags.Crouch;
+            observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+        });
+        AssertPuppetStance(crouching: true, walk | Agent.EventControlFlag.Crouch);
+
         PublishStance(crouching: false);
+        observer.Call(() => observerComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement());
         AssertPuppetStance(crouching: false, walk);
 
         PublishStance(crouching: true);

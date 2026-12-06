@@ -577,7 +577,7 @@ namespace Missions.Agents.Packets
             if (events != currentEvents)
                 agent.EventControlFlags = events;
 
-            return canChangeStance || (!crouching && !stanceChanged);
+            return !stanceChanged && (!crouching || canChangeStance);
         }
 
         internal void ApplyActionChannels(
