@@ -215,9 +215,10 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         byte[] data = serializer.Serialize(packet);
         packetProfiler.Record(packet, data.Length);
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
-        // A mission send relayed through the server counts on its mission route, measured from the buffer sent here.
-        if (packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
-            battleBenchmark.RecordSent(relay.ControllerId, relay.IsReliable, data.Length,
+        // A mission send relayed through the server counts on its mission route, measured from the buffer sent here. The
+        // route is the client's target; only clients record, so the server's forwards and entry barriers never get here.
+        if (packet is RelayPacket relay && !relay.IsEntryBarrier && battleBenchmark?.IsRecording == true)
+            battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod.IsReliable(), data.Length,
                 netPeer.GetMaxSinglePacketSize(relay.DeliveryMethod), relayed: true);
 
         // Buffered messages were logically sent before this packet; when it rides the reliable

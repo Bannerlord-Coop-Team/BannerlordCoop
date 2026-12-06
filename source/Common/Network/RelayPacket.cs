@@ -1,6 +1,7 @@
 ﻿using Common.PacketHandlers;
 using LiteNetLib;
 using ProtoBuf;
+using System;
 
 namespace Common.Network;
 
@@ -39,8 +40,11 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(4)]
     public byte[] Payload { get; }
 
-    /// <summary>Whether <see cref="DeliveryMethod"/> guarantees delivery; derived, so it never goes on the wire.</summary>
-    public bool IsReliable => DeliveryMethod != DeliveryMethod.Unreliable && DeliveryMethod != DeliveryMethod.Sequenced;
+    /// <summary>
+    /// Whether this is the server's entry barrier (see <see cref="EntryBarrier"/>), which carries no payload; derived, so
+    /// it never goes on the wire. Null counts too, since an empty payload can arrive either way.
+    /// </summary>
+    public bool IsEntryBarrier => Payload == null || Payload.Length == 0;
 
     public RelayPacket(DeliveryMethod deliveryMethod, string instanceId, string controllerId, byte[] payload)
     {
@@ -49,4 +53,11 @@ public readonly struct RelayPacket : IPacket
         ControllerId = controllerId;
         Payload = payload;
     }
+
+    /// <summary>
+    /// The server sends this to a mission entrant on the relay channel ahead of any relayed traffic for that visit, so the
+    /// client can tell an earlier visit's relays still in flight apart from this one's.
+    /// </summary>
+    public static RelayPacket EntryBarrier(string instanceId) =>
+        new RelayPacket(DeliveryMethod.ReliableOrdered, instanceId, null, Array.Empty<byte>());
 }

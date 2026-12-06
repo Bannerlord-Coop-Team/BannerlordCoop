@@ -1248,8 +1248,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             if (sent.HasValue && battleBenchmark?.IsRecording == true)
             {
                 battleBenchmark.RecordTypeSent(packet.GetType(), data.Length);
-                battleBenchmark.RecordSent(controllerId,
-                    sent.Value != DeliveryMethod.Unreliable && sent.Value != DeliveryMethod.Sequenced, data.Length,
+                battleBenchmark.RecordSent(controllerId, sent.Value.IsReliable(), data.Length,
                     peer.GetMaxSinglePacketSize(sent.Value), relayed: false);
             }
             return;
@@ -1571,9 +1570,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 return;
             }
 
-            bool reliable = deliveryMethod == DeliveryMethod.ReliableOrdered ||
-                deliveryMethod == DeliveryMethod.ReliableUnordered ||
-                deliveryMethod == DeliveryMethod.ReliableSequenced;
+            bool reliable = deliveryMethod.IsReliable();
             if (reliable && (!mapped || pendingReliablePayloads.ContainsKey(peer)))
             {
                 if (TryBufferReliablePayload(peer, reader))

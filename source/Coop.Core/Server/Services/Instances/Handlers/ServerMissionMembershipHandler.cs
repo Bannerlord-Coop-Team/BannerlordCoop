@@ -86,6 +86,7 @@ public class ServerMissionMembershipHandler : IHandler
         }, context: nameof(Handle_RequestMissionIntroduction));
     }
 
+    // Admits the entrant to the instance and introduces it and the existing members to each other.
     private void Handle_MissionEntered(MessagePayload<NetworkMissionEntered> payload)
     {
         if (payload.Who is not NetPeer peer)
@@ -107,6 +108,10 @@ public class ServerMissionMembershipHandler : IHandler
                 network.Send(peer, new NetworkEndBattleMission(message.InstanceId));
                 return;
             }
+
+            // Marks the start of this visit on the relay channel, ahead of the peer-entered sends that let members relay to
+            // the entrant. SendImmediate, because Send routes through the join queue.
+            network.SendImmediate(peer, RelayPacket.EntryBarrier(result.InstanceId));
 
             // This is sent first on the same ReliableOrdered campaign connection. The client does not
             // initiate or accept a mapped mission link until it has this server-issued credential.

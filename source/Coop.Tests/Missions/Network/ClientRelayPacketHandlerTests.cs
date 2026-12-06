@@ -22,6 +22,7 @@ public class ClientRelayPacketHandlerTests
     private readonly MessageBroker broker = new MessageBroker();
     private readonly List<string> applied = new List<string>();
     private readonly NetPeer server = new TestNetwork().CreatePeer();
+    private readonly MissionContext missionContext;
     private readonly ClientRelayPacketHandler handler;
     private DateTime utcNow = new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc);
 
@@ -29,7 +30,7 @@ public class ClientRelayPacketHandlerTests
     {
         var controllerIdProvider = new Mock<IControllerIdProvider>();
         controllerIdProvider.SetupGet(provider => provider.ControllerId).Returns("local");
-        var missionContext = new MissionContext(broker, controllerIdProvider.Object);
+        missionContext = new MissionContext(broker, controllerIdProvider.Object);
 
         var packet = Mock.Of<IPacket>();
         var serializer = new Mock<ICommonSerializer>();
@@ -47,7 +48,8 @@ public class ClientRelayPacketHandlerTests
             missionContext,
             serializer.Object,
             Mock.Of<IBattleBenchmarkRecorder>(),
-            () => utcNow);
+            () => utcNow,
+            Mock.Of<Serilog.ILogger>());
     }
 
     [Fact]
@@ -57,6 +59,7 @@ public class ClientRelayPacketHandlerTests
         Action<MessagePayload<NetworkMissionPeerEntered>> missionSubscriber = _ => applied.Add("entered");
         broker.Subscribe(missionSubscriber);
 
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
         handler.HandlePacket(server, Relay("sender", 1));
         Assert.Empty(applied);
 
@@ -70,12 +73,29 @@ public class ClientRelayPacketHandlerTests
     [Fact]
     public void RelayHeldPastItsTimeoutIsNotAppliedWhenItsSenderEnters()
     {
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
         handler.HandlePacket(server, Relay("sender", 1));
-        utcNow += ClientRelayPacketHandler.HoldTimeout;
+        utcNow += HeldRelayPayloads.HoldTimeout;
 
         broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 2));
 
-        Assert.Empty(applied);
+        Assert.Equal(new[] { "payload 2" }, applied);
+    }
+
+    [Fact]
+    public void RelayForwardedBeforeThisClientsReentryIsNotApplied()
+    {
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+        missionContext.EndInstance();
+        handler.HandlePacket(server, Relay("sender", 1));
+
+        handler.HandlePacket(server, RelayPacket.EntryBarrier(InstanceId));
+        broker.Publish(this, new NetworkMissionPeerEntered("sender", InstanceId));
+        handler.HandlePacket(server, Relay("sender", 2));
+
+        Assert.Equal(new[] { "payload 2" }, applied);
     }
 
     private static RelayPacket Relay(string sender, byte marker) =>
