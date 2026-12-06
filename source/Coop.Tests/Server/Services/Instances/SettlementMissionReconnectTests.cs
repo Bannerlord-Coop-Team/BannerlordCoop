@@ -93,7 +93,7 @@ public class SettlementMissionReconnectTests
                 bPeer,
                 InstanceId,
                 "A",
-                out NetPeer initialAPeer));
+                out NetPeer initialAPeer, out _));
             Assert.Same(oldAPeer, initialAPeer);
 
             int oldPeerMessageCount = network.SentNetworkMessages[oldAPeer.Id].Count;
@@ -112,8 +112,8 @@ public class SettlementMissionReconnectTests
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var survivingControllers));
             Assert.Equal(new[] { "B" }, survivingControllers);
-            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _));
-            Assert.False(missionManager.TryGetRelayTarget(bPeer, InstanceId, "A", out _));
+            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _, out _));
+            Assert.False(missionManager.TryGetRelayTarget(bPeer, InstanceId, "A", out _, out _));
             Assert.Single(network.GetPeerMessagesFromType<MissionPeerDisconnected>(bPeer));
 
             var replacementIntroduction = Assert.Single(CapturedIntroductions);
@@ -145,9 +145,9 @@ public class SettlementMissionReconnectTests
                 bPeer,
                 InstanceId,
                 "A",
-                out NetPeer currentAPeer));
+                out NetPeer currentAPeer, out _));
             Assert.Same(replacementAPeer, currentAPeer);
-            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _));
+            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _, out _));
             Assert.Equal(oldPeerMessageCount, network.SentNetworkMessages[oldAPeer.Id].Count);
         }
         finally

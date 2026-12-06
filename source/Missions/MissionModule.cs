@@ -127,6 +127,10 @@ public class MissionModule : Module
             .AsSelf()
             .SingleInstance()
             .AutoActivate();
+        builder.RegisterType<ClientRelayPacketHandler>()
+            .AsSelf()
+            .SingleInstance()
+            .AutoActivate();
         builder.RegisterType<NoopSteamMissionBridge>().As<ISteamMissionBridge>().SingleInstance();
         builder.RegisterType<MissionMapTimeView>()
             .AsSelf()

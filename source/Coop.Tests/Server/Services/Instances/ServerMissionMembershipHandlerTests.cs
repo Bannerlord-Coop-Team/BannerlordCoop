@@ -308,7 +308,7 @@ public class ServerMissionMembershipHandlerTests
         DrainGameThread();
 
         Assert.False(missionManager.TryGetControllers(InstanceId, out _));
-        Assert.False(missionManager.TryGetRelayTarget(peer, InstanceId, "current", out _));
+        Assert.False(missionManager.TryGetRelayTarget(peer, InstanceId, "current", out _, out _));
         // A leave withdraws the party, on land as at sea.
         Assert.True(departed.HasValue);
         Assert.True(departed.Value.WasRetreat);

@@ -1,19 +1,18 @@
-using Common.PacketHandlers;
+﻿using Common.PacketHandlers;
 using LiteNetLib;
 using ProtoBuf;
 
 namespace Common.Network;
 
 /// <summary>
-/// Relay-fallback envelope. When a direct NAT punch between peers fails, a peer sends this to the server,
-/// which forwards <see cref="Payload"/> to the connections of every controller named in
-/// <see cref="ControllerIds"/> within <see cref="InstanceId"/>.
+/// Relay-fallback envelope. When a direct NAT punch between peers fails, a peer sends this to the server naming
+/// the target in <see cref="ControllerId"/>; the server forwards <see cref="Payload"/> to that controller's
+/// connection in the same envelope, with <see cref="ControllerId"/> naming the source instead.
 /// <para>
 /// <see cref="Payload"/> is the <b>already-serialized</b> inner <see cref="IPacket"/> (raw bytes) so the
-/// server relays it verbatim without deserializing — it only needs the instance + recipients to route.
+/// server relays it verbatim without deserializing — it only needs the instance + controller to route.
 /// (The serializer maps concrete top-level types by id and has no <c>[ProtoInclude]</c> for
-/// <see cref="IPacket"/>, so a nested polymorphic packet could not round-trip anyway.) Carrying multiple
-/// recipients per envelope keeps a broadcast to one serialize + one send-list instead of N envelopes.
+/// <see cref="IPacket"/>, so a nested polymorphic packet could not round-trip anyway.)
 /// </para>
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
@@ -32,7 +31,7 @@ public readonly struct RelayPacket : IPacket
     [ProtoMember(2)]
     public string InstanceId { get; }
 
-    /// <summary>Controller ids to forward the payload to (multiple for a broadcast).</summary>
+    /// <summary>The target controller on the way to the server, the source controller on the way back.</summary>
     [ProtoMember(3)]
     public string ControllerId { get; }
 
