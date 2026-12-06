@@ -11,10 +11,6 @@ public interface IMessageBroker : IDisposable
 {
     void Publish<T>(object source, T message) where T : IMessage;
 
-    /// <summary>
-    /// Subscribes weakly, after every existing subscriber; a subscription added while <typeparamref name="T"/> is being
-    /// published also receives that publish.
-    /// </summary>
     void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage;
 
     void Unsubscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage;
@@ -104,6 +100,10 @@ public class MessageBroker : IMessageBroker
         }
     }
 
+    /// <summary>
+    /// Subscribes weakly, after every existing subscriber; a subscription added while <typeparamref name="T"/> is being
+    /// published also receives that publish.
+    /// </summary>
     public virtual void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage
     {
         var handler = new WeakDelegate(subscription);

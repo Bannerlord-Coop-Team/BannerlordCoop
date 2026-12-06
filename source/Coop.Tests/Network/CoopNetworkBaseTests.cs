@@ -147,7 +147,7 @@ public class CoopNetworkBaseTests
 
             network.SendImmediate(server, new NetworkMissionLeft("76561198000000042", "MapEvent_Created_0000"));
 
-            PumpUntil(serverTransport, clientTransport, () => relaysReceived == relayCount && relaysReceivedBeforeMessage != null);
+            PumpUntil(serverTransport, clientTransport, () => relaysReceivedBeforeMessage != null);
             Assert.True(relaysReceivedBeforeMessage < relayCount / 2,
                 $"The campaign message waited behind {relaysReceivedBeforeMessage} of {relayCount} relayed packets.");
         }

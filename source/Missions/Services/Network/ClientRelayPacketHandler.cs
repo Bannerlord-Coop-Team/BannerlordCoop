@@ -24,7 +24,6 @@ public class ClientRelayPacketHandler : IPacketHandler
     private readonly IMissionContext missionContext;
     private readonly ICommonSerializer serializer;
     private readonly IBattleBenchmarkRecorder battleBenchmark;
-    private readonly Func<DateTime> getUtcNow;
     private readonly ILogger logger;
 
     // Relay and membership traffic both arrive on the network poller; the lock keeps Dispose safe beside it.
@@ -32,7 +31,9 @@ public class ClientRelayPacketHandler : IPacketHandler
     private readonly HeldRelayPayloads held;
     // Mission generation of the last entry barrier; no real generation matches before the first.
     private int barrierGeneration = -1;
-    // Relays dropped since the last barrier for being forwarded before this client's current entry.
+    // Generation whose first pre-barrier drop was logged on its own; none before the first drop.
+    private int firstDropLoggedGeneration = -1;
+    // Pre-barrier drops counted after that first one, logged at the next barrier or on Dispose.
     private int droppedBeforeBarrier;
 
     public PacketType PacketType => PacketType.Relay;
@@ -74,9 +75,8 @@ public class ClientRelayPacketHandler : IPacketHandler
         this.missionContext = missionContext;
         this.serializer = serializer;
         this.battleBenchmark = battleBenchmark;
-        this.getUtcNow = getUtcNow;
         this.logger = logger;
-        held = new HeldRelayPayloads(logger);
+        held = new HeldRelayPayloads(logger, getUtcNow);
 
         packetManager.RegisterPacketHandler(this);
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEntered);
@@ -84,7 +84,7 @@ public class ClientRelayPacketHandler : IPacketHandler
         messageBroker.Subscribe<MissionPeerDisconnected>(Handle_MissionPeerDisconnected);
     }
 
-    // Unregisters every subscription and discards whatever is still held.
+    // Unregisters every subscription, discards whatever is still held and logs any uncounted pre-barrier drops.
     public void Dispose()
     {
         packetManager.RemovePacketHandler(this);
@@ -95,73 +95,88 @@ public class ClientRelayPacketHandler : IPacketHandler
         lock (gate)
         {
             held.Clear();
+            LogDroppedBeforeBarrier();
         }
     }
 
-    // Dispatches a member's payload behind its released holds, or holds a non-member's reliable payload; the relay
-    // channel is not ordered against the membership messages, so a sender's traffic can beat its announced entry.
+    // Dispatches a member's payload or holds a non-member's reliable one; the relay channel is not ordered against the
+    // membership messages, so a sender's traffic can beat its announced entry.
     public void HandlePacket(NetPeer peer, IPacket packet)
     {
         var relay = (RelayPacket)packet;
         if (relay.IsEntryBarrier)
         {
-            AcceptEntryBarrier(relay.InstanceId);
+            AcceptEntryBarrier();
             return;
         }
 
-        if (IsForwardedBeforeEntry()) return;
-
-        string sender = relay.ControllerId;
-        if (!missionContext.ControllersInMission.Contains(sender))
+        bool reliable = relay.DeliveryMethod.IsReliable();
+        int generation;
+        lock (gate)
         {
-            HoldUntilEntered(peer, relay);
+            // Read once, so a local leave after this check cannot stamp an earlier entry's relay with the new generation.
+            generation = missionContext.Generation;
+            // Only reliable relays queue behind the ReliableOrdered barrier; a stale unreliable one is harmless movement.
+            if (reliable && IsForwardedBeforeEntry(generation, relay)) return;
+        }
+
+        if (missionContext.ControllersInMission.Contains(relay.ControllerId))
+        {
+            Dispatch(peer, relay.Payload);
             return;
         }
 
-        // A sender that is a member again releases what it left held, so its order survives.
-        ReleaseHeld(sender, relay.InstanceId);
-        Dispatch(peer, relay.Payload);
+        // A non-member's unreliable traffic is dropped, as on the mesh.
+        if (reliable) HoldUntilEntered(peer, relay, generation);
     }
 
-    // The relay channel is FIFO from the server, so relays after this barrier belong to this client's current entry.
-    private void AcceptEntryBarrier(string instanceId)
+    // The server sends the barrier ReliableOrdered on the relay channel, so reliable relays after it belong to this
+    // client's current entry.
+    private void AcceptEntryBarrier()
     {
-        int dropped;
         lock (gate)
         {
             barrierGeneration = missionContext.Generation;
-            dropped = droppedBeforeBarrier;
-            droppedBeforeBarrier = 0;
+            LogDroppedBeforeBarrier();
         }
-
-        if (dropped > 0)
-            logger.Warning("Dropped {Count} relay payload(s) forwarded before this client entered {InstanceId}",
-                dropped, instanceId);
     }
 
-    // Whether the relay was forwarded before this client's current entry, counting it as dropped if so.
-    private bool IsForwardedBeforeEntry()
+    // Whether the relay was forwarded before this client's current entry, logging the first such drop per generation
+    // and counting the rest. The caller holds the gate.
+    private bool IsForwardedBeforeEntry(int generation, RelayPacket relay)
     {
-        lock (gate)
-        {
-            if (barrierGeneration == missionContext.Generation) return false;
+        if (barrierGeneration == generation) return false;
 
-            droppedBeforeBarrier++;
+        if (firstDropLoggedGeneration != generation)
+        {
+            firstDropLoggedGeneration = generation;
+            logger.Warning(
+                "Dropped a relay payload from {Sender} for {InstanceId}: it was forwarded before this client's current " +
+                "entry; counting further drops until the next entry barrier",
+                relay.ControllerId, relay.InstanceId);
             return true;
         }
+
+        droppedBeforeBarrier++;
+        return true;
     }
 
-    // Holds a non-member's reliable payload until its entry applies; its unreliable traffic is dropped, as on the mesh.
-    private void HoldUntilEntered(NetPeer peer, RelayPacket relay)
+    // Logs and resets the pre-barrier drops counted after the first one was logged. The caller holds the gate.
+    private void LogDroppedBeforeBarrier()
     {
-        int generation = missionContext.Generation;
+        if (droppedBeforeBarrier == 0) return;
+
+        logger.Warning("Dropped {Count} more relay payload(s) forwarded before this client's current entry",
+            droppedBeforeBarrier);
+        droppedBeforeBarrier = 0;
+    }
+
+    // Holds a non-member's reliable payload, stamped with the generation read for it, until the sender's entry applies.
+    private void HoldUntilEntered(NetPeer peer, RelayPacket relay, int generation)
+    {
         lock (gate)
         {
-            DateTime utcNow = getUtcNow();
-            held.DropExpired(utcNow);
-            if (relay.DeliveryMethod.IsReliable())
-                held.Hold(relay.ControllerId,
-                    new HeldRelayPayloads.HeldPayload(peer, relay.InstanceId, generation, relay.Payload, utcNow));
+            held.Hold(relay.ControllerId, peer, relay.InstanceId, generation, relay.Payload);
         }
     }
 
@@ -177,8 +192,9 @@ public class ClientRelayPacketHandler : IPacketHandler
         messageBroker.Subscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
     }
 
-    // A subscription added during a publish joins it, so this runs after every other subscriber applied the entry
-    // (e.g. cleared the sender's withdrawal) and the released payloads queue behind that game-thread work.
+    // Relies on the production MessageBroker handing a subscription added during a publish that same publish, so this
+    // runs after every other subscriber applied the entry (e.g. cleared the sender's withdrawal) and the released
+    // payloads queue behind that game-thread work.
     private void Handle_MissionPeerEnteredLast(MessagePayload<NetworkMissionPeerEntered> payload)
     {
         messageBroker.Unsubscribe<NetworkMissionPeerEntered>(Handle_MissionPeerEnteredLast);
@@ -188,18 +204,18 @@ public class ClientRelayPacketHandler : IPacketHandler
     // Drops a sender's held payloads when it leaves. Its relays still in flight from before the leave can arrive after
     // this, and are released if it re-enters the same instance within HoldTimeout.
     private void Handle_MissionPeerLeft(MessagePayload<MissionPeerLeft> payload) =>
-        DropDeparted(payload.What.ControllerId);
+        DropDeparted(payload.What.ControllerId, "it left the mission");
 
     // Drops a sender's held payloads when it disconnects, as for a graceful leave.
     private void Handle_MissionPeerDisconnected(MessagePayload<MissionPeerDisconnected> payload) =>
-        DropDeparted(payload.What.ControllerId);
+        DropDeparted(payload.What.ControllerId, "it disconnected");
 
-    // Removes and logs a departed sender's held payloads.
-    private void DropDeparted(string sender)
+    // Removes and logs a departed sender's held payloads, with why it departed.
+    private void DropDeparted(string sender, string reason)
     {
         lock (gate)
         {
-            held.DropSender(sender, "it left the mission");
+            held.DropSender(sender, reason);
         }
     }
 
@@ -209,7 +225,6 @@ public class ClientRelayPacketHandler : IPacketHandler
         HeldRelayPayloads.HeldPayload[] released;
         lock (gate)
         {
-            held.DropExpired(getUtcNow());
             released = held.Take(sender, instanceId, missionContext.Generation);
         }
 

@@ -15,20 +15,25 @@ internal class HeldRelayPayloads
     internal static readonly TimeSpan HoldTimeout = TimeSpan.FromSeconds(60);
 
     private readonly ILogger logger;
+    private readonly Func<DateTime> getUtcNow;
     private readonly Dictionary<string, SenderHold> held = new();
 
-    // Logs drops through its owner's logger.
-    public HeldRelayPayloads(ILogger logger)
+    // Logs drops through its owner's logger and stamps and expires payloads by the given clock.
+    public HeldRelayPayloads(ILogger logger, Func<DateTime> getUtcNow)
     {
         this.logger = logger;
+        this.getUtcNow = getUtcNow;
     }
 
     // Whether any payload from the sender is held.
     public bool IsHolding(string sender) => held.ContainsKey(sender);
 
-    // Queues a payload until its sender joins, counting instead of logging those past the direct mesh's cap.
-    public void Hold(string sender, HeldPayload payload)
+    // Queues a payload until its sender joins, after expiring old ones; counts instead of logging those past the cap.
+    public void Hold(string sender, NetPeer peer, string instanceId, int generation, byte[] data)
     {
+        DateTime utcNow = getUtcNow();
+        DropExpired(utcNow);
+
         if (!held.TryGetValue(sender, out var senderHold))
         {
             senderHold = new SenderHold();
@@ -41,12 +46,14 @@ internal class HeldRelayPayloads
             return;
         }
 
-        senderHold.Payloads.Enqueue(payload);
+        senderHold.Payloads.Enqueue(new HeldPayload(peer, instanceId, generation, data, utcNow));
     }
 
-    // Removes the sender's payloads, returning those for its instance and this client's visit and dropping the rest.
+    // Removes the sender's payloads, returning its unexpired ones for its instance and this client's visit and dropping
+    // the rest.
     public HeldPayload[] Take(string sender, string instanceId, int generation)
     {
+        DropExpired(getUtcNow());
         if (!held.TryGetValue(sender, out var senderHold)) return Array.Empty<HeldPayload>();
 
         held.Remove(sender);
@@ -68,7 +75,7 @@ internal class HeldRelayPayloads
     }
 
     // A sender that never joins, or left for good, would otherwise hold its traffic for the rest of the session.
-    public void DropExpired(DateTime utcNow)
+    private void DropExpired(DateTime utcNow)
     {
         List<string> emptied = null;
         foreach (var entry in held)

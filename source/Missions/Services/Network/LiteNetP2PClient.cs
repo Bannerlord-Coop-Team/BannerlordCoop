@@ -1445,16 +1445,16 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
 #endif
 
     // Caches the largest relay payload whose envelope fits one packet for this route, both sent and forwarded.
-    private int GetMaxRelayPayloadBytes(string currentInstanceId, string controllerId)
+    private int GetMaxRelayPayloadBytes(string currentInstanceId, string targetControllerId)
     {
-        var key = (currentInstanceId, controllerId);
+        var key = (currentInstanceId, targetControllerId);
         lock (relayPayloadBudgetGate)
         {
             if (!relayPayloadBudgets.TryGetValue(key, out int payloadBytes))
             {
                 // The envelope names the target on the way to the server and this client on the way back, so it must fit both.
                 int toTarget = CalculateMaxRelayPayloadBytes(
-                    serializer, currentInstanceId, controllerId, SafeSinglePacketBytes);
+                    serializer, currentInstanceId, targetControllerId, SafeSinglePacketBytes);
                 int backFromServer = CalculateMaxRelayPayloadBytes(
                     serializer, currentInstanceId, ControllerId, SafeSinglePacketBytes);
                 payloadBytes = Math.Min(toTarget, backFromServer);
@@ -1464,7 +1464,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                     Logger.Warning(
                         "[BattleTraffic] Relay framing leaves no unreliable payload capacity for " +
                         "{ControllerId} in {InstanceId}",
-                        controllerId,
+                        targetControllerId,
                         currentInstanceId);
                 }
             }
