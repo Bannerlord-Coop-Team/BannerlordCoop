@@ -1,15 +1,8 @@
 ﻿#if DEBUG
-using Common;
 using Common.Commands;
 using System;
-using System.Linq;
-using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.ObjectManager;
 using Helpers;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameState;
-using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 
 namespace GameInterface.Services.Inventory.Commands;
@@ -24,9 +17,8 @@ public sealed class InventoryCancelCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (ModInformation.IsServer) return new(false, "Requires the owning client.");
         var active = GameStateManager.Current?.ActiveState as InventoryState;
-        if (active == null) return new(false, "Inventory is not open.");
+        if (active == null) return new(false, "Inventory is not open.", "command_failed");
         InventoryScreenHelper.CloseScreen(fromCancel: true);
         return new(true, "Inventory action completed.");
     }
