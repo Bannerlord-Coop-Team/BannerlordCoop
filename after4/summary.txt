@@ -1,0 +1,19 @@
+run watchdog4823-prlive5126-20261207T184739Z-after4, head 84dbe67b61a7640492ba845ce36177ea837d3db9, War Sails on
+lord: lord_4_3
+client observe_player before the talk:
+HeroId: Hero_lord_4_3
+IsPrisoner: True
+HeroPartyId: <none>
+CaptorPartyId: <none>
+RegisteredPartyId: <none>
+PartyResolved: False
+CaptorPrisonerCount: 0
+
+greeting listing:
+LINE: Stop there, stranger. I bid you peace. At least until I find out who you are, anyway.
+0: [lord_meet_player_response1] I am RandomPlayer. And who are you?
+1: [lord_meet_player_response2] My name is RandomPlayer, sir. May I ask your name?
+2: [lord_meet_player_response3] They know me as RandomPlayer. Mark it down, you shall be hearing of me a lot.
+
+greetingRendered: True
+Coop_client.log lines matching PlayerIsAtSeaTag|NullReferenceException: 0
