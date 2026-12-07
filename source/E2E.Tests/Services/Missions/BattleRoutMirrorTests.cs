@@ -6,10 +6,10 @@ using System.Threading;
 using Common;
 using Common.Messaging;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -148,7 +148,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void OnAgentFleeing_BroadcastsOnlyForLocallyAuthoritativeAgent()
+    public void DirectFleeingCallback_BroadcastsOwnedPanicAndKeepsAnIndependentClear()
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -157,31 +157,90 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
         SetControllerId(observer, "observer");
 
         string missionInstanceId = Guid.NewGuid().ToString();
+        var ownedId = Guid.NewGuid();
         observer.Call(() => CreateConnectedMission(fixture, observer, missionInstanceId));
 
         owner.Call(() =>
         {
             var mock = CreateConnectedMission(fixture, owner, missionInstanceId);
             var controller = owner.Resolve<CoopBattleController>();
+            Assert.True(controller.Session.TryBegin(missionInstanceId));
+            Assert.True(controller.Deployment.OnLocalDeploymentFinished());
             var registry = owner.Resolve<INetworkAgentRegistry>();
 
             var ownedAgent = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.AI));
-            Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), ownedAgent));
-            controller.OnAgentFleeing(ownedAgent);
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.AI).Team(mock.DefenderTeam.Shell));
+            ownedAgent.Formation = mock.DefenderTeam.GetFormation(FormationClass.Infantry).Shell;
+            Assert.True(registry.TryRegisterAgent("owner", ownedId, ownedAgent));
 
             var remoteAgent = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
             Assert.True(registry.TryRegisterAgent("remote", Guid.NewGuid(), remoteAgent));
-            controller.OnAgentFleeing(remoteAgent);
+
+            InCoopBattle(() =>
+            {
+                controller.OnAgentFleeing(ownedAgent);
+                ownedAgent.Formation = null;
+                controller.OnAgentFleeing(remoteAgent);
+                controller.OnMissionTick(0f);
+            });
         });
 
-        Assert.Equal(1, observer.InternalMessages.GetMessageCount<NetworkBattleAgentFleeing>());
+        Assert.Equal(ownedId, Assert.Single(observer.InternalMessages.GetMessages<NetworkBattleAgentFleeing>()).AgentId);
+        var update = Assert.Single(observer.InternalMessages.GetMessages<NetworkBattleAgentFormations>().SelectMany(message => message.Agents));
+        Assert.Equal(ownedId, update.AgentId);
+        Assert.Equal(-1, update.FormationIndex);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedFleeingSend_StillReplicatesTheNativeFormationClear(bool failRegroup)
+    {
+        using var fixture = new MissionEngineFixture();
+        var owner = Clients.First();
+        SetControllerId(owner, "owner");
+        string instanceId = Guid.NewGuid().ToString();
+        var agentId = Guid.NewGuid();
+
+        owner.Call(() =>
+        {
+            var mission = CreateConnectedMission(fixture, owner, instanceId);
+            var controller = owner.Resolve<CoopBattleController>();
+            Assert.True(controller.Session.TryBegin(instanceId));
+            Assert.True(controller.Deployment.OnLocalDeploymentFinished());
+            mission.Shell.MissionBehaviors.Add(controller);
+            var agent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.AI).Team(mission.DefenderTeam.Shell));
+            Assert.True(owner.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", agentId, agent));
+
+            var network = owner.Resolve<MockBattleNetwork>();
+            Type failedMessageType = failRegroup ? typeof(NetworkBattleAgentFormations) : typeof(NetworkBattleAgentFleeing);
+            bool sendFailed = false;
+            network.BeforeMessageBroadcast = message =>
+            {
+                if (sendFailed || message.GetType() != failedMessageType) return;
+                sendFailed = true;
+                throw new InvalidOperationException("Injected fleeing send failure");
+            };
+
+            InCoopBattle(() =>
+            {
+                agent.Formation = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
+                mission.Shell.OnAgentFleeing(agent);
+                Assert.True(sendFailed);
+                Assert.Null(agent.Formation);
+                controller.OnMissionTick(0f);
+            });
+
+            Assert.Empty(network.NetworkSentMessages.GetMessages<NetworkBattleAgentFleeing>());
+            var updates = network.NetworkSentMessages.GetMessages<NetworkBattleAgentFormations>().SelectMany(message => message.Agents);
+            Assert.Equal(agentId, Assert.Single(updates, update => update.FormationIndex == -1).AgentId);
+        });
+    }
 
     [Fact]
-    public void PanicClearsThePuppetWithoutSendingItsFormationClear()
+    public void Panic_SendsThePendingRegroupFirst_AndSkipsOnlyItsOwnFormationClear()
     {
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
@@ -234,23 +293,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 other.Formation = ranged;
                 panicked.Formation = ranged;
 
-                var broker = owner.Resolve<IMessageBroker>();
-                int localClears = 0;
-                Action<MessagePayload<BattleAgentFormationChanged>> recordClear = payload =>
-                {
-                    if (payload.What.Agent == panicked && panicked.Formation == null)
-                        localClears++;
-                };
-                broker.Subscribe(recordClear);
-                try
-                {
-                    mission.Shell.OnAgentFleeing(panicked);
-                }
-                finally
-                {
-                    broker.Unsubscribe(recordClear);
-                }
-                Assert.Equal(1, localClears);
+                mission.Shell.OnAgentFleeing(panicked);
                 Assert.Null(panicked.Formation);
 
                 other.Formation = null;

@@ -475,8 +475,17 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
-        if (routReporter.TryReportFleeing(affectedAgent, replicator.FlushPendingFormation))
-            BattleSpawnGate.MarkFleeingReported(affectedAgent);
+        try
+        {
+            replicator.FlushPendingFormationOf(affectedAgent);
+            if (routReporter.TryReportFleeing(affectedAgent))
+                replicator.ExpectFleeingClear(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
+            Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
     }
 
     public override void OnScoreHit(

@@ -211,12 +211,30 @@ public class PuppetSpawner : IPuppetSpawner
 
     private void RetainPendingFormation(Guid agentId, PendingAuthority authority)
     {
+        if (!TryGetPendingFormation(agentId, authority.ControllerId, authority.Revision, out var pending)) return;
+        authority.FormationIndex = pending.FormationIndex;
+        authority.FormationShipId = pending.ShipId;
+    }
+
+    private bool TryGetPendingFormation(Guid agentId, string controllerId, long revision, out BattleAgentFormationData data)
+    {
         if (pendingFormations.TryGetValue(agentId, out var pending)
-            && pending.Controller == authority.ControllerId && pending.Data.AuthorityRevision == authority.Revision)
+            && pending.Controller == controllerId && pending.Data.AuthorityRevision == revision)
         {
-            authority.FormationIndex = pending.Data.FormationIndex;
-            authority.FormationShipId = pending.Data.ShipId;
+            data = pending.Data;
+            return true;
         }
+
+        data = null;
+        return false;
+    }
+
+    /// <summary>Drops an older regroup when a catch-up sent after panic already carries the clear.</summary>
+    private void DropRegroupSupersededByCatchUp(BattleAgentSpawnData data)
+    {
+        if (!data.IsRunningAway || data.FormationIndex != -1) return;
+        if (TryGetPendingFormation(data.AgentId, data.OwnerControllerId, data.AuthorityRevision, out _))
+            pendingFormations.Remove(data.AgentId);
     }
 
     private void DiscardPendingFormations(Guid agentId)
@@ -343,13 +361,14 @@ public class PuppetSpawner : IPuppetSpawner
         }
 
         int slotsAvailable = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current));
+        bool isFreshCatchUp = message.Purpose == SpawnBatchPurpose.CatchUp;
         foreach (BattleAgentSpawnData data in PlayerHeroesFirst(agents))
         {
             if (data == null || data.AgentId == Guid.Empty) continue;
 
             try
             {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, receivedPurpose: message.Purpose))
+                if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true, isFreshCatchUp: isFreshCatchUp))
                 {
                     lock (pendingPuppetLock)
                     {
@@ -374,7 +393,8 @@ public class PuppetSpawner : IPuppetSpawner
 
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
     // Returns false when a required team, explicit party identity, deployment state, or render slot is pending.
-    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable, SpawnBatchPurpose? receivedPurpose = null)
+    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
+        bool refreshFormation = false, bool isFreshCatchUp = false)
     {
         var registry = coopMissionComponent.AgentRegistry;
 
@@ -397,16 +417,12 @@ public class PuppetSpawner : IPuppetSpawner
             return true;
         }
 
-        // A catch-up sent after panic already includes the clear. Drop the older regroup before the puppet can apply it.
-        if (receivedPurpose == SpawnBatchPurpose.CatchUp && data.IsRunningAway && data.FormationIndex == -1
-            && pendingFormations.TryGetValue(data.AgentId, out var pending)
-            && pending.Controller == data.OwnerControllerId && pending.Data.AuthorityRevision == data.AuthorityRevision)
-            pendingFormations.Remove(data.AgentId);
+        if (isFreshCatchUp) DropRegroupSupersededByCatchUp(data);
 
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
-            if (receivedPurpose.HasValue) RefreshExistingPuppet(data, existing);
+            if (refreshFormation) RefreshExistingPuppet(data, existing);
             return true;
         }
         PendingAuthority pendingAuthority;

@@ -664,6 +664,7 @@ public class BattlePuppetTeamOwnershipTests : MissionTestEnvironment
                 new Equipment(),
                 new BodyProperties(),
                 new MissionEquipmentData(new()),
+                formationIndex: -1,
                 isRunningAway: true);
 
             broker.Publish(this, new NetworkBattleAgentFormations(instanceId, "host", new[]
