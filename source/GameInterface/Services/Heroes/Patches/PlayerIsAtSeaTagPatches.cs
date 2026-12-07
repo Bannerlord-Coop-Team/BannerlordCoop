@@ -14,8 +14,9 @@ internal class PlayerIsAtSeaTagPatches
     [HarmonyPrefix]
     private static bool IsApplicableToPrefix(CharacterObject character, ref bool __result)
     {
-        // A prisoner can be held by no party (battle loot, or until the daily stuck-hero repair), and vanilla
-        // dereferences the captor, so every talk with that hero threw on its first line.
+        // Skip vanilla exactly where it dereferences null: the main hero's own mobile party, and the other hero's captor
+        // party (vanilla allows a captor with no mobile party). A prisoner can be held by no party (battle loot, or until
+        // the daily stuck-hero repair).
         var mainHero = Hero.MainHero;
         var hero = character?.HeroObject;
         var mainPartyMissing = mainHero.IsPrisoner
