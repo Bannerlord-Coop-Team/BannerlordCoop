@@ -25,9 +25,6 @@ public static class NativeAgentFields
     private static readonly UIntPtr AiController = Cell((long)AgentControllerType.AI);
     private static readonly UIntPtr PlayerController = Cell((long)AgentControllerType.Player);
 
-    private static readonly AccessTools.FieldRef<Team, BattleSideEnum> TeamSide =
-        AccessTools.FieldRefAccess<Team, BattleSideEnum>("<Side>k__BackingField");
-
     /// <summary>Backs an active agent's character, health, origin, team and flags with its mirrored values.</summary>
     public static void Back(Agent agent, MirrorAgent mirror)
     {
@@ -35,8 +32,6 @@ public static class NativeAgentFields
         agent._health = mirror.Health;
         agent.Origin = mirror.Origin;
         agent.Team = mirror.Team;
-        if (mirror.Team != null && MockTeam.ForShell(mirror.Team, out var team))
-            TeamSide(mirror.Team) = team.Side;
         agent._flagsPointer = mirror.IsMount ? MountFlags : HumanFlags;
         agent._statePointer = ActiveState;
     }

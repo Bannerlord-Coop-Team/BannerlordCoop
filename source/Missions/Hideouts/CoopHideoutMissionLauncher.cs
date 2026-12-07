@@ -113,6 +113,9 @@ internal sealed class CoopHideoutMissionLauncher : ICoopHideoutMissionLauncher
                 logic.Native = controller;
                 behaviors.Add(controller);
             }
+#if DEBUG
+            behaviors.Add(new HideoutDebugBehavior(network, broker, logic));
+#endif
             return behaviors.ToArray();
         });
         if (mission == null) return null;

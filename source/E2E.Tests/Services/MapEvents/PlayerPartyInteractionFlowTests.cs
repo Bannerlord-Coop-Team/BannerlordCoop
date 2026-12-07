@@ -5168,7 +5168,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var mapEventSideId = CreateServerMapEventSide();
 
-        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", "live-battle"));
+        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", "live-battle", 0));
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEventSide>(mapEventSideId, out var side));
@@ -5194,8 +5194,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         const string concludedBattleId = "concluded-battle";
 
-        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", "stale-battle"));
-        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", concludedBattleId));
+        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", "stale-battle", 0));
+        Server.SimulateMessage(client2.NetPeer, new NetworkMissionEntered("PlayerTwo", concludedBattleId, 0));
         Server.SimulateMessage(client2.NetPeer, new NetworkMissionLeft("PlayerTwo", "stale-battle"));
         Server.Call(() =>
         {
