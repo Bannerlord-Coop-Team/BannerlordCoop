@@ -9,8 +9,6 @@ namespace GameInterface.Services.Hideouts
     {
         public HideoutSync(AutoSyncRegistry autoSyncBuilder)
         {
-            // A hideout is spotted when its settlement is visible.
-            autoSyncBuilder.AddProperty(AccessTools.Property(typeof(Settlement), nameof(Settlement.IsVisible)));
             autoSyncBuilder.AddField(AccessTools.Field(typeof(Hideout), nameof(Hideout._nextPossibleAttackTime)));
         }
     }

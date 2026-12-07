@@ -206,7 +206,7 @@ public class MissionDisconnectDetectionTests
         GameThreadTestRunner.Run(() =>
             TestEnvironment.Server.SimulateMessage(
                 member.Instance.NetPeer,
-                new NetworkMissionEntered(member.ControllerId, InstanceId)));
+                new NetworkMissionEntered(member.ControllerId, InstanceId, 0)));
 
     /// <summary>
     /// Simulates the campaign server observing the member's connection drop ungracefully. Handle_PlayerDisconnected

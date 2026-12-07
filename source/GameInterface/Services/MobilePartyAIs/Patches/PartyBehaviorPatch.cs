@@ -92,7 +92,8 @@ public static class PartyBehaviorPatch
         if (settlement == null || party.CurrentSettlement == settlement)
             return;
 
-        var correctedTarget = party.IsTargetingPort && settlement.HasPort
+        // A naval-only party like fishermen sail to ports with SetMoveGoToPoint which sets IsTargetingPort to false
+        var correctedTarget = (party.IsTargetingPort || !party.HasLandNavigationCapability) && settlement.HasPort
             ? settlement.PortPosition
             : settlement.GatePosition;
         if (!correctedTarget.IsValid() || correctedTarget == party.Position)
