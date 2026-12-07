@@ -1,5 +1,7 @@
-﻿using GameInterface.Services.Players;
+﻿using Common.Logging;
+using GameInterface.Services.Players;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -71,6 +73,8 @@ internal class AdvancedStartPatches
 [HarmonyPatch]
 public class AdvancedStartMethodPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<AdvancedStartMethodPatches>();
+
     private static IEnumerable<MethodBase> TargetMethods()
     {
         var type = typeof(CampaignAdvancedStartingPlayerOptionsCampaignBehavior);
@@ -122,9 +126,14 @@ public class AdvancedStartMethodPatches
     {
         if (ContainerProvider.TryResolve<IPlayerManager>(out var playerManager) && playerManager.Contains(workshop.Owner))
         {
-            workshop = workshop.Settlement.Town.Workshops.FirstOrDefault(candidate =>
+            var town = workshop.Settlement;
+            workshop = town.Town.Workshops.FirstOrDefault(candidate =>
                 !candidate.WorkshopType.IsHidden && !playerManager.Contains(candidate.Owner));
-            if (workshop == null) return;
+            if (workshop == null)
+            {
+                Logger.Warning("Every workshop in {Town} belongs to a player, so {Hero}'s start gets none", town.StringId, newOwner.StringId);
+                return;
+            }
         }
 
         ChangeOwnerOfWorkshopAction.ApplyByFree(workshop, newOwner);
