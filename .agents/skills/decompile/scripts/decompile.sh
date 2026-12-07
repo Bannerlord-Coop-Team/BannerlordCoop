@@ -15,6 +15,15 @@ find_ilspy() {
             return 0
         fi
     done
+
+    # Git Bash can run a .cmd launcher by pathname even when command -v skips it.
+    if command -v cygpath >/dev/null 2>&1; then
+        c="$(cygpath -u "${USERPROFILE:-$HOME}")/.dotnet/tools/ilspycmd.cmd"
+        if [ -f "$c" ]; then
+            printf '%s\n' "$c"
+            return 0
+        fi
+    fi
     return 1
 }
 
