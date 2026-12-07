@@ -1300,28 +1300,27 @@ internal class PartyCommands
     }
 
     /// <summary>
-    /// Takes a hero prisoner into a hero's party and then clears his captor, leaving a prisoner held by no party
-    /// that is still listed in the prison roster (#5125). Args: captor hero name, prisoner hero name.
+    /// Clears a prisoner's captor party while leaving him a prisoner in its prison roster, which leaves a prisoner held by
+    /// no party (#5125). Set up the prisoner with coop.debug.blood_feud.take_hero_prisoner first. Args: prisoner hero name.
     /// </summary>
-    public sealed class ImprisonWithoutCaptorCoopCommand : ICoopCommand
+    public sealed class ClearCaptorCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.mobile_party";
 
-        public string Name => "imprison_without_captor";
+        public string Name => "clear_captor";
 
-        public string Description => "Takes a hero prisoner, then clears his captor party.";
+        public string Description => "Clears a prisoner's captor party.";
 
         public CoopCommandSide Side => CoopCommandSide.Server;
 
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("captor_hero", "Captor hero name or id; quote names with spaces.", true),
             new ExpectedArgs("prisoner_hero", "Prisoner hero name or id; quote names with spaces.", true),
         };
 
         private readonly ICommandObjectResolver resolver;
 
-        public ImprisonWithoutCaptorCoopCommand(ICommandObjectResolver resolver)
+        public ClearCaptorCoopCommand(ICommandObjectResolver resolver)
         {
             this.resolver = resolver;
         }
@@ -1330,21 +1329,14 @@ internal class PartyCommands
         {
             if (ModInformation.IsClient) return Failed("Command can only be run on the server.");
 
-            if (!TryResolveHeroWithParty(resolver, args[0], out var captor, out var error)) return Failed(error);
+            if (!resolver.TryResolveHero(string.Join(" ", args), out var prisoner, out var error)) return Failed(error);
+            if (!prisoner.IsPrisoner || prisoner.PartyBelongedToAsPrisoner == null)
+                return Failed(prisoner.Name + " is not a prisoner held by a party.");
 
-            var prisonerName = string.Join(" ", args.Skip(1));
-            if (!resolver.TryResolveHero(prisonerName, out var prisoner, out error)) return Failed(error);
-            if (prisoner == captor || !prisoner.IsAlive || prisoner.IsPrisoner)
-                return Failed(prisoner.Name + " must be a free, living hero other than the captor.");
-
-            var captorParty = captor.PartyBelongedTo.Party;
-            TakePrisonerAction.Apply(captorParty, prisoner);
-            if (!prisoner.IsPrisoner || prisoner.PartyBelongedToAsPrisoner != captorParty)
-                return Failed(prisoner.Name + " was not taken prisoner by " + captor.Name + ".");
-
+            var captorName = prisoner.PartyBelongedToAsPrisoner.Name;
             // Patches stay live, so the cleared captor replicates to clients through the auto-synced setter.
             prisoner.PartyBelongedToAsPrisoner = null;
-            return Succeeded(prisoner.Name + " is a prisoner in " + captor.Name + "'s prison roster with no captor party.");
+            return Succeeded(prisoner.Name + " is a prisoner in " + captorName + "'s prison roster with no captor party.");
         }
     }
 

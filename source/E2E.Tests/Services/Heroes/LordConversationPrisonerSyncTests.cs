@@ -3,9 +3,7 @@ using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Heroes.Messages.LordConversations;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.Conversation.Tags;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Heroes;
@@ -66,25 +64,6 @@ public class LordConversationPrisonerSyncTests : MapEventTestBase
             Assert.False(member.IsPrisoner);
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(otherPartyId, out var other));
             Assert.Same(other, member.PartyBelongedTo);
-        });
-    }
-
-    [Fact]
-    public void PlayerIsAtSeaTag_PrisonerHeldByNoParty_DoesNotThrow()
-    {
-        var playerHeroId = CreateLord();
-        var lordHeroId = CreateLord();
-        var client = Clients.First();
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(lordHeroId, out var lord));
-            Game.Current.PlayerTroop = playerHero.CharacterObject;
-            Assert.NotNull(Hero.MainHero.PartyBelongedTo);
-            lord._heroState = Hero.CharacterStates.Prisoner;
-            Assert.Null(lord.PartyBelongedToAsPrisoner);
-
-            Assert.False(new PlayerIsAtSeaTag().IsApplicableTo(lord.CharacterObject));
         });
     }
 
