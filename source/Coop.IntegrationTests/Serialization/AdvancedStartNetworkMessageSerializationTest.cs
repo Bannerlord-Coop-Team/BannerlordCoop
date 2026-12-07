@@ -30,7 +30,6 @@ namespace Coop.IntegrationTests.Serialization
         [Fact]
         public void NetworkAdvancedStartPolicy_RoundTrips_NullPolicy()
         {
-            // A null policy is how the host turns the window off.
             var copy = RoundTrip(new NetworkAdvancedStartPolicy(null));
 
             Assert.Null(copy.Policy);
@@ -54,7 +53,6 @@ namespace Coop.IntegrationTests.Serialization
             Assert.Equal(new[] { "king" }, copy.KingdomStartTypes);
             Assert.Equal(new Dictionary<string, int> { ["PersonalShip"] = 1, ["CoopSiblings"] = 3 }, copy.ModifierLimits);
             Assert.True(copy.WorldStarted);
-            // protobuf-net writes nothing for an empty array, so readers have to treat null as empty.
             Assert.Null(copy.PlayerRuledKingdomIds);
             Assert.Equal(new[] { "vlandia" }, copy.JoinableKingdomIds);
         }

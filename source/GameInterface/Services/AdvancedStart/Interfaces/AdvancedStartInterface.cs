@@ -100,7 +100,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     private CoopStartingOptionsView startOptionsView;
     private bool startOptionsSkipped;
-    // Server: the campaign whose clock is being watched for its first move.
     private Campaign worldStartWatchCampaign;
     private bool worldStartsOffered;
     // Client: the player agreed to the first resume, so they aren't asked again while the clock catches up.
@@ -147,7 +146,8 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             }
         }
 
-        return CreatePolicy(startTypes, modifiers, config, HasWorldStarted(), playerRuledKingdomIds.ToArray(), joinableKingdomIds.ToArray());
+        return CreatePolicy(startTypes.Where(startType => startType.CanRunInWorld()), modifiers, config, HasWorldStarted(),
+            playerRuledKingdomIds.ToArray(), joinableKingdomIds.ToArray());
     }
 
     /// <summary>The policy offering the default start first, then each start type and modifier the host's config
@@ -157,7 +157,9 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         bool worldStarted, string[] playerRuledKingdomIds, string[] joinableKingdomIds)
     {
         var offered = startTypes.Where(startType => startType.IsOffered(config)).ToArray();
-        string[] IdsWhere(Func<IAdvancedStartType, bool> trait) => offered.Where(trait).Select(startType => startType.Id).ToArray();
+        var offeredIds = offered.Select(startType => startType.Id).ToArray();
+        var worldStartTypes = offered.Where(startType => startType.ChangesWorld).Select(startType => startType.Id).ToArray();
+        var kingdomStartTypes = offered.Where(startType => startType.NeedsKingdom).Select(startType => startType.Id).ToArray();
         var modifierLimits = modifiers
             .Select(modifier => (modifier.OptionId, Limit: modifier.GetLimit(config)))
             .Where(modifier => modifier.Limit > 0)
@@ -165,14 +167,13 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
         AdvancedStartPolicy WithStartTypes(IEnumerable<string> ids) => new AdvancedStartPolicy(
             startTypes: ids.ToArray(),
-            worldStartTypes: IdsWhere(startType => startType.ChangesWorld),
-            kingdomStartTypes: IdsWhere(startType => startType.NeedsKingdom),
+            worldStartTypes: worldStartTypes,
+            kingdomStartTypes: kingdomStartTypes,
             modifierLimits: modifierLimits,
             worldStarted: worldStarted,
             playerRuledKingdomIds: playerRuledKingdomIds,
             joinableKingdomIds: joinableKingdomIds);
 
-        var offeredIds = offered.Select(startType => startType.Id).ToArray();
         var withoutDefault = WithStartTypes(offeredIds);
         if (config?.StartTypes?.Default == false && HasPickableStartType(withoutDefault)) return withoutDefault;
 
@@ -214,8 +215,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     public bool OffersWorldStarts() => OffersWorldStarts(startTypes, modConfig.Data.AdvancedStart);
 
-    /// <summary>Whether the config offers any start that changes the world, by the same rule as the policy's
-    /// world start types.</summary>
     internal static bool OffersWorldStarts(IEnumerable<IAdvancedStartType> startTypes, AdvancedStartConfigData config) =>
         config?.Enabled != false && startTypes.Any(startType => startType.ChangesWorld && startType.IsOffered(config));
 
@@ -228,7 +227,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     public void ConfirmFirstResume(Action onStart)
     {
-        // A second press while the popup is up would stack another one.
         if (InformationManager.IsAnyInquiryActive()) return;
 
         InformationManager.ShowInquiry(new InquiryData(
@@ -258,16 +256,13 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         policy.StartTypes.Any(startType => startType != StartOptionIds.StartTypeDefaultId &&
                                            GetStartTypeLockId(policy, startType, policy.JoinableKingdomIds) == null);
 
-    internal static bool IsWorldLocked(AdvancedStartPolicy policy, string startType) =>
-        policy.WorldStarted && policy.WorldStartTypes?.Contains(startType) == true;
-
     /// <summary>The string id of why a start type can't be picked, or null when it can. A kingdom start needs one of
     /// <paramref name="kingdomIds"/> to be able to take it.</summary>
     internal static string GetStartTypeLockId(AdvancedStartPolicy policy, string startType, IEnumerable<string> kingdomIds)
     {
         if (startType == StartOptionIds.StartTypeDefaultId && !policy.StartTypes.Contains(startType))
             return DefaultStartOffLockId;
-        if (IsWorldLocked(policy, startType)) return WorldStartedLockId;
+        if (policy.WorldStarted && policy.WorldStartTypes?.Contains(startType) == true) return WorldStartedLockId;
 
         bool anyKingdomCanTakeIt = kingdomIds?.Any(kingdomId => GetKingdomLockId(policy, startType, kingdomId) == null) == true;
         if (policy.KingdomStartTypes?.Contains(startType) == true && !anyKingdomCanTakeIt)
@@ -301,10 +296,15 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
         var policy = ServerPolicy;
         var vanillaOptions = AdvancedStartOptionsManager.CreateCampaignStartOptions();
+        if (!(vanillaOptions.GetOption(StartOptionIds.StartTypeId) is ListAdvancedStartOption startTypeOption))
+        {
+            Logger.Error("Vanilla starting options have no {OptionId} option", StartOptionIds.StartTypeId);
+            return false;
+        }
+
         var options = new StartOptions();
         // Each option shows in its own vanilla section, and a section with nothing shown is left out.
-        if (vanillaOptions.GetOption(StartOptionIds.StartTypeId) is ListAdvancedStartOption startTypeOption)
-            options.Add(CopyStartTypeOption(startTypeOption, policy));
+        options.Add(CopyStartTypeOption(startTypeOption, policy));
         if (vanillaOptions.GetOption(StartOptionIds.KingdomIdKey) is ListAdvancedStartOption kingdomOption)
             options.Add(CopyKingdomOption(kingdomOption, policy));
         foreach (var modifier in modifiers)
@@ -315,27 +315,13 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             if (modifierOption != null) options.Add(modifierOption);
         }
 
-        if (options.GetOption(StartOptionIds.StartTypeId) == null)
-        {
-            Logger.Error("Vanilla starting options have no {OptionId} option", StartOptionIds.StartTypeId);
-            return false;
-        }
-
         var view = new CoopStartingOptionsView(
             options,
-            picked =>
-            {
-                startOptionsView = null;
-                // Every value, not just changed ones, so the server doesn't need vanilla's defaults to read the pick.
-                onJoin(picked.GetAllOptions()
-                    .Select(option => new AdvancedStartSelection(option.StringId, option.Value.GetData()?.ToString()))
-                    .ToArray());
-            },
-            () =>
-            {
-                startOptionsView = null;
-                onLeave();
-            },
+            // Every value, not just changed ones, so the server doesn't need vanilla's defaults to read the pick.
+            picked => onJoin(picked.GetAllOptions()
+                .Select(option => new AdvancedStartSelection(option.StringId, option.Value.GetData()?.ToString()))
+                .ToArray()),
+            onLeave,
             loadingInterface.HideLoadingScreen,
             openOnOptions: !policy.StartTypes.Contains(StartOptionIds.StartTypeDefaultId));
         ScreenManager.AddGlobalLayer(view, isFocusable: true);
@@ -490,7 +476,6 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     {
         if (policy == null || !policy.StartTypes.Contains(startType.Id)) return false;
         if (GetStartTypeLockId(policy, startType.Id, policy.JoinableKingdomIds) != null) return false;
-        if (!startType.CanRunInWorld()) return false;
 
         return !startType.NeedsKingdom || GetKingdomLockId(policy, startType.Id, kingdomId) == null;
     }

@@ -175,7 +175,6 @@ public class AdvancedStartInterfaceTests
     public void OffersPickableStart_NullArraysFromTheWire_CountAsEmpty(
         string[] startTypes, string[] traitStartTypes, bool worldStarted, bool expected)
     {
-        // Empty arrays arrive as null over protobuf.
         var policy = new AdvancedStartPolicy(startTypes,
             worldStartTypes: traitStartTypes,
             kingdomStartTypes: traitStartTypes,
@@ -190,18 +189,19 @@ public class AdvancedStartInterfaceTests
     [Theory]
     // The default start with a ticked modifier gets only the modifier.
     [InlineData("default", "True", true, true, false, true, true)]
-    // A start the world can no longer run falls back to the default start and still gets the ticked modifier.
+    // A start the policy no longer lists falls back to the default start and still gets the ticked modifier.
     [InlineData("outlaw", "True", true, false, false, true, false)]
     // A ticked modifier the host doesn't offer is skipped.
     [InlineData("outlaw", "True", false, true, true, false, true)]
     // The client sends an unticked modifier as "False".
     [InlineData("outlaw", "False", true, true, true, false, true)]
     public void PickStart_RunsTickedOfferedModifiersWhateverTheStart(string startTypeId, string shipValue, bool shipOffered,
-        bool startCanRun, bool expectStart, bool expectShip, bool expectApplies)
+        bool startListed, bool expectStart, bool expectShip, bool expectApplies)
     {
-        var outlaw = new FakeStartType("outlaw", startCanRun);
+        var outlaw = new FakeStartType("outlaw");
         var ship = new FakeModifier("PersonalShip", limit: shipOffered ? 1 : 0);
-        var policy = AdvancedStartInterface.CreatePolicy(new[] { outlaw }, new[] { ship }, null,
+        var listed = startListed ? new[] { outlaw } : Array.Empty<IAdvancedStartType>();
+        var policy = AdvancedStartInterface.CreatePolicy(listed, new[] { ship }, null,
             false, Array.Empty<string>(), new[] { "vlandia" });
         var selections = new[]
         {
@@ -330,19 +330,16 @@ public class AdvancedStartInterfaceTests
 
     private sealed class FakeStartType : IAdvancedStartType
     {
-        private readonly bool canRunInWorld;
-
-        public FakeStartType(string id, bool canRunInWorld)
+        public FakeStartType(string id)
         {
             Id = id;
-            this.canRunInWorld = canRunInWorld;
         }
 
         public string Id { get; }
         public bool ChangesWorld => false;
         public bool NeedsKingdom => false;
         public bool IsOffered(AdvancedStartConfigData config) => true;
-        public bool CanRunInWorld() => canRunInWorld;
+        public bool CanRunInWorld() => true;
         public void Run(Hero hero, string kingdomId) => throw new NotSupportedException();
     }
 
