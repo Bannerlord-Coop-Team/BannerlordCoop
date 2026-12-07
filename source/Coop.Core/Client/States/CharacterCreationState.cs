@@ -43,9 +43,9 @@ public class CharacterCreationState : ClientStateBase
     private readonly IAdvancedStartInterface advancedStartInterface;
 
     private volatile bool disposed;
-    // Game thread only: the server's policy has arrived, so the window can open as soon as creation finishes.
+    // The server's policy has arrived, so the window can open as soon as creation finishes.
     private bool policyReceived;
-    // Game thread only: creation finished before the policy arrived, so its arrival opens the window.
+    // Creation finished before the policy arrived, so its arrival opens the window.
     private bool awaitingPolicy;
 
     public CharacterCreationState(
@@ -127,20 +127,17 @@ public class CharacterCreationState : ClientStateBase
 
     private void OpenStartOptions()
     {
-        bool shown;
         try
         {
-            shown = advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu);
+            if (advancedStartInterface.TryShowStartOptions(SendHero, Logic.EnterMainMenu)) return;
         }
         catch (Exception exception)
         {
             // Without a window nothing would ever send the hero, so join with the default start instead.
             Logger.Error(exception, "Failed to open the starting options window; joining with the default start");
-            shown = false;
         }
 
-        if (!shown)
-            SendHero(Array.Empty<AdvancedStartSelection>());
+        SendHero(Array.Empty<AdvancedStartSelection>());
     }
 
     private void SendHero(AdvancedStartSelection[] advancedStart)

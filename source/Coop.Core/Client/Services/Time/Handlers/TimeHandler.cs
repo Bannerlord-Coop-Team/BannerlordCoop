@@ -67,10 +67,15 @@ namespace Coop.Core.Client.Services.Time.Handlers
             Logger.Verbose("Client changing time to {mode} from server", newMode);
 
             var payload = new NetworkRequestTimeSpeedChange(newMode);
-            // The first resume locks the world-changing starts for good, so the player confirms it.
+
+            // When the game is first resumed, any world changing advanced option starts are locked for good.
+            // Send a message to the client to confirm the start before resuming.
             if (newMode != TimeControlEnum.Pause && advancedStartInterface.ResumeLocksWorldStarts())
             {
-                advancedStartInterface.ConfirmFirstResume(() => network.SendAll(payload));
+                advancedStartInterface.ConfirmFirstResume(() =>
+                {
+                    network.SendAll(payload);
+                });
                 return;
             }
 
