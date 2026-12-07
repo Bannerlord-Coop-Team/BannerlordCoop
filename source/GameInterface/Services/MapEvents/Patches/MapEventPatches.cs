@@ -76,12 +76,10 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
-        // reinforcement while the join window is still open (InteractionPatches.IsWithinAiJoinWindow). Parties
-        // not controlled by the server are player parties. The window is only ever populated on the server, so
-        // an AI join broadcast stays server-driven; AI joins after the window simply aren't propagated.
+        // Broadcast the involved parties to clients when a player joins, OR when the battle admits an AI party
+        // (InteractionPatches.ShouldReplicateAiJoin). Parties not controlled by the server are player parties.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(__instance))
+        if (!isPlayerJoin && !InteractionPatches.ShouldReplicateAiJoin(__instance))
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
@@ -854,11 +852,18 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
-        if (mapEvent.IsRaidHostileAction() && MapEventConfig.AllowRaidAiIntervention)
+        // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
+        if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;
 
         return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
     }
+
+    // Send joining AI parties in a player battle to clients so their live mission spawns them.
+    internal static bool ShouldReplicateAiJoin(MapEvent mapEvent) =>
+        ModInformation.IsServer &&
+        mapEvent.ContainsPlayerParty() &&
+        !IsInitializingBattle(mapEvent);
 
     // A party arriving at a siege joins the camp leader's battle, or the settlement's own when defending its port.
     internal static bool IsSiegeClosedToAiJoins(Settlement settlement) =>
