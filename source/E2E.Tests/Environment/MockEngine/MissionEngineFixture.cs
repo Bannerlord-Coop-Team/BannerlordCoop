@@ -42,7 +42,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(PartyBase), "get_MainParty", nameof(PartyBase_get_MainParty));
         Prefix(typeof(Mission), nameof(Mission.GetShootDifficulty), nameof(Mission_GetShootDifficulty));
         Prefix(typeof(Mission), "get_CurrentTime", nameof(Mission_get_CurrentTime));
-        // Shim the body, not Mission.get_DamageToPlayerMultiplier: a difficulty-model patch compiled before any fixture can inline that one-line getter.
+        // Shim the getter's callee, not Mission.get_DamageToPlayerMultiplier: CoopTournamentLauncher's difficulty-model
+        // patch, if compiled before any fixture detours the getter, inlines it and bypasses a prefix there.
         Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
