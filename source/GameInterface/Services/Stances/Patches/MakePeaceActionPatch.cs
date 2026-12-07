@@ -41,9 +41,11 @@ namespace GameInterface.Services.Stances.Patches
             IFaction faction2,
             int dailyTributeFrom1To2,
             int dailyTributeDuration,
-            MakePeaceAction.MakePeaceDetail detail)
+            MakePeaceAction.MakePeaceDetail detail,
+            bool __runOriginal)
         {
-            if (ModInformation.IsClient || CallOriginalPolicy.IsOriginalAllowed())
+            // Another mod's prefix can refuse the peace; then there is nothing to replicate.
+            if (!__runOriginal || ModInformation.IsClient || CallOriginalPolicy.IsOriginalAllowed())
                 return;
 
             MessageBroker.Instance.Publish(faction1,
