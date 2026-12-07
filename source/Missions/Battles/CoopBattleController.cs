@@ -476,10 +476,18 @@ public class CoopBattleController : CoopMissionController
     {
         base.OnAgentFleeing(affectedAgent);
         // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
-        bool panicSent = false;
         try
         {
             replicator.FlushPendingFormationOf(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "[BattleSync] Failed to flush formation for fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+
+        bool panicSent = false;
+        try
+        {
             panicSent = routReporter.TryReportFleeing(affectedAgent);
         }
         catch (Exception exception)

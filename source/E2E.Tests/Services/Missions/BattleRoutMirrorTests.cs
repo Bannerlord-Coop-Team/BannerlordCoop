@@ -217,8 +217,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
             Assert.True(observer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", panickedId, puppet));
         });
 
-        BattleSpawnGate.BeginBattle(instanceId);
-        try
+        InCoopBattle(() =>
         {
             owner.Call(() =>
             {
@@ -266,11 +265,7 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
                 Assert.Null(puppet.Formation);
                 Assert.True(puppet.IsRunningAway);
             });
-        }
-        finally
-        {
-            BattleSpawnGate.EndBattle();
-        }
+        });
     }
 
     // Goes through the real native entry point, since a team AI retreat reaches the flag no other way.
