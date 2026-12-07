@@ -475,17 +475,19 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
+        // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
+        bool panicSent = false;
         try
         {
             replicator.FlushPendingFormationOf(affectedAgent);
-            if (routReporter.TryReportFleeing(affectedAgent))
-                replicator.ExpectFleeingClear(affectedAgent);
+            panicSent = routReporter.TryReportFleeing(affectedAgent);
         }
         catch (Exception exception)
         {
             // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
             Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
         }
+        replicator.SetFleeingClearCovered(affectedAgent, panicSent);
     }
 
     public override void OnScoreHit(

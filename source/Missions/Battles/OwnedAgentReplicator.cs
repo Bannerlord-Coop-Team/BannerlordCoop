@@ -48,8 +48,11 @@ public interface IOwnedAgentReplicator : IDisposable
     /// <summary>[Owner, game thread] Send one agent's queued formation ahead of its panic.</summary>
     void FlushPendingFormationOf(Agent agent);
 
-    /// <summary>[Owner, game thread] Suppress the native formation clear covered by a sent panic.</summary>
-    void ExpectFleeingClear(Agent agent);
+    /// <summary>
+    /// [Owner, game thread] Record the panic send outcome before native <c>Agent.OnFleeing</c> runs.
+    /// Coverage ends when this agent's native formation clear arrives or at the next <see cref="FlushPendingFormations"/>.
+    /// </summary>
+    void SetFleeingClearCovered(Agent agent, bool covered);
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -83,7 +86,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
     private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
-    private Agent expectedFleeingClear;
+    private Agent expectedFleeingFormationClear;
 
     // The horse each of our riders SPAWNED with (rider id → mount id), so a record built while the rider is
     // momentarily dismounted still carries the horse's identity — a joiner's puppet spawns a horse from the
@@ -121,17 +124,17 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
         messageBroker.Subscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
         messageBroker.Subscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
-        messageBroker.Subscribe<BattleAgentFleeingClear>(Handle_FleeingClear);
+        messageBroker.Subscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
         messageBroker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
-        messageBroker.Unsubscribe<BattleAgentFleeingClear>(Handle_FleeingClear);
+        messageBroker.Unsubscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
         pendingSpawns.Clear();
         pendingFormations.Clear();
-        expectedFleeingClear = null;
+        expectedFleeingFormationClear = null;
     }
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
@@ -142,18 +145,19 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             pendingFormations.Add(agent);
     }
 
-    public void ExpectFleeingClear(Agent agent) => expectedFleeingClear = agent.Formation != null ? agent : null;
+    public void SetFleeingClearCovered(Agent agent, bool covered) => expectedFleeingFormationClear = covered ? agent : null;
 
-    private void Handle_FleeingClear(MessagePayload<BattleAgentFleeingClear> payload)
+    private void Handle_FleeingFormationCleared(MessagePayload<BattleAgentFleeingFormationCleared> payload)
     {
-        if (payload.What.Agent != expectedFleeingClear) return;
-        expectedFleeingClear = null;
+        if (payload.What.Agent != expectedFleeingFormationClear) return;
+        expectedFleeingFormationClear = null;
         pendingFormations.Remove(payload.What.Agent);
     }
 
     public void FlushPendingFormations()
     {
-        expectedFleeingClear = null;
+        // Expire coverage when a direct behavior call never reaches the native clear.
+        expectedFleeingFormationClear = null;
         if (pendingFormations.Count == 0) return;
 
         var updates = new List<BattleAgentFormationData>();
@@ -176,8 +180,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
     public void FlushPendingFormationOf(Agent agent)
     {
-        // A new report attempt replaces any expectation left by a direct callback.
-        if (expectedFleeingClear == agent) expectedFleeingClear = null;
         if (!pendingFormations.Contains(agent)) return;
 
         var update = BuildFormationUpdate(agent);

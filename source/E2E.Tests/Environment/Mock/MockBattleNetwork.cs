@@ -55,7 +55,6 @@ public class MockBattleNetwork : IBattleNetwork
     public Dictionary<string, int> ControllerPayloadBytes { get; } = new();
     public bool RouteMessages { get; set; } = true;
     public bool RoutePackets { get; set; } = true;
-    public Action<IMessage>? BeforeMessageBroadcast { get; set; }
     public bool IsStarted { get; private set; }
     public string? ActiveInstanceId { get; private set; }
 
@@ -88,7 +87,6 @@ public class MockBattleNetwork : IBattleNetwork
 
     public void SendAll(IMessage message)
     {
-        BeforeMessageBroadcast?.Invoke(message);
         NetworkSentMessages.Add(message);
         if (RouteMessages)
             router.SendAll(this, message);

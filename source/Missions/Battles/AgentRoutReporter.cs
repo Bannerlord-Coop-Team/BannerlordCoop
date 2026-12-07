@@ -67,8 +67,8 @@ public class AgentRoutReporter : IAgentRoutReporter
 
     public bool TryReportFleeing(Agent agent)
     {
-        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info) ||
-            info.CurrentAuthority != session.OwnControllerId) return false;
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)) return false;
+        if (info.CurrentAuthority != session.OwnControllerId) return false;
 
         Logger.Information("[BattleSync] Broadcasting fleeing state of agent {AgentId} to the battle mesh", info.AgentId);
         network.SendAll(new NetworkBattleAgentFleeing(info.AgentId, info.AuthorityRevision));

@@ -393,6 +393,7 @@ public class PuppetSpawner : IPuppetSpawner
 
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
     // Returns false when a required team, explicit party identity, deployment state, or render slot is pending.
+    // A newly received catch-up drops an older queued regroup when its snapshot already carries the panic clear.
     private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
         bool refreshFormation = false, bool isFreshCatchUp = false)
     {

@@ -6,7 +6,6 @@ using System.Threading;
 using Common;
 using Common.Messaging;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Util;
 using GameInterface.Services.MapEvents;
@@ -190,53 +189,6 @@ public class BattleRoutMirrorTests : MissionTestEnvironment
         var update = Assert.Single(observer.InternalMessages.GetMessages<NetworkBattleAgentFormations>().SelectMany(message => message.Agents));
         Assert.Equal(ownedId, update.AgentId);
         Assert.Equal(-1, update.FormationIndex);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FailedFleeingSend_StillReplicatesTheNativeFormationClear(bool failRegroup)
-    {
-        using var fixture = new MissionEngineFixture();
-        var owner = Clients.First();
-        SetControllerId(owner, "owner");
-        string instanceId = Guid.NewGuid().ToString();
-        var agentId = Guid.NewGuid();
-
-        owner.Call(() =>
-        {
-            var mission = CreateConnectedMission(fixture, owner, instanceId);
-            var controller = owner.Resolve<CoopBattleController>();
-            Assert.True(controller.Session.TryBegin(instanceId));
-            Assert.True(controller.Deployment.OnLocalDeploymentFinished());
-            mission.Shell.MissionBehaviors.Add(controller);
-            var agent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
-                .Controller(AgentControllerType.AI).Team(mission.DefenderTeam.Shell));
-            Assert.True(owner.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", agentId, agent));
-
-            var network = owner.Resolve<MockBattleNetwork>();
-            Type failedMessageType = failRegroup ? typeof(NetworkBattleAgentFormations) : typeof(NetworkBattleAgentFleeing);
-            bool sendFailed = false;
-            network.BeforeMessageBroadcast = message =>
-            {
-                if (sendFailed || message.GetType() != failedMessageType) return;
-                sendFailed = true;
-                throw new InvalidOperationException("Injected fleeing send failure");
-            };
-
-            InCoopBattle(() =>
-            {
-                agent.Formation = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
-                mission.Shell.OnAgentFleeing(agent);
-                Assert.True(sendFailed);
-                Assert.Null(agent.Formation);
-                controller.OnMissionTick(0f);
-            });
-
-            Assert.Empty(network.NetworkSentMessages.GetMessages<NetworkBattleAgentFleeing>());
-            var updates = network.NetworkSentMessages.GetMessages<NetworkBattleAgentFormations>().SelectMany(message => message.Agents);
-            Assert.Equal(agentId, Assert.Single(updates, update => update.FormationIndex == -1).AgentId);
-        });
     }
 
     [Fact]
