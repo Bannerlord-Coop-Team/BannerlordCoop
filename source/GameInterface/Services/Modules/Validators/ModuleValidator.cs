@@ -1,6 +1,7 @@
 ﻿using Common;
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 
 namespace GameInterface.Services.Modules.Validators;
@@ -39,9 +40,9 @@ public interface IModuleValidator
 /// <inheritdoc href="IModuleValidator" />
 public class ModuleValidator : IModuleValidator
 {
-    // Birth and Aging Options only adds the life/death toggle, which the server's birthAndDeath config owns,
-    // so it is neither rejected as DLC nor required to match: either side may have it on or off.
-    private const string BirthAndDeathModuleId = "BirthAndDeath";
+    // Official optional modules that only add options the server's mod config owns, so they are neither rejected
+    // as DLC nor required to match: either side may have them on or off. BirthAndDeath adds the life/death toggle.
+    private static readonly ImmutableHashSet<string> FreelyToggledModuleIds = ImmutableHashSet.Create("BirthAndDeath");
 
     public bool Validate(IEnumerable<ModuleInfo> serverModules, IEnumerable<ModuleInfo> clientModules, out string error, IReadOnlyDictionary<string, string> displayNames = null)
     {
@@ -116,7 +117,7 @@ public class ModuleValidator : IModuleValidator
             return false;
         }
 
-        if (module.Id == BirthAndDeathModuleId)
+        if (FreelyToggledModuleIds.Contains(module.Id))
         {
             return false;
         }
@@ -153,7 +154,7 @@ public class ModuleValidator : IModuleValidator
     public bool IsUnsupportedDlc(ModuleInfo module)
     {
         if (!module.IsDlc) return false;
-        if (module.Id == BirthAndDeathModuleId) return false;
+        if (FreelyToggledModuleIds.Contains(module.Id)) return false;
 
         return !ModInformation.IsNavalEnabled || !ModInformation.IsNavalDlcModule(module.Id, module.IsDlc);
     }
