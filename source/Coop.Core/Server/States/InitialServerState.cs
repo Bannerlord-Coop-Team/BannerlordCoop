@@ -67,7 +67,7 @@ public class InitialServerState : ServerStateBase
 
     internal void Handle_CampaignReady(MessagePayload<CampaignReady> payload)
     {
-        // Coop supports no DLC other than NavalDLC. Warn the host if another is enabled before the server
+        // Coop supports no DLC other than NavalDLC and Birth and Aging Options. Warn the host if another is enabled before the server
         // becomes joinable; clients with one enabled are rejected separately during module validation.
         if (!moduleValidator.ValidateNoDlc(moduleInfoProvider.GetModuleInfos(), out var dlcError))
         {
