@@ -42,7 +42,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(PartyBase), "get_MainParty", nameof(PartyBase_get_MainParty));
         Prefix(typeof(Mission), nameof(Mission.GetShootDifficulty), nameof(Mission_GetShootDifficulty));
         Prefix(typeof(Mission), "get_CurrentTime", nameof(Mission_get_CurrentTime));
-        // Mission.DamageToPlayerMultiplier only forwards here, so an optimized patch replacement can inline it past a shim.
+        // Shim the body, not Mission.get_DamageToPlayerMultiplier: a difficulty-model patch compiled before any fixture can inline that one-line getter.
         Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
