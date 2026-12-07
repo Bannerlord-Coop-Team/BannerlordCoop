@@ -42,7 +42,7 @@ internal class BattleFleeingReportScopePatch
     private static void Finalizer((Agent Agent, bool Sent) __state) => BattleSpawnGate.FleeingReport = __state;
 }
 
-/// <summary>Suppresses the formation clear only while vanilla applies the reported panic.</summary>
+/// <summary>Marks the native formation clear as covered by the reported panic.</summary>
 [HarmonyPatch(typeof(Agent), nameof(Agent.OnFleeing))]
 internal class BattleFleeingFormationCapturePatch
 {

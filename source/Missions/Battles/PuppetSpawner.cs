@@ -349,7 +349,7 @@ public class PuppetSpawner : IPuppetSpawner
 
             try
             {
-                if (!TrySpawnPuppetNow(data, ref slotsAvailable, refreshFormation: true))
+                if (!TrySpawnPuppetNow(data, ref slotsAvailable, receivedPurpose: message.Purpose))
                 {
                     lock (pendingPuppetLock)
                     {
@@ -374,7 +374,7 @@ public class PuppetSpawner : IPuppetSpawner
 
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
     // Returns false when a required team, explicit party identity, deployment state, or render slot is pending.
-    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable, bool refreshFormation = false)
+    private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable, SpawnBatchPurpose? receivedPurpose = null)
     {
         var registry = coopMissionComponent.AgentRegistry;
 
@@ -396,10 +396,17 @@ public class PuppetSpawner : IPuppetSpawner
             DiscardPendingFormations(data.AgentId);
             return true;
         }
+
+        // A catch-up sent after panic already includes the clear. Drop the older regroup before the puppet can apply it.
+        if (receivedPurpose == SpawnBatchPurpose.CatchUp && data.IsRunningAway && data.FormationIndex == -1
+            && pendingFormations.TryGetValue(data.AgentId, out var pending)
+            && pending.Controller == data.OwnerControllerId && pending.Data.AuthorityRevision == data.AuthorityRevision)
+            pendingFormations.Remove(data.AgentId);
+
         if (registry.TryGetAgentInfo(data.AgentId, out var existing))
         {
             // Only newly received snapshots refresh membership; buffered records may predate live transfers.
-            if (refreshFormation) RefreshExistingPuppet(data, existing);
+            if (receivedPurpose.HasValue) RefreshExistingPuppet(data, existing);
             return true;
         }
         PendingAuthority pendingAuthority;
