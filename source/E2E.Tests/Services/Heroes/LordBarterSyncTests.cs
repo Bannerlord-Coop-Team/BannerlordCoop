@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Barters.Handlers;
@@ -1246,15 +1247,19 @@ public class LordBarterSyncTests : MapEventTestBase
     /// PrisonerReleaseCampaignBehavior frees the lord on the server once his clan joins.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void JoinKingdomBarter_PrisonerInPlayerOwnedDungeon_SettlementContext_IsAccepted(bool heldInDungeon)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void JoinKingdomBarter_PrisonerAtPlayerOwnedTown_ReleasesOnServerAndClients(
+        bool heldInDungeon, bool inLocation)
     {
+        const string prisonLocationId = "Location_town_ES1_prison";
         var client = Clients.First();
         var fixture = CreateDefectionFixture(client);
         var vassalCaptor = CreatePartyWithRegisteredLeader();
         var settlementId = CreateTownOwnedBy(fixture.PlayerHeroId);
 
+        using var nativeState = new NativeHeroStateScope();
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.PlayerMobilePartyId, out var playerParty));
@@ -1283,15 +1288,48 @@ public class LordBarterSyncTests : MapEventTestBase
 
             Assert.True(targetHero.IsPrisoner);
             Assert.Same(settlement, targetHero.CurrentSettlement);
+
+            if (inLocation)
+            {
+                var playerHero = Server.GetRegisteredObject<Hero>(fixture.PlayerHeroId);
+                var tracker = Server.Resolve<LocationConversationTracker>();
+                Assert.True(Server.ObjectManager.TryGetId(playerHero.CharacterObject, out var playerCharacterId));
+                Assert.True(Server.ObjectManager.TryGetId(targetHero.CharacterObject, out var targetCharacterId));
+                Assert.True(tracker.TryBeginEngagement(
+                    client.NetPeer,
+                    LocationConversationTracker.ComposeKey(prisonLocationId, playerCharacterId),
+                    LocationConversationTracker.ComposeKey(prisonLocationId, targetCharacterId)));
+            }
         });
+
+        PumpClients();
+        foreach (var observer in Clients)
+        {
+            observer.Call(() =>
+                Assert.True(observer.GetRegisteredObject<Hero>(fixture.TargetHeroId).IsPrisoner));
+        }
 
         var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
         try
         {
-            var result = SendDefectionBarter(client, fixture, PeaceConversationContext.Settlement, settlementId);
+            var context = inLocation ? PeaceConversationContext.Location : PeaceConversationContext.Settlement;
+            var contextId = inLocation ? prisonLocationId : settlementId;
+            var result = SendDefectionBarter(client, fixture, context, contextId);
 
             Assert.True(result.Accepted, result.Reason);
             AssertDefection(fixture, defected: true);
+            foreach (var instance in Clients.Append(Server))
+            {
+                instance.Call(() =>
+                {
+                    var lord = instance.GetRegisteredObject<Hero>(fixture.TargetHeroId);
+                    var captor = heldInDungeon
+                        ? instance.GetRegisteredObject<Settlement>(settlementId).Party
+                        : instance.GetRegisteredObject<MobileParty>(vassalCaptor.MobilePartyId).Party;
+                    Assert.Equal(Hero.CharacterStates.Released, lord.HeroState);
+                    Assert.False(captor.PrisonRoster.Contains(lord.CharacterObject));
+                });
+            }
         }
         finally
         {
