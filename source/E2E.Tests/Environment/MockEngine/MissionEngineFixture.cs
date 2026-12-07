@@ -42,7 +42,8 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(PartyBase), "get_MainParty", nameof(PartyBase_get_MainParty));
         Prefix(typeof(Mission), nameof(Mission.GetShootDifficulty), nameof(Mission_GetShootDifficulty));
         Prefix(typeof(Mission), "get_CurrentTime", nameof(Mission_get_CurrentTime));
-        Prefix(typeof(Mission), "get_DamageToPlayerMultiplier", nameof(Mission_get_DamageToPlayerMultiplier));
+        // Mission.DamageToPlayerMultiplier only forwards here, so an optimized patch replacement can inline it past a shim.
+        Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.FindNext), nameof(AgentProximityMap_FindNext));
@@ -321,9 +322,9 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Mission_get_DamageToPlayerMultiplier(Mission __instance, ref float __result)
+    private static bool BannerlordConfig_GetDamageToPlayerMultiplier(ref float __result)
     {
-        if (!MockMission.ForShell(__instance, out var mock)) return true;
+        if (!TryActiveMock(out var mock)) return true;
         __result = mock.DamageToPlayerMultiplier;
         return false;
     }
