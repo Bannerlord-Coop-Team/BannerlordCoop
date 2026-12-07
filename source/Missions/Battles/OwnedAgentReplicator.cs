@@ -41,7 +41,18 @@ public interface IOwnedAgentReplicator : IDisposable
     /// <summary>[Owner, game thread] Send newly captured agents, at their current positions, as bounded batches once per
     /// mission tick.</summary>
     void FlushPendingSpawns();
+
+    /// <summary>[Owner, game thread] Send the latest queued formation for each changed agent.</summary>
     void FlushPendingFormations();
+
+    /// <summary>[Owner, game thread] Send one agent's queued formation ahead of its panic.</summary>
+    void FlushPendingFormationOf(Agent agent);
+
+    /// <summary>
+    /// [Owner, game thread] Record the panic send outcome before native <c>Agent.OnFleeing</c> runs.
+    /// Coverage ends when this agent's native formation clear arrives or at the next <see cref="FlushPendingFormations"/>.
+    /// </summary>
+    void SetFleeingClearCovered(Agent agent, bool covered);
 
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
@@ -75,6 +86,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
     private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
+    private Agent expectedFleeingFormationClear;
 
     // The horse each of our riders SPAWNED with (rider id → mount id), so a record built while the rider is
     // momentarily dismounted still carries the horse's identity — a joiner's puppet spawns a horse from the
@@ -112,14 +124,17 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
         messageBroker.Subscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
         messageBroker.Subscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
+        messageBroker.Subscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
         messageBroker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
+        messageBroker.Unsubscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
         pendingSpawns.Clear();
         pendingFormations.Clear();
+        expectedFleeingFormationClear = null;
     }
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
@@ -130,29 +145,61 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             pendingFormations.Add(agent);
     }
 
+    public void SetFleeingClearCovered(Agent agent, bool covered) => expectedFleeingFormationClear = covered ? agent : null;
+
+    private void Handle_FleeingFormationCleared(MessagePayload<BattleAgentFleeingFormationCleared> payload)
+    {
+        if (payload.What.Agent != expectedFleeingFormationClear) return;
+        expectedFleeingFormationClear = null;
+        pendingFormations.Remove(payload.What.Agent);
+    }
+
     public void FlushPendingFormations()
     {
+        // Expire coverage when a direct behavior call never reaches the native clear.
+        expectedFleeingFormationClear = null;
         if (pendingFormations.Count == 0) return;
 
         var updates = new List<BattleAgentFormationData>();
         foreach (var agent in pendingFormations)
         {
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-                || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
-                || agent.IsMount || !(agent.Character is CharacterObject character)
-                || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) continue;
+            var update = BuildFormationUpdate(agent);
+            if (update == null) continue;
 
-            updates.Add(new BattleAgentFormationData(info.AgentId,
-                agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent)));
+            updates.Add(update);
             if (updates.Count == NetworkBattleAgentFormations.MaxUpdates)
             {
-                network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
+                SendFormations(updates.ToArray());
                 updates.Clear();
             }
         }
         pendingFormations.Clear();
         if (updates.Count > 0)
-            network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates.ToArray()));
+            SendFormations(updates.ToArray());
+    }
+
+    public void FlushPendingFormationOf(Agent agent)
+    {
+        if (!pendingFormations.Contains(agent)) return;
+
+        var update = BuildFormationUpdate(agent);
+        if (update != null)
+            SendFormations(new[] { update });
+        pendingFormations.Remove(agent);
+    }
+
+    private void SendFormations(BattleAgentFormationData[] updates) =>
+        network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates));
+
+    private BattleAgentFormationData BuildFormationUpdate(Agent agent)
+    {
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
+            || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
+            || agent.IsMount || !(agent.Character is CharacterObject character)
+            || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) return null;
+
+        return new BattleAgentFormationData(info.AgentId,
+            agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent));
     }
 
     // Reading agent transforms must run on the game thread. SendJoinInfo supplies the blocking barrier when an
