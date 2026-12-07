@@ -84,7 +84,6 @@ public class CreateCharacterState : ConnectionStateBase
     {
         var netPeer = ConnectionLogic.Peer;
 
-        // Immediate because the join queue drops ordinary sends to a peer until its save snapshot is taken.
         GameThread.RunSafe(() =>
         {
             AdvancedStartPolicy policy = null;
@@ -93,13 +92,12 @@ public class CreateCharacterState : ConnectionStateBase
                 policy = advancedStartInterface.CreatePolicy();
                 advancedStartInterface.WatchForWorldStart();
             }
-            catch (System.Exception exception)
+            finally
             {
-                // The joiner waits on this reply, so reply with a null policy, which turns the window off, instead of not at all.
-                Logger.Error(exception, "Failed to create the advanced start policy; offering the default start only");
+                // The joiner waits on this reply, so a policy that failed to build goes as null, which turns the window off.
+                // Immediate because the join queue drops ordinary sends to a peer until its save snapshot is taken.
+                network.SendImmediate(netPeer, new NetworkAdvancedStartPolicy(policy));
             }
-
-            network.SendImmediate(netPeer, new NetworkAdvancedStartPolicy(policy));
         }, context: nameof(SendAdvancedStartPolicy));
     }
 
