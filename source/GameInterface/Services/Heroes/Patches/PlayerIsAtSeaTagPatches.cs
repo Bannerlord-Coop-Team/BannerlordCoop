@@ -18,7 +18,8 @@ internal class PlayerIsAtSeaTagPatches
         var mainPartyMissing = mainHero.IsPrisoner
             ? mainHero.PartyBelongedToAsPrisoner?.MobileParty == null
             : mainHero.PartyBelongedTo == null;
-        if (!mainPartyMissing && hero != null && !(hero.IsPrisoner && hero.PartyBelongedToAsPrisoner == null)) return true;
+        var heroCaptorMissing = hero == null || (hero.IsPrisoner && hero.PartyBelongedToAsPrisoner == null);
+        if (!mainPartyMissing && !heroCaptorMissing) return true;
 
         __result = false;
         return false;
