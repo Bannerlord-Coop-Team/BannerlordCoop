@@ -4,6 +4,9 @@ using TaleWorlds.CampaignSystem.Conversation.Tags;
 
 namespace GameInterface.Services.Heroes.Patches;
 
+/// <summary>
+/// Keeps the War Sails at-sea conversation tag from throwing on a prisoner held by no party.
+/// </summary>
 [HarmonyPatch(typeof(PlayerIsAtSeaTag))]
 internal class PlayerIsAtSeaTagPatches
 {
