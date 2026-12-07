@@ -1,0 +1,25 @@
+[before] watchdog4823-prlive5060-20261203T124834Z-before
+staged head=7bc39fac631f823805f37c2f9780a107bcbc3d22
+verified cleanup and restoration on completion
+panic-testclient/trace.json:1 {"agentId":"200e316c-15f6-4d16-9537-267fe3c59dd8","startUtc":"2026-12-03T13:00:51.1429414Z","durationMs":22994,"events":[{"ms":1172.3541,"kind":"native-panic","formation":0},{"ms":1180.2158,"kind":"formation-clear"}]}
+testclient: MAP_EVENT_SCOREBOARD opened result=Victory
+panic-testclient2/trace.json:1 {"agentId":"200e316c-15f6-4d16-9537-267fe3c59dd8","startUtc":"2026-12-03T13:00:51.7045228Z","durationMs":22857,"events":[{"ms":671.0919,"kind":"native-panic","formation":0},{"ms":678.5809,"kind":"formation-clear"},{"ms":678.90240000000006,"kind":"panic-message","formation":null,"revision":0},{"ms":678.9894,"kind":"formation-entry","formation":-1,"revision":0}]}
+testclient2: MAP_EVENT_SCOREBOARD opened result=Victory
+Coop_client.log:417 [(81352) 07:00:52 INF Missions.Battles.BattleDebugRouteHandler] [BattleDebug] Queued native morale panic for "200e316c-15f6-4d16-9537-267fe3c59dd8" in MapEvent_Created_373
+Coop_client.log:418 [(81352) 07:00:52 INF Missions.Battles.AgentRoutReporter] [BattleSync] Broadcasting fleeing state of agent "200e316c-15f6-4d16-9537-267fe3c59dd8" to the battle mesh
+ordinary regroup received in formation 1
+observer: MAP_EVENT_LEAVE_RESULTS pressed Done; mission state=EndingNextFrame
+observer state after Done: TaleWorlds.CampaignSystem.GameState.PartyState
+
+[after] watchdog4823-prlive5060-20261207T053931Z-after
+staged head=ac2a9ecb054da8fa0a27b4e9e54676541ccc0996
+verified cleanup and restoration on completion
+panic-testclient/trace.json:1 {"agentId":"00315d19-560d-406b-9f12-5335a21e8aa1","startUtc":"2026-12-07T05:50:09.7404279Z","durationMs":22000,"events":[{"ms":1240.5989,"kind":"native-panic","formation":0},{"ms":1249.131,"kind":"formation-clear"}]}
+testclient: MAP_EVENT_SCOREBOARD opened result=Victory
+panic-testclient2/trace.json:1 {"agentId":"00315d19-560d-406b-9f12-5335a21e8aa1","startUtc":"2026-12-07T05:50:10.3536726Z","durationMs":21882,"events":[{"ms":685.1467,"kind":"native-panic","formation":0},{"ms":693.6787,"kind":"formation-clear"},{"ms":693.9238,"kind":"panic-message","formation":null,"revision":0}]}
+testclient2: MAP_EVENT_SCOREBOARD opened result=Victory
+Coop_client.log:375 [(54312) 23:50:10 INF Missions.Battles.BattleDebugRouteHandler] [BattleDebug] Queued native morale panic for "00315d19-560d-406b-9f12-5335a21e8aa1" in MapEvent_Created_373
+Coop_client.log:376 [(54312) 23:50:10 INF Missions.Battles.AgentRoutReporter] [BattleSync] Broadcasting fleeing state of agent "00315d19-560d-406b-9f12-5335a21e8aa1" to the battle mesh
+ordinary regroup received in formation 1
+observer: MAP_EVENT_LEAVE_RESULTS pressed Done; mission state=EndingNextFrame
+observer state after Done: TaleWorlds.CampaignSystem.GameState.PartyState
