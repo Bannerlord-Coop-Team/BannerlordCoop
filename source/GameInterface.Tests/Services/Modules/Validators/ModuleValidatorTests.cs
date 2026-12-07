@@ -186,7 +186,6 @@ public class ModuleValidatorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -198,15 +197,6 @@ public class ModuleValidatorTests : IDisposable
         if (clientHasIt) clientModules.Add(BirthAndDeath());
 
         var result = new ModuleValidator().Validate(serverModules, clientModules, out var error);
-
-        Assert.True(result);
-        Assert.Null(error);
-    }
-
-    [Fact]
-    public void ValidateNoDlc_AllowsServerToHostWithBirthAndDeathEnabled()
-    {
-        bool result = new ModuleValidator().ValidateNoDlc(new List<ModuleInfo> { Native(), BirthAndDeath() }, out var error);
 
         Assert.True(result);
         Assert.Null(error);

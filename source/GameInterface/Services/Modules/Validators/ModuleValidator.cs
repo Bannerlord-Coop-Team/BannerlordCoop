@@ -39,7 +39,8 @@ public interface IModuleValidator
 /// <inheritdoc href="IModuleValidator" />
 public class ModuleValidator : IModuleValidator
 {
-    // Birth and Aging Options only adds the life/death cycle toggle to the campaign options; the server's birthAndDeath config owns that setting.
+    // Birth and Aging Options only adds the life/death toggle, which the server's birthAndDeath config owns,
+    // so it is neither rejected as DLC nor required to match: either side may have it on or off.
     private const string BirthAndDeathModuleId = "BirthAndDeath";
 
     public bool Validate(IEnumerable<ModuleInfo> serverModules, IEnumerable<ModuleInfo> clientModules, out string error, IReadOnlyDictionary<string, string> displayNames = null)
