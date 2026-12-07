@@ -82,9 +82,9 @@ public class SettlementMissionReconnectTests
         try
         {
             Punch(missionManager, natPunchModule, oldAInternal, oldAExternal, oldAPeer, "A");
-            messageBroker.Publish(oldAPeer, new NetworkMissionEntered("A", InstanceId));
+            messageBroker.Publish(oldAPeer, new NetworkMissionEntered("A", InstanceId, 0));
             Punch(missionManager, natPunchModule, bInternal, bExternal, bPeer, "B");
-            messageBroker.Publish(bPeer, new NetworkMissionEntered("B", InstanceId));
+            messageBroker.Publish(bPeer, new NetworkMissionEntered("B", InstanceId, 0));
             DrainGameThread();
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var initialControllers));
@@ -93,7 +93,7 @@ public class SettlementMissionReconnectTests
                 bPeer,
                 InstanceId,
                 "A",
-                out NetPeer initialAPeer));
+                out NetPeer initialAPeer, out _));
             Assert.Same(oldAPeer, initialAPeer);
 
             int oldPeerMessageCount = network.SentNetworkMessages[oldAPeer.Id].Count;
@@ -112,8 +112,8 @@ public class SettlementMissionReconnectTests
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var survivingControllers));
             Assert.Equal(new[] { "B" }, survivingControllers);
-            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _));
-            Assert.False(missionManager.TryGetRelayTarget(bPeer, InstanceId, "A", out _));
+            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _, out _));
+            Assert.False(missionManager.TryGetRelayTarget(bPeer, InstanceId, "A", out _, out _));
             Assert.Single(network.GetPeerMessagesFromType<MissionPeerDisconnected>(bPeer));
 
             var replacementIntroduction = Assert.Single(CapturedIntroductions);
@@ -136,7 +136,7 @@ public class SettlementMissionReconnectTests
             CapturedIntroductions.Clear();
             messageBroker.Publish(
                 replacementAPeer,
-                new NetworkMissionEntered("A", InstanceId));
+                new NetworkMissionEntered("A", InstanceId, 0));
             DrainGameThread();
 
             Assert.True(missionManager.TryGetControllers(InstanceId, out var reconnectedControllers));
@@ -145,9 +145,9 @@ public class SettlementMissionReconnectTests
                 bPeer,
                 InstanceId,
                 "A",
-                out NetPeer currentAPeer));
+                out NetPeer currentAPeer, out _));
             Assert.Same(replacementAPeer, currentAPeer);
-            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _));
+            Assert.False(missionManager.TryGetRelayTarget(oldAPeer, InstanceId, "B", out _, out _));
             Assert.Equal(oldPeerMessageCount, network.SentNetworkMessages[oldAPeer.Id].Count);
         }
         finally
@@ -171,7 +171,7 @@ public class SettlementMissionReconnectTests
             messageBroker, missionManager, network, playerManager.Object, LandPolicy);
         var oldRequestId = Guid.NewGuid();
         messageBroker.Publish(peer, new NetworkRequestMissionIntroduction(InstanceId, oldRequestId));
-        messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId));
+        messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId, 0));
         DrainGameThread();
         var oldAuthorization = Assert.Single(
             network.GetPeerMessagesFromType<NetworkMissionIntroductionAuthorized>(peer));
@@ -189,7 +189,7 @@ public class SettlementMissionReconnectTests
             Assert.True(gameThreadBlocked.Wait(TimeSpan.FromSeconds(10)));
             messageBroker.Publish(peer, new NetworkMissionLeft("A", InstanceId));
             messageBroker.Publish(peer, new NetworkRequestMissionIntroduction(InstanceId, newRequestId));
-            messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId));
+            messageBroker.Publish(peer, new NetworkMissionEntered("A", InstanceId, 0));
         }
         finally
         {

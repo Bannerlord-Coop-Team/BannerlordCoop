@@ -210,7 +210,8 @@ public class CoopTournamentController : CoopMissionController
         network.Start();
         network.ConnectToInstance(initialSnapshot.MissionInstanceId);
         coopMissionComponent.AgentRegistry.Clear();
-        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, initialSnapshot.MissionInstanceId));
+        relayNetwork.SendAll(new NetworkMissionEntered(
+            session.OwnControllerId, initialSnapshot.MissionInstanceId, missionContext.Generation));
         relayNetwork.SendAll(new NetworkTournamentMissionEntered(initialSnapshot.SessionId, initialSnapshot.Revision));
         DrainPendingTournamentPackets();
     }

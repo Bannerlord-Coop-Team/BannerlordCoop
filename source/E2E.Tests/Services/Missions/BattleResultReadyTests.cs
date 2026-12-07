@@ -203,7 +203,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
         Server.Call(
             () => Server.SimulateMessage(
                 clients[1].NetPeer,
-                new NetworkMissionEntered("joining-player", mapEventId)),
+                new NetworkMissionEntered("joining-player", mapEventId, 0)),
             VictoryConclusionDisabledMethods());
 
         AssertMapEventPresent(mapEventId);
@@ -763,7 +763,7 @@ public class BattleResultReadyTests : MissionTestEnvironment
         bool missionReady = true)
     {
         EnterBattle(client, mapEventId, missionReady);
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
     }
 
     private void SendResult(EnvironmentInstance client, string mapEventId, BattleState state)
