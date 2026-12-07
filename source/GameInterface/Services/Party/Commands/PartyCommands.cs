@@ -1300,6 +1300,55 @@ internal class PartyCommands
     }
 
     /// <summary>
+    /// Takes a hero prisoner into a hero's party and then clears his captor, leaving a prisoner held by no party
+    /// that is still listed in the prison roster (#5125). Args: captor hero name, prisoner hero name.
+    /// </summary>
+    public sealed class ImprisonWithoutCaptorCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.mobile_party";
+
+        public string Name => "imprison_without_captor";
+
+        public string Description => "Takes a hero prisoner, then clears his captor party.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("captor_hero", "Captor hero name or id; quote names with spaces.", true),
+            new ExpectedArgs("prisoner_hero", "Prisoner hero name or id; quote names with spaces.", true),
+        };
+
+        private readonly ICommandObjectResolver resolver;
+
+        public ImprisonWithoutCaptorCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (ModInformation.IsClient) return Failed("Command can only be run on the server.");
+
+            if (!TryResolveHeroWithParty(resolver, args[0], out var captor, out var error)) return Failed(error);
+
+            var prisonerName = string.Join(" ", args.Skip(1));
+            if (!resolver.TryResolveHero(prisonerName, out var prisoner, out error)) return Failed(error);
+            if (prisoner == captor || !prisoner.IsAlive || prisoner.IsPrisoner)
+                return Failed(prisoner.Name + " must be a free, living hero other than the captor.");
+
+            var captorParty = captor.PartyBelongedTo.Party;
+            TakePrisonerAction.Apply(captorParty, prisoner);
+            if (!prisoner.IsPrisoner || prisoner.PartyBelongedToAsPrisoner != captorParty)
+                return Failed(prisoner.Name + " was not taken prisoner by " + captor.Name + ".");
+
+            // Patches stay live, so the cleared captor replicates to clients through the auto-synced setter.
+            prisoner.PartyBelongedToAsPrisoner = null;
+            return Succeeded(prisoner.Name + " is a prisoner in " + captor.Name + "'s prison roster with no captor party.");
+        }
+    }
+
+    /// <summary>
     /// Apply a whole-roster snapshot to a hero's party prison roster with the hero prisoners stripped out, as
     /// if the server freed them. Drives TroopRosterInterface.UpdateWithData on a prison roster: hero prisoners
     /// (player companions included) must be removed, not preserved, and the removal replicates to clients.
