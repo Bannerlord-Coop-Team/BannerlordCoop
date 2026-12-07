@@ -112,19 +112,19 @@ internal sealed class CoopStartingOptionsView : GlobalLayer
     {
         if (finished) return;
 
-        var lists = startOptions.GetAllOptions().OfType<ListAdvancedStartOption>().ToList();
-        var picks = lists.Select(option => option.GetValue<string>()).ToList();
+        var picks = startOptions.GetAllOptions().OfType<ListAdvancedStartOption>()
+            .Select(option => (Option: option, Pick: option.GetValue<string>()))
+            .ToList();
 
         // Locks items and moves a locked pick on to the next item, as vanilla does when another option changes.
         dataSource.OnOptionChanged();
 
-        for (int i = 0; i < lists.Count; i++)
+        foreach (var (option, pick) in picks)
         {
-            var option = lists[i];
-            if (option.GetValue<string>() == picks[i] || option.GetIsHidden(startOptions)) continue;
+            if (option.GetValue<string>() == pick || option.GetIsHidden(startOptions)) continue;
 
-            option.GetItemCondition(picks[i], startOptions, out var reason);
-            ShowLockedPick(option, picks[i], reason);
+            option.GetItemCondition(pick, startOptions, out var reason);
+            ShowLockedPick(option, pick, reason);
             return;
         }
     }

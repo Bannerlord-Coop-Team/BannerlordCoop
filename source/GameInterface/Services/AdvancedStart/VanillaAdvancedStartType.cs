@@ -25,11 +25,11 @@ public interface IAdvancedStartType
 
     bool IsOffered(AdvancedStartConfigData config);
 
-    /// <summary>Server, game thread: whether the world can still run this start. The policy's locks are checked separately.</summary>
+    /// <summary>Server, game thread: whether the world can still run this start. One that can't is left out of the policy.</summary>
     bool CanRunInWorld();
 
     /// <summary>Server, game thread: gives <paramref name="hero"/> the start. It runs with the hero standing in as the
-    /// main hero and patches live, so vanilla start code can run unchanged and every change replicates.</summary>
+    /// main hero, so vanilla start code can run unchanged.</summary>
     void Run(Hero hero, string kingdomId);
 }
 
@@ -76,7 +76,6 @@ internal sealed class VanillaAdvancedStartType : IAdvancedStartType
     public bool ChangesWorld { get; }
     public bool NeedsKingdom { get; }
 
-    // A missing key offers it.
     public bool IsOffered(AdvancedStartConfigData config) => isEnabled(config?.StartTypes) != false;
 
     public bool CanRunInWorld() => canRunInWorld?.Invoke() ?? true;

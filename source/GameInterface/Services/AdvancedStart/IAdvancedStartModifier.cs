@@ -21,6 +21,6 @@ public interface IAdvancedStartModifier
     AdvancedStartOption CreateOption(int limit);
 
     /// <summary>Server, game thread: applies the picked <paramref name="value"/>, from 1 up to the host's limit, to
-    /// <paramref name="hero"/> after their start, with the hero standing in as the main hero and patches live.</summary>
+    /// <paramref name="hero"/> after their start, with the hero standing in as the main hero.</summary>
     void Run(Hero hero, int value);
 }

@@ -66,7 +66,5 @@ internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
             ConfirmLabel = JoinLabel;
         else if (IsAdvancedStartSelected)
             ConfirmLabel = new TextObject(NextLabel).ToString();
-        else
-            ConfirmLabel = new TextObject("{=5Unqsx3N}Confirm").ToString();
     }
 }

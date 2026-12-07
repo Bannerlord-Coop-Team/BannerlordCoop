@@ -427,7 +427,6 @@ namespace Coop.Tests.Server.Connections.States
             playerRegistryMock
                 .Setup(p => p.AddPlayer(It.IsAny<Player>()))
                 .Returns(true);
-            // A default start always applies.
             serverComponent.Container.Resolve<Mock<IAdvancedStartInterface>>()
                 .Setup(a => a.ApplySelections(It.IsAny<Hero>(), It.IsAny<AdvancedStartSelection[]>()))
                 .Returns(true);
