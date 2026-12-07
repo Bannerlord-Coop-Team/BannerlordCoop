@@ -130,7 +130,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.IsActive), nameof(Agent_IsActive));
         Prefix(typeof(Agent), "get_State", nameof(Agent_get_State));
         Prefix(typeof(Agent), nameof(Agent.CreateBloodBurstAtLimb), nameof(Agent_CreateBloodBurstAtLimb));
-        // Runs last so BattleAgentFleeingFormationClearedPatch reads the entry formation before this replacement clears it.
+        // Runs last so BattleAgentFleeingFormationClearedPatch's prefix sees the agent's formation before this replacement clears it.
         harmony.Patch(
             AccessTools.Method(typeof(Agent), nameof(Agent.OnFleeing)),
             prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_OnFleeing)), Priority.Last));
