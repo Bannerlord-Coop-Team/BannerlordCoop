@@ -98,6 +98,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     private readonly IAdvancedStartType[] startTypes;
     private readonly IAdvancedStartModifier[] modifiers;
 
+    private AdvancedStartPolicy serverPolicy;
     private CoopStartingOptionsView startOptionsView;
     private bool startOptionsSkipped;
     private Campaign worldStartWatchCampaign;
@@ -198,11 +199,9 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         });
     }
 
-    private AdvancedStartPolicy ServerPolicy { get; set; }
-
     public void UpdateServerPolicy(AdvancedStartPolicy policy)
     {
-        ServerPolicy = policy;
+        serverPolicy = policy;
         startOptionsView?.Refresh();
     }
 
@@ -211,7 +210,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         startOptionsSkipped = true;
     }
 
-    public bool WillShowStartOptions() => !startOptionsSkipped && OffersPickableStart(ServerPolicy);
+    public bool WillShowStartOptions() => !startOptionsSkipped && OffersPickableStart(serverPolicy);
 
     public bool OffersWorldStarts() => OffersWorldStarts(startTypes, modConfig.Data.AdvancedStart);
 
@@ -227,6 +226,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
     public void ConfirmFirstResume(Action onStart)
     {
+        // A press while this or another popup is up is dropped rather than stacking a second popup.
         if (InformationManager.IsAnyInquiryActive()) return;
 
         InformationManager.ShowInquiry(new InquiryData(
@@ -294,9 +294,9 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     {
         if (!WillShowStartOptions()) return false;
 
-        var policy = ServerPolicy;
+        var policy = serverPolicy;
         var vanillaOptions = AdvancedStartOptionsManager.CreateCampaignStartOptions();
-        if (!(vanillaOptions.GetOption(StartOptionIds.StartTypeId) is ListAdvancedStartOption startTypeOption))
+        if (vanillaOptions.GetOption(StartOptionIds.StartTypeId) is not ListAdvancedStartOption startTypeOption)
         {
             Logger.Error("Vanilla starting options have no {OptionId} option", StartOptionIds.StartTypeId);
             return false;
@@ -333,7 +333,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     // window opened. Vanilla's own item locks are left out: the host decides what's offered, not the joining player's
     // single-player playthroughs, and its kingdom locks read world scenario options this window doesn't have.
 
-    private ListAdvancedStartOption CopyStartTypeOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
+    internal ListAdvancedStartOption CopyStartTypeOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
     {
         var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
         foreach (var item in option.GetItems())
@@ -343,7 +343,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
 
             ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
             {
-                string lockId = GetStartTypeLockId(ServerPolicy ?? policy, item.Identifier, ListedKingdomIds(options));
+                string lockId = GetStartTypeLockId(serverPolicy ?? policy, item.Identifier, ListedKingdomIds(options));
                 return IsLocked(lockId, out disabledText);
             };
             items.Add((item.Identifier, locked));
@@ -352,7 +352,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
         return new ListAdvancedStartOption(option.StringId, option.CategoryId, items, option.GetIsHidden, GetOpeningStartType(policy));
     }
 
-    private ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
+    internal ListAdvancedStartOption CopyKingdomOption(ListAdvancedStartOption option, AdvancedStartPolicy policy)
     {
         var items = new List<(string Identifier, ListAdvancedStartOption.ListItemCondition Condition)>();
         foreach (var item in option.GetItems())
@@ -360,7 +360,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
             ListAdvancedStartOption.ListItemCondition locked = (StartOptions options, out TextObject disabledText) =>
             {
                 string startType = options.GetOption(StartOptionIds.StartTypeId)?.GetValue<string>();
-                return IsLocked(GetKingdomLockId(ServerPolicy ?? policy, startType, item.Identifier), out disabledText);
+                return IsLocked(GetKingdomLockId(serverPolicy ?? policy, startType, item.Identifier), out disabledText);
             };
             items.Add((item.Identifier, locked));
         }
@@ -386,7 +386,7 @@ internal class AdvancedStartInterface : IAdvancedStartInterface
     {
         startOptionsView?.Remove();
         startOptionsView = null;
-        ServerPolicy = null;
+        serverPolicy = null;
         startOptionsSkipped = false;
     }
 
