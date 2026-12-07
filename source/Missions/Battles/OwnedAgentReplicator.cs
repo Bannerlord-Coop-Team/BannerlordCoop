@@ -86,7 +86,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
     private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
-    private Agent expectedFleeingFormationClear;
+    private Agent fleeingClearCoveredAgent;
 
     // The horse each of our riders SPAWNED with (rider id → mount id), so a record built while the rider is
     // momentarily dismounted still carries the horse's identity — a joiner's puppet spawns a horse from the
@@ -134,7 +134,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         messageBroker.Unsubscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
         pendingSpawns.Clear();
         pendingFormations.Clear();
-        expectedFleeingFormationClear = null;
+        fleeingClearCoveredAgent = null;
     }
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
@@ -145,19 +145,19 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             pendingFormations.Add(agent);
     }
 
-    public void SetFleeingClearCovered(Agent agent, bool covered) => expectedFleeingFormationClear = covered ? agent : null;
+    public void SetFleeingClearCovered(Agent agent, bool covered) => fleeingClearCoveredAgent = covered ? agent : null;
 
     private void Handle_FleeingFormationCleared(MessagePayload<BattleAgentFleeingFormationCleared> payload)
     {
-        if (payload.What.Agent != expectedFleeingFormationClear) return;
-        expectedFleeingFormationClear = null;
+        if (payload.What.Agent != fleeingClearCoveredAgent) return;
+        fleeingClearCoveredAgent = null;
         pendingFormations.Remove(payload.What.Agent);
     }
 
     public void FlushPendingFormations()
     {
         // Expire coverage when a direct behavior call never reaches the native clear.
-        expectedFleeingFormationClear = null;
+        fleeingClearCoveredAgent = null;
         if (pendingFormations.Count == 0) return;
 
         var updates = new List<BattleAgentFormationData>();

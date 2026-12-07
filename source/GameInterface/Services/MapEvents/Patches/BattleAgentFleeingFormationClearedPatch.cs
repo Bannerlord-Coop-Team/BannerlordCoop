@@ -9,8 +9,7 @@ namespace GameInterface.Services.MapEvents.Patches;
 [HarmonyPatch(typeof(Agent), nameof(Agent.OnFleeing))]
 internal class BattleAgentFleeingFormationClearedPatch
 {
-    // Read the entry formation before a replacement prefix performs the clear.
-    [HarmonyPrefix, HarmonyPriority(Priority.First)]
+    [HarmonyPrefix]
     private static void Prefix(Agent __instance, out bool __state) => __state = __instance.Formation != null;
 
     [HarmonyPostfix]
