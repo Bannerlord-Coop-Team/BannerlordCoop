@@ -28,19 +28,26 @@ namespace Coop
         };
 
         /// <summary>
-        /// Creates runtime binding redirects for any assembly listed in <see cref="RedirectedAssemblies"/>.
+        /// Loads Coop's System.Collections.Immutable up front when present and creates runtime
+        /// binding redirects for the assemblies listed in <see cref="RedirectedAssemblies"/>.
         /// </summary>
         public static void CreateAssemblyBindingRedirects()
         {
             var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
             var immutablePath = Path.Combine(coopDirectory, ImmutableAssemblyName + ".dll");
 
-            // BLSE can resolve Roslyn's request before Coop's handler runs, so load Coop's copy during startup.
+            // BLSE answers Roslyn first with the highest loaded copy, so load Coop's newer one during startup.
             var immutableAssembly = File.Exists(immutablePath) ? Assembly.LoadFrom(immutablePath) : null;
             var loadedRedirects = new Lazy<Dictionary<string, Assembly>>(() => RedirectedAssemblies
-                .ToDictionary(name => name, name => name == ImmutableAssemblyName && immutableAssembly != null
-                    ? immutableAssembly
-                    : AppDomain.CurrentDomain.Load(name)));
+                .ToDictionary(name => name, name =>
+                {
+                    if (name == ImmutableAssemblyName && immutableAssembly != null)
+                    {
+                        return immutableAssembly;
+                    }
+
+                    return AppDomain.CurrentDomain.Load(name);
+                }));
 
             AppDomain.CurrentDomain.AssemblyResolve += (sender, args) => {
                 var requestedAssembly = new AssemblyName(args.Name);
