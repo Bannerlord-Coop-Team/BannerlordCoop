@@ -160,7 +160,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
 
         FinalizeOnServer(mapEventId);
         var joinerMission = OpenBattleMission(fixture, joiner, mapEventId);
-        Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId));
+        Server.SimulateMessage(joiner.NetPeer, new NetworkMissionEntered("successor", mapEventId, 0));
 
         Assert.True(joinerMission.EndMissionCalled);
         Server.Call(() => Assert.False(Server.Resolve<IMissionManager>().TryGetControllers(mapEventId, out _)));
@@ -198,7 +198,7 @@ public class MapEventFinalizedMidMissionTests : MissionTestEnvironment
     {
         Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
         EnterBattle(client, mapEventId);
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
         return OpenBattleMission(fixture, client, mapEventId);
     }
 

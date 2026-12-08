@@ -3191,7 +3191,7 @@ public class VillageHostileActionTests : MapEventTestBase
         Assert.Equal(mapEventId, Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>().Single().MapEventId);
 
         Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer));
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered("PlayerOne", mapEventId!));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered("PlayerOne", mapEventId!, 0));
 
         Server.Call(() => Assert.False(InvokeMapEventUpdatePrefix(mapEvent!)), MapEventDisabledMethods);
 

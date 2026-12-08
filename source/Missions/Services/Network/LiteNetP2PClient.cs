@@ -63,7 +63,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     private readonly HashSet<NetPeer> connectedPendingPeers = new();
     private readonly HashSet<NetPeer> rotatingPendingPeers = new();
     private const int MaxPendingReliableBytesPerPeer = 16 * 1024 * 1024;
-    private const int MaxPendingReliablePayloadsPerPeer = 4096;
+    internal const int MaxPendingReliablePayloadsPerPeer = 4096;
     private readonly Dictionary<NetPeer, PendingReliablePayloads> pendingReliablePayloads = new();
     private int pendingReliableBytes;
     private int pendingReliablePayloadCount;
@@ -1204,8 +1204,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             return;
         }
 
-        if (packet.DeliveryMethod == DeliveryMethod.ReliableOrdered ||
-            packet.DeliveryMethod == DeliveryMethod.ReliableUnordered)
+        if (packet.DeliveryMethod.IsReliableStream())
         {
             battleBenchmark?.RecordReliableMessageSent(controllerId, data.Length);
             reliableMessageBatcher.FlushThen(
@@ -1248,8 +1247,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
             if (sent.HasValue && battleBenchmark?.IsRecording == true)
             {
                 battleBenchmark.RecordTypeSent(packet.GetType(), data.Length);
-                battleBenchmark.RecordSent(controllerId,
-                    sent.Value != DeliveryMethod.Unreliable && sent.Value != DeliveryMethod.Sequenced, data.Length,
+                battleBenchmark.RecordSent(controllerId, sent.Value.IsReliable(), data.Length,
                     peer.GetMaxSinglePacketSize(sent.Value), relayed: false);
             }
             return;
@@ -1445,25 +1443,23 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
     }
 #endif
 
-    private int GetMaxRelayPayloadBytes(string currentInstanceId, string controllerId)
+    // Caches this route's relay payload budget, which this client's own controller id bounds on the server's return leg.
+    private int GetMaxRelayPayloadBytes(string currentInstanceId, string targetControllerId)
     {
-        var key = (currentInstanceId, controllerId);
+        var key = (currentInstanceId, targetControllerId);
         lock (relayPayloadBudgetGate)
         {
             if (!relayPayloadBudgets.TryGetValue(key, out int payloadBytes))
             {
                 payloadBytes = CalculateMaxRelayPayloadBytes(
-                    serializer,
-                    currentInstanceId,
-                    controllerId,
-                    SafeSinglePacketBytes);
+                    serializer, currentInstanceId, targetControllerId, ControllerId, SafeSinglePacketBytes);
                 relayPayloadBudgets[key] = payloadBytes;
                 if (payloadBytes <= 0)
                 {
                     Logger.Warning(
                         "[BattleTraffic] Relay framing leaves no unreliable payload capacity for " +
                         "{ControllerId} in {InstanceId}",
-                        controllerId,
+                        targetControllerId,
                         currentInstanceId);
                 }
             }
@@ -1472,7 +1468,20 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         }
     }
 
+    // Largest payload whose relay envelope fits one datagram both ways: naming the target on the way to the server, and the
+    // source on the way back.
     internal static int CalculateMaxRelayPayloadBytes(
+        ICommonSerializer serializer,
+        string instanceId,
+        string targetControllerId,
+        string sourceControllerId,
+        int maxDatagramBytes) =>
+        Math.Min(
+            CalculateMaxEnvelopePayloadBytes(serializer, instanceId, targetControllerId, maxDatagramBytes),
+            CalculateMaxEnvelopePayloadBytes(serializer, instanceId, sourceControllerId, maxDatagramBytes));
+
+    // Binary-searches the largest payload whose relay envelope naming the controller fits one datagram.
+    private static int CalculateMaxEnvelopePayloadBytes(
         ICommonSerializer serializer,
         string instanceId,
         string controllerId,
@@ -1569,9 +1578,7 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
                 return;
             }
 
-            bool reliable = deliveryMethod == DeliveryMethod.ReliableOrdered ||
-                deliveryMethod == DeliveryMethod.ReliableUnordered ||
-                deliveryMethod == DeliveryMethod.ReliableSequenced;
+            bool reliable = deliveryMethod.IsReliable();
             if (reliable && (!mapped || pendingReliablePayloads.ContainsKey(peer)))
             {
                 if (TryBufferReliablePayload(peer, reader))
