@@ -9,8 +9,8 @@ using System.Runtime.CompilerServices;
 namespace GameInterface.Services.MapEvents;
 
 /// <summary>
-/// Server-side registry of AI parties currently held in a conversation/encounter with a player.
-/// Also remembers which server-detected deferrals were logged, so each is logged once per blocking conversation.
+/// Server-side registry of parties in a player's map conversation: AI parties held in an encounter with a player,
+/// player pairs in a PvP conversation, and player parties talking to someone in their own party. Also remembers which server-detected deferrals were logged, so each is logged once per blocking conversation.
 /// </summary>
 /// <remarks>
 /// One engagement per player, and one player per target: a party someone else already holds cannot be engaged,
@@ -39,18 +39,23 @@ internal sealed class ConversationPartyTracker : IHandler
     private readonly Dictionary<string, object> pvpPeerByPartyId = new Dictionary<string, object>();
     private readonly Dictionary<object, string> pvpPartyIdByPeer = new Dictionary<object, string>(ReferenceObjectComparer.Instance);
 
+    // Player parties whose player is talking to someone in their own party, such as a companion grievance. Like a PvP
+    // conversation nothing is held; the party just can't be interacted with until it ends.
+    private readonly HashSet<string> ownPartyConversationPartyIds = new HashSet<string>();
+
     // Each player's party id -> the AI parties whose server-detected encounter with it was deferred and logged.
-    // A player's entry drops when their engagement or PvP conversation ends, and a party leaves every entry when
+    // A player's entry drops when their engagement, PvP or own-party conversation ends, and a party leaves every entry when
     // its holder's engagement ends.
     private readonly Dictionary<string, HashSet<string>> loggedDeferralsByEngagerPartyId =
         new Dictionary<string, HashSet<string>>();
 
     private volatile bool isEmpty = true;
     private volatile bool pvpIsEmpty = true;
+    private volatile bool ownPartyIsEmpty = true;
     private bool disposed;
 
-    /// <summary>Lock-free fast path for per-frame guards: true when no AI engagements and no PvP conversations exist.</summary>
-    public bool IsEmpty => isEmpty && pvpIsEmpty;
+    /// <summary>Lock-free fast path for per-frame guards: true when no AI engagements and no player conversations exist.</summary>
+    public bool IsEmpty => isEmpty && pvpIsEmpty && ownPartyIsEmpty;
 
     /// <summary>
     /// Object manager shared with the engagement guards, so per-frame checks reuse the DI-wired instance instead
@@ -77,9 +82,11 @@ internal sealed class ConversationPartyTracker : IHandler
             pvpPartnersByPartyId.Clear();
             pvpPeerByPartyId.Clear();
             pvpPartyIdByPeer.Clear();
+            ownPartyConversationPartyIds.Clear();
             loggedDeferralsByEngagerPartyId.Clear();
             isEmpty = true;
             pvpIsEmpty = true;
+            ownPartyIsEmpty = true;
         }
 
         if (leftovers.Count > 0)
@@ -347,6 +354,57 @@ internal sealed class ConversationPartyTracker : IHandler
         }
     }
 
+    /// <summary>Marks a player party as talking to someone in its own party; nobody may interact with it until it ends.</summary>
+    public void BeginOwnPartyConversation(string partyId)
+    {
+        if (partyId == null) return;
+
+        lock (stateLock)
+        {
+            if (disposed) return;
+            ownPartyConversationPartyIds.Add(partyId);
+            ownPartyIsEmpty = false;
+        }
+    }
+
+    /// <summary>Ends the given party's own-party conversation, if any.</summary>
+    public void EndOwnPartyConversation(string partyId)
+    {
+        if (partyId == null) return;
+
+        lock (stateLock)
+        {
+            if (ownPartyConversationPartyIds.Remove(partyId))
+                loggedDeferralsByEngagerPartyId.Remove(partyId);
+
+            ownPartyIsEmpty = ownPartyConversationPartyIds.Count == 0;
+        }
+    }
+
+    /// <summary>True when the player party is talking to someone in its own party.</summary>
+    public bool IsInOwnPartyConversation(string partyId)
+    {
+        if (partyId == null) return false;
+
+        lock (stateLock)
+        {
+            return ownPartyConversationPartyIds.Contains(partyId);
+        }
+    }
+
+    /// <summary>True when the player party is engaging an AI party, or is in a PvP or own-party conversation.</summary>
+    public bool IsPlayerInConversation(string playerPartyId)
+    {
+        if (playerPartyId == null) return false;
+
+        lock (stateLock)
+        {
+            return ownPartyConversationPartyIds.Contains(playerPartyId) ||
+                pvpPartnersByPartyId.ContainsKey(playerPartyId) ||
+                engagements.Values.Any(x => x.EngagerPartyId == playerPartyId);
+        }
+    }
+
     /// <summary>Records the peer of the (defender) client showing the popup for the given party.</summary>
     public void SetPvpDefenderPeer(string partyId, object peer)
     {
@@ -372,11 +430,13 @@ internal sealed class ConversationPartyTracker : IHandler
         }
     }
 
-    // True when the player engages another party or is in a PvP conversation, or another player holds the party.
-    // Must be called under stateLock. A refresh by the same party still passes, the bandit barter relies on the
+    // True when the player engages another party, is in a PvP or own-party conversation, or another player holds the
+    // party. Must be called under stateLock. A refresh by the same party still passes, the bandit barter relies on the
     // EngagerIsDefender merge.
     private bool IsInOtherConversation(object engagerKey, string engagerPartyId, string partyId)
     {
+        if (ownPartyConversationPartyIds.Contains(engagerPartyId)) return true;
+
         if (engagements.TryGetValue(engagerKey, out var current))
             return current.PartyId != partyId;
 

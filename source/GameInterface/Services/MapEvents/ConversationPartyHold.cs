@@ -117,7 +117,8 @@ internal static class ConversationPartyHold
     }
 
     /// <summary>
-    /// [Server] True when the target is held and the interacting party is not the single player holding it.
+    /// [Server] True when the target is held by or in a PvP conversation with a party other than the interactor, or is
+    /// in an own-party conversation, which nobody may interrupt.
     /// </summary>
     public static bool IsInteractionBlocked(PartyBase targetParty, MobileParty interactor)
     {
@@ -148,7 +149,7 @@ internal static class ConversationPartyHold
         if (tracker.TryGetPvpPartner(targetPartyId, out var partnerId))
             return interactorId != partnerId;
 
-        return false;
+        return tracker.IsInOwnPartyConversation(targetPartyId);
     }
 
     /// <summary>True when the party is held in a player's conversation (and not already in a battle).</summary>
@@ -165,7 +166,9 @@ internal static class ConversationPartyHold
         if (objectManager == null) return false;
         if (!objectManager.TryGetId(party.Party, out var partyId)) return false;
 
-        return tracker.TryGetEngagement(partyId, out _) || tracker.TryGetPvpPartner(partyId, out _);
+        return tracker.TryGetEngagement(partyId, out _) ||
+            tracker.TryGetPvpPartner(partyId, out _) ||
+            tracker.IsInOwnPartyConversation(partyId);
     }
 
     /// <summary>

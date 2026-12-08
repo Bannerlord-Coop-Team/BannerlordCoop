@@ -331,6 +331,16 @@ internal class ConversationRequestHandler : IHandler
             return false;
         }
 
+        if (conversationPartyTracker.IsInOwnPartyConversation(request.AttackerId) ||
+            conversationPartyTracker.IsInOwnPartyConversation(request.DefenderId))
+        {
+            Logger.Debug(
+                "Rejecting conversation request: a player is talking to their own party. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.AttackerId, request.DefenderId);
+            network.Send(requestingPeer, new NetworkConversationDenied(ConversationDeniedReason.PlayerUnavailable, request.RequestId));
+            return false;
+        }
+
         if ((attackerIsPlayer && !attacker.MobileParty.IsActive) ||
             (defenderIsPlayer && !defender.MobileParty.IsActive))
         {

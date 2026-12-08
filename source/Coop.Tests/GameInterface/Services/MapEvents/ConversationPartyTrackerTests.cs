@@ -203,6 +203,47 @@ public class ConversationPartyTrackerTests
     }
 
     [Fact]
+    public void TryDefer_WhenPlayerInOwnPartyConversation_IsTrue()
+    {
+        tracker.BeginOwnPartyConversation("player1");
+
+        Assert.True(tracker.TryDefer(firstPlayer, "player1", "looter1", out _));
+    }
+
+    [Fact]
+    public void IsPlayerInConversation_CoversEveryConversationTheEngagerIsIn()
+    {
+        tracker.TryBeginEngagement(firstPlayer, "player1", "lord1", wasAiDisabled: false);
+        tracker.BeginPvpConversation("player2", "player3");
+        tracker.BeginOwnPartyConversation("player4");
+
+        Assert.True(tracker.IsPlayerInConversation("player1"));
+        Assert.True(tracker.IsPlayerInConversation("player2"));
+        Assert.True(tracker.IsPlayerInConversation("player4"));
+        // The held AI party is the target, not a player in a conversation
+        Assert.False(tracker.IsPlayerInConversation("lord1"));
+        Assert.False(tracker.IsPlayerInConversation("player5"));
+    }
+
+    [Fact]
+    public void EndOwnPartyConversation_ReleasesOnlyThatParty()
+    {
+        tracker.BeginOwnPartyConversation("player1");
+        tracker.BeginOwnPartyConversation("player2");
+
+        tracker.EndOwnPartyConversation("player1");
+
+        Assert.False(tracker.IsInOwnPartyConversation("player1"));
+        Assert.False(tracker.TryDefer(firstPlayer, "player1", "looter1", out _));
+        Assert.True(tracker.IsInOwnPartyConversation("player2"));
+        Assert.False(tracker.IsEmpty);
+
+        tracker.EndOwnPartyConversation("player2");
+
+        Assert.True(tracker.IsEmpty);
+    }
+
+    [Fact]
     public void TryDefer_WhenAnotherPlayerIsBusy_IsFalse()
     {
         tracker.TryBeginEngagement(secondPlayer, "player2", "looter2", wasAiDisabled: false);

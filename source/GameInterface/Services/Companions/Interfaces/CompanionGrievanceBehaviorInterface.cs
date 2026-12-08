@@ -2,6 +2,7 @@
 using Common.Messaging;
 using GameInterface.Extentions;
 using GameInterface.Services.Companions.Messages;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.Missions;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyBases.Extensions;
@@ -14,6 +15,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -94,27 +96,31 @@ public interface ICompanionGrievanceBehaviorInterface : IGameAbstraction
 // TODO: Handling for a companion that gets transferred as part of joining another player's clan
 internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehaviorInterface
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<SessionCompanionPlayerDataInterface>();
+    private static readonly ILogger Logger = LogManager.GetLogger<CompanionGrievanceBehaviorInterface>();
     private readonly IObjectManager objectManager;
     private readonly IMessageBroker messageBroker;
     private readonly IPlayerManager playerManager;
     private readonly ISessionCompanionPlayerDataInterface sessionCompanionPlayerDataInterface;
+    private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly IMissionMembershipRegistry missionMembershipRegistry;
 
-    // [Server] Dictionary<playerHero, Tuple<CompanionGrievance, ConversationOpenOnClient>>
-    private readonly Dictionary<Hero, Tuple<Grievance, bool>> pendingConversations = new();
+    // [Server] Dictionary<playerHero, Tuple<CompanionGrievance, HeldPartyId>>.
+    // HeldPartyId is the party put in an own-party conversation once the client opens the dialogue, and null until then.
+    private readonly Dictionary<Hero, Tuple<Grievance, string>> pendingConversations = new();
 
     public CompanionGrievanceBehaviorInterface(
         IObjectManager objectManager,
         IMessageBroker messageBroker,
         IPlayerManager playerManager,
         ISessionCompanionPlayerDataInterface sessionCompanionPlayerDataInterface,
+        ConversationPartyTracker conversationPartyTracker,
         IMissionMembershipRegistry missionMembershipRegistry = null)
     {
         this.objectManager = objectManager;
         this.messageBroker = messageBroker;
         this.playerManager = playerManager;
         this.sessionCompanionPlayerDataInterface = sessionCompanionPlayerDataInterface;
+        this.conversationPartyTracker = conversationPartyTracker;
         this.missionMembershipRegistry = missionMembershipRegistry;
     }
 
@@ -126,6 +132,22 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
             {
                 // Hold pending conversations until this player re-joins.
                 SetClientConversationActive(playerHero, false);
+                continue;
+            }
+
+            // Coop specific to clean up pending/open conversations
+            if (pendingConversations.TryGetValue(playerHero, out var pendingConversation))
+            {
+                if (pendingConversation.Item1.GrievingHero.PartyBelongedTo != playerHero.PartyBelongedTo)
+                {
+                    EndPendingConversation(playerHero);
+                    continue;
+                }
+                if (pendingConversation.Item2 == null && AvailableForGrievanceConversation(playerHero))
+                {
+                    // Send message to client to try to re-open the conversation that didn't open previously
+                    messageBroker.Publish(this, new OpenGrievanceConversation(playerHero, pendingConversation.Item1));
+                }
                 continue;
             }
 
@@ -144,8 +166,8 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                     // Send message to client to try open a conversation and add to pending conversations
                     messageBroker.Publish(this, new OpenGrievanceConversation(playerHero, grievance));
 
-                    // Record the pending conversation. Not active (false) until the client replies saying the conversation has opened
-                    pendingConversations.Add(playerHero, new(grievance, false));
+                    // Record the pending conversation. No party is held until the client replies saying the conversation has opened
+                    pendingConversations.Add(playerHero, new(grievance, null));
 
                     // Aren't read client side, safe to just set on the server here
                     grievance.HaveGrievance = false;
@@ -154,25 +176,13 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                     break;
                 }
             }
-
-            // Coop specific to clean up pending/open conversations
-            if (!pendingConversations.TryGetValue(playerHero, out var pendingConversation)) continue;
-
-            if (pendingConversation.Item1.GrievingHero.PartyBelongedTo != playerHero.PartyBelongedTo)
-            {
-                pendingConversations.Remove(playerHero);
-            }
-            if (!pendingConversation.Item2)
-            {
-                // Send message to client to try to re-open the conversation that didn't open previously
-                messageBroker.Publish(this, new OpenGrievanceConversation(playerHero, pendingConversation.Item1));
-            }
         }
     }
 
     public bool TryOpenConversation(Grievance grievance)
     {
         if (GameStateManager.Current.ActiveState is not MapState) return false;
+        if (PlayerEncounter.Current != null) return false;
         if (!TryGetCompanionGrievanceBehavior(out var companionGrievanceBehavior)) return false;
 
         companionGrievanceBehavior._currentGrievance = grievance;
@@ -186,10 +196,23 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
 
     public void SetClientConversationActive(Hero playerHero, bool isActive)
     {
-        if (!pendingConversations.TryGetValue(playerHero, out var _)) return;
+        if (!pendingConversations.TryGetValue(playerHero, out var pendingConversation)) return;
+        if ((pendingConversation.Item2 != null) == isActive) return;
 
-        pendingConversations[playerHero] = new(pendingConversations[playerHero].Item1, isActive);
-    } 
+        string heldPartyId = null;
+        if (isActive)
+        {
+            if (!objectManager.TryGetIdWithLogging(playerHero.PartyBelongedTo?.Party, out heldPartyId)) return;
+
+            conversationPartyTracker.BeginOwnPartyConversation(heldPartyId);
+        }
+        else
+        {
+            conversationPartyTracker.EndOwnPartyConversation(pendingConversation.Item2);
+        }
+
+        pendingConversations[playerHero] = new(pendingConversation.Item1, heldPartyId);
+    }
 
     public void OnVillageRaided(Village village)
     {
@@ -285,6 +308,8 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
 
     public void CompanionGrievanceAcceptedConsequence(Hero playerHero, string playerHeroId)
     {
+        EndPendingConversation(playerHero);
+
         if (!sessionCompanionPlayerDataInterface.TryGetHeroGrievances(playerHeroId, out var heroGrievances)) return;
         if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
 
@@ -298,13 +323,13 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
                 ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, 10, true);
             }
         }
-        sessionCompanionPlayerDataInterface.SetCurrentGrievance(playerHeroId, null);
-
-        pendingConversations.Remove(playerHero);
+        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHero);
     }
 
     public void CompanionGrievanceConsequence(Hero playerHero, string playerHeroId)
     {
+        EndPendingConversation(playerHero);
+
         if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
 
         if (currentGrievance.Count > 1)
@@ -312,19 +337,17 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
             int relationChange = currentGrievance.HasBeenSettled ? -5 : -2;
             ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, relationChange, true);
         }
-        sessionCompanionPlayerDataInterface.SetCurrentGrievance(playerHeroId, null);
-
-        pendingConversations.Remove(playerHero);
+        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHero);
     }
 
     public void CompanionGrievanceRejectedConsequence(Hero playerHero, string playerHeroId)
     {
+        EndPendingConversation(playerHero);
+
         if (!sessionCompanionPlayerDataInterface.TryGetCurrentGrievance(playerHeroId, out var currentGrievance)) return;
 
         ChangeRelationAction.ApplyRelationChangeBetweenHeroes(playerHero, currentGrievance.GrievingHero, -15, true);
-        sessionCompanionPlayerDataInterface.SetCurrentGrievance(playerHeroId, null);
-
-        pendingConversations.Remove(playerHero);
+        sessionCompanionPlayerDataInterface.ClearCurrentGrievance(playerHero);
     }
 
     public void ClearCurrentGrievance()
@@ -339,9 +362,6 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
         // Companions can only have grievances with a clan leader who is a party leader.
         if (!playerHero.IsClanLeader || !playerHero.IsPartyLeader) return false;
 
-        // If grievance conversation is pending for this player prevent changing the current grievance and opening a dialogue.
-        if (pendingConversations.TryGetValue(playerHero, out var _)) return false;
-
         var playerParty = playerHero.PartyBelongedTo;
         if (playerParty == null) return false;
 
@@ -353,8 +373,20 @@ internal class CompanionGrievanceBehaviorInterface : ICompanionGrievanceBehavior
         // Players at sea aren't available according to vanilla code
         if (playerParty.IsCurrentlyAtSea) return false;
 
+        // Players already in a map conversation aren't available
+        if (!objectManager.TryGetIdWithLogging(playerParty.Party, out var playerPartyId)) return false;
+        if (conversationPartyTracker.IsPlayerInConversation(playerPartyId)) return false;
+
         // Players in a mission aren't available
         return missionMembershipRegistry?.IsControllerInMission(controlledObject.ObjectControllerId) != true;
+    }
+
+    private void EndPendingConversation(Hero playerHero)
+    {
+        if (!pendingConversations.TryGetValue(playerHero, out var pendingConversation)) return;
+
+        pendingConversations.Remove(playerHero);
+        conversationPartyTracker.EndOwnPartyConversation(pendingConversation.Item2);
     }
 
     public bool TryGetCompanionGrievanceBehavior(out CompanionGrievanceBehavior companionGrievanceBehavior)
