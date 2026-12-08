@@ -13,9 +13,9 @@ internal class NearbyBanditBaseQuestSolutionAcceptStrategy : IQuestSolutionAccep
     public void Apply(IssueBase issue, byte[] captured)
     {
         // NearbyBanditBaseQuestAcceptedPatch leaves the reveal out on the client, AutoSync sends this write there
-        if (ModInformation.IsServer && issue is Issue banditBaseIssue)
+        if (ModInformation.IsServer)
         {
-            banditBaseIssue.TargetHideout.IsVisible = true;
+            ((Issue)issue).TargetHideout.IsVisible = true;
         }
     }
 }

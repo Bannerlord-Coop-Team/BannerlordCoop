@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -21,7 +22,12 @@ internal class NearbyBanditBaseCreationCaptureStrategy : ICreationCaptureStrateg
 
     public byte[] Capture(IssueBase issue)
     {
-        return Write(((Issue)issue).TargetHideout);
+        if (!objectManager.TryGetIdWithLogging(((Issue)issue).TargetHideout, out var hideoutId))
+        {
+            throw new InvalidOperationException("The bandit base issue's target hideout has no network identity");
+        }
+
+        return Encoding.UTF8.GetBytes(hideoutId);
     }
 
     public IssueBase CreateIssue(Hero issueOwner, byte[] captured)
@@ -52,19 +58,12 @@ internal class NearbyBanditBaseCreationCaptureStrategy : ICreationCaptureStrateg
             .Where(candidate => candidate.IsInfested)
             .OrderBy(candidate => candidate.Settlement.Position.ToVec2().DistanceSquared(village.Position.ToVec2()))
             .FirstOrDefault();
-        if (hideout == null)
+        if (hideout == null || !objectManager.TryGetIdWithLogging(hideout.Settlement, out var hideoutId))
         {
             return false;
         }
 
-        captured = Write(hideout.Settlement);
+        captured = Encoding.UTF8.GetBytes(hideoutId);
         return true;
-    }
-
-    private byte[] Write(Settlement hideout)
-    {
-        objectManager.TryGetIdWithLogging(hideout, out var hideoutId);
-
-        return Encoding.UTF8.GetBytes(hideoutId ?? string.Empty);
     }
 }

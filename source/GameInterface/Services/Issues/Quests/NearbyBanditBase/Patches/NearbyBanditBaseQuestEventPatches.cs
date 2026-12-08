@@ -32,27 +32,30 @@ internal class NearbyBanditBaseQuestEventPatches
         {
             var owner = Hero.MainHero;
 
-            // an owner without a party would be checked against the party of whoever ended the battle, so their branches are decided here
-            if (owner?.PartyBelongedTo == null)
+            if (owner.PartyBelongedTo != null)
             {
-                if (mapEvent.MapEventSettlement != quest._targetHideout)
-                {
-                    return;
-                }
-
-                if (captureValidator.WasCapturedLosingThisAssault(owner, mapEvent))
-                {
-                    quest.OnQuestFailed(isTimedOut: false);
-                }
-                else if (mapEvent.BattleState == BattleState.AttackerVictory)
-                {
-                    quest.OnQuestCanceled();
-                }
-
+                quest.OnMapEventEnded(mapEvent);
                 return;
             }
 
-            quest.OnMapEventEnded(mapEvent);
+            // an owner without a party would be checked against the party of whoever ended the battle, so their branches are decided here
+            if (mapEvent.MapEventSettlement != quest._targetHideout)
+            {
+                return;
+            }
+
+            // vanilla's DefenderVictory fail for the owner's own lost assault
+            if (captureValidator.WasCapturedLosingThisAssault(owner, mapEvent))
+            {
+                quest.OnQuestFailed(isTimedOut: false);
+                return;
+            }
+
+            // vanilla's cancel when a battle the owner wasnt in clears the hideout
+            if (mapEvent.BattleState == BattleState.AttackerVictory)
+            {
+                quest.OnQuestCanceled();
+            }
         });
     }
 

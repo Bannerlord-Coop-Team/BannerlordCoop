@@ -3,15 +3,21 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 
-namespace GameInterface.Services.Issues.Framework.Dispatch;
+namespace GameInterface.Services.Issues.Framework.Resolvers;
 
 internal class OwnerCaptureValidator : IOwnerCaptureValidator
 {
     public bool WasCapturedLosingThisAssault(Hero owner, MapEvent mapEvent)
     {
-        var captor = owner?.IsPrisoner == true ? owner.PartyBelongedToAsPrisoner : null;
+        if (owner?.IsPrisoner != true)
+        {
+            return false;
+        }
 
-        return captor?.MapEvent == mapEvent &&
+        var captor = owner.PartyBelongedToAsPrisoner;
+
+        return captor != null &&
+            captor.MapEvent == mapEvent &&
             captor.Side == BattleSideEnum.Defender &&
             mapEvent.DefeatedSide == BattleSideEnum.Attacker &&
             owner.CaptivityStartTime >= mapEvent.BattleStartTime;

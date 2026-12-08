@@ -255,6 +255,7 @@ public class NearbyBanditBaseTests : IDisposable
         var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
         Assert.Equal(powerBefore - PowerChange, PowerOfHeadman(Server));
+        Assert.Equal(powerBefore - PowerChange, PowerOfHeadman(ClientA));
         AssertIssueEndedEverywhere();
     }
 
