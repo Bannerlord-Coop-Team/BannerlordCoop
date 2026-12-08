@@ -25,7 +25,7 @@ public interface IClientVillageHostileActionTracker
     void ParkRaidContinuation(Settlement settlement);
 }
 
-// Tracks client hostile-action requests and raid continuations for one lifetime scope.
+/// <summary>Tracks client hostile-action requests and raid continuations for one session.</summary>
 internal sealed class ClientVillageHostileActionTracker : IClientVillageHostileActionTracker, IDisposable
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClientVillageHostileActionTracker>();

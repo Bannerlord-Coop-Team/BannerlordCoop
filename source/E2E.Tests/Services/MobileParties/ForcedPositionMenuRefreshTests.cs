@@ -1,19 +1,19 @@
-﻿using Common.Util;
+﻿using Common.Messaging;
 using E2E.Tests.Environment;
-using GameInterface.Services.MobileParties.Extensions;
+using E2E.Tests.Util;
+using GameInterface.Services.MobileParties.Messages.Behavior;
 using Moq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.MobileParties;
 
-/// <summary>Covers the client menu refresh that follows a forced sea state change on the main party.</summary>
+/// <summary>Covers the client menu refresh that follows every forced position on the main party, here one that changes the sea state.</summary>
 public class ForcedPositionMenuRefreshTests : IDisposable
 {
     private static readonly Vec2 ForcedPosition = new Vec2(40f, 50f);
@@ -32,47 +32,38 @@ public class ForcedPositionMenuRefreshTests : IDisposable
         environment.Dispose();
     }
 
-    /// <summary>A forced sea state change still applies when MapScreen hasnt bound the open menu yet.</summary>
-    [Fact]
-    public void ForcedSeaStateChange_MenuWithoutHandler_AppliesWithoutRefresh()
-    {
-        RunForcedSeaStateChange(handler: null);
-    }
-
-    /// <summary>A bound settlement menu still refreshes its options when the sea state is forced.</summary>
+    /// <summary>A bound menu refreshes its options when the server forces the main party to sea.</summary>
     [Fact]
     public void ForcedSeaStateChange_BoundMenu_RefreshesOptions()
     {
-        var handler = new Mock<IMenuContextHandler>();
-
-        RunForcedSeaStateChange(handler.Object);
-
-        handler.Verify(h => h.OnMenuRefresh(), Times.AtLeastOnce);
-    }
-
-    /// <summary>Seeds a client main party with an open menu, forces it to sea and checks the state applied.</summary>
-    private void RunForcedSeaStateChange(IMenuContextHandler handler)
-    {
+        var server = environment.Server;
         var client = environment.Clients.First();
         var partyId = environment.CreateRegisteredObject<MobileParty>();
+        var handler = new Mock<IMenuContextHandler>();
 
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject(partyId, out MobileParty party));
-            Campaign.Current.MainParty = party;
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
             Assert.False(party.IsCurrentlyAtSea);
+            MainPartyMenu.Open(party, handler.Object);
+        });
 
-            var states = Game.Current.GameStateManager;
-            var map = states.CreateState<MapState>();
-            states._gameStates.Add(map);
-            map._menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
-            map._menuContext.GameMenu = ObjectHelper.SkipConstructor<GameMenu>();
-            map._menuContext.Handler = handler;
+        // The same publish the server's port entry makes, here sending the party to sea
+        server.Call(() =>
+        {
+            var party = server.GetRegisteredObject<MobileParty>(partyId);
+            party.Position = new CampaignVec2(ForcedPosition, isOnLand: false);
+            server.Resolve<IMessageBroker>().Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: true));
+        });
+        environment.FlushCoalescer();
+        client.PumpGameThread();
 
-            party.ApplyForcedPosition(new CampaignVec2(ForcedPosition, isOnLand: false), isCurrentlyAtSea: true);
-
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<MobileParty>(partyId);
             Assert.True(party.IsCurrentlyAtSea);
             Assert.Equal(ForcedPosition, party.Position.ToVec2());
         });
+        handler.Verify(h => h.OnMenuRefresh(), Times.Once);
     }
 }

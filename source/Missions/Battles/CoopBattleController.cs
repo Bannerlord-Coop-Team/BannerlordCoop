@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
@@ -439,6 +440,14 @@ public class CoopBattleController : CoopMissionController
     {
         var battleEndLogic = ManagedBattleEndLogic();
         if (battleEndLogic == null || !ResultCommitter.TryGetResolvedState(out var state)) return;
+
+        // The host counted the defenders falling back to the keep; this client ends the walls the same way.
+        if (state == BattleState.DefenderPullBack && battleEndLogic is CoopSiegeWallsEndLogic wallsEnd)
+        {
+            wallsEnd.AcceptPullBack();
+            return;
+        }
+
         if (state != BattleState.AttackerVictory && state != BattleState.DefenderVictory) return;
 
         bool playerWon = (state == BattleState.AttackerVictory) == (Mission.PlayerTeam.Side == BattleSideEnum.Attacker);
@@ -466,7 +475,27 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
-        routReporter.OnAgentFleeing(affectedAgent);
+        // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
+        try
+        {
+            replicator.FlushPendingFormationOf(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "[BattleSync] Failed to flush formation for fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+
+        bool panicSent = false;
+        try
+        {
+            panicSent = routReporter.TryReportFleeing(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
+            Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+        replicator.SetFleeingClearCovered(affectedAgent, panicSent);
     }
 
     public override void OnScoreHit(

@@ -107,6 +107,12 @@
     // but after the pause for nobody online the host has to start the game again.
     "allowClientTimeControls": true,
 
+    // Toggle clicking the map to travel also changing the game speed, like in singleplayer
+    // (Default) true: Clicking the map while paused resumes the game, and a double click fast forwards.
+    // false: Map clicks never change the speed. Only the time controls and their hotkeys do.
+    // Only applies when allowClientTimeControls is true.
+    "mapClickChangesTime": true,
+
     // Toggle clients being able to use cheats
     // Vanilla bannerlord commands are always disabled on clients but this disables cheating in troops, equipment, teleporting etc.
     // Default is false.
@@ -282,10 +288,10 @@
     // true: Mercenaries count, and a full kingdom can't take on another mercenary either.
     "maxClansPerKingdomCountsMercenaries": false,
 
-    // Toggle War Sails (NavalDLC) co-op on a dedicated server. War Sails is not officially supported yet.
+    // Toggle War Sails (NavalDLC) co-op on a dedicated server.
     // Only the dedicated server reads this. Hosting in game and joining follow the launcher's NavalDLC setting.
     // (Default) false: the dedicated server runs without NavalDLC.
-    // true: the dedicated server runs with NavalDLC. Needs a save made with it and a tester build.
+    // true: the dedicated server runs with NavalDLC and needs a save made with it enabled.
     "warSails": false
   }
 }

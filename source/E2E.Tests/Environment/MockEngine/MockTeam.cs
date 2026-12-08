@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Common.Util;
+using HarmonyLib;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -18,6 +20,8 @@ public sealed class MockTeam
 {
     private static readonly ConditionalWeakTable<Team, MockTeam> ByShell = new();
     private static readonly ConditionalWeakTable<TeamQuerySystem, MockTeam> ByQuerySystem = new();
+    private static readonly AccessTools.FieldRef<Team, BattleSideEnum> TeamSide =
+        AccessTools.FieldRefAccess<Team, BattleSideEnum>("<Side>k__BackingField");
 
     public Team Shell { get; }
     public BattleSideEnum Side { get; }
@@ -31,6 +35,8 @@ public sealed class MockTeam
     {
         Side = side;
         Shell = ObjectHelper.SkipConstructor<Team>();
+        // A skip-constructor shell would otherwise report side 0, which is Defender.
+        TeamSide(Shell) = side;
         ByShell.AddOrUpdate(Shell, this);
         ByQuerySystem.AddOrUpdate(QuerySystem, this);
     }
@@ -57,6 +63,7 @@ public sealed class MockTeam
 public sealed class MockFormation
 {
     private static readonly ConditionalWeakTable<Formation, MockFormation> ByShell = new();
+    private static readonly FieldInfo FormationIndexField = AccessTools.Field(typeof(Formation), nameof(Formation.FormationIndex));
 
     public Formation Shell { get; }
     public MockTeam Team { get; }
@@ -76,6 +83,8 @@ public sealed class MockFormation
         Team = team;
         FormationClass = formationClass;
         Shell = ObjectHelper.SkipConstructor<Formation>();
+        // The skipped constructor sets this readonly field, which spawn records carry as the agent's formation.
+        FormationIndexField.SetValue(Shell, formationClass);
         ByShell.AddOrUpdate(Shell, this);
     }
 

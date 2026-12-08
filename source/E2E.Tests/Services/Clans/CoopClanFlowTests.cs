@@ -3,6 +3,11 @@ using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
+using GameInterface.Configuration;
+using GameInterface.CoopSessionData;
+using GameInterface.Services.BloodFeuds.Data;
+using GameInterface.Services.BloodFeuds.Messages;
 using GameInterface.Services.Buildings.Messages;
 using GameInterface.Services.Buildings.Patches;
 using GameInterface.Services.Clans;
@@ -23,14 +28,17 @@ using HarmonyLib;
 using Moq;
 using SandBox.GauntletUI.Menu;
 using SandBox.View.Menu;
+using System.Xml;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Buildings;
+using TaleWorlds.CampaignSystem.Settlements.Workshops;
 using TaleWorlds.CampaignSystem.ViewModelCollection.GameMenu.TownManagement;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -323,6 +331,59 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                 Assert.NotSame(Get<Hero>(instance, companionId), party.Scout);
             });
         }
+    }
+
+    [Fact]
+    public void Join_BothClansFeudWithTheCompanionsCaptor_TheLeadersClanTakesOverThePendingExecution()
+    {
+        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var captorClanId = TestEnvironment.CreateRegisteredObject<Clan>();
+        long executionDateTicks = 0;
+        Server.Call(() =>
+        {
+            var companion = Get<Hero>(Server, companionId);
+            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+            var town = GameObjectCreator.CreateInitializedObject<Town>();
+            using (new AllowedThread())
+            {
+                companion.CompanionOf = Get<Hero>(Server, member.HeroId).Clan;
+                settlement.Town = town;
+                settlement.SetSettlementComponent(town);
+                town.OwnerClan = Get<Clan>(Server, captorClanId);
+            }
+            TakePrisonerAction.Apply(settlement.Party, companion);
+
+            var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
+            data.PlayerClanBloodFeuds[member.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
+            data.PlayerClanBloodFeuds[leader.ClanId] = new() { [captorClanId] = new BloodFeudData { HasBloodFeud = true } };
+            executionDateTicks = CampaignTime.DaysFromNow(3).NumTicks;
+            data.PendingSettlementExecutions[companionId] = new PendingSettlementExecution(captorClanId, executionDateTicks);
+        });
+        leaderClient.InternalMessages.Clear();
+        memberClient.InternalMessages.Clear();
+
+        // A countdown only carries over while the host allows executing player clan members
+        var previousOptions = ModConfigProvider.ModOptions;
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { EnableHeroExecutions = true, EnablePlayerClanMemberExecutions = true });
+        try
+        {
+            Join();
+        }
+        finally
+        {
+            ModConfigProvider.ModOptions = previousOptions;
+        }
+
+        // The joining player is still in their old clan when the companion moves, and keeps the countdown
+        Assert.Empty(memberClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionCancelled>());
+        Server.Call(() =>
+        {
+            var data = Server.Resolve<ICoopSessionProvider>().CoopSession.BloodFeudPlayerData;
+            var moved = data.PendingSettlementExecutions[companionId];
+            Assert.Equal((captorClanId, executionDateTicks), (moved.CapturerClanId, moved.ExecutionDateTicks));
+        });
+        var notice = Assert.Single(leaderClient.InternalMessages.GetMessages<NetworkNotifyBloodFeudSettlementExecutionStarted>());
+        Assert.Equal(companionId, notice.ClanMemberId);
     }
 
     // A03, A04, A08: transfer into empty/occupied warehouses, including a harmless repeated transfer.
@@ -802,6 +863,47 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
         });
     }
 
+    // #4859: a member is shown why caravans and workshop purchases are leader only, instead of a missing option or a "Yes" that does nothing.
+    [Fact]
+    public void JoinedMember_CaravanAndWorkshopPurchaseExplainLeaderOnly()
+    {
+        Join();
+        var workshopId = TestEnvironment.CreateRegisteredObject<Workshop>();
+
+        foreach (var (client, isLeader) in new[] { (leaderClient, true), (memberClient, false) })
+        {
+            client.Call(() =>
+            {
+                var previousTexts = GameTexts._gameTextManager;
+                var previousWorkshopModel = Campaign.Current.Models.WorkshopModel;
+                try
+                {
+                    GameTexts._gameTextManager = new GameTextManager();
+                    var strings = new XmlDocument();
+                    strings.Load(Path.Combine(AppContext.BaseDirectory, "global_strings.xml"));
+                    GameTexts._gameTextManager.LoadFromXML(strings);
+                    var workshopModel = new Mock<WorkshopModel>();
+                    workshopModel.Setup(model => model.GetMaxWorkshopCountForClanTier(It.IsAny<int>())).Returns(1);
+                    Campaign.Current.Models.WorkshopModel = workshopModel.Object;
+                    Hero.MainHero._ownedWorkshops ??= new MBList<Workshop>();
+
+                    Assert.Equal(isLeader, new CaravanConversationsCampaignBehavior()
+                        .conversation_caravan_build_clickable_condition(out var caravanReason));
+                    Assert.Equal(isLeader ? null : "Only the clan leader can form caravans.", caravanReason?.ToString());
+
+                    Assert.Equal(isLeader, new WorkshopsCharactersCampaignBehavior()
+                        .can_player_buy_workshop_clickable_condition(Get<Workshop>(client, workshopId), out var workshopReason));
+                    Assert.Equal(isLeader ? null : "Only the clan leader can buy workshops.", workshopReason?.ToString());
+                }
+                finally
+                {
+                    GameTexts._gameTextManager = previousTexts;
+                    Campaign.Current.Models.WorkshopModel = previousWorkshopModel;
+                }
+            });
+        }
+    }
+
     private Player CreatePlayer(EnvironmentInstance client, string controllerId)
     {
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -832,7 +934,7 @@ public class CoopClanFlowTests : MapEventTestBase, IDisposable
                 }
             });
         }
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(controllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
         return player;
     }
 
