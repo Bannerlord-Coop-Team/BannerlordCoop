@@ -88,10 +88,6 @@ internal class MerchantOutlawsEventPatches
         });
     }
 
-    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnVillageBeingRaided))]
-    [HarmonyPostfix]
-    private static void RaidedPostfix(Village village) => RunAsOwners(quest => quest.OnVillageRaided(village));
-
     // Server mirrors never register events; the owning client's listeners leave world actions to the server.
     [HarmonyPatch(typeof(Quest), nameof(Quest.MobilePartyDestroyed))]
     [HarmonyPrefix]

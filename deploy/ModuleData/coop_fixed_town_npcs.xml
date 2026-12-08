@@ -977,7 +977,7 @@
     coop_location="tavern"
     coop_spawn_tag="npc_common"
     coop_dialogue="rien"
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townsman_aserai" />
     </face>
@@ -1002,7 +1002,7 @@
     coop_location="tavern"
     coop_spawn_tag="npc_common"
     coop_dialogue="Ayzanok"
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townsman_sturgia" />
     </face>
@@ -1597,6 +1597,124 @@
     <skills />
     <Equipments>
       <EquipmentRoster civilian="true">
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_4f49114c"
+    name="{=!}Milk Maiden"
+    default_group="Infantry"
+    level="1"
+    is_female="true"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.battania"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_B4"
+    coop_location="alley"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Soon the milk shall Flow like water"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townswoman_battania" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.bearhead" />
+        <equipment slot="Cape" id="Item.leopard_pelt" />
+        <equipment slot="Body" id="Item.fur_armor" />
+        <equipment slot="Gloves" id="Item.armwraps" />
+        <equipment slot="Leg" id="Item.battania_fur_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_d307d7f3"
+    name="{=!}Markus"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.vlandia"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_V1"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Sir Markus"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_vlandia" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Cape" id="Item.a_battania_cloak_a" />
+        <equipment slot="Body" id="Item.decorated_short_tunic" />
+        <equipment slot="Leg" id="Item.battania_leather_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_811cda86"
+    name="{=!}Alpadus"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.battania"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_B3"
+    coop_location="lordshall"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="Bbfd dj"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_empire" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.aserai_civil_f_cape" />
+        <equipment slot="Cape" id="Item.aserai_scale_shoulder_c" />
+        <equipment slot="Body" id="Item.aserai_civil_c" />
+        <equipment slot="Gloves" id="Item.highland_gloves" />
+        <equipment slot="Leg" id="Item.battania_fur_boots" />
+      </EquipmentRoster>
+    </Equipments>
+  </NPCCharacter>
+  <NPCCharacter
+    id="coop_fixed_npc_7cf4811a"
+    name="{=!}Bugus Joe"
+    default_group="Infantry"
+    level="1"
+    is_female="false"
+    is_hero="false"
+    is_template="false"
+    occupation="Townsfolk"
+    culture="Culture.empire"
+    is_hidden_encyclopedia="true"
+    coop_settlement="town_ES6"
+    coop_location="tavern"
+    coop_spawn_tag="npc_common"
+    coop_dialogue="How goeth the weather down there?"
+    coop_enabled="true">
+    <face>
+      <face_key_template value="BodyProperty.townsman_empire" />
+    </face>
+    <skills />
+    <Equipments>
+      <EquipmentRoster civilian="true">
+        <equipment slot="Head" id="Item.ironlame_feathered_spangenhelm_over_leather" />
+        <equipment slot="Cape" id="Item.fur_cloak_a" />
+        <equipment slot="Body" id="Item.aserai_scale_armor_on_chain" />
+        <equipment slot="Gloves" id="Item.buttoned_leather_bracers" />
+        <equipment slot="Leg" id="Item.reinforced_suede_boots" />
       </EquipmentRoster>
     </Equipments>
   </NPCCharacter>

@@ -91,6 +91,10 @@ public class MessageBroker : IMessageBroker
         }
     }
 
+    /// <summary>
+    /// Subscribes weakly, after every existing subscriber; a subscription added while <typeparamref name="T"/> is being
+    /// published also receives that publish.
+    /// </summary>
     public virtual void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage
     {
         var handler = new WeakDelegate(subscription);

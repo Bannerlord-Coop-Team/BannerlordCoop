@@ -2,12 +2,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using Common.Messaging;
-using Common.PacketHandlers;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
-using GameInterface.Services.Entity;
-using GameInterface.Services.Locations;
 using Missions;
 using Missions.Agents;
 using Missions.Agents.Handlers;
@@ -43,7 +40,7 @@ public partial class MovementTrafficTests
             var mock = fixture.CreateMission(peer);
             var broker = peer.Resolve<IMessageBroker>();
             var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
-            using AgentMovementHandler handler = CreateHandlerWithFrozenCapClock(peer);
+            IAgentMovementHandler handler = peer.Resolve<ICoopMissionComponent>().AgentMovementHandler;
             Agent agent = SpawnRider(mock);
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             Assert.True(peer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", Guid.NewGuid(), 1, agent));
@@ -91,7 +88,7 @@ public partial class MovementTrafficTests
             var mock = fixture.CreateMission(peer);
             var broker = peer.Resolve<IMessageBroker>();
             var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
-            using AgentMovementHandler handler = CreateHandlerWithFrozenCapClock(peer);
+            IAgentMovementHandler handler = peer.Resolve<ICoopMissionComponent>().AgentMovementHandler;
             Agent agent = SpawnRider(mock);
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             Assert.True(peer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", Guid.NewGuid(), 1, agent));
@@ -211,7 +208,7 @@ public partial class MovementTrafficTests
             var mock = fixture.CreateMission(peer);
             var broker = peer.Resolve<IMessageBroker>();
             var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
-            using AgentMovementHandler handler = CreateHandlerWithFrozenCapClock(peer);
+            IAgentMovementHandler handler = peer.Resolve<ICoopMissionComponent>().AgentMovementHandler;
             Agent agent = SpawnRider(mock);
             Assert.True(AgentMirror.TryGet(agent, out var mirror));
             Assert.True(peer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", Guid.NewGuid(), 1, agent));
@@ -257,39 +254,4 @@ public partial class MovementTrafficTests
 
     private static int MostInOneSecond(List<(int Frame, double Time)> sends) =>
         sends.Select((sent, index) => sends.Skip(index).TakeWhile(later => later.Time < sent.Time + 1d).Count()).Max();
-
-    // Receiver caps expire after 3.5 s of Stopwatch time, so a frozen clock keeps a slow test run from dropping them.
-    private static AgentMovementHandler CreateHandlerWithFrozenCapClock(EnvironmentInstance peer)
-    {
-        peer.Resolve<ICoopMissionComponent>().AgentMovementHandler.Dispose();
-        var network = peer.Resolve<IBattleNetwork>();
-        var broker = peer.Resolve<IMessageBroker>();
-        var controllerIdProvider = peer.Resolve<IControllerIdProvider>();
-        var missionContext = peer.Resolve<IMissionContext>();
-        var rateController = new MovementRateController(
-            network,
-            broker,
-            controllerIdProvider,
-            missionContext,
-            () => 0L,
-            1,
-            MovementRateController.ReadFrameLimitHz,
-            enableHeartbeat: false,
-            peer.Resolve<IMovementNetworkSettings>());
-        return new AgentMovementHandler(
-            network,
-            peer.Resolve<IPacketManager>(),
-            broker,
-            peer.Resolve<INetworkAgentRegistry>(),
-            controllerIdProvider,
-            peer.Resolve<IAgentEquipmentApplier>(),
-            peer.Resolve<IMovementBatchSender>(),
-            peer.Resolve<IPuppetMountStateRepairer>(),
-            peer.Resolve<IAgentVisualActionAccessor>(),
-            rateController,
-            peer.Resolve<IMovementPriorityScheduler>(),
-            missionContext,
-            peer.Resolve<INavalDeckMovementProbe>(),
-            peer.Resolve<ILocationNpcAuthorityState>());
-    }
 }

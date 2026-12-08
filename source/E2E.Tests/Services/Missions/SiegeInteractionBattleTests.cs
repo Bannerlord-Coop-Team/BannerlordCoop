@@ -21,6 +21,7 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
+using GameInterface.Services.SiegeEvents;
 using Moq;
 using Missions.Battles;
 using Missions.Messages;
@@ -420,9 +421,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -455,9 +456,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -607,7 +608,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 client.Resolve<IBattleMissionInitializerResolver>(),
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {
@@ -880,7 +881,7 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
                 client.Resolve<INetwork>(),
                 client.Resolve<IMapEventLogger>(),
                 resolver,
-                null!, Mock.Of<IBattleHostRetentionPolicy>());
+                null!, Mock.Of<IBattleHostRetentionPolicy>(), Mock.Of<ISiegeKeepRoster>());
 
             try
             {

@@ -7,6 +7,7 @@ using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;
 using Coop.Core.Server.Connections;
+using Coop.Core.Server.Services.Instances.Relay;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Tests.Mocks;
@@ -185,10 +186,13 @@ internal abstract class TestComponentBase
         RegisterMock<ITacticalUnitSymbolsConfigInterface>(builder);
         RegisterMock<IVillageHostileActionInterface>(builder);
         RegisterMock<IClientVillageHostileActionTracker>(builder);
+        RegisterMock<IClientForceActionDenialTracker>(builder);
         RegisterMock<IIssueOwnershipRegistry>(builder);
         RegisterMock<IQuestFeatureFlag>(builder);
         RegisterMock<IEducationCampaignBehaviorInterface>(builder);
         RegisterMock<IServerOptionsProvider>(builder);
+        // The real RelayDropLog (ServerModule) starts a summary poller per container.
+        RegisterMock<IRelayDropLog>(builder);
         RegisterMock<ISteamBanList>(builder);
         RegisterMock<ISaveNotificationInterface>(builder);
         RegisterMock<IPlayerMessageInterface>(builder);

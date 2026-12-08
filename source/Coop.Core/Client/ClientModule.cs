@@ -28,6 +28,7 @@ using GameInterface.Services.UI.CoopOptions.Providers.VoiceTab;
 using Missions.Services.Voice;
 using LiteNetLib;
 using Missions;
+using Missions.Services.Network;
 using System.Runtime.CompilerServices;
 
 namespace Coop.Core.Client;
@@ -42,6 +43,11 @@ public class ClientModule : CommonModule
         base.Load(builder);
 
         builder.RegisterModule<MissionModule>();
+        // Client-only, so registered here: ServerModule loads MissionModule too, where it would sit beside ServerRelayPacketHandler.
+        builder.RegisterType<ClientRelayPacketHandler>()
+            .AsSelf()
+            .SingleInstance()
+            .AutoActivate();
         builder.RegisterType<SiegeCasualtyDecoder>().As<ISiegeCasualtyDecoder>().InstancePerDependency();
         builder.RegisterType<VoiceSceneSource>().As<IVoiceSceneSource>().InstancePerDependency();
         builder.RegisterType<VoiceGameInput>().As<IVoiceGameInput>().InstancePerDependency();

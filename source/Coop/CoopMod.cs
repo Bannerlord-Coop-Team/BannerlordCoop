@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using Autofac;
+using Common;
 using Common.Logging;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
@@ -24,6 +25,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
 using Serilog;
@@ -75,6 +77,8 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
+        private IContainer mainMenuNoticesContainer;
+        private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -639,6 +643,25 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
+            StartMainMenuNotices();
+        }
+
+        private void StartMainMenuNotices()
+        {
+            if (isServer || mainMenuNoticesContainer != null) return;
+
+            try
+            {
+                var builder = new ContainerBuilder();
+                builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
+                mainMenuNoticesContainer = builder.Build();
+                mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
+            }
+            catch (Exception exception)
+            {
+                // The notices are optional, so a failure here must not stop the main menu from opening.
+                Logger.Error(exception, "Main menu notices could not be started");
+            }
         }
 
         public override void OnGameEnd(Game game)
@@ -656,6 +679,7 @@ namespace Coop
         {
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
+            mainMenuNoticesContainer?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
@@ -685,6 +709,7 @@ namespace Coop
             TryShowCrashReportingConsent(isAtMainMenu);
             TryShowBugReportConsent(isAtMainMenu);
             TryInitializeBugReportOverlay();
+            mainMenuNoticesOverlay?.Tick(dt);
 
             // Boot Steam services once the main menu is up, so a +connect_lobby launch resolves while joining is possible.
             if (!steamBootAttempted && isAtMainMenu)

@@ -50,7 +50,8 @@ public class OptionalAssemblyLoader : IOptionalAssemblyLoader
 
         try
         {
-            assembly = Assembly.LoadFrom(path);
+            // LoadFrom refuses a file carrying Windows' download mark, which the coop DLLs bound by reference load despite.
+            assembly = Assembly.UnsafeLoadFrom(path);
             return true;
         }
         catch (Exception e) when (IsLoadFailure(e))

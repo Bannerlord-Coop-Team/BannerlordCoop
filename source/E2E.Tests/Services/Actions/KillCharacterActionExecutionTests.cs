@@ -18,19 +18,24 @@ namespace E2E.Tests.Services.Actions;
 
 /// <summary>
 /// ExecutionCampaignBehavior charges the execution trait penalty only to Hero.MainHero.
-/// The server's KillCharacterAction replacement applies it to the executing player instead.
+/// The server's KillCharacterAction replacement applies it to the executing player instead, once per blood feud.
 /// </summary>
 public class KillCharacterActionExecutionTests : MapEventTestBase
 {
     public KillCharacterActionExecutionTests(ITestOutputHelper output) : base(output)
     {
+        AddServerExecutionCampaignBehavior();
     }
 
-    [Fact]
-    public void PlayerExecutingALord_GetsTheBloodFeudTraitPenalty()
+    [Theory]
+    [InlineData(false)]
+    // Executing the clan's last lord runs DestroyClanAction, which unregisters the clan before OnHeroKilled
+    [InlineData(true)]
+    public void PlayerExecutingTwoLordsOfAClan_GetsTheTraitPenaltyOnlyForTheExecutionThatStartsTheFeud(bool secondExecutionDestroysTheClan)
     {
         var (killerId, _) = CreatePlayerHeroParty("Executioner");
         var victimId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var secondVictimId = TestEnvironment.CreateRegisteredObject<Hero>();
         var victimLeaderId = TestEnvironment.CreateRegisteredObject<Hero>();
         var victimClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         var killerClanId = TestEnvironment.CreateRegisteredObject<Clan>();
@@ -39,6 +44,8 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
         {
             var killer = Server.GetRegisteredObject<Hero>(killerId);
             var victim = Server.GetRegisteredObject<Hero>(victimId);
+            var secondVictim = Server.GetRegisteredObject<Hero>(secondVictimId);
+            var victimClan = Server.GetRegisteredObject<Clan>(victimClanId);
             var honorId = RegisterTrait(DefaultTraits.Honor);
             var mercyId = RegisterTrait(DefaultTraits.Mercy);
             var serverStore = new PropertyOwner<PropertyObject>();
@@ -46,28 +53,38 @@ public class KillCharacterActionExecutionTests : MapEventTestBase
 
             using (new AllowedThread())
             {
-                var victimClan = Server.GetRegisteredObject<Clan>(victimClanId);
                 var killerClan = Server.GetRegisteredObject<Clan>(killerClanId);
                 victimClan.InitMembers();
                 killerClan.InitMembers();
                 victim.Clan = victimClan;
-                victimClan.SetLeader(Server.GetRegisteredObject<Hero>(victimLeaderId));
+                secondVictim.Clan = victimClan;
+                victimClan.SetLeader(secondExecutionDestroysTheClan ? secondVictim : Server.GetRegisteredObject<Hero>(victimLeaderId));
                 killer.Clan = killerClan;
+                killerClan.SetLeader(killer);
                 // An honorable victim makes vanilla charge both honor and mercy.
                 victim.SetTraitLevel(DefaultTraits.Honor, 1);
+                secondVictim.SetTraitLevel(DefaultTraits.Honor, 1);
             }
 
             KillCharacterAction.ApplyInternal(victim, killer, KillCharacterAction.KillCharacterActionDetail.Executed, false, true);
 
             Assert.False(victim.IsAlive);
-            var xp = Server.Resolve<ICoopSessionProvider>().CoopSession.PlayerTraitData.PlayerTraitXp;
-            Assert.True(xp.TryGetValue(killerId, out var killerXp));
+            var session = Server.Resolve<ICoopSessionProvider>().CoopSession;
+            Assert.True(session.PlayerTraitData.PlayerTraitXp.TryGetValue(killerId, out var killerXp));
             killerXp.TryGetValue(honorId, out var honor);
             killerXp.TryGetValue(mercyId, out var mercy);
             Assert.True(honor < 0);
             Assert.True(mercy < 0);
             Assert.Equal(0, serverStore.GetPropertyValue(DefaultTraits.Honor));
             Assert.Equal(0, serverStore.GetPropertyValue(DefaultTraits.Mercy));
+            Assert.True(session.BloodFeudPlayerData.PlayerClanBloodFeuds[killerClanId][victimClanId].HasBloodFeud);
+
+            KillCharacterAction.ApplyInternal(secondVictim, killer, KillCharacterAction.KillCharacterActionDetail.Executed, false, true);
+
+            Assert.False(secondVictim.IsAlive);
+            Assert.Equal(secondExecutionDestroysTheClan, victimClan.IsEliminated);
+            var killerXpAfter = session.PlayerTraitData.PlayerTraitXp[killerId];
+            Assert.Equal((honor, mercy), (killerXpAfter[honorId], killerXpAfter[mercyId]));
         }, WithoutObituary);
     }
 

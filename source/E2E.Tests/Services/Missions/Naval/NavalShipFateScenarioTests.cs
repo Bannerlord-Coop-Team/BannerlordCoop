@@ -196,7 +196,7 @@ public class NavalShipFateScenarioTests : NavalBattleTestEnvironment
 
         var returned = battle.Rejoin(a);
         EnterBattle(returned.Instance, battle.MapEventId);
-        Server.Call(() => Server.SimulateMessage(returned.Instance.NetPeer, new NetworkMissionEntered("A", battle.MapEventId)));
+        Server.Call(() => Server.SimulateMessage(returned.Instance.NetPeer, new NetworkMissionEntered("A", battle.MapEventId, 0)));
         Damage(battle, returned, shipId, hitPoints: 640f, sailHitPoints: 210f);
         SinkHull(returned, shipId);
         returned.Tick();

@@ -33,6 +33,8 @@ public interface ICoopClient : IRelayNetwork, IUpdateable, INetEventListener, ID
 public class CoopClient : CoopNetworkBase, ICoopClient
 {
     public override int Priority => 0;
+    // The client's relays name the target controller, its mission route.
+    protected override bool RecordsRelayRoutes => true;
     public IPEndPoint ServerEndpoint { get; private set; }
 
     private static readonly ILogger Logger = LogManager.GetLogger<CoopClient>();

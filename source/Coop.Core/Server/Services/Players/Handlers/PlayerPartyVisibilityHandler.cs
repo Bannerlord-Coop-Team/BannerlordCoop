@@ -6,6 +6,7 @@ using Common.Util;
 using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
+using Coop.Core.Server.Services.Players.Messages;
 using Coop.Core.Server.Services.Save.Messages;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
@@ -78,6 +79,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
         messageBroker.Subscribe<PlayerPartyReleasedFromCaptivity>(Handle_PlayerPartyReleasedFromCaptivity);
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Subscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
+        messageBroker.Subscribe<OfflinePlayerPartyParkingRequested>(Handle_OfflinePlayerPartyParkingRequested);
     }
 
     public void Dispose()
@@ -89,7 +91,14 @@ internal class PlayerPartyVisibilityHandler : IHandler
         messageBroker.Unsubscribe<PlayerPartyReleasedFromCaptivity>(Handle_PlayerPartyReleasedFromCaptivity);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
         messageBroker.Unsubscribe<SavedPlayerRegistrationsRestored>(Handle_SavedPlayerRegistrationsRestored);
+        messageBroker.Unsubscribe<OfflinePlayerPartyParkingRequested>(Handle_OfflinePlayerPartyParkingRequested);
         deferredMapEventParking.Clear();
+    }
+
+    private void Handle_OfflinePlayerPartyParkingRequested(
+        MessagePayload<OfflinePlayerPartyParkingRequested> payload)
+    {
+        GameThread.RunSafe(() => ParkIfOffline(payload.What.Player, payload.What.Reason));
     }
 
     private void Handle_SavedPlayerRegistrationsRestored(
@@ -99,18 +108,14 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         foreach (var player in playerManager.Players)
         {
-            if (playerManager.IsConnected(player)) continue;
-            if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
-                continue;
-
             // One party's broken siege, army or town state must not stop the rest being parked
             try
             {
-                ParkParty(player, party, "its saved player is offline", queueArmyLeave: false);
+                ParkIfOffline(player, "its saved player is offline");
             }
             catch (Exception e)
             {
-                Logger.Error(e, "Could not park offline party {PartyId} after its save loaded", party.StringId);
+                Logger.Error(e, "Could not park offline party {PartyId} after its save loaded", player.MobilePartyId);
             }
         }
     }
@@ -121,24 +126,24 @@ internal class PlayerPartyVisibilityHandler : IHandler
         if (ModInformation.IsClient) return;
 
         var peer = payload.What.PlayerId;
-
-        // Not every disconnect belongs to a player mid-campaign so a miss can be expected, not an error
-        if (!playerManager.TryGetPlayer(peer, out var player)) return;
+        // Detach under the registry lock even when a rejoin has not finished binding.
+        var player = playerManager.ClearPeer(peer);
+        if (player == null) return;
 
         // Published from here because this handler clears the peer link the player was just resolved from.
         GameThread.RunSafe(() => messageBroker.Publish(this, new PlayerLeft(player.HeroId)));
-
-        if (!objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty party)) return;
-
-        // playerManager's peer link is only needed to resolve the party above, drop it now regardless
-        // of what happens below, so a stale peer never resolves to the wrong party
-        playerManager.ClearPeer(peer);
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
-        GameThread.RunSafe(() =>
-        {
-            ParkParty(player, party, $"peer {peer.Id} disconnected", queueArmyLeave: false);
-        });
+        GameThread.RunSafe(() => ParkIfOffline(player, $"peer {peer.Id} disconnected"));
+    }
+
+    private void ParkIfOffline(Player player, string reason)
+    {
+        // A reconnect may have bound a live peer to a replacement registration for this controller.
+        if (playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out _)) return;
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
+
+        ParkParty(player, party, reason, queueArmyLeave: false);
     }
 
     private void ParkParty(Player player, MobileParty party, string reason, bool queueArmyLeave)
@@ -146,6 +151,11 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var mapEvent = party.MapEvent;
         if (mapEvent != null)
         {
+            // The old peer's disconnect and a rejoin can both request parking for this party during the same battle.
+            bool alreadyDeferredToThisBattle = deferredMapEventParking.TryGetValue(party, out var deferred) &&
+                ReferenceEquals(deferred.MapEvent, mapEvent) && deferred.ControllerId == player.ControllerId;
+            if (alreadyDeferredToThisBattle) return;
+
             deferredMapEventParking[party] = (mapEvent, player.ControllerId);
             messageBroker.Publish(this, new PlayerDisconnectedFromMapEvent(player.ControllerId, mapEvent));
             Logger.Information(
@@ -213,16 +223,16 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         var peer = payload.What.PlayerId;
 
-        if (!playerManager.TryGetPlayer(peer, out var player) ||
-            !playerManager.TryGetPeer(player.ControllerId, out var currentPeer) ||
-            !ReferenceEquals(currentPeer, peer))
-        {
-            Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
-            return;
-        }
-
         GameThread.RunSafe(() =>
         {
+            // LiteNetLib marks a dropped peer disconnected before the poller clears its binding.
+            if (peer.ConnectionState != ConnectionState.Connected) return;
+            if (!playerManager.TryGetCurrentPlayer(peer, out var player))
+            {
+                Logger.Error("Could not resolve party for peer {Peer} on campaign entry", peer.Id);
+                return;
+            }
+
             if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(player.HeroId, out var hero)) return;
 
@@ -274,8 +284,7 @@ internal class PlayerPartyVisibilityHandler : IHandler
 
         if (!TryGetPlayer(party, out var player) ||
             IsPlayerHeroDead(player) ||
-            !playerManager.IsConnected(player) ||
-            !playerManager.TryGetPeer(player.ControllerId, out var peer) ||
+            !playerManager.TryGetCurrentConnectedPeer(player.ControllerId, out var peer) ||
             !connectionCollection.HasCompletedCampaignSynchronization(peer))
         {
             Logger.Information(
@@ -307,32 +316,34 @@ internal class PlayerPartyVisibilityHandler : IHandler
             .ToArray();
 
         var leavingParties = parties.Where(party => ReferenceEquals(party.MapEvent, mapEvent)).ToArray();
-        ParkAfterMapEvent(parties.Except(leavingParties));
+        ParkAfterMapEvent(mapEvent, parties.Except(leavingParties));
 
         // A party whose own removal ended the battle still points at it until vanilla's MapEventSide setter returns,
         // and leaving its siege camp before then skips vanilla picking the camp a new leader,
         // so they are parked next frame, once the setter has cleared it
         if (leavingParties.Length > 0)
-            GameThread.EnqueueSafe(() => ParkAfterMapEvent(leavingParties));
+            GameThread.EnqueueSafe(() => ParkAfterMapEvent(mapEvent, leavingParties));
     }
 
-    private void ParkAfterMapEvent(IEnumerable<MobileParty> parties)
+    private void ParkAfterMapEvent(MapEvent mapEvent, IEnumerable<MobileParty> parties)
     {
         foreach (var party in parties)
         {
-            // A queued park finds no entry when its player synchronized again first
-            if (!deferredMapEventParking.TryGetValue(party, out var deferred)) continue;
+            // A queued park can outlive a reconnect or a new battle's deferral.
+            if (!deferredMapEventParking.TryGetValue(party, out var deferred) ||
+                !ReferenceEquals(deferred.MapEvent, mapEvent))
+                continue;
 
             deferredMapEventParking.Remove(party);
-            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player) ||
-                (playerManager.IsConnected(player) && !IsPlayerHeroDead(player)))
-            {
-                continue;
-            }
+            if (!playerManager.TryGetPlayer(deferred.ControllerId, out var player)) continue;
+
+            bool connectedAndAlive = playerManager.IsConnected(player) &&
+                !IsPlayerHeroDead(player);
+            if (connectedAndAlive) continue;
 
             // A party already pulled into another battle is deferred again, to that battle's end.
             // The army leave is queued because the battle can finalize while vanilla is still looping over the leader's attached parties
-            ParkParty(player, party, $"MapEvent {deferred.MapEvent.StringId} ended while its player was disconnected or dead", queueArmyLeave: true);
+            ParkParty(player, party, $"MapEvent {mapEvent.StringId} ended while its player was disconnected or dead", queueArmyLeave: true);
         }
     }
 
