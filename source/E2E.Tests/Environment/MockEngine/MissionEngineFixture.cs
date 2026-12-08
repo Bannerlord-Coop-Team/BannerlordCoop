@@ -33,6 +33,7 @@ public sealed class MissionEngineFixture : IDisposable
     private const int FirstInvalidMockActionIndex = 1000000;
     private readonly Harmony harmony = new("e2e.mockengine");
     private static readonly Dictionary<ILifetimeScope, MockMission> ByContainer = new();
+    private Action? restoreProximityAgentApi;
 
     public MissionEngineFixture()
     {
@@ -41,10 +42,16 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(PartyBase), "get_MainParty", nameof(PartyBase_get_MainParty));
         Prefix(typeof(Mission), nameof(Mission.GetShootDifficulty), nameof(Mission_GetShootDifficulty));
         Prefix(typeof(Mission), "get_CurrentTime", nameof(Mission_get_CurrentTime));
-        Prefix(typeof(Mission), "get_DamageToPlayerMultiplier", nameof(Mission_get_DamageToPlayerMultiplier));
+        // Shim the getter's callee, not Mission.get_DamageToPlayerMultiplier: CoopTournamentLauncher's difficulty-model
+        // patch, if compiled before any fixture detours the getter, inlines it and bypasses a prefix there.
+        Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
+        Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
+        Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.FindNext), nameof(AgentProximityMap_FindNext));
+        Prefix(typeof(Mission), nameof(Mission.GetClosestFleePositionForAgent), nameof(Mission_GetClosestFleePositionForAgent));
         Prefix(typeof(Mission), nameof(Mission.OnAgentFleeing), nameof(Mission_OnAgentFleeing));
         Prefix(typeof(Mission), nameof(Mission.SpawnAgent), nameof(Mission_SpawnAgent));
+        Prefix(typeof(Mission), nameof(Mission.SpawnTroop), nameof(Mission_SpawnTroop));
         // The BR-110 budget counts native objects until deletion via Mission.AllAgents.
         Prefix(typeof(Mission), "get_Agents", nameof(Mission_get_Agents));
         Prefix(typeof(Mission), "get_AllAgents", nameof(Mission_get_AllAgents));
@@ -68,6 +75,7 @@ public sealed class MissionEngineFixture : IDisposable
         // BattleAgentLogic's hit reward reads the teams' validity and leader.
         Prefix(typeof(Team), "get_IsValid", nameof(Team_get_IsValid));
         Prefix(typeof(Team), "get_Leader", nameof(Team_get_Leader));
+        Prefix(typeof(Team), "get_ActiveAgents", nameof(Team_get_ActiveAgents));
         harmony.Patch(
             AccessTools.Method(typeof(Mission.TeamCollection), nameof(Mission.TeamCollection.Add), new[]
             {
@@ -122,7 +130,10 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.IsActive), nameof(Agent_IsActive));
         Prefix(typeof(Agent), "get_State", nameof(Agent_get_State));
         Prefix(typeof(Agent), nameof(Agent.CreateBloodBurstAtLimb), nameof(Agent_CreateBloodBurstAtLimb));
-        Prefix(typeof(Agent), nameof(Agent.OnFleeing), nameof(Agent_OnFleeing));
+        // Runs last so BattleAgentFleeingFormationClearedPatch's prefix sees the agent's formation before this replacement clears it.
+        harmony.Patch(
+            AccessTools.Method(typeof(Agent), nameof(Agent.OnFleeing)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_OnFleeing)), Priority.Last));
         // Puppet classification (LocationPvpBlockPatch): human/mount/rider resolve via the mirror.
         Prefix(typeof(Agent), "get_IsHuman", nameof(Agent_get_IsHuman));
         Prefix(typeof(Agent), "get_IsMount", nameof(Agent_get_IsMount));
@@ -310,14 +321,14 @@ public sealed class MissionEngineFixture : IDisposable
     // so building MovementOrder.MovementOrderCharge during host-migration adoption doesn't NRE headless.
     private static bool Mission_get_CurrentTime(Mission __instance, ref float __result)
     {
-        if (!MockMission.ForShell(__instance, out _)) return true;
-        __result = 0f;
+        if (!MockMission.ForShell(__instance, out var mock)) return true;
+        __result = mock.CurrentTime;
         return false;
     }
 
-    private static bool Mission_get_DamageToPlayerMultiplier(Mission __instance, ref float __result)
+    private static bool BannerlordConfig_GetDamageToPlayerMultiplier(ref float __result)
     {
-        if (!MockMission.ForShell(__instance, out var mock)) return true;
+        if (!TryActiveMock(out var mock)) return true;
         __result = mock.DamageToPlayerMultiplier;
         return false;
     }
@@ -329,11 +340,67 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
+    /// <summary>Installs the headless agent API for vanilla proximity checks until the fixture is disposed.</summary>
+    /// <param name="isEnemy">Answers the engine's agent hostility check; every agent is an enemy when omitted.</param>
+    public void UseProximityAgentApi(Func<bool>? isEnemy = null)
+    {
+        if (restoreProximityAgentApi != null) return;
+
+        var originalAgentApi = MBAPI.IMBAgent;
+        MBAPI.IMBAgent = DispatchProxy.Create<IMBAgent, ProximityAgentApi>();
+        ProximityAgentApi.IsEnemy = isEnemy ?? (() => true);
+        restoreProximityAgentApi = () =>
+        {
+            MBAPI.IMBAgent = originalAgentApi;
+            ProximityAgentApi.IsEnemy = () => true;
+        };
+    }
+
+    /// <summary>Represents a nearby hostile agent before the engine has started moving it in retreat mode.</summary>
+    public class ProximityAgentApi : DispatchProxy
+    {
+        internal static Func<bool> IsEnemy = () => true;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            nameof(IMBAgent.IsEnemy) => IsEnemy(),
+            nameof(IMBAgent.GetAIStateFlags) => Agent.AIStateFlag.Alarmed,
+            nameof(IMBAgent.IsRetreating) => false,
+            nameof(IMBAgent.SetRetreatMode) => null,
+            _ => throw new NotSupportedException(targetMethod?.Name),
+        };
+    }
+
+    private static bool AgentProximityMap_BeginSearch(Mission mission, ref AgentProximityMap.ProximityMapSearchStruct __result)
+    {
+        if (!MockMission.ForShell(mission, out var mock)) return true;
+        __result = new AgentProximityMap.ProximityMapSearchStruct { LastFoundAgent = mock.NearbyAgent };
+        return false;
+    }
+
+    private static bool AgentProximityMap_FindNext(Mission mission, ref AgentProximityMap.ProximityMapSearchStruct searchStruct)
+    {
+        if (!MockMission.ForShell(mission, out _)) return true;
+        searchStruct.LastFoundAgent = null;
+        return false;
+    }
+
+    // Adopting a routed puppet asks for a flee position, which normally uses the native scene.
+    private static bool Mission_GetClosestFleePositionForAgent(Mission __instance, ref TaleWorlds.Engine.WorldPosition __result)
+    {
+        if (!MockMission.ForShell(__instance, out _)) return true;
+        __result = TaleWorlds.Engine.WorldPosition.Invalid;
+        return false;
+    }
+
     private static bool Mission_OnAgentFleeing(Mission __instance, Agent agent)
     {
         if (!MockMission.ForShell(__instance, out var mock)) return true;
         mock.AgentFleeingCalls++;
         mock.LastFleeingAgent = agent;
+        for (int index = __instance.MissionBehaviors.Count - 1; index >= 0; index--)
+            __instance.MissionBehaviors[index].OnAgentFleeing(agent);
+        mock.LastFleeingFormation = agent.Formation;
         agent.OnFleeing();
         return false;
     }
@@ -342,6 +409,18 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!MockMission.ForShell(__instance, out var mock)) return true;
         __result = mock.SpawnAgent(agentBuildData);
+        return false;
+    }
+
+    private static bool Mission_SpawnTroop(Mission __instance, IAgentOriginBase troopOrigin, bool isPlayerSide,
+        ref Agent __result)
+    {
+        if (!MockMission.ForShell(__instance, out var mock) || !mock.SpawnTroopsOnTeams) return true;
+
+        var playerSide = mock.PlayerTeam?.Side ?? BattleSideEnum.Attacker;
+        var side = isPlayerSide ? playerSide : playerSide.GetOppositeSide();
+        var team = side == BattleSideEnum.Attacker ? mock.AttackerTeam : mock.DefenderTeam;
+        __result = mock.SpawnAgent(new AgentBuildData(troopOrigin).Team(team.Shell));
         return false;
     }
 
@@ -523,6 +602,20 @@ public sealed class MissionEngineFixture : IDisposable
             if (__result == null || mirror.Character?.IsHero == true) __result = agent;
             if (mirror.Character?.IsHero == true) break;
         }
+        return false;
+    }
+
+    private static bool Team_get_ActiveAgents(Team __instance, ref MBReadOnlyList<Agent> __result)
+    {
+        if (!MockTeam.ForShell(__instance, out _) || !TryActiveMock(out var mock)) return true;
+
+        var active = new MBList<Agent>();
+        foreach (var agent in mock.Agents)
+        {
+            if (AgentMirror.TryGet(agent, out var mirror) && mirror.IsActive && mirror.Team == __instance)
+                active.Add(agent);
+        }
+        __result = active;
         return false;
     }
 
@@ -775,6 +868,11 @@ public sealed class MissionEngineFixture : IDisposable
 
         // Agent.HandleBlow ignores non-damaging blows and clamps damage under local death guards.
         if (blow.InflictedDamage <= 0) return false;
+        Mission mission = victim.Mission;
+        Agent blowAffector = blow.OwnerId != -1 ? mission.FindAgentWithIndex(blow.OwnerId) : null;
+        // Models HandleBlow calling IsEnemyOf(attacker) for an AI victim in a formation, which throws for a blow with no owner agent.
+        if (blowAffector == null && __instance.Controller == AgentControllerType.AI && __instance.Formation != null)
+            throw new NullReferenceException("Agent.HandleBlow passed a null blow owner to Agent.IsEnemyOf");
         float damage = Math.Min(blow.InflictedDamage, victim.Health);
         if (__instance.CurrentMortalityState == Agent.MortalityState.Immortal
             || victim.Mission.DisableDying
@@ -791,8 +889,6 @@ public sealed class MissionEngineFixture : IDisposable
             activeMock.DismountRiderOnNextBlow = false;
             __instance.MountAgent = null;
         }
-        Mission mission = victim.Mission;
-        Agent blowAffector = blow.OwnerId != -1 ? mission.FindAgentWithIndex(blow.OwnerId) : null;
         if (!mission.DisableDying
             && Mission.Current.Mode != MissionMode.Conversation
             && Mission.Current.Mode != MissionMode.CutScene)
@@ -1585,6 +1681,8 @@ public sealed class MissionEngineFixture : IDisposable
 
     public void Dispose()
     {
+        restoreProximityAgentApi?.Invoke();
+        restoreProximityAgentApi = null;
         harmony.UnpatchAll(harmony.Id);
         ByContainer.Clear();
     }

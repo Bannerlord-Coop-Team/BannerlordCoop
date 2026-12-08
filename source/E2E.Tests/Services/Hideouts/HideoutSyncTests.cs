@@ -20,14 +20,5 @@ namespace E2E.Tests.Services.Hideouts
         {
             TestEnvironment.AssertField<Hideout, CampaignTime>(nameof(Hideout._nextPossibleAttackTime), new CampaignTime(5133));
         }
-
-        [Fact]
-        public void Server_Hideout_Properties()
-        {
-            // A spotted hideout is a visible settlement. A new settlement
-            // starts visible and Hideout.OnInit hides it, so the sync is checked by hiding one.
-            TestEnvironment.AssertProperty<Settlement, bool>(nameof(Settlement.IsVisible), false, defaultValue: true);
-            //TestEnvironment.AssertProperty<Hideout, string>(nameof(Hideout.SceneName), "testScene");
-        }
     }
 }

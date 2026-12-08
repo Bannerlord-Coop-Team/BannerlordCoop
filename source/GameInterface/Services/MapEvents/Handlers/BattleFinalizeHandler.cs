@@ -166,9 +166,7 @@ internal class BattleFinalizeHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging(payload.What.MapEventId, out MapEvent mapEvent))
         {
             if (requester != null)
-                network.Send(requester, new NetworkMapEventFinalized());
-            else
-                messageBroker.Publish(this, new NetworkMapEventFinalized());
+                network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
 
             return;
         }
@@ -188,7 +186,7 @@ internal class BattleFinalizeHandler : IHandler
         }
 
         if (requester != null)
-            network.Send(requester, new NetworkMapEventFinalized());
+            network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
     }
 
     private bool TryLeaveSharedHideout(NetPeer requester, string mapEventId)
@@ -336,7 +334,7 @@ internal class BattleFinalizeHandler : IHandler
 
             try
             {
-                playerPartyIds = FinalizeOnGameThread(mapEvent, knownPlayerPartyIds);
+                FinalizeOnGameThread(mapEvent, knownPlayerPartyIds, out playerPartyIds);
             }
             finally
             {
@@ -347,7 +345,7 @@ internal class BattleFinalizeHandler : IHandler
         return playerPartyIds ?? Array.Empty<string>();
     }
 
-    private string[] FinalizeOnGameThread(MapEvent mapEvent, string[] knownPlayerPartyIds)
+    private void FinalizeOnGameThread(MapEvent mapEvent, string[] knownPlayerPartyIds, out string[] finalizedPlayerPartyIds)
     {
         if (siegeMapEventLeaderReconciler.RestoreBeforeFinalize(
                 mapEvent,
@@ -364,7 +362,8 @@ internal class BattleFinalizeHandler : IHandler
             knownPlayerPartyIds,
             MapEventPlayerPartyCollector.CollectPartyIds(mapEvent, objectManager));
 
-        var excludedIds = CollectExcludedPlayerPartyIds(mapEvent);
+        var capturingLeader = SiegeAftermathPatches.GetPlayerCaptureLeader(mapEvent);
+        var excludedIds = CollectExcludedPlayerPartyIds(mapEvent, capturingLeader);
         if (excludedIds.Count > 0)
             playerPartyIds = playerPartyIds.Where(id => !excludedIds.Contains(id)).ToArray();
         var raidAftermath = CaptureRaidAftermath(mapEvent);
@@ -402,13 +401,15 @@ internal class BattleFinalizeHandler : IHandler
 
         using (CreateHideoutFinalizeContext(mapEvent))
             mapEvent.FinalizeEventAux();
+
+        // Keep the close ids available to the caller if a post-finalize action throws.
+        finalizedPlayerPartyIds = playerPartyIds;
+
         ApplyRaidAftermath(raidAftermath);
 
         // After the destroy (same game thread, so behind it on the reliable-ordered channel).
         if (!string.IsNullOrEmpty(defenderVictorySettlementId))
             network.SendAll(new NetworkPromptSiegeDefenderVictory(defenderVictorySettlementId, defenderVictoryPartyIds));
-
-        return playerPartyIds;
     }
 
     private RaidAftermath CaptureRaidAftermath(MapEvent mapEvent)
@@ -508,12 +509,10 @@ internal class BattleFinalizeHandler : IHandler
     // [Server, game thread] Player parties that must keep their encounter through the finalize:
     // a capturing leader enters the settlement-taken flow, and a winning inside defender sits on
     // its vanilla victory menu — the close's Finish + ExitToLast would tear either down.
-    private HashSet<string> CollectExcludedPlayerPartyIds(MapEvent mapEvent)
+    private HashSet<string> CollectExcludedPlayerPartyIds(MapEvent mapEvent, MobileParty capturingLeader)
     {
         var excluded = new HashSet<string>();
         if (mapEvent?.AttackerSide == null || mapEvent.DefenderSide == null) return excluded;
-
-        SiegeAftermathPatches.TryGetPlayerCaptureLeader(mapEvent, out var capturingLeader, out _);
 
         foreach (var party in mapEvent.InvolvedParties)
         {
@@ -559,26 +558,30 @@ internal class BattleFinalizeHandler : IHandler
         {
             if (Campaign.Current == null) return;
 
+            // The battle has ended, so clear its recorded mode even when the encounter below is left alone.
+            BattleModeRegistry.End(payload.What.MapEventId);
+
             var mainParty = MobileParty.MainParty;
-            // This reply has no event id; an old reply must not close or move a new active raider.
-            if (ModInformation.IsClient && mainParty?.MapEvent is MapEvent activeRaid &&
-                activeRaid.IsRaidHostileAction() && !activeRaid.IsFinalized)
+            var battle = PlayerEncounter.Battle;
+            // Close only when the encounter is still on the reply's battle. Otherwise MapEventRegistry.OnClientDestroyed
+            // already handled the close, or the reply is for an earlier battle.
+            if (battle == null || !objectManager.TryGetId(battle, out var battleId) ||
+                battleId != payload.What.MapEventId)
+            {
+                Logger.Debug("Ignored finalized reply for {MapEventId}", payload.What.MapEventId);
                 return;
+            }
 
-            // A late reply cannot identify or close the new village encounter opened by a raid continuation.
-            if (ModInformation.IsClient && PlayerEncounter.Battle == null && mainParty?.CurrentSettlement?.IsVillage == true)
+            // The matching reply must still leave the pending capture choice open.
+            if (SiegeCaptureMenuHoldPatch.HoldsLocalCapture(PlayerEncounter.Current, mainParty?.CurrentSettlement))
                 return;
-
-            // The local player's battle has ended — clear the recorded mode so the encounter-menu gate
-            // (BattleModeEncounterOptionsPatch) no longer treats this event as claimed.
-            BattleModeRegistry.End();
 
             // When this battle ended with the local player captured, the captivity flow owns the UI:
             // PlayerCaptivityClientHandler has switched to the prisoner menu and leaves the encounter
             // itself. Exiting menus here would close the capture screen.
             if (PlayerCaptivity.IsCaptive) return;
 
-            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(mainParty));
+            MoveLocalRaidPartyToSettlementGate(mainParty, GetLocalRaidFinalizationSettlement(battle, mainParty));
 
             if (PlayerEncounter.Current != null)
             {
@@ -653,9 +656,9 @@ internal class BattleFinalizeHandler : IHandler
             .ToArray();
     }
 
-    private static Settlement GetLocalRaidFinalizationSettlement(MobileParty mainParty)
+    private static Settlement GetLocalRaidFinalizationSettlement(MapEvent battle, MobileParty mainParty)
     {
-        var settlement = GetRaidFinalizationSettlement(PlayerEncounter.Battle ?? mainParty?.MapEvent);
+        var settlement = GetRaidFinalizationSettlement(battle);
         if (settlement != null)
             return settlement;
 
@@ -670,14 +673,8 @@ internal class BattleFinalizeHandler : IHandler
         if (mapEvent.EventType != MapEvent.BattleTypes.Hideout)
             return null;
 
-        foreach (var player in playerManager.Players)
-        {
-            if (objectManager.TryGetObject<Hero>(player.HeroId, out var hero) &&
-                objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
-                party.Party.MapEventSide == mapEvent.AttackerSide)
-                return new BarterPlayerContext(hero, party);
-        }
-        return null;
+        var raider = playerManager.GetPlayersOnSide(mapEvent.AttackerSide).FirstOrDefault();
+        return raider.Hero == null ? null : new BarterPlayerContext(raider.Hero, raider.Party);
     }
 
     private static Settlement GetRaidFinalizationSettlement(MapEvent mapEvent)

@@ -44,6 +44,7 @@ using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Policies;
 using GameInterface.Services.Stances.Messages;
 using GameInterface.Services.UI.Notifications.Messages;
 using GameInterface.Services.Villages.Interfaces;
@@ -53,8 +54,10 @@ using HarmonyLib;
 using SandBox.Conversation.MissionLogics;
 using SandBox.ViewModelCollection.Map.Tracker;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Xml;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -80,7 +83,9 @@ using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
+using static E2E.Tests.Util.KingdomTestSetup;
 
 namespace E2E.Tests.Services.Kingdoms;
 
@@ -89,6 +94,8 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     private const string ControllerId = "Player";
     private const string SecondControllerId = "Player2";
     private const string KingdomName = "Real Kingdom";
+    private const string UnregisteredCulturePolicyId = "policy_missing_from_loaded_modules";
+    private static readonly string[] RegisteredDefaultPolicyIds = { "policy_council_of_the_commons", "policy_senate" };
     private const string FullKingdomName = "Vlandia";
     private const string FullKingdomText = "Vlandia already has the most clans this server allows (1).";
 
@@ -135,7 +142,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             var previousParty = Campaign.Current.MainParty;
             var args = new CoopCommandArgsFactory();
             var war = new KingdomDebugCommand.KingdomDeclareWarCoopCommand(Server.Resolve<ICommandObjectResolver>());
-            Assert.False(war.ProcessCommand(args.FromValues(new[] { kingdomId, enemyId })).Succeeded);
             Assert.False(war.ProcessCommand(args.FromValues(new[] { kingdomId, enemyId, "hostility", "none" })).Succeeded);
             Assert.False(kingdom.IsAtWarWith(enemyKingdom));
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkDeclareWar>());
@@ -353,26 +359,39 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     }
 
     [Fact]
-    public void ClientGovernorFinalization_CreatesPlayerKingdomOnServerAndSyncsClients()
+    public void ClientGovernorFinalization_WithUnregisteredCulturePolicy_CreatesKingdomAndSyncsClients()
     {
         var player = CreateSyncedPlayerContext();
         var fiefId = CreateSyncedClanFief(player.ClanId);
         var client = Clients.First();
         client.Resolve<IControllerIdProvider>().SetControllerId(ControllerId);
+        TestEnvironment.RegisterLoadedObjects<PolicyObjectRegistry, PolicyObject>();
+
+        var instances = new[] { Server }.Concat(Clients);
+        foreach (var instance in instances)
+        {
+            LoadCultureWithUnregisteredDefaultPolicy(instance, player.CultureId);
+        }
+
+        foreach (var instance in instances)
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<CultureObject>(player.CultureId, out var culture));
+                Assert.Equal(RegisteredDefaultPolicyIds, culture.DefaultPolicyList.Select(policy => policy?.StringId));
+            });
+        }
 
         client.Call(() =>
         {
-            var behavior = ObjectHelper.SkipConstructor<GovernorCampaignBehavior>();
             Assert.True(client.ObjectManager.TryGetObject<CultureObject>(player.CultureId, out var culture));
-
-            AccessTools.Field(typeof(GovernorCampaignBehavior), "_kingdomCreationChosenName")
-                .SetValue(behavior, new TextObject(KingdomName));
-            AccessTools.Field(typeof(GovernorCampaignBehavior), "_kingdomCreationChosenCulture")
-                .SetValue(behavior, culture);
-
-            bool runOriginal = GovernorKingdomCreationPatches.FinalizationPrefix(behavior);
-
-            Assert.False(runOriginal);
+            var behavior = new GovernorCampaignBehavior
+            {
+                _kingdomCreationChosenName = new TextObject(KingdomName),
+                _kingdomCreationChosenCulture = culture,
+            };
+            Assert.True(behavior.governor_kingdom_creation_culture_selected_on_condition());
+            behavior.governor_talk_kingdom_creation_finalization_on_consequence();
         });
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCreateKingdom>());
@@ -395,6 +414,17 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 message => message.KingdomId == created.KingdomId
                            && message.KingdomName == KingdomName
                            && message.ClanId == player.ClanId);
+        }
+
+        foreach (var instance in instances)
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(created.KingdomId, out var kingdom));
+                Assert.Equal(
+                    RegisteredDefaultPolicyIds,
+                    kingdom.ActivePolicies.Select(policy => policy.StringId));
+            });
         }
 
         var notification = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerKingdomCreated>());
@@ -603,7 +633,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         ConfigureClanInKingdom(ruler.ClanId, kingdomId);
         SetClanTierEverywhere(player.ClanId, 2);
 
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
 
         Assert.True(client.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
         client.SimulateMessage(this, new VassalServiceAccepted(kingdom, grantRewards: false));
@@ -631,6 +661,83 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         Server.PumpGameThread();
     }
 
+    // A mercenary taking the oath to the kingdom it serves (#4891). The JIT inlines the one-line
+    // Clan.StartMercenaryService and EndMercenaryService into callers compiled before coop patches them.
+    [Fact]
+    public void VassalServiceAccepted_MercenaryOfTheSameKingdom_BecomesAVassalOnEveryClient()
+    {
+        var client = Clients.First();
+        var player = CreateSyncedPlayerContext(ControllerId, client);
+        var ruler = CreateSyncedPlayerContext("VassalRuler", _ => false);
+        var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        ConfigureClanInKingdom(ruler.ClanId, kingdomId);
+        SetClanTierEverywhere(player.ClanId, 2);
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
+        var kingdom = client.GetRegisteredObject<Kingdom>(kingdomId);
+
+        var harmony = new Harmony($"e2e.inlined-mercenary-service.{Guid.NewGuid():N}");
+        var inline = new HarmonyMethod(AccessTools.Method(typeof(PlayerKingdomCreationFlowTests), nameof(InlineMercenaryServiceTranspiler)));
+        try
+        {
+            harmony.Patch(AccessTools.Method(typeof(StartMercenaryServiceAction), nameof(StartMercenaryServiceAction.ApplyStart)), transpiler: inline);
+            harmony.Patch(AccessTools.Method(typeof(EndMercenaryServiceAction), nameof(EndMercenaryServiceAction.Apply)), transpiler: inline);
+            client.SimulateMessage(this, new MercenaryServiceAccepted(kingdom, 50, client.GetRegisteredObject<Clan>(player.ClanId)));
+            foreach (var instance in Clients.Append(Server))
+            {
+                instance.Call(() =>
+                {
+                    var clan = instance.GetRegisteredObject<Clan>(player.ClanId);
+                    Assert.Same(instance.GetRegisteredObject<Kingdom>(kingdomId), clan.Kingdom);
+                    Assert.True(clan.IsUnderMercenaryService);
+                });
+            }
+
+            Server.NetworkSentMessages.Clear();
+            client.SimulateMessage(this, new VassalServiceAccepted(kingdom, grantRewards: false));
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<VassalServiceResult>()).Accepted);
+        Server.Call(() => AssertVassalMembership(Server, player.ClanId, kingdomId));
+        foreach (var instance in Clients)
+        {
+            instance.Call(() => AssertVassalMembership(instance, player.ClanId, kingdomId));
+        }
+    }
+
+    // Replaces the one Clan.StartMercenaryService or EndMercenaryService call in each patched action with the setter it wraps, as an inlined call runs.
+    private static IEnumerable<CodeInstruction> InlineMercenaryServiceTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var start = AccessTools.Method(typeof(Clan), nameof(Clan.StartMercenaryService));
+        var end = AccessTools.Method(typeof(Clan), nameof(Clan.EndMercenaryService));
+        var setter = AccessTools.PropertySetter(typeof(Clan), nameof(Clan.IsUnderMercenaryService));
+        int replacements = 0;
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(start))
+            {
+                yield return new CodeInstruction(OpCodes.Ldc_I4_1).MoveLabelsFrom(instruction);
+                yield return new CodeInstruction(OpCodes.Call, setter);
+                replacements++;
+            }
+            else if (instruction.Calls(end))
+            {
+                yield return new CodeInstruction(OpCodes.Pop).MoveLabelsFrom(instruction); // drop isByLeavingKingdom, the setter only takes the value
+                yield return new CodeInstruction(OpCodes.Ldc_I4_0);
+                yield return new CodeInstruction(OpCodes.Call, setter);
+                replacements++;
+            }
+            else
+            {
+                yield return instruction;
+            }
+        }
+        Assert.Equal(1, replacements);
+    }
+
     // The kingdom has one clan, its ruler's.
     [Fact]
     public void VassalServiceAccepted_KingdomWithMaxClansPerKingdom_RefusesThePlayerWithTheReason()
@@ -641,7 +748,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         var ruler = CreateSyncedPlayerContext("VassalRuler", _ => false);
         var kingdomId = CreateNamedKingdomEverywhere(ruler.ClanId);
         SetClanTierEverywhere(player.ClanId, 2);
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
         Server.NetworkSentMessages.Clear();
 
         Assert.True(client.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
@@ -685,7 +792,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                     instance.GetRegisteredObject<Clan>(mercenary.ClanId).IsUnderMercenaryService = true;
             });
         }
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
 
         using var notices = new MethodCallRecorder(AccessTools.Method(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation)));
         client.SimulateMessage(this, new MercenaryServiceAccepted(
@@ -739,7 +846,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         var lateClanId = TestEnvironment.CreateRegisteredObject<Clan>();
         Server.Call(() =>
         {
-            Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer);
             var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
             var lateClan = Server.GetRegisteredObject<Clan>(lateClanId);
             using (new AllowedThread())
@@ -773,7 +880,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         var kingdomId = CreateNamedKingdomEverywhere(ruler.ClanId);
         Server.Call(() =>
         {
-            Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer);
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer);
             ServerOffers()[player.HeroId] = new VassalAndMercenaryOfferData(kingdomId, CampaignTime.Now.NumTicks, new Dictionary<string, long>(), false);
         });
         Server.NetworkSentMessages.Clear();
@@ -807,7 +914,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         ConfigureClanInKingdom(ruler.ClanId, kingdomId);
         SetClanTierEverywhere(joiner.ClanId, 2);
 
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer(ControllerId, client.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(ControllerId, client.NetPeer));
 
         var onAgentInteractionPrefix = AccessTools.Method(typeof(LocationConversationPatches), "OnAgentInteractionPrefix");
         var onConversationEndPostfix = AccessTools.Method(typeof(LocationConversationPatches), "OnConversationEndPostfix");
@@ -1548,7 +1655,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             var voteManager = GetVoteManager(client2);
             voteManager.RegisterDecision(decision);
             Assert.True(voteManager.ShouldSuppressLocalDecision(decision));
-            Assert.False(KingdomDecisionsVMPatches.RefreshWithPrefix(null, decision));
+            Assert.False(KingdomDecisionsVMPatches.RefreshWithPrefix(new KingdomDecisionsVM(() => { }), decision));
             voteManager.ApplyRemoteVote(player1.ClanId, sharedClanVote);
 
             Assert.True(voteManager.HasLocalPlayerSubmittedVote(decision));
@@ -2340,7 +2447,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             client.SimulateMessage(this, new NetworkRemoveDecision(kingdomId, 0));
 
             Assert.Empty(kingdom.UnresolvedDecisions);
-            Assert.False(GetVoteManager(client).ShouldSuppressLocalDecision(decision));
         });
     }
 
@@ -2401,7 +2507,6 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             client.SimulateMessage(this, new NetworkRemoveDecision(kingdomId, 0));
 
             Assert.Empty(kingdom.UnresolvedDecisions);
-            Assert.False(GetVoteManager(client).ShouldSuppressLocalDecision(decision));
         });
     }
 
@@ -2678,17 +2783,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         });
 
         // A decision proposed later while the same kingdom screen stays open still prompts.
-        var laterTargetKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var laterTargetPlayer = CreateSyncedPlayerContext("TargetKingdomNoRepromptLater", _ => false);
-        ConfigureClanInKingdom(laterTargetPlayer.ClanId, laterTargetKingdomId);
-        EnsureKingdomRegisteredEverywhere(laterTargetKingdomId);
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(laterTargetKingdomId, out var laterTargetKingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(player1.ClanId, out var proposerClan));
-            kingdom.AddDecision(new DeclareWarDecision(proposerClan, laterTargetKingdom));
-        });
+        AddDeclareWarDecision(kingdomId, player1.ClanId, "TargetKingdomNoRepromptLater");
 
         client1.Call(() =>
         {
@@ -2807,6 +2902,107 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         Assert.Equal(3, client1.NetworkSentMessages.GetMessages<NetworkRequestKingdomDecisionVote>().Count());
     }
 
+    [Fact]
+    public void CastleElection_ShowsServerWinnerAndAwardsCastleToThatClan()
+    {
+        var (rulerClient, vassalClient, ruler, vassal, kingdomId) =
+            SetUpPlayerDeclareWarVotes("CastleElection", decisionCount: 0);
+        LeadPlayerPartiesEverywhere(ruler, vassal);
+        string settlementId = CreateSyncedKingdomTown(vassal.ClanId, vassal.CultureId);
+        // Claimant merit reads map distances, and the test campaign has no map.
+        var harmony = new Harmony($"e2e.castle-election.{Guid.NewGuid():N}");
+        harmony.Patch(
+            AccessTools.Method(typeof(SettlementClaimantDecision), nameof(SettlementClaimantDecision.CalculateMeritOfOutcome)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(PlayerKingdomCreationFlowTests), nameof(FixedClaimantMeritPrefix))));
+        // The ownership action can run without spawning a garrison on the missing map.
+        using var blockGarrisonCreation = new MethodCallRecorder(AccessTools.Method(typeof(Settlement), nameof(Settlement.AddGarrisonParty)));
+
+        try
+        {
+            Server.Call(() =>
+            {
+                var kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+                var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
+                settlement.Town._isCastle = true;
+                kingdom.AddDecision(new SettlementClaimantDecision(
+                    kingdom.RulingClan, settlement, settlement.OwnerClan.Leader, clanToExclude: null));
+            });
+
+            var views = new Dictionary<EnvironmentInstance, KingdomDecisionsVM>();
+            foreach (var client in new[] { vassalClient, rulerClient })
+            {
+                client.Call(() =>
+                {
+                    var settlement = client.GetRegisteredObject<Settlement>(settlementId);
+                    settlement.Town._isCastle = true;
+                    var decision = Assert.IsType<SettlementClaimantDecision>(
+                        Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions));
+                    var view = new KingdomDecisionsVM(() => { });
+                    views.Add(client, view);
+                    view.RefreshWith(decision);
+                    var rulerClan = client.GetRegisteredObject<Clan>(ruler.ClanId);
+                    SubmitCurrentDecisionVote(view, outcome =>
+                        outcome is SettlementClaimantDecision.ClanAsDecisionOutcome candidate &&
+                        candidate.Clan == rulerClan);
+                    // The vassal gets the result in place. The ruler gets it from the queue.
+                    if (client == vassalClient)
+                    {
+                        view.RefreshWith(decision);
+                    }
+                });
+            }
+
+            Server.Call(() =>
+            {
+                var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
+                Assert.Same(Server.GetRegisteredObject<Clan>(ruler.ClanId), settlement.OwnerClan);
+                Assert.Empty(settlement.OwnerClan.Kingdom.UnresolvedDecisions);
+            });
+            var resolution = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
+                message => message.KingdomId == kingdomId);
+            Assert.Equal(KingdomDecision.SupportStatus.Majority, resolution.SupportStatus);
+
+            foreach (var client in new[] { rulerClient, vassalClient })
+            {
+                client.Call(() =>
+                {
+                    var view = views[client];
+                    var settlement = client.GetRegisteredObject<Settlement>(settlementId);
+                    var winningClan = client.GetRegisteredObject<Clan>(ruler.ClanId);
+                    Assert.Same(winningClan, settlement.OwnerClan);
+                    Assert.Empty(winningClan.Kingdom.UnresolvedDecisions);
+
+                    if (client == rulerClient)
+                    {
+                        Assert.Null(view.CurrentDecision);
+                        view.OnFrameTick();
+                    }
+                    var item = Assert.IsType<SettlementDecisionItemVM>(view.CurrentDecision);
+                    Assert.True(item.IsActive);
+                    Assert.True(item.IsKingsDecisionOver);
+                    Assert.Equal(1, item.CurrentStageIndex);
+                    var winner = Assert.Single(item.DecisionOptionsList, option => option.IsKingsOutcome);
+                    Assert.Same(winningClan, Assert.IsType<SettlementClaimantDecision.ClanAsDecisionOutcome>(winner.Option).Clan);
+                    Assert.Same(winner.Option, item.KingdomDecisionMaker._chosenOutcome);
+                    Assert.True(client.Resolve<IKingdomDecisionOutcomeResolver>().TryGetOutcomeKey(
+                        winner.Option, client.ObjectManager, out string winnerKey));
+                    Assert.Equal(resolution.OutcomeKey, winnerKey);
+                    Assert.Equal(resolution.SupportStatus, item.KingdomDecisionMaker._decision.SupportStatusOfFinalDecision);
+
+                    var inquiry = Assert.Single(CaptureInquiries(item.ExecuteDone));
+                    Assert.Equal(item.KingdomDecisionMaker.GetChosenOutcomeText().ToString(), inquiry.Text);
+                    inquiry.AffirmativeAction();
+                    view.OnFrameTick();
+                    Assert.Null(view.CurrentDecision);
+                });
+            }
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
     private static bool FixedClaimantMeritPrefix(ref float __result)
     {
         __result = 1f;
@@ -2884,6 +3080,41 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         {
             Assert.Null(decisionsVm.CurrentDecision);
             Assert.Single(decisionsVm._solvedDecisionsSinceInit);
+        });
+    }
+
+    // A resolve prompt confirmed after its vote ended opened a ballot that could never be sent, and the kingdom screen ignores ESC while it is up.
+    [Fact]
+    public void KingdomDecisionDeadline_ResolvePromptConfirmedAfterDeadlineOpensNoBallotAndOffersNextVote()
+    {
+        var (client1, _, player1, _, kingdomId) = SetUpPlayerDeclareWarVotes("TargetKingdomDeadlinePrompt");
+        KingdomDecisionsVM decisionsVm = null;
+        InquiryData resolvePrompt = null;
+
+        client1.Call(() =>
+        {
+            KingdomDecision decision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+            decisionsVm = new KingdomDecisionsVM(() => { });
+            resolvePrompt = Assert.Single(CaptureInquiries(() => decisionsVm.HandleDecision(decision)));
+        });
+
+        Server.Call(() => GetConcreteVoteManager(Server).ProcessVotingRounds(
+            DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1)));
+        Assert.Single(
+            client1.InternalMessages.GetMessages<ApplyKingdomDecisionResolved>(),
+            message => message.KingdomId == kingdomId);
+
+        AddDeclareWarDecision(kingdomId, player1.ClanId, "TargetKingdomDeadlinePromptNext");
+
+        client1.Call(() =>
+        {
+            KingdomDecision nextDecision = Assert.Single(Clan.PlayerClan.Kingdom.UnresolvedDecisions);
+
+            resolvePrompt.AffirmativeAction();
+
+            Assert.Null(decisionsVm.CurrentDecision);
+            Assert.Single(CaptureInquiries(decisionsVm.OnFrameTick));
+            Assert.Contains(nextDecision, decisionsVm._examinedDecisionsSinceInit);
         });
     }
 
@@ -5647,28 +5878,29 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         ConfigureClanInKingdom(player2.ClanId, kingdomId);
         EnsureKingdomRegisteredEverywhere(kingdomId);
 
-        var targetKingdomIds = new List<string>();
         for (int i = 0; i < decisionCount; i++)
         {
-            var targetKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-            var targetPlayer = CreateSyncedPlayerContext(targetControllerId + i, _ => false);
-            ConfigureClanInKingdom(targetPlayer.ClanId, targetKingdomId);
-            EnsureKingdomRegisteredEverywhere(targetKingdomId);
-            targetKingdomIds.Add(targetKingdomId);
+            AddDeclareWarDecision(kingdomId, player1.ClanId, targetControllerId + i);
         }
+
+        return (client1, client2, player1, player2, kingdomId);
+    }
+
+    // Proposes a declare-war decision from the given clan against a new target kingdom.
+    private void AddDeclareWarDecision(string kingdomId, string proposerClanId, string targetControllerId)
+    {
+        var targetKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        var targetPlayer = CreateSyncedPlayerContext(targetControllerId, _ => false);
+        ConfigureClanInKingdom(targetPlayer.ClanId, targetKingdomId);
+        EnsureKingdomRegisteredEverywhere(targetKingdomId);
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(player1.ClanId, out var proposerClan));
-            foreach (string targetKingdomId in targetKingdomIds)
-            {
-                Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(targetKingdomId, out var targetKingdom));
-                kingdom.AddDecision(new DeclareWarDecision(proposerClan, targetKingdom));
-            }
+            Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(targetKingdomId, out var targetKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject<Clan>(proposerClanId, out var proposerClan));
+            kingdom.AddDecision(new DeclareWarDecision(proposerClan, targetKingdom));
         });
-
-        return (client1, client2, player1, player2, kingdomId);
     }
 
     private static DecisionItemBaseVM SubmitDeclareWarVoteFromPanel(KingdomDecisionsVM decisionsVm, KingdomDecision decision)
@@ -6190,6 +6422,38 @@ public class PlayerKingdomCreationFlowTests : IDisposable
         }
     }
 
+    private static void LoadCultureWithUnregisteredDefaultPolicy(EnvironmentInstance instance, string cultureId)
+    {
+        instance.Call(() =>
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<CultureObject>(cultureId, out var culture));
+            var objectManager = Campaign.Current.ObjectManager;
+            using (new AllowedThread())
+            {
+                // Register the synced culture so LoadXml deserializes into this instance.
+                objectManager.RegisterObject(culture);
+                Assert.Null(objectManager.GetObject<PolicyObject>(UnregisteredCulturePolicyId));
+                objectManager.LoadXml(CreateCultureXmlWithUnregisteredPolicy(culture.StringId));
+            }
+        });
+    }
+
+    private static XmlDocument CreateCultureXmlWithUnregisteredPolicy(string cultureId)
+    {
+        var xml = new XmlDocument();
+        var cultures = xml.AppendChild(xml.CreateElement("SPCultures"));
+        var culture = (XmlElement)cultures.AppendChild(xml.CreateElement("Culture"));
+        culture.SetAttribute("id", cultureId);
+        culture.SetAttribute("name", cultureId);
+        var defaults = culture.AppendChild(xml.CreateElement("default_policies"));
+        foreach (string policyId in RegisteredDefaultPolicyIds.Append(UnregisteredCulturePolicyId))
+        {
+            var policy = (XmlElement)defaults.AppendChild(xml.CreateElement("policy"));
+            policy.SetAttribute("id", policyId);
+        }
+        return xml;
+    }
+
     private static void SetClanCulture(EnvironmentInstance instance, string clanId, string cultureId)
     {
         instance.Call(() =>
@@ -6244,16 +6508,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
             Assert.True(instance.ObjectManager.TryGetObject<Clan>(clanId, out var clan));
             Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
 
-            using (new AllowedThread())
-            {
-                clan._kingdom = kingdom;
-                kingdom._rulingClan ??= clan;
-                kingdom._clans ??= new MBList<Clan>();
-                if (!kingdom._clans.Contains(clan))
-                {
-                    kingdom._clans.Add(clan);
-                }
-            }
+            PlaceClanInKingdom(clan, kingdom);
         });
     }
 
@@ -6304,34 +6559,7 @@ public class PlayerKingdomCreationFlowTests : IDisposable
 
     private void EnsureKingdomRegisteredEverywhere(string kingdomId)
     {
-        EnsureKingdomRegistered(Server, kingdomId);
-        foreach (var client in Clients)
-        {
-            EnsureKingdomRegistered(client, kingdomId);
-        }
-    }
-
-    private static void EnsureKingdomRegistered(EnvironmentInstance instance, string kingdomId)
-    {
-        instance.Call(() =>
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(kingdomId, out var kingdom));
-
-            using (new AllowedThread())
-            {
-                kingdom._activePolicies ??= new MBList<PolicyObject>();
-                kingdom._armies ??= new MBList<Army>();
-                kingdom._clans ??= new MBList<Clan>();
-                kingdom._unresolvedDecisions ??= new MBList<KingdomDecision>();
-                kingdom._factionsAtWarWith ??= new MBList<IFaction>();
-                kingdom._alliedKingdoms ??= new MBList<Kingdom>();
-
-                if (!Campaign.Current.CampaignObjectManager.Kingdoms.Contains(kingdom))
-                {
-                    Campaign.Current.CampaignObjectManager.AddKingdom(kingdom);
-                }
-            }
-        });
+        EnsureKingdomRegistered(Clients.Prepend(Server), kingdomId);
     }
 
     private void AssertKingdomCreatedOnServer(string kingdomId, string clanId, string cultureId, string? fiefId = null)

@@ -214,6 +214,7 @@ public class ModConfigTests : IDisposable
         Assert.True(options.FastForwardEnabled);
         Assert.True(options.AutoPauseEnabled);
         Assert.True(options.AllowClientTimeControls);
+        Assert.True(options.MapClickChangesTime);
         Assert.False(options.ClientsCanUseCheats);
         Assert.False(options.GoldFoodInfluenceChangeInSettlements);
         Assert.Equal(GoldFoodChangeMode.Disabled, options.GoldFoodInfluenceChangeInBattles);
@@ -447,7 +448,7 @@ public class ModConfigTests : IDisposable
         }
     }
 
-    // War Sails isn't officially supported, so the shipped template and an absent key both leave it off.
+    // War Sails is opt-in, so the shipped template and an absent key both leave it off.
     [Fact]
     public void ShippedTemplate_ShipsWarSailsOff()
     {

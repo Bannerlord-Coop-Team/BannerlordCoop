@@ -15,7 +15,13 @@ find_ilspy() {
             return 0
         fi
     done
-    return 1
+
+    # Git Bash can run a .cmd launcher by pathname even when command -v skips it.
+    # Dotnet installs global tools under the Windows profile, which can differ from Git Bash's HOME.
+    command -v cygpath >/dev/null 2>&1 || return 1
+    c="$(cygpath -u "${USERPROFILE:-$HOME}")/.dotnet/tools/ilspycmd.cmd"
+    [ -f "$c" ] || return 1
+    printf '%s\n' "$c"
 }
 
 ILSPY=$(find_ilspy) || die "ilspycmd not found; install it with: dotnet tool install -g ilspycmd"

@@ -53,7 +53,8 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
         playerManager = new PlayerManager(
             Mock.Of<ILogger>(),
             Mock.Of<IObjectManager>(),
-            Mock.Of<IControllerIdProvider>());
+            Mock.Of<IControllerIdProvider>(),
+            broker);
         missionManager = new MissionManager(playerManager);
 
         var assignment = new BattleHostAssignment(HostControllerId, Array.Empty<string>(), epoch: 1);
@@ -185,9 +186,9 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private NetPeer RegisterPlayer(string controllerId, int port)
     {
         var peer = CreatePeer(port);
-        Assert.True(playerManager.AddPlayer(
-            new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty)));
-        playerManager.SetPeer(controllerId, peer);
+        var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, peer));
         return peer;
     }
 

@@ -1,6 +1,7 @@
 ﻿using Common;
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 
 namespace GameInterface.Services.Modules.Validators;
@@ -13,7 +14,7 @@ public interface IModuleValidator
     /// <summary>
     /// Compares two lists of <see cref="ModuleInfo"/>, regardless of the order or sorting of the two lists. The server list specifies what the client list must fulfil. <para/>
     /// Checks that the game versions match (changeset aside), that the client has no unsupported DLC enabled, and that community modules and DLC
-    /// match exactly in both directions, versions included. Official non-DLC modules and the DedicatedServer.* host modules are exempt from the exact match.
+    /// match exactly in both directions, versions included. Official non-DLC modules, Birth and Aging Options and the DedicatedServer.* host modules are exempt from the exact match.
     /// </summary>
     /// <param name="serverModules">The server modules</param>
     /// <param name="clientModules">The client modules</param>
@@ -22,8 +23,8 @@ public interface IModuleValidator
     public bool Validate(IEnumerable<ModuleInfo> serverModules, IEnumerable<ModuleInfo> clientModules, out string error, IReadOnlyDictionary<string, string> displayNames = null);
 
     /// <summary>
-    /// Ensures none of the given modules is unsupported official optional content (DLC). NavalDLC is the
-    /// only supported DLC, and only by a build that shipped the naval code; any other must be disabled on both sides.
+    /// Ensures none of the given modules is unsupported official optional content (DLC). Birth and Aging Options is always
+    /// allowed and NavalDLC only by a build that shipped the naval code; any other must be disabled on both sides.
     /// </summary>
     /// <param name="modules">The modules to check.</param>
     /// <param name="error">Null if no DLC was enabled, otherwise a reason naming the enabled DLC.</param>
@@ -31,7 +32,7 @@ public interface IModuleValidator
     public bool ValidateNoDlc(IEnumerable<ModuleInfo> modules, out string error);
 
     /// <summary>
-    /// Whether a module is a DLC this process can't run: any DLC other than NavalDLC, or NavalDLC in a process without War Sails.
+    /// Whether a module is a DLC this process can't run: any DLC other than NavalDLC and Birth and Aging Options, or NavalDLC in a process without War Sails.
     /// </summary>
     public bool IsUnsupportedDlc(ModuleInfo module);
 }
@@ -39,6 +40,10 @@ public interface IModuleValidator
 /// <inheritdoc href="IModuleValidator" />
 public class ModuleValidator : IModuleValidator
 {
+    // Official optional modules that only add options the server's mod config owns, so they are neither rejected
+    // as DLC nor required to match: either side may have them on or off. BirthAndDeath adds the life/death toggle.
+    private static readonly ImmutableHashSet<string> FreelyToggledModuleIds = ImmutableHashSet.Create("BirthAndDeath");
+
     public bool Validate(IEnumerable<ModuleInfo> serverModules, IEnumerable<ModuleInfo> clientModules, out string error, IReadOnlyDictionary<string, string> displayNames = null)
     {
         if (!ValidateGameVersion(serverModules, clientModules, out error))
@@ -112,6 +117,11 @@ public class ModuleValidator : IModuleValidator
             return false;
         }
 
+        if (FreelyToggledModuleIds.Contains(module.Id))
+        {
+            return false;
+        }
+
         if (module.Id != null && module.Id.StartsWith("DedicatedServer.", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -144,6 +154,7 @@ public class ModuleValidator : IModuleValidator
     public bool IsUnsupportedDlc(ModuleInfo module)
     {
         if (!module.IsDlc) return false;
+        if (FreelyToggledModuleIds.Contains(module.Id)) return false;
 
         return !ModInformation.IsNavalEnabled || !ModInformation.IsNavalDlcModule(module.Id, module.IsDlc);
     }

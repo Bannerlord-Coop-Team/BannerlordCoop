@@ -119,8 +119,8 @@ public partial class MovementTrafficTests
             peer.Resolve<IAgentEquipmentApplier>(),
             new MovementBatchSender(
                 network,
-                new MovementPacketCompressor(serializer),
-                () => new MovementTrafficBudget()),
+                new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),
+                CreateTestTrafficBudget),
             peer.Resolve<IPuppetMountStateRepairer>(),
             peer.Resolve<IAgentVisualActionAccessor>(),
             rateController.Object,
