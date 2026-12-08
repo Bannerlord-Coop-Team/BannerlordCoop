@@ -47,6 +47,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
 
     private static void SellCompany(Quest quest)
     {
+        quest.UpdateCompanyTroopCount();
         if (!CanTakeMercenariesFromParty(quest, "sell"))
         {
             return;
@@ -75,6 +76,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
     // Vanilla's CreateCompanyEnemyParty. Its _battleWillStart is only read by the client's menu, so the server sends the company after the owner on the map instead
     private static void TurnCompanyHostile(Quest quest)
     {
+        quest.UpdateCompanyTroopCount();
         if (!CanTakeMercenariesFromParty(quest, "turn hostile"))
         {
             return;
@@ -94,7 +96,6 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
             return false;
         }
 
-        quest.UpdateCompanyTroopCount();
         if (quest._companyTroopCount == 0)
         {
             Logger.Warning("The owner of {quest} has no mercenaries left to {action}", quest.StringId, action);
