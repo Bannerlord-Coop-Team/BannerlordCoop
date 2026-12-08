@@ -50,6 +50,11 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
   Nearby Bandit Base with the nearest infested hideout and teleports the player to the village.
   `nearby_bandit_base.ai_guard <headman id> [controller_id]` (server) prints whether an AI lord may solve it, and
   with a controller id first takes that player prisoner into the hideout.
+- `company_of_trouble.setup <controller_id>` (server) gets a player ready to take Company of Trouble from
+  Rhagaea. `company_of_trouble.choose <accept|sell|leave|fight|steal|persuade1|persuade2|persuade3>` (owner's
+  client) picks one of the quest's dialog choices, `company_of_trouble.engage` (owner's client) sends the owner's
+  party to attack the hostile company, and `company_of_trouble.unrest` (server) cuts the owner's other troops so
+  the mercenaries ask to leave on the next hour.
 - `the_conquest_of_settlement.setup <controller_id>` (server) puts a player in a ruler's kingdom, gives the ruler
   The Conquest of Settlement and counts the player as having talked to them. `the_conquest_of_settlement.accept
   <ruler id>` (that player's client) then accepts it like the dialog does, and `the_conquest_of_settlement.state
