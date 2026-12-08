@@ -76,10 +76,13 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        // Broadcast the involved parties to clients when a player joins, OR when the battle admits an AI party
-        // (InteractionPatches.ShouldReplicateAiJoin). Parties not controlled by the server are player parties.
+        // Broadcast when a player joins, or when an AI party joins a live player battle. IsClosedToAiJoins
+        // already enforces the join window at admission, so this sends whatever was admitted.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.ShouldReplicateAiJoin(__instance))
+        bool isLiveAiJoin = ModInformation.IsServer &&
+            __instance.ContainsPlayerParty() &&
+            !InteractionPatches.IsInitializingBattle(__instance);
+        if (!isPlayerJoin && !isLiveAiJoin)
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
@@ -858,12 +861,6 @@ internal class InteractionPatches
 
         return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);
     }
-
-    // Send joining AI parties in a player battle to clients so their live mission spawns them.
-    internal static bool ShouldReplicateAiJoin(MapEvent mapEvent) =>
-        ModInformation.IsServer &&
-        mapEvent.ContainsPlayerParty() &&
-        !IsInitializingBattle(mapEvent);
 
     // A party arriving at a siege joins the camp leader's battle, or the settlement's own when defending its port.
     internal static bool IsSiegeClosedToAiJoins(Settlement settlement) =>

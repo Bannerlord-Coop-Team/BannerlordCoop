@@ -17,6 +17,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
 using GameInterface.Tests.Utils;
+using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Entity;
@@ -3332,6 +3333,64 @@ public class VillageHostileActionTests : MapEventTestBase
         finally
         {
             MapEventConfig.AllowRaidAiIntervention = previous;
+        }
+    }
+
+    [Fact]
+    public void AiDefenderJoiningRaidLootingPhaseAfterWindow_IsSentToClients()
+    {
+        var previousIntervention = MapEventConfig.AllowRaidAiIntervention;
+        var previousOptions = ModConfigProvider.ModOptions;
+        MapEventConfig.AllowRaidAiIntervention = true;
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
+        try
+        {
+            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+            var target = CreateVillageTarget();
+
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+
+                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+
+                var defenderParty = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                defenderParty.MemberRoster.AddToCounts(defenderTroop, 1);
+
+                Assert.False(InteractionPatches.IsWithinAiJoinWindow(mapEvent));
+
+                var broker = Server.Resolve<IMessageBroker>();
+                var defenderJoinBroadcasts = new List<MapEventInvolvedPartiesAdded>();
+                void CaptureDefenderJoinBroadcast(MessagePayload<MapEventInvolvedPartiesAdded> payload)
+                {
+                    if (ReferenceEquals(payload.What.MapEvent, mapEvent) &&
+                        payload.What.AddedParties.Any(party => party.Party == defenderParty.Party))
+                    {
+                        defenderJoinBroadcasts.Add(payload.What);
+                    }
+                }
+
+                broker.Subscribe<MapEventInvolvedPartiesAdded>(CaptureDefenderJoinBroadcast);
+                try
+                {
+                    defenderParty.Party.MapEventSide = mapEvent.DefenderSide;
+                }
+                finally
+                {
+                    broker.Unsubscribe<MapEventInvolvedPartiesAdded>(CaptureDefenderJoinBroadcast);
+                }
+
+                Assert.Same(mapEvent.DefenderSide, defenderParty.Party.MapEventSide);
+                Assert.Single(defenderJoinBroadcasts);
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            MapEventConfig.AllowRaidAiIntervention = previousIntervention;
+            ModConfigProvider.ModOptions = previousOptions;
         }
     }
 
