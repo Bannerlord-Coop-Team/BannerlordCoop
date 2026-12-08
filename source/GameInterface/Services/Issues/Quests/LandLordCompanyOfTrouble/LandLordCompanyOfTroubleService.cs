@@ -45,7 +45,29 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
 
     public void RemoveCompanyOf(Quest quest)
     {
-        RemoveCompany(quest);
+        var company = quest._companyOfTroubleParty;
+        if (company == null)
+        {
+            return;
+        }
+
+        // Cleared first, otherwise destroying it reads as someone else killing the company and fails the quest being ended
+        quest._companyOfTroubleParty = null;
+
+        if (!company.IsActive)
+        {
+            return;
+        }
+
+        // A party can't be destroyed in the middle of a battle, so it is handed back to the AI as an ordinary bandit party
+        if (company.MapEvent != null)
+        {
+            company.Ai.SetDoNotMakeNewDecisions(false);
+            company.SetPartyUsedByQuest(false);
+            return;
+        }
+
+        DestroyPartyAction.Apply(null, company);
     }
 
     public void FinalizeIssue(IssueBase issue)
@@ -152,33 +174,6 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
         proof.FailAsCompanyLeft(quest);
     }
 
-    private static void RemoveCompany(Quest quest)
-    {
-        var company = quest._companyOfTroubleParty;
-        if (company == null)
-        {
-            return;
-        }
-
-        // Cleared first, otherwise destroying it reads as someone else killing the company and fails the quest being ended
-        quest._companyOfTroubleParty = null;
-
-        if (!company.IsActive)
-        {
-            return;
-        }
-
-        // A party can't be destroyed in the middle of a battle, so it is handed back to the AI as an ordinary bandit party
-        if (company.MapEvent != null)
-        {
-            company.Ai.SetDoNotMakeNewDecisions(false);
-            company.SetPartyUsedByQuest(false);
-            return;
-        }
-
-        DestroyPartyAction.Apply(null, company);
-    }
-
     private void RemoveLeftovers(Quest quest)
     {
         // Every company quest uses the same character, so another player's mercenaries must be left alone
@@ -200,7 +195,7 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
             party.MemberRoster.AddToCounts(quest._troubleCharacterObject, -count);
         }
 
-        RemoveCompany(quest);
+        RemoveCompanyOf(quest);
     }
 
     private HashSet<MobileParty> OtherQuestParties(Quest quest)

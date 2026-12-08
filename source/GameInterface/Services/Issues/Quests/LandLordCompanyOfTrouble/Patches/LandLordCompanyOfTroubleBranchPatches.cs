@@ -79,6 +79,7 @@ internal class LandLordCompanyOfTroubleBranchPatches
             return true;
         }
 
+        // Vanilla only shows its notice and counts a theft when there was food to take
         if (MobileParty.MainParty.ItemRoster.TotalFood <= 0)
         {
             return false;

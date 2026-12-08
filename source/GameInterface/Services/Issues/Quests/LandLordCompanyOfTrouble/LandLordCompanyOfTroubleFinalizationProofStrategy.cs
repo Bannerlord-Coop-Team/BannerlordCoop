@@ -47,7 +47,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
 
     private static void SellCompany(Quest quest)
     {
-        if (!TryCountCompanyInParty(quest, "sell"))
+        if (!CanTakeMercenariesFromParty(quest, "sell"))
         {
             return;
         }
@@ -75,7 +75,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
     // Vanilla's CreateCompanyEnemyParty, which still sets _battleWillStart, but only the client's menu reads it, so the company chases the owner on the map instead
     private static void TurnCompanyHostile(Quest quest)
     {
-        if (!TryCountCompanyInParty(quest, "turn hostile"))
+        if (!CanTakeMercenariesFromParty(quest, "turn hostile"))
         {
             return;
         }
@@ -86,7 +86,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
         quest._companyOfTroubleParty.Ai.SetDoNotMakeNewDecisions(true);
     }
 
-    private static bool TryCountCompanyInParty(Quest quest, string action)
+    private static bool CanTakeMercenariesFromParty(Quest quest, string action)
     {
         if (quest._companyOfTroubleParty != null)
         {
