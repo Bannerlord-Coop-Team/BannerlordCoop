@@ -5,6 +5,7 @@ using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Tests.Utils;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -12,6 +13,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit.Abstractions;
 
@@ -117,6 +119,16 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
         var mapEventId = TestEnvironment.CreateRegisteredObject<MapEvent>();
         SetMockPlayerEncounter(client, leaderPartyId, mapEventId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty));
+            mapEvent.SetBattleType(MapEvent.BattleTypes.FieldBattle);
+            MapEventSide side1 = new MapEventSide(mapEvent, BattleSideEnum.Defender, party.Party);
+            MapEventSide side2 = new MapEventSide(mapEvent, BattleSideEnum.Attacker, leaderParty.Party);
+            mapEvent._sides = new[] { side1, side2 };
+        });
         ClearMessages();
 
         client.Call(() => InvokeMethod(
