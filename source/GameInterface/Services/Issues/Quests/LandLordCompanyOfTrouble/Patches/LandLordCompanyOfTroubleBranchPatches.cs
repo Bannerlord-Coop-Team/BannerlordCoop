@@ -5,7 +5,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
-using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -17,7 +16,7 @@ namespace GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble.Patches;
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 internal class LandLordCompanyOfTroubleBranchPatches
 {
-    // The lines kept are vanilla's UI part, closing the encounter and the persuasion, the server pays and ends the quest
+    // The server pays and ends the quest. The client keeps vanilla's UI part: leaving the encounter and ending the persuasion.
     [HarmonyPatch(typeof(Quest), nameof(Quest.persuasion_complete_with_company_of_trouble_on_consequence))]
     [HarmonyPrefix]
     private static bool SuccessBySellingCompanyPrefix(Quest __instance)
@@ -36,7 +35,7 @@ internal class LandLordCompanyOfTroubleBranchPatches
         return false;
     }
 
-    // The lines kept are vanilla's UI part, the server removes the mercenaries and fails the quest
+    // The server removes the mercenaries and fails the quest. The client keeps vanilla's UI part: leaving the company menu.
     [HarmonyPatch(typeof(Quest), nameof(Quest.CompanyLeftQuestFail))]
     [HarmonyPrefix]
     private static bool FailByCompanyLeavingPrefix(Quest __instance)
@@ -51,7 +50,7 @@ internal class LandLordCompanyOfTroubleBranchPatches
         return false;
     }
 
-    // The server spawns the company from the owner's mercenaries, the client leaves the company menu because the fight now happens on the map
+    // The server spawns the company from the owner's mercenaries. The client leaves the company menu, because the fight now happens on the map.
     [HarmonyPatch(typeof(Quest), nameof(Quest.CreateCompanyEnemyParty))]
     [HarmonyPrefix]
     private static bool CompanyTurnedHostilePrefix(Quest __instance)
@@ -79,19 +78,13 @@ internal class LandLordCompanyOfTroubleBranchPatches
             return true;
         }
 
-        // Vanilla only shows its notice and counts a theft when there was food to take
-        if (MobileParty.MainParty.ItemRoster.TotalFood <= 0)
-        {
-            return false;
-        }
-
         if (!ContainerProvider.TryResolve<ILandLordCompanyOfTroubleMercenaries>(out var mercenaries))
         {
             return true;
         }
 
-        // The mercenaries left the party when they turned hostile, so nobody is left to steal
-        if (!mercenaries.MainPartyHasMercenaries(__instance))
+        // Vanilla only steals when there is food, and the mercenaries left the party once they turned hostile
+        if (!mercenaries.CanStealFood(__instance))
         {
             return false;
         }

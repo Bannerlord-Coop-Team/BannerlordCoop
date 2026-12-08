@@ -17,6 +17,9 @@ internal interface ILandLordCompanyOfTroubleMercenaries
 
     // Whether vanilla's hourly mercenary count may run for the local main party
     bool CanCheckCompany(Quest quest);
+
+    // Whether vanilla's food theft may run for the local main party
+    bool CanStealFood(Quest quest);
 }
 
 internal class LandLordCompanyOfTroubleMercenaries : ILandLordCompanyOfTroubleMercenaries
@@ -30,6 +33,11 @@ internal class LandLordCompanyOfTroubleMercenaries : ILandLordCompanyOfTroubleMe
     {
         // A captive owner has no mercenaries left, and vanilla's count check would then reopen the company menu over the prisoner menu every hour
         return !Hero.MainHero.IsPrisoner && MainPartyHasMercenaries(quest);
+    }
+
+    public bool CanStealFood(Quest quest)
+    {
+        return MobileParty.MainParty.ItemRoster.TotalFood > 0 && MainPartyHasMercenaries(quest);
     }
 
     public bool CarriesCompanyMercenaries(MobileParty party)
