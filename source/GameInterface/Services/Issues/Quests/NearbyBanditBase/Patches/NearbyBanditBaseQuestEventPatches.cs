@@ -12,6 +12,11 @@ using Quest = TaleWorlds.CampaignSystem.Issues.NearbyBanditBaseIssueBehavior.Nea
 
 namespace GameInterface.Services.Issues.Quests.NearbyBanditBase.Patches;
 
+/// <summary>
+/// The quest's listeners only run on the server, as the owning player: map-event-ended and hideout-cleared through the
+/// postfixes here, map-event-started and war-declared through the framework's world event relay.
+/// A client only ends its copy of the quest once the server announces it.
+/// </summary>
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 [HarmonyPatch]
 internal class NearbyBanditBaseQuestEventPatches
@@ -31,32 +36,54 @@ internal class NearbyBanditBaseQuestEventPatches
         RunAsOwners(quest =>
         {
             var owner = Hero.MainHero;
+            var outcome = Classify(
+                ownerHasParty: owner.PartyBelongedTo != null,
+                atTargetHideout: mapEvent.MapEventSettlement == quest._targetHideout,
+                ownerCapturedLosingThisAssault: captureValidator.WasCapturedLosingThisAssault(owner, mapEvent),
+                attackerVictory: mapEvent.BattleState == BattleState.AttackerVictory);
 
-            if (owner.PartyBelongedTo != null)
+            switch (outcome)
             {
-                quest.OnMapEventEnded(mapEvent);
-                return;
-            }
-
-            // an owner without a party would be checked against the party of whoever ended the battle, so their branches are decided here
-            if (mapEvent.MapEventSettlement != quest._targetHideout)
-            {
-                return;
-            }
-
-            // vanilla's DefenderVictory fail for the owner's own lost assault
-            if (captureValidator.WasCapturedLosingThisAssault(owner, mapEvent))
-            {
-                quest.OnQuestFailed(isTimedOut: false);
-                return;
-            }
-
-            // vanilla's cancel when a battle the owner wasnt in clears the hideout
-            if (mapEvent.BattleState == BattleState.AttackerVictory)
-            {
-                quest.OnQuestCanceled();
+                case NearbyBanditBaseMapEventOutcome.RunVanilla:
+                    quest.OnMapEventEnded(mapEvent);
+                    break;
+                case NearbyBanditBaseMapEventOutcome.Fail:
+                    quest.OnQuestFailed(isTimedOut: false);
+                    break;
+                case NearbyBanditBaseMapEventOutcome.Cancel:
+                    quest.OnQuestCanceled();
+                    break;
             }
         });
+    }
+
+    internal static NearbyBanditBaseMapEventOutcome Classify(bool ownerHasParty, bool atTargetHideout,
+        bool ownerCapturedLosingThisAssault, bool attackerVictory)
+    {
+        if (ownerHasParty)
+        {
+            return NearbyBanditBaseMapEventOutcome.RunVanilla;
+        }
+
+        // an owner without a party would be checked against the party of whoever ended the battle, so their branches are decided here
+        if (!atTargetHideout)
+        {
+            return NearbyBanditBaseMapEventOutcome.None;
+        }
+
+        // vanilla's DefenderVictory fail for the owner's own lost assault
+        if (ownerCapturedLosingThisAssault)
+        {
+            return NearbyBanditBaseMapEventOutcome.Fail;
+        }
+
+        // vanilla's cancel when a battle the owner wasnt in clears the hideout
+        if (attackerVictory)
+        {
+            return NearbyBanditBaseMapEventOutcome.Cancel;
+        }
+
+        return NearbyBanditBaseMapEventOutcome.None;
     }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHideoutDeactivated))]
