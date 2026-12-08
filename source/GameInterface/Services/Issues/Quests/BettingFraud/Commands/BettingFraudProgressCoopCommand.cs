@@ -5,7 +5,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.Betting
 
 namespace GameInterface.Services.Issues.Quests.BettingFraud.Commands;
 
-/// <summary>Sets the fixed and minor offense counts of a Betting Fraud quest on the server and its owner.</summary>
+/// <summary>Sets the fixed and minor offense counts of a Betting Fraud quest on the server and its owner, and optionally the thug's next talk.</summary>
 internal sealed class BettingFraudProgressCoopCommand : ICoopCommand
 {
     private readonly ICommandObjectResolver resolver;
@@ -29,6 +29,7 @@ internal sealed class BettingFraudProgressCoopCommand : ICoopCommand
         new ExpectedArgs("hero_id", "Name or id of the gang leader who gave the quest; quote names with spaces."),
         new ExpectedArgs("fixed", "Fixed tournaments, 0 to 4."),
         new ExpectedArgs("minor", "Minor offenses, 0 or 1."),
+        new ExpectedArgs("state", "Thug talk to open next, as a judged tournament would: BigReward, SecondMinorOffense or MajorOffense.", false),
     };
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -44,10 +45,22 @@ internal sealed class BettingFraudProgressCoopCommand : ICoopCommand
             return new CoopCommandResult(false, $"{giver.Name} has no Betting Fraud quest or the counts are not numbers", "command_failed");
         }
 
+        var state = ConversationState.None;
+        if (args.Count > 3 && !System.Enum.TryParse(args[3], out state))
+        {
+            return new CoopCommandResult(false, $"{args[3]} is not a thug talk", "command_failed");
+        }
+
         quest._fixedTournamentCount = fixedCount;
         quest._minorOffensiveCount = minorCount;
         quest._startLog?.UpdateCurrentProgress(fixedCount);
-        handler.SendProgress(quest, ConversationState.None);
-        return new CoopCommandResult(true, $"BETTING_FRAUD fixed={fixedCount} minor={minorCount}");
+        if (state != ConversationState.None)
+        {
+            quest._afterTournamentConversationState = state;
+            quest._currentDirective = Quest.Directives.None;
+        }
+
+        handler.SendProgress(quest, state);
+        return new CoopCommandResult(true, $"BETTING_FRAUD fixed={fixedCount} minor={minorCount} state={state}");
     }
 }

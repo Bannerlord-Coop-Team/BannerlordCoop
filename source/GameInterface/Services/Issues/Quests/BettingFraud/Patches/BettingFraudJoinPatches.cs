@@ -66,7 +66,9 @@ internal class BettingFraudJoinPatches
             handler.SendBriefing(__instance);
         }
 
-        GameMenu.SwitchToMenu(CoopTournamentCampaignBehavior.EnterTournamentAndGetMenuId());
+        // Switching straight to preparation races the session update, which sends a player who isnt enrolled yet back to town
+        GameMenu.SwitchToMenu(CoopTournamentCampaignBehavior.TownArenaMenuId);
+        CoopTournamentCampaignBehavior.RequestArenaJoin();
         return false;
     }
 }

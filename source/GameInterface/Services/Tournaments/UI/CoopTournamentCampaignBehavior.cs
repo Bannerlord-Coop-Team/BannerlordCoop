@@ -188,7 +188,10 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         return true;
     }
 
-    internal static void ArenaJoinConsequence(MenuCallbackArgs args)
+    internal static void ArenaJoinConsequence(MenuCallbackArgs args) => RequestArenaJoin();
+
+    // The session update that enrolls the local player moves town_arena on to the preparation menu
+    internal static void RequestArenaJoin()
     {
         if (!TryGetTownContext(out var townId, out var controller))
             return;
