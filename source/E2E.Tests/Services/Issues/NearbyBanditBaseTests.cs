@@ -369,7 +369,7 @@ public class NearbyBanditBaseTests : IDisposable
 
         var goldBefore = GoldOfOwner(Server);
         var powerBefore = PowerOfHeadman(Server);
-        RemoveTheOwnersParty();
+        DestroyTheOwnersParty();
 
         EndHideoutBattleOnServer(otherPartyId, BattleState.AttackerVictory, otherHeroId);
 
@@ -387,7 +387,7 @@ public class NearbyBanditBaseTests : IDisposable
         AcceptOnClientA();
 
         var powerBefore = PowerOfHeadman(Server);
-        RemoveTheOwnersParty();
+        DestroyTheOwnersParty();
 
         EndHideoutBattleOnServer(otherPartyId, BattleState.DefenderVictory, otherHeroId);
 
@@ -401,10 +401,11 @@ public class NearbyBanditBaseTests : IDisposable
         CreateIssueOnServer();
         AcceptOnClientA();
 
+        var aiPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var powerBefore = PowerOfHeadman(Server);
         RemoveTheOwnersParty();
 
-        EndHideoutBattleOnServer(ownerPartyId, BattleState.DefenderVictory, ownerCapturedByTheHideout: true);
+        EndHideoutBattleOnServer(aiPartyId, BattleState.DefenderVictory, ownerCapturedByTheHideout: true);
 
         var finalized = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Equal(IssueOutcome.QuestFail, finalized.Outcome);
@@ -696,6 +697,17 @@ public class NearbyBanditBaseTests : IDisposable
             {
                 owner._partyBelongedTo = null;
             }
+        });
+    }
+
+    private void DestroyTheOwnersParty()
+    {
+        RemoveTheOwnersParty();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(ownerPartyId, out var party));
+            Assert.True(Server.ObjectManager.Remove(party));
         });
     }
 
