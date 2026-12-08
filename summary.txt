@@ -1,0 +1,20 @@
+#5133 SHOT_UP live verification, 2026-12-08 UTC
+Source 36cfdf0f6fb58e81399680d0f3c83e2aa8f02390
+Dedicated Server main 3fb9a38a6f99af560f278d9c887f63711b2c6ab2
+Standalone dedicated server and one rendered client, Land campaign.
+
+Battle live-5133-battle-0cb084ca1e6e
+The Deserters held Aldric near Quyaz. The player won via Send Troops.
+Both host and client reported Aldric released. The client disconnected
+without choosing a post-battle outcome, and the host saved while paused.
+Gameplay assertions and the save completed (scenario exit 0). The native
+battle result was failed/evidence because its reporting manifest was absent.
+The stock collection manifest verified the original screenshots and save pair.
+
+Fresh reload live-5133-reload-2d60722d103b
+The native runner reported evidence-ready with machine assertions and the
+final crash check passing. It started a fresh runtime with the same save pair.
+Host and client both reported IsPrisoner False, no captor, prisoner count zero.
+
+SAV SHA-256 91ad78caa16e9ed815254e436e18d28d091b7568316427cd369c4a9879876b4e
+JSON SHA-256 4b43092d70b60452094da657df7fe55b02999ce8d5451621e58840e921944994
