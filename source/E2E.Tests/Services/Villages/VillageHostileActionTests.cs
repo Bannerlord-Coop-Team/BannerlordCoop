@@ -3395,6 +3395,50 @@ public class VillageHostileActionTests : MapEventTestBase
     }
 
     [Fact]
+    public void AiDefenderJoiningOpposedRaidAfterWindow_IsBlocked()
+    {
+        var previousIntervention = MapEventConfig.AllowRaidAiIntervention;
+        var previousOptions = ModConfigProvider.ModOptions;
+        MapEventConfig.AllowRaidAiIntervention = true;
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { PlayerBattleAiJoinWindowHours = 0 });
+        try
+        {
+            var (_, mobilePartyId) = CreatePlayerHeroParty("PlayerOne");
+            var defenderTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+            var target = CreateVillageTarget();
+
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(mobilePartyId, out var mobileParty));
+                Assert.True(Server.ObjectManager.TryGetObject<Settlement>(target.SettlementId, out var settlement));
+                Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(defenderTroopId, out var defenderTroop));
+
+                var mapEvent = CreateHostileActionMapEvent(mobileParty.Party, settlement.Party, VillageHostileAction.Raid);
+
+                var firstDefender = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                firstDefender.MemberRoster.AddToCounts(defenderTroop, 1);
+                AddSyntheticMapEventParty(mapEvent.DefenderSide, firstDefender.Party);
+
+                var lateDefender = GameObjectCreator.CreateInitializedObject<MobileParty>();
+                lateDefender.MemberRoster.AddToCounts(defenderTroop, 1);
+
+                Assert.False(mapEvent.IsUnopposedVillageRaid());
+                Assert.False(InteractionPatches.IsWithinAiJoinWindow(mapEvent));
+
+                lateDefender.Party.MapEventSide = mapEvent.DefenderSide;
+
+                Assert.Null(lateDefender.Party.MapEventSide);
+                Assert.DoesNotContain(mapEvent.DefenderSide.Parties, party => party.Party == lateDefender.Party);
+            }, MapEventDisabledMethods);
+        }
+        finally
+        {
+            MapEventConfig.AllowRaidAiIntervention = previousIntervention;
+            ModConfigProvider.ModOptions = previousOptions;
+        }
+    }
+
+    [Fact]
     public void SlowRaidMapEvent_WithAiInterventionDisabled_BlocksAiDefenderJoin()
     {
         var previous = MapEventConfig.AllowRaidAiIntervention;
