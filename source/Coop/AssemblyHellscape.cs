@@ -8,9 +8,11 @@ namespace Coop
 {
     internal static class AssemblyHellscape
     {
+        private const string ImmutableAssemblyName = "System.Collections.Immutable";
+
         private static readonly string[] RedirectedAssemblies = new string[]
         {
-            "System.Collections.Immutable",
+            ImmutableAssemblyName,
             "System.Runtime.CompilerServices.Unsafe",
             "Microsoft.Bcl.AsyncInterfaces",
             "System.Threading.Tasks.Extensions",
@@ -31,10 +33,15 @@ namespace Coop
         private static Assembly LoadRedirectAssembly(string name)
         {
             var assembly = AppDomain.CurrentDomain.Load(name);
+            if (name != ImmutableAssemblyName)
+            {
+                return assembly;
+            }
+
             var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
             var coopPath = Path.Combine(coopDirectory, name + ".dll");
 
-            // A simple-name bind can pick up an older copy from another module.
+            // A simple-name bind can pick up another module's older copy (ButterLib ships 1.2.5.0), which Roslyn can't load from.
             if (File.Exists(coopPath) && AssemblyName.GetAssemblyName(coopPath).Version > assembly.GetName().Version)
             {
                 return Assembly.LoadFrom(coopPath);
