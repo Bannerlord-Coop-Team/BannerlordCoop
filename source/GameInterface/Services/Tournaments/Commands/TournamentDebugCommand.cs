@@ -56,7 +56,8 @@ public class TournamentDebugCommand
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("town", "Town name or id."),
-            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match.", false)
+            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match, - for none.", false),
+            new ExpectedArgs("loser_controller", "Put this entrant's team last, so it is eliminated when the match has a loser.", false)
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -79,20 +80,21 @@ public class TournamentDebugCommand
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
             string preferredSlotId = null;
-            if (args.Count > 1)
+            if (args.Count > 1 && args[1] != "-" && !TryGetSlotId(snapshot, args[1], out preferredSlotId))
             {
-                string controllerId = args[1];
-                var contestant = snapshot.Contestants.FirstOrDefault(candidate =>
-                    candidate.ControllerId == controllerId && candidate.IsHuman &&
-                    !candidate.IsReplaced && !candidate.IsDisconnected);
-                if (contestant == null)
-                    return Failed($"No connected contestant for {controllerId}.");
-                preferredSlotId = contestant.SlotId;
+                return Failed($"No connected contestant for {args[1]}.");
             }
 
-            // Put the preferred entrant's eligible team first, then fill the remaining winner slots in bracket order.
+            string loserSlotId = null;
+            if (args.Count > 2 && !TryGetSlotId(snapshot, args[2], out loserSlotId))
+            {
+                return Failed($"No connected contestant for {args[2]}.");
+            }
+
+            // Put the preferred entrant's eligible team first and the loser's last, then fill the remaining winner slots in bracket order.
             var winnerTeamIds = input.EligibleTeams
                 .OrderByDescending(team => team.ParticipantSlotIds.Contains(preferredSlotId))
+                .ThenBy(team => team.ParticipantSlotIds.Contains(loserSlotId))
                 .Take(input.WinnerTeamCount)
                 .Select(team => team.TeamId)
                 .ToArray();
@@ -101,6 +103,14 @@ public class TournamentDebugCommand
                 return Failed($"The authoritative simulation did not advance the bracket ({status}).");
 
             return Succeeded($"Resolved {snapshot.CurrentMatchId}. Next match: {advanced.CurrentMatchId ?? "none"}.");
+        }
+
+        private static bool TryGetSlotId(TournamentSessionSnapshot snapshot, string controllerId, out string slotId)
+        {
+            slotId = snapshot.Contestants.FirstOrDefault(candidate =>
+                candidate.ControllerId == controllerId && candidate.IsHuman &&
+                !candidate.IsReplaced && !candidate.IsDisconnected)?.SlotId;
+            return slotId != null;
         }
     }
 

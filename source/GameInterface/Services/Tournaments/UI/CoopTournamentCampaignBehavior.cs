@@ -188,7 +188,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         return true;
     }
 
-    private static void ArenaJoinConsequence(MenuCallbackArgs args)
+    internal static void ArenaJoinConsequence(MenuCallbackArgs args)
     {
         if (!TryGetTownContext(out var townId, out var controller))
             return;
@@ -336,7 +336,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         GameMenu.SwitchToMenu(TownCenterMenuId);
     }
 
-    private static bool TryGetTownContext(out string townId, out ITournamentUIController controller)
+    internal static bool TryGetTownContext(out string townId, out ITournamentUIController controller)
     {
         townId = null;
         controller = null;
