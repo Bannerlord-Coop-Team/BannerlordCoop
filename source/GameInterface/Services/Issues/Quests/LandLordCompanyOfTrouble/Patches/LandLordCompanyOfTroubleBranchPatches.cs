@@ -84,8 +84,13 @@ internal class LandLordCompanyOfTroubleBranchPatches
             return false;
         }
 
+        if (!ContainerProvider.TryResolve<ILandLordCompanyOfTroubleMercenaries>(out var mercenaries))
+        {
+            return true;
+        }
+
         // The mercenaries left the party when they turned hostile, so nobody is left to steal
-        if (!MobileParty.MainParty.MemberRoster.Contains(__instance._troubleCharacterObject))
+        if (!mercenaries.MainPartyHasMercenaries(__instance))
         {
             return false;
         }
@@ -102,15 +107,19 @@ internal class LandLordCompanyOfTroubleBranchPatches
 
     private static void ShowTheft(Quest quest)
     {
-        if (quest._thieveryCount > 1)
+        TextObject text;
+        switch (quest._thieveryCount)
         {
-            MBInformationManager.AddQuickInformation(new TextObject("{=xlm8oYhM}Your men reported that some of the goods were stolen from the baggage train."));
-            return;
+            case 0:
+                text = new TextObject("{=OKpwA8Az}Your men have noticed some of the goods in the baggage train are missing.");
+                break;
+            case 1:
+                text = new TextObject("{=acu1wTeq}Your men are sure of that some of the goods were stolen from the baggage train.");
+                break;
+            default:
+                MBInformationManager.AddQuickInformation(new TextObject("{=xlm8oYhM}Your men reported that some of the goods were stolen from the baggage train."));
+                return;
         }
-
-        var text = quest._thieveryCount == 0
-            ? new TextObject("{=OKpwA8Az}Your men have noticed some of the goods in the baggage train are missing.")
-            : new TextObject("{=acu1wTeq}Your men are sure of that some of the goods were stolen from the baggage train.");
 
         InformationManager.ShowInquiry(
             new InquiryData(quest.Title.ToString(), text.ToString(), isAffirmativeOptionShown: true, isNegativeOptionShown: false, GameTexts.FindText("str_ok").ToString(), "", null, null),

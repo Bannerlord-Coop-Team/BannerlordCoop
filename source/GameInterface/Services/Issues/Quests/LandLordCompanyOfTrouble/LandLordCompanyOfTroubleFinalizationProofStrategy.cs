@@ -40,16 +40,8 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
 
     private static void SellCompany(Quest quest)
     {
-        if (quest._companyOfTroubleParty != null)
+        if (!TryCountCompanyInParty(quest, "sell"))
         {
-            Logger.Warning("The mercenaries of {quest} already turned hostile", quest.StringId);
-            return;
-        }
-
-        quest.UpdateCompanyTroopCount();
-        if (quest._companyTroopCount == 0)
-        {
-            Logger.Warning("The owner of {quest} has no mercenaries left to sell", quest.StringId);
             return;
         }
 
@@ -59,14 +51,14 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
     }
 
     // Vanilla's CompanyLeftQuestFail without its GameMenu.ExitToLast, which the owner's client already ran
-    private static void LetCompanyLeave(Quest quest)
+    private void LetCompanyLeave(Quest quest)
     {
         quest.UpdateCompanyTroopCount();
         MobileParty.MainParty.MemberRoster.AddToCounts(quest._troubleCharacterObject, -quest._companyTroopCount);
         FailAsCompanyLeft(quest);
     }
 
-    internal static void FailAsCompanyLeft(Quest quest)
+    internal void FailAsCompanyLeft(Quest quest)
     {
         quest.RelationshipChangeWithQuestGiver = -2;
         quest.AddLog(quest.QuestFailCompanyLeft);
@@ -76,16 +68,8 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
     // Vanilla's CreateCompanyEnemyParty, which still sets _battleWillStart, but only the client's menu reads it, so the company chases the owner on the map instead
     private static void TurnCompanyHostile(Quest quest)
     {
-        if (quest._companyOfTroubleParty != null)
+        if (!TryCountCompanyInParty(quest, "turn hostile"))
         {
-            Logger.Warning("The mercenaries of {quest} already turned hostile", quest.StringId);
-            return;
-        }
-
-        quest.UpdateCompanyTroopCount();
-        if (quest._companyTroopCount == 0)
-        {
-            Logger.Warning("The owner of {quest} has no mercenaries left to turn hostile", quest.StringId);
             return;
         }
 
@@ -93,6 +77,24 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
 
         SetPartyAiAction.GetActionForEngagingParty(quest._companyOfTroubleParty, MobileParty.MainParty, MobileParty.NavigationType.Default, isFromPort: false);
         quest._companyOfTroubleParty.Ai.SetDoNotMakeNewDecisions(true);
+    }
+
+    private static bool TryCountCompanyInParty(Quest quest, string action)
+    {
+        if (quest._companyOfTroubleParty != null)
+        {
+            Logger.Warning("The mercenaries of {quest} already turned hostile", quest.StringId);
+            return false;
+        }
+
+        quest.UpdateCompanyTroopCount();
+        if (quest._companyTroopCount == 0)
+        {
+            Logger.Warning("The owner of {quest} has no mercenaries left to {action}", quest.StringId, action);
+            return false;
+        }
+
+        return true;
     }
 
     // Vanilla's TryToStealItemFromPlayer without its pop-ups, which the owner's client already showed

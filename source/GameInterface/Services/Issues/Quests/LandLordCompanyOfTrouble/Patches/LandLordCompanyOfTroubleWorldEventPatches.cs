@@ -56,7 +56,17 @@ internal static class LandLordCompanyOfTroubleWorldEventPatches
             return true;
         }
 
-        return !Hero.MainHero.IsPrisoner && MobileParty.MainParty.MemberRoster.Contains(__instance._troubleCharacterObject);
+        if (Hero.MainHero.IsPrisoner)
+        {
+            return false;
+        }
+
+        if (!ContainerProvider.TryResolve<ILandLordCompanyOfTroubleMercenaries>(out var mercenaries))
+        {
+            return true;
+        }
+
+        return mercenaries.MainPartyHasMercenaries(__instance);
     }
 
     private static void Run(Action<ILandLordCompanyOfTroubleService> action)

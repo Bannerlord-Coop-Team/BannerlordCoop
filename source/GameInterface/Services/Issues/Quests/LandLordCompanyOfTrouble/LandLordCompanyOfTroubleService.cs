@@ -1,6 +1,8 @@
-﻿using Common;
+﻿using Common.Logging;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
+using Serilog;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -33,19 +35,30 @@ internal interface ILandLordCompanyOfTroubleService
 
 internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleService
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<LandLordCompanyOfTroubleService>();
+
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IIssueOwnerResolver ownerResolver;
+    private readonly LandLordCompanyOfTroubleFinalizationProofStrategy proof;
 
-    public LandLordCompanyOfTroubleService(IOutcomeDispatcher dispatcher, IIssueOwnerResolver ownerResolver)
+    public LandLordCompanyOfTroubleService(IOutcomeDispatcher dispatcher, IIssueOwnerResolver ownerResolver, LandLordCompanyOfTroubleFinalizationProofStrategy proof)
     {
         this.dispatcher = dispatcher;
         this.ownerResolver = ownerResolver;
+        this.proof = proof;
     }
 
     public void RemoveCompanyOf(Quest quest)
     {
-        // Already on the game thread, this only adds the catch so a failed cleanup doesn't throw into the vanilla code ending the quest
-        GameThread.RunSafe(() => RemoveCompany(quest), context: nameof(LandLordCompanyOfTroubleService));
+        // Caught so a failed cleanup doesn't throw into the vanilla code ending the quest
+        try
+        {
+            RemoveCompany(quest);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Removing the hostile company of {quest} failed", quest.StringId);
+        }
     }
 
     public void FinalizeIssue(IssueBase issue)
@@ -68,18 +81,22 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
             return;
         }
 
-        dispatcher.RunAsOwner<Quest>(ownerHero, ownedQuest =>
+        try
         {
-            if (ownedQuest == quest)
+            using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
             {
-                ownedQuest.OnFinalize();
+                quest.OnFinalize();
             }
-        });
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Finalizing {quest} as its owner failed", quest.StringId);
+        }
     }
 
     public void OnMapEventEnded(MapEvent mapEvent)
     {
-        dispatcher.RunAsOwners<Quest>(quest => OnMapEventEnded(quest, mapEvent));
+        dispatcher.RunAsOwners<Quest>(quest => EndAfterBattle(quest, mapEvent));
     }
 
     public void OnMobilePartyDestroyed(MobileParty mobileParty, PartyBase destroyerParty)
@@ -92,22 +109,14 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
         dispatcher.RunAsOwners<Quest>(quest => OnPartyDestroyed(quest, mobileParty, destroyerParty));
     }
 
-    private void OnMapEventEnded(Quest quest, MapEvent mapEvent)
+    private static void EndAfterBattle(Quest quest, MapEvent mapEvent)
     {
-        // Keep the registered party even when losing the battle takes the owner prisoner
-        if (!ownerResolver.TryResolveOwnerParty(IssueManager.GetIssueOfQuest(quest), out var ownerParty))
+        // A captive owner whose registered party didn't resolve has no party to have fought with
+        if (MobileParty.MainParty == null)
         {
             return;
         }
 
-        using (new MainHeroSubstitutionScope(Hero.MainHero, ownerParty))
-        {
-            EndAfterBattle(quest, mapEvent);
-        }
-    }
-
-    private static void EndAfterBattle(Quest quest, MapEvent mapEvent)
-    {
         var company = quest._companyOfTroubleParty;
         var involvedParties = mapEvent.InvolvedParties.ToList();
         var end = ClassifyBattleEnd(
@@ -151,7 +160,7 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
         return ownerWon ? LandLordCompanyOfTroubleBattleEnd.OwnerWon : LandLordCompanyOfTroubleBattleEnd.OwnerLost;
     }
 
-    private static void OnPartyDestroyed(Quest quest, MobileParty mobileParty, PartyBase destroyerParty)
+    private void OnPartyDestroyed(Quest quest, MobileParty mobileParty, PartyBase destroyerParty)
     {
         if (quest._companyOfTroubleParty != mobileParty || destroyerParty == PartyBase.MainParty)
         {
@@ -160,7 +169,7 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
 
         // DestroyPartyAction is still running for this party, so the finalize cleanup must not destroy it again
         quest._companyOfTroubleParty = null;
-        LandLordCompanyOfTroubleFinalizationProofStrategy.FailAsCompanyLeft(quest);
+        proof.FailAsCompanyLeft(quest);
     }
 
     private static void RemoveCompany(Quest quest)

@@ -194,7 +194,7 @@ public class LandLordCompanyOfTroubleTests : IDisposable
     }
 
     [Fact]
-    public void DismissingTheQuest_RemovesTheMercenariesFromTheOwnersParty()
+    public void DismissingTheQuest_AfterALoad_RemovesTheMercenariesFromTheOwnersParty()
     {
         GiveMercenaries(4);
         SetOwner();
@@ -373,7 +373,6 @@ public class LandLordCompanyOfTroubleTests : IDisposable
 
             quest.OnFinalize();
         });
-        Server.PumpGameThread();
 
         Assert.False(company.IsActive);
         Assert.Equal(0, questEndings.Count);
@@ -395,7 +394,6 @@ public class LandLordCompanyOfTroubleTests : IDisposable
 
             quest.OnFinalize();
         }, MapEventVisuals);
-        Server.PumpGameThread();
 
         Assert.True(company.IsActive);
         Assert.False(company.IsCurrentlyUsedByAQuest);
@@ -462,7 +460,6 @@ public class LandLordCompanyOfTroubleTests : IDisposable
             CampaignEventDispatcher.Instance.OnMobilePartyDestroyed(company, other.Party);
             quest.OnFinalize();
         });
-        Server.PumpGameThread();
 
         Assert.True(company.IsActive);
     }
