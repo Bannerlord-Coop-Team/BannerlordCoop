@@ -20,12 +20,27 @@ internal static class LandLordCompanyOfTroubleWorldEventPatches
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventEnded))]
     [HarmonyPostfix]
-    private static void MapEventEnded(MapEvent mapEvent) => Run(service => service.OnMapEventEnded(mapEvent));
+    private static void MapEventEnded(MapEvent mapEvent)
+    {
+        if (!ModInformation.IsServer || !ContainerProvider.TryResolve<ILandLordCompanyOfTroubleService>(out var service))
+        {
+            return;
+        }
+
+        service.OnMapEventEnded(mapEvent);
+    }
 
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMobilePartyDestroyed))]
     [HarmonyPostfix]
-    private static void MobilePartyDestroyed(MobileParty mobileParty, PartyBase destroyerParty) =>
-        Run(service => service.OnMobilePartyDestroyed(mobileParty, destroyerParty));
+    private static void MobilePartyDestroyed(MobileParty mobileParty, PartyBase destroyerParty)
+    {
+        if (!ModInformation.IsServer || !ContainerProvider.TryResolve<ILandLordCompanyOfTroubleService>(out var service))
+        {
+            return;
+        }
+
+        service.OnMobilePartyDestroyed(mobileParty, destroyerParty);
+    }
 
     // Vanilla removes the mercenaries from the main party, so it only runs on the server inside the owner's scope while the owner still has a party
     [HarmonyPatch(typeof(Quest), nameof(Quest.OnFinalize))]
@@ -51,6 +66,7 @@ internal static class LandLordCompanyOfTroubleWorldEventPatches
     [HarmonyPrefix]
     private static bool MapEventStartedPrefix() => ModInformation.IsServer;
 
+    // Skipped for a captive owner or one without mercenaries, otherwise vanilla reopens the company menu every hour
     [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
     [HarmonyPrefix]
     private static bool HourlyTickPrefix(Quest __instance)
