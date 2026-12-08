@@ -1,4 +1,4 @@
-﻿using E2E.Tests.Services.MapEvents;
+﻿using E2E.Tests.Util;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation.Tags;
 using TaleWorlds.CampaignSystem.Party;
@@ -10,7 +10,7 @@ namespace E2E.Tests.Services.Heroes;
 /// <summary>
 /// The War Sails at-sea conversation tag on a client, for a prisoner held by no party.
 /// </summary>
-public class PlayerIsAtSeaTagPatchesTests : MapEventTestBase
+public class PlayerIsAtSeaTagPatchesTests : SyncTestBase
 {
     public PlayerIsAtSeaTagPatchesTests(ITestOutputHelper output) : base(output)
     {
@@ -28,6 +28,7 @@ public class PlayerIsAtSeaTagPatchesTests : MapEventTestBase
             Assert.True(client.ObjectManager.TryGetObject<Hero>(lordHeroId, out var lord));
             Game.Current.PlayerTroop = playerHero.CharacterObject;
             Assert.NotNull(Hero.MainHero.PartyBelongedTo);
+            // A prisoner held by no party, the state battle looting leaves behind (#5125).
             lord._heroState = Hero.CharacterStates.Prisoner;
             Assert.Null(lord.PartyBelongedToAsPrisoner);
 
