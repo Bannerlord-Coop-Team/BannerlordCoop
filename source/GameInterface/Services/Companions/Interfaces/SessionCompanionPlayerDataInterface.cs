@@ -71,7 +71,8 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
     {
         if (!grievanceInterface.TryConvertGrievanceToGrievanceData(grievance, out var grievanceData)) return;
 
-        CompanionPlayerData.PlayerHeroGrievances[playerHeroId]?.Add(grievanceData.GrievingHeroId, grievanceData);
+        AddPlayerKeys(playerHeroId);
+        CompanionPlayerData.PlayerHeroGrievances[playerHeroId].Add(grievanceData.GrievingHeroId, grievanceData);
     }
 
     public bool TryGetCurrentGrievance(string playerHeroId, out Grievance grievance)
@@ -96,18 +97,20 @@ internal class SessionCompanionPlayerDataInterface : ISessionCompanionPlayerData
     {
         if (!objectManager.TryGetIdWithLogging(playerHero, out var playerHeroId)) return;
 
-        CompanionPlayerData.PlayerCurrentGrievanceData[playerHeroId] = null;
+        CompanionPlayerData.PlayerCurrentGrievanceData.Remove(playerHeroId);
     }
 
     public CampaignTime GetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type)
     {
-        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType[playerHeroId].TryGetValue(type, out var numTicks)) return new();
+        if (!CompanionPlayerData.PlayerNextGrievableTimeForComplaintType.TryGetValue(playerHeroId, out var nextGrievableTimes)) return new();
+        if (!nextGrievableTimes.TryGetValue(type, out var numTicks)) return new();
 
         return new CampaignTime(numTicks);
     }
 
     public void SetNextGrievableTimeForComplaintType(string playerHeroId, GrievanceType type, CampaignTime time)
     {
+        AddPlayerKeys(playerHeroId);
         CompanionPlayerData.PlayerNextGrievableTimeForComplaintType[playerHeroId][type] = time._numTicks;
     }
 

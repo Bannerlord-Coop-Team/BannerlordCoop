@@ -1,4 +1,4 @@
-﻿﻿using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Util;
 using GameInterface.Services.Companions.Interfaces;
 using GameInterface.Services.MapEvents;
@@ -50,6 +50,7 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
             var tracker = Server.Resolve<ConversationPartyTracker>();
             grievances.OnHourlyTick();
             grievances.SetClientConversationActive(playerHero, true);
+            Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
 
             using (new AllowedThread())
             {
@@ -71,13 +72,18 @@ public class CompanionGrievanceConversationHoldTests : SyncTestBase
             var (playerHero, _, playerPartyId) = SetUpGrievance(player);
             var grievances = Server.Resolve<ICompanionGrievanceBehaviorInterface>();
             var tracker = Server.Resolve<ConversationPartyTracker>();
-            Assert.True(tracker.TryBeginEngagement(new object(), playerPartyId, "lord1", wasAiDisabled: true));
+            var engagerKey = new object();
+            Assert.True(tracker.TryBeginEngagement(engagerKey, playerPartyId, "lord1", wasAiDisabled: true));
 
             grievances.OnHourlyTick();
             // No pending conversation was created, so the client's confirmation holds nothing
             grievances.SetClientConversationActive(playerHero, true);
-
             Assert.False(tracker.IsInOwnPartyConversation(playerPartyId));
+
+            Assert.True(tracker.TryEndEngagement(engagerKey, out _, out _));
+            grievances.OnHourlyTick();
+            grievances.SetClientConversationActive(playerHero, true);
+            Assert.True(tracker.IsInOwnPartyConversation(playerPartyId));
         });
     }
 

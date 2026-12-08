@@ -13,7 +13,7 @@ namespace GameInterface.Services.Companions;
 [ProtoContract(SkipConstructor = true)]
 public class CompanionPlayerData
 {
-    // Dictionary<PlayerHeroId, Dictionary<CompanionHeroId, GrievanceEnum>>
+    // Dictionary<PlayerHeroId, Dictionary<CompanionHeroId, GrievanceData>>
     [ProtoMember(1)]
     public Dictionary<string, Dictionary<string, GrievanceData>> PlayerHeroGrievances { get; }
 
@@ -21,7 +21,7 @@ public class CompanionPlayerData
     [ProtoMember(2)]
     public Dictionary<string, GrievanceData> PlayerCurrentGrievanceData { get; }
 
-    // Dictionary<PlayerHeroId, Dictionary<GrievanceTypeEnumIndex, numTicks>>
+    // Dictionary<PlayerHeroId, Dictionary<GrievanceType, numTicks>>
     [ProtoMember(3)]
     public Dictionary<string, Dictionary<GrievanceType, long>> PlayerNextGrievableTimeForComplaintType { get; }
 

@@ -37,6 +37,7 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
         this.playerManager = playerManager;
         this.companionGrievanceBehaviorInterface = companionGrievanceBehaviorInterface;
         this.grievanceInterface = grievanceInterface;
+
         messageBroker.Subscribe<OpenGrievanceConversation>(Handle_OpenGrievanceConversation);
         messageBroker.Subscribe<NetworkOpenGrievanceConversation>(Handle_NetworkOpenGrievanceConversation);
         messageBroker.Subscribe<NetworkConversationOpenedSuccessfully>(Handle_NetworkConversationOpenedSuccessfully);
@@ -178,8 +179,6 @@ internal class CompanionGrievanceBehaviorHandler : IHandler
 
     private void Handle_NetworkClearCurrentGrievance(MessagePayload<NetworkClearCurrentGrievance> obj)
     {
-        var data = obj.What;
-
         GameThread.RunSafe(() =>
         {
             companionGrievanceBehaviorInterface.ClearCurrentGrievance();
