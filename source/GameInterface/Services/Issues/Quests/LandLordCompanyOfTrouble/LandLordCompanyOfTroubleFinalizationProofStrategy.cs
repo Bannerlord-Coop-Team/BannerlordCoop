@@ -72,7 +72,7 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
         quest.CompleteQuestWithFail();
     }
 
-    // Vanilla's CreateCompanyEnemyParty, which still sets _battleWillStart, but only the client's menu reads it, so the company chases the owner on the map instead
+    // Vanilla's CreateCompanyEnemyParty. Its _battleWillStart is only read by the client's menu, so the server sends the company after the owner on the map instead
     private static void TurnCompanyHostile(Quest quest)
     {
         if (!CanTakeMercenariesFromParty(quest, "turn hostile"))
