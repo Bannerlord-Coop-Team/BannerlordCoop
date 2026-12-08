@@ -27,37 +27,24 @@ namespace Coop
             "Autofac",
         };
 
-        private static readonly Dictionary<string, Assembly> LoadedRedirects = RedirectedAssemblies
-            .ToDictionary(name => name, LoadRedirectAssembly);
-
-        private static Assembly LoadRedirectAssembly(string name)
-        {
-            var assembly = AppDomain.CurrentDomain.Load(name);
-            if (name != ImmutableAssemblyName)
-            {
-                return assembly;
-            }
-
-            var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
-            var coopPath = Path.Combine(coopDirectory, name + ".dll");
-
-            // A simple-name bind can pick up another module's older copy (ButterLib ships 1.2.5.0), which Roslyn can't load from.
-            if (File.Exists(coopPath) && AssemblyName.GetAssemblyName(coopPath).Version > assembly.GetName().Version)
-            {
-                return Assembly.LoadFrom(coopPath);
-            }
-
-            return assembly;
-        }
-
         /// <summary>
         /// Creates runtime binding redirects for any assembly listed in <see cref="RedirectedAssemblies"/>.
         /// </summary>
         public static void CreateAssemblyBindingRedirects()
         {
+            var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
+            var immutablePath = Path.Combine(coopDirectory, ImmutableAssemblyName + ".dll");
+
+            // BLSE can resolve Roslyn's request before Coop's handler runs, so load Coop's copy during startup.
+            var immutableAssembly = File.Exists(immutablePath) ? Assembly.LoadFrom(immutablePath) : null;
+            var loadedRedirects = new Lazy<Dictionary<string, Assembly>>(() => RedirectedAssemblies
+                .ToDictionary(name => name, name => name == ImmutableAssemblyName && immutableAssembly != null
+                    ? immutableAssembly
+                    : AppDomain.CurrentDomain.Load(name)));
+
             AppDomain.CurrentDomain.AssemblyResolve += (sender, args) => {
                 var requestedAssembly = new AssemblyName(args.Name);
-                if (LoadedRedirects.TryGetValue(requestedAssembly.Name, out Assembly assembly))
+                if (loadedRedirects.Value.TryGetValue(requestedAssembly.Name, out Assembly assembly))
                 {
                     return assembly;
                 }
