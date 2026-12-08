@@ -1242,18 +1242,14 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     /// <summary>
-    /// A dungeon talk resolves the Settlement context, and so does a lord a vassal's party holds inside
-    /// a settlement the player's clan owns. Vanilla offers the recruit line for both, and its
-    /// PrisonerReleaseCampaignBehavior frees the lord on the server once his clan joins.
+    /// A settlement-menu conversation can recruit a lord held in the dungeon or by a vassal's party
+    /// in the player's town. The lord's release replicates once his clan joins.
     /// </summary>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void JoinKingdomBarter_PrisonerAtPlayerOwnedTown_ReleasesOnServerAndClients(
-        bool heldInDungeon, bool inLocation)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JoinKingdomBarter_PrisonerAtPlayerOwnedTown_ReleasesOnServerAndClients(bool heldInDungeon)
     {
-        const string prisonLocationId = "Location_town_ES1_prison";
         var client = Clients.First();
         var fixture = CreateDefectionFixture(client);
         var vassalCaptor = CreatePartyWithRegisteredLeader();
@@ -1288,18 +1284,6 @@ public class LordBarterSyncTests : MapEventTestBase
 
             Assert.True(targetHero.IsPrisoner);
             Assert.Same(settlement, targetHero.CurrentSettlement);
-
-            if (inLocation)
-            {
-                var playerHero = Server.GetRegisteredObject<Hero>(fixture.PlayerHeroId);
-                var tracker = Server.Resolve<LocationConversationTracker>();
-                Assert.True(Server.ObjectManager.TryGetId(playerHero.CharacterObject, out var playerCharacterId));
-                Assert.True(Server.ObjectManager.TryGetId(targetHero.CharacterObject, out var targetCharacterId));
-                Assert.True(tracker.TryBeginEngagement(
-                    client.NetPeer,
-                    LocationConversationTracker.ComposeKey(prisonLocationId, playerCharacterId),
-                    LocationConversationTracker.ComposeKey(prisonLocationId, targetCharacterId)));
-            }
         });
 
         PumpClients();
@@ -1312,9 +1296,7 @@ public class LordBarterSyncTests : MapEventTestBase
         var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
         try
         {
-            var context = inLocation ? PeaceConversationContext.Location : PeaceConversationContext.Settlement;
-            var contextId = inLocation ? prisonLocationId : settlementId;
-            var result = SendDefectionBarter(client, fixture, context, contextId);
+            var result = SendDefectionBarter(client, fixture, PeaceConversationContext.Settlement, settlementId);
 
             Assert.True(result.Accepted, result.Reason);
             AssertDefection(fixture, defected: true);

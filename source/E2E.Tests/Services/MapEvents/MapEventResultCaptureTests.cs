@@ -31,12 +31,6 @@ public class MapEventResultCaptureTests : MapEventTestBase
         var context = CreateServerMapEvent(attackerId: winnerPartyId);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var lordId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var disabledMethods = BattleResultDisabledMethods
-            .Append(AccessTools.Method(typeof(MapEventResultsInterface), "ApplyPlayerBattleTraitXp"))
-            .Append(AccessTools.Method(typeof(MapEventResultsInterface), "LootDefeatedPartyCasualties"))
-            .Append(AccessTools.Method(typeof(MapEventResultsInterface), "LootDefeatedPartyItems"))
-            .Append(AccessTools.Method(typeof(MapEventResultsInterface), "CaptureDefeatedPartyMembers"))
-            .ToList();
 
         using var nativeState = new NativeHeroStateScope();
         Server.Call(() =>
@@ -57,8 +51,19 @@ public class MapEventResultCaptureTests : MapEventTestBase
             Assert.True(lord.IsPrisoner);
             battle._battleState = BattleState.AttackerVictory;
 
-            Server.Resolve<IMapEventResultsInterface>().CalculateAndCommitMapEventResults(battle, out _);
-            Assert.True(battle._mapEventResultsApplied);
+            var winnerBattleParty = Assert.Single(battle.AttackerSide.Parties);
+            Assert.NotNull(winnerBattleParty.RosterToReceiveLootMembers);
+            var captive = Assert.Single(defeatedCaptor.PrisonRoster.GetTroopRoster());
+            var lootChances = Campaign.Current.Models.BattleRewardModel
+                .GetLootPrisonerChances(battle.AttackerSide.Parties, captive);
+            Assert.Same(winnerBattleParty, Assert.Single(lootChances).Key);
+            var playerLoot = new Dictionary<MapEventParty, TroopRoster>
+            {
+                [winnerBattleParty] = TroopRoster.CreateDummyTroopRoster(),
+            };
+
+            var results = (MapEventResultsInterface)Server.Resolve<IMapEventResultsInterface>();
+            results.LootDefeatedPartyPrisoners(battle.AttackerSide.Parties, battle.DefenderSide.Parties, playerLoot);
             Assert.False(defeatedCaptor.PrisonRoster.Contains(lord.CharacterObject));
 
             // Save the host's hero before the winner answers or a campaign tick can repair captivity.
@@ -76,7 +81,7 @@ public class MapEventResultCaptureTests : MapEventTestBase
             var loadedLord = Assert.IsType<Hero>(load.RootObject);
             Assert.False(loadedLord.IsPrisoner);
             Assert.Null(loadedLord.PartyBelongedToAsPrisoner);
-        }, disabledMethods);
+        });
     }
 
     [Fact]

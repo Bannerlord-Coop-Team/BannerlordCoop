@@ -593,7 +593,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
         }
     }
 
-    private void LootDefeatedPartyPrisoners(
+    internal void LootDefeatedPartyPrisoners(
         MBReadOnlyList<MapEventParty> winnerParties,
         MBReadOnlyList<MapEventParty> defeatedParties,
         Dictionary<MapEventParty, TroopRoster> playerLootMemberRosters)
@@ -646,7 +646,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
                             // Release now before the defeated party loses custody of the lord.
                             bool shouldRelease = playerReceivesLoot || prisonerCharacter.HeroObject.IsPlayerHero();
 
-                            if (!shouldRelease && winnerParty.Party.MobileParty != null && !winnerParty.Party.MobileParty.IsPlayerParty())
+                            if (!shouldRelease && winnerParty.Party.MobileParty != null)
                             {
                                 shouldRelease = !winnerLootRoster.OwnerParty.MapFaction.IsAtWarWith(prisonerCharacter.HeroObject.MapFaction);
                             }
