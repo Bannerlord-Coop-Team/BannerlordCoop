@@ -1,4 +1,5 @@
-﻿using TaleWorlds.CampaignSystem.Party;
+﻿using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using Quest = TaleWorlds.CampaignSystem.Issues.LandLordCompanyOfTroubleIssueBehavior.LandLordCompanyOfTroubleIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble;
@@ -13,6 +14,9 @@ internal interface ILandLordCompanyOfTroubleMercenaries
 
     // Whether the quest's mercenaries are still in the local main party
     bool MainPartyHasMercenaries(Quest quest);
+
+    // Whether vanilla's hourly mercenary count may run for the local main party
+    bool CanCheckCompany(Quest quest);
 }
 
 internal class LandLordCompanyOfTroubleMercenaries : ILandLordCompanyOfTroubleMercenaries
@@ -20,6 +24,12 @@ internal class LandLordCompanyOfTroubleMercenaries : ILandLordCompanyOfTroubleMe
     public bool MainPartyHasMercenaries(Quest quest)
     {
         return MobileParty.MainParty.MemberRoster.Contains(quest._troubleCharacterObject);
+    }
+
+    public bool CanCheckCompany(Quest quest)
+    {
+        // A captive owner has no mercenaries left, and vanilla's count check would then reopen the company menu over the prisoner menu every hour
+        return !Hero.MainHero.IsPrisoner && MainPartyHasMercenaries(quest);
     }
 
     public bool CarriesCompanyMercenaries(MobileParty party)

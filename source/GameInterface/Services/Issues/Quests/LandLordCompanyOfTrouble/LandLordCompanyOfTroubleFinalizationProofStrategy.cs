@@ -12,6 +12,13 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LandLordCompanyOfTroubleFinalizationProofStrategy>();
 
+    private readonly ILandLordCompanyOfTroubleMercenaries mercenaries;
+
+    public LandLordCompanyOfTroubleFinalizationProofStrategy(ILandLordCompanyOfTroubleMercenaries mercenaries)
+    {
+        this.mercenaries = mercenaries;
+    }
+
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
         if (!(quest is Quest companyQuest))
@@ -98,9 +105,9 @@ internal class LandLordCompanyOfTroubleFinalizationProofStrategy : IFinalization
     }
 
     // Vanilla's TryToStealItemFromPlayer without its pop-ups, which the owner's client already showed
-    private static void StealFood(Quest quest)
+    private void StealFood(Quest quest)
     {
-        if (!MobileParty.MainParty.MemberRoster.Contains(quest._troubleCharacterObject))
+        if (!mercenaries.MainPartyHasMercenaries(quest))
         {
             Logger.Warning("The owner of {quest} has no mercenaries left to steal food", quest.StringId);
             return;

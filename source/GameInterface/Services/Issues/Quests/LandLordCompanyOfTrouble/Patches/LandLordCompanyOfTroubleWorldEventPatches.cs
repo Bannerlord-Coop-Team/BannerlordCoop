@@ -1,6 +1,9 @@
 ﻿using Common;
+using Common.Logging;
 using HarmonyLib;
+using Serilog;
 using System;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -13,6 +16,8 @@ namespace GameInterface.Services.Issues.Quests.LandLordCompanyOfTrouble.Patches;
 [HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
 internal static class LandLordCompanyOfTroubleWorldEventPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(LandLordCompanyOfTroubleWorldEventPatches));
+
     [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnMapEventEnded))]
     [HarmonyPostfix]
     private static void MapEventEnded(MapEvent mapEvent) => Run(service => service.OnMapEventEnded(mapEvent));
@@ -46,7 +51,6 @@ internal static class LandLordCompanyOfTroubleWorldEventPatches
     [HarmonyPrefix]
     private static bool MapEventStartedPrefix() => ModInformation.IsServer;
 
-    // A captive owner has no mercenaries left, and vanilla's count check would then reopen the company menu over the prisoner menu every hour
     [HarmonyPatch(typeof(Quest), nameof(Quest.HourlyTick))]
     [HarmonyPrefix]
     private static bool HourlyTickPrefix(Quest __instance)
@@ -56,24 +60,29 @@ internal static class LandLordCompanyOfTroubleWorldEventPatches
             return true;
         }
 
-        if (Hero.MainHero.IsPrisoner)
-        {
-            return false;
-        }
-
         if (!ContainerProvider.TryResolve<ILandLordCompanyOfTroubleMercenaries>(out var mercenaries))
         {
             return true;
         }
 
-        return mercenaries.MainPartyHasMercenaries(__instance);
+        return mercenaries.CanCheckCompany(__instance);
     }
 
-    private static void Run(Action<ILandLordCompanyOfTroubleService> action)
+    private static void Run(Action<ILandLordCompanyOfTroubleService> action, [CallerMemberName] string patch = null)
     {
-        if (ModInformation.IsServer && ContainerProvider.TryResolve<ILandLordCompanyOfTroubleService>(out var service))
+        if (!ModInformation.IsServer || !ContainerProvider.TryResolve<ILandLordCompanyOfTroubleService>(out var service))
+        {
+            return;
+        }
+
+        // Caught so a failed cleanup doesn't throw into the vanilla code ending the quest
+        try
         {
             action(service);
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Company of Trouble {patch} failed", patch);
         }
     }
 }

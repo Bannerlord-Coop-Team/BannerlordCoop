@@ -1,8 +1,5 @@
-﻿using Common.Logging;
-using GameInterface.Services.Heroes.Patches;
+﻿using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Interface;
-using Serilog;
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -35,8 +32,6 @@ internal interface ILandLordCompanyOfTroubleService
 
 internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleService
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<LandLordCompanyOfTroubleService>();
-
     private readonly IOutcomeDispatcher dispatcher;
     private readonly IIssueOwnerResolver ownerResolver;
     private readonly LandLordCompanyOfTroubleFinalizationProofStrategy proof;
@@ -50,15 +45,7 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
 
     public void RemoveCompanyOf(Quest quest)
     {
-        // Caught so a failed cleanup doesn't throw into the vanilla code ending the quest
-        try
-        {
-            RemoveCompany(quest);
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Removing the hostile company of {quest} failed", quest.StringId);
-        }
+        RemoveCompany(quest);
     }
 
     public void FinalizeIssue(IssueBase issue)
@@ -81,16 +68,9 @@ internal class LandLordCompanyOfTroubleService : ILandLordCompanyOfTroubleServic
             return;
         }
 
-        try
+        using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
         {
-            using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
-            {
-                quest.OnFinalize();
-            }
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Finalizing {quest} as its owner failed", quest.StringId);
+            quest.OnFinalize();
         }
     }
 
