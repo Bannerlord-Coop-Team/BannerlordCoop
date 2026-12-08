@@ -33,7 +33,8 @@ internal class CapturedByBountyHuntersOutcomePatches
             // vanilla branches are decided here. Losing the hideout battle removes the owner's party before it ends.
             if (owner?.PartyBelongedTo == null)
             {
-                if (mapEvent.MapEventSettlement == quest._questHideout && captureValidator.WasCapturedLosingThisAssault(owner, mapEvent))
+                if (mapEvent.MapEventSettlement == quest._questHideout &&
+                    captureValidator.WasCapturedLosingThisAssault(owner, mapEvent))
                 {
                     quest.AddLog(quest.PlayerLostTheFightLogText);
                     quest.FailConsequences(isTimedOut: false);

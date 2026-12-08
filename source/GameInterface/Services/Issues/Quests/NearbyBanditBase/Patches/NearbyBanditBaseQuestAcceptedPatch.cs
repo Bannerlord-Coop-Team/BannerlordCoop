@@ -14,6 +14,7 @@ internal class NearbyBanditBaseQuestAcceptedPatch
     [HarmonyPrefix]
     private static bool Prefix(Quest __instance)
     {
+        // This is a dialog consequence, the server accepts through the framework's accept coordinator instead
         if (ModInformation.IsServer)
         {
             return false;
