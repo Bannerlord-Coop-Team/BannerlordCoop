@@ -130,7 +130,10 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.IsActive), nameof(Agent_IsActive));
         Prefix(typeof(Agent), "get_State", nameof(Agent_get_State));
         Prefix(typeof(Agent), nameof(Agent.CreateBloodBurstAtLimb), nameof(Agent_CreateBloodBurstAtLimb));
-        Prefix(typeof(Agent), nameof(Agent.OnFleeing), nameof(Agent_OnFleeing));
+        // Runs last so BattleAgentFleeingFormationClearedPatch's prefix sees the agent's formation before this replacement clears it.
+        harmony.Patch(
+            AccessTools.Method(typeof(Agent), nameof(Agent.OnFleeing)),
+            prefix: new HarmonyMethod(AccessTools.Method(typeof(MissionEngineFixture), nameof(Agent_OnFleeing)), Priority.Last));
         // Puppet classification (LocationPvpBlockPatch): human/mount/rider resolve via the mirror.
         Prefix(typeof(Agent), "get_IsHuman", nameof(Agent_get_IsHuman));
         Prefix(typeof(Agent), "get_IsMount", nameof(Agent_get_IsMount));
@@ -395,6 +398,9 @@ public sealed class MissionEngineFixture : IDisposable
         if (!MockMission.ForShell(__instance, out var mock)) return true;
         mock.AgentFleeingCalls++;
         mock.LastFleeingAgent = agent;
+        for (int index = __instance.MissionBehaviors.Count - 1; index >= 0; index--)
+            __instance.MissionBehaviors[index].OnAgentFleeing(agent);
+        mock.LastFleeingFormation = agent.Formation;
         agent.OnFleeing();
         return false;
     }

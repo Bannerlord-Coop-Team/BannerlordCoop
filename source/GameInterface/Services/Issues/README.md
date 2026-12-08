@@ -50,6 +50,10 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
   The Conquest of Settlement and counts the player as having talked to them. `the_conquest_of_settlement.accept
   <ruler id>` (that player's client) then accepts it like the dialog does, and `the_conquest_of_settlement.state
   <ruler id>` (both sides) prints the issue and the conquest quests in that machine's quest manager.
+- `gang_leader_goods.find_giver <settlement_id>` (server) names a notable of the town with no issue, a gang leader
+  first, to give `GangLeaderNeedsToOffloadStolenGoodsIssue` to. `gang_leader_goods.accept <hero id>` (that player's
+  client) accepts it like the dialog does, and `gang_leader_goods.state <hero id>` (both sides) prints that machine's
+  copy of the quest: hideout, price, and whether the owner paid, is fighting and has the goods.
 - `art_of_trade.sell <controller_id> <count> <denars>` (server) sells that many of the owner's loaned goods for
   that total, like a market trade, so a run can reach each way of settling. `art_of_trade.journal [close]` (the
   owner's client) opens or closes the journal on the quest and prints its stages.
