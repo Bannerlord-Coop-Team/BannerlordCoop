@@ -130,11 +130,14 @@ internal class PlayerPartyVisibilityHandler : IHandler
         var player = playerManager.ClearPeer(peer);
         if (player == null) return;
 
-        // Published from here because this handler clears the peer link the player was just resolved from.
-        GameThread.RunSafe(() => messageBroker.Publish(this, new PlayerLeft(player.HeroId)));
         messageBroker.Publish(this, new PlayerConnectionStateChanged());
 
-        GameThread.RunSafe(() => ParkIfOffline(player, $"peer {peer.Id} disconnected"));
+        GameThread.RunSafe(() =>
+        {
+            // Published from here because this handler clears the peer link the player was just resolved from.
+            messageBroker.Publish(this, new PlayerLeft(player.HeroId));
+            ParkIfOffline(player, $"peer {peer.Id} disconnected");
+        });
     }
 
     private void ParkIfOffline(Player player, string reason)
