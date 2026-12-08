@@ -18,6 +18,7 @@ using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Issues.Quests.LesserNobleRevolt;
 using GameInterface.Services.Issues.Quests.TheConquestOfSettlement;
 using GameInterface.Services.Issues.Quests.GangLeaderNeedsToOffloadStolenGoods;
+using GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 using GameInterface.Services.Issues.Quests.VillageNeedsTools;
 using System;
 using GameInterface.Services.Issues.Quests.RevenueFarming;
@@ -69,6 +70,7 @@ internal class IssuesModule : Module
         builder.RegisterType<ExtortionByDesertersProgress>().As<IExtortionByDesertersProgress>().InstancePerLifetimeScope();
         builder.RegisterType<ExtortionByDesertersWorldEventService>().As<IExtortionByDesertersWorldEventService>().InstancePerLifetimeScope();
         builder.RegisterType<MerchantOutlawsHourlyTick>().As<IMerchantOutlawsHourlyTick>().InstancePerDependency();
+        builder.RegisterType<GangRecruitsProgress>().As<IGangRecruitsProgress>().InstancePerDependency();
         builder.Register(context => context.Resolve<LordSolutionCoordinator>()).As<ILordSolutionCoordinator>();
         builder.Register(context => context.Resolve<FinalizationCoordinator>()).As<IIssueFinalizationReplay>();
         builder.Register(context => context.Resolve<QuestSolutionAcceptCoordinator>()).As<IQuestSolutionAcceptCoordinator>();
