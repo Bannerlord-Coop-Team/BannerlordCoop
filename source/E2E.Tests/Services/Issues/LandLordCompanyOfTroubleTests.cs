@@ -527,7 +527,6 @@ public class LandLordCompanyOfTroubleTests : IDisposable
             otherMercenaries = otherParty.MemberRoster.GetTroopCount(troop);
             otherCompanyMercenaries = otherCompany.MemberRoster.GetTroopCount(troop);
         });
-        Server.PumpGameThread();
 
         Assert.Equal(0, MercenariesIn(Server));
         Assert.Equal(3, otherMercenaries);
