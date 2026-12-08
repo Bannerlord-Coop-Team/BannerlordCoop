@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 
@@ -25,7 +26,22 @@ namespace Coop
         };
 
         private static readonly Dictionary<string, Assembly> LoadedRedirects = RedirectedAssemblies
-            .ToDictionary(str => str, str => AppDomain.CurrentDomain.Load(str));
+            .ToDictionary(name => name, LoadRedirectAssembly);
+
+        private static Assembly LoadRedirectAssembly(string name)
+        {
+            var assembly = AppDomain.CurrentDomain.Load(name);
+            var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
+            var coopPath = Path.Combine(coopDirectory, name + ".dll");
+
+            // A simple-name bind can pick up an older copy from another module.
+            if (File.Exists(coopPath) && AssemblyName.GetAssemblyName(coopPath).Version > assembly.GetName().Version)
+            {
+                return Assembly.LoadFrom(coopPath);
+            }
+
+            return assembly;
+        }
 
         /// <summary>
         /// Creates runtime binding redirects for any assembly listed in <see cref="RedirectedAssemblies"/>.
