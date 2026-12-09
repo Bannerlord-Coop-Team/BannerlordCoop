@@ -306,6 +306,10 @@ public class SiegeMachineStateReplicatorTests
         Assert.False(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, ongoing, 0.25f));
         Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, secondRaiser, 0.25f));
         Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(secondRaiser, ongoing, 0.25f));
+        Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(
+            ongoing, ongoing with { AnimationState = (int)SiegeLadder.LadderAnimationState.Static }, 0.25f));
+        Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(
+            ongoing, ongoing with { AnimationIndex = 18 }, 0.25f));
         Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, ongoing, 1f));
         Assert.False(SiegeMachineStateReplicator.ShouldSendLadderMotion(idle, idle, 1f));
     }
