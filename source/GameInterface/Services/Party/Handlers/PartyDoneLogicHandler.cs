@@ -316,6 +316,7 @@ internal class PartyDoneLogicHandler : IHandler
                     {
                         network.Send(requester, new SendInformationMessage(PartyChangedMessage));
                     }
+                    messageBroker.Publish(this, new PartyDoneLogicRejected(requester));
                     return;
                 }
             }

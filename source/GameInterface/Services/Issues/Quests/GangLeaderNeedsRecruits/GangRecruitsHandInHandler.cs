@@ -48,6 +48,7 @@ internal class GangRecruitsHandInHandler : IHandler
 
         messageBroker.Subscribe<RequestGangRecruitsHandIn>(Handle_RequestHandIn);
         messageBroker.Subscribe<PartyDoneLogicApplied>(Handle_PartyDoneLogicApplied);
+        messageBroker.Subscribe<PartyDoneLogicRejected>(Handle_PartyDoneLogicRejected);
         messageBroker.Subscribe<NetworkGangRecruitsProgress>(Handle_Progress);
     }
 
@@ -55,6 +56,7 @@ internal class GangRecruitsHandInHandler : IHandler
     {
         messageBroker.Unsubscribe<RequestGangRecruitsHandIn>(Handle_RequestHandIn);
         messageBroker.Unsubscribe<PartyDoneLogicApplied>(Handle_PartyDoneLogicApplied);
+        messageBroker.Unsubscribe<PartyDoneLogicRejected>(Handle_PartyDoneLogicRejected);
         messageBroker.Unsubscribe<NetworkGangRecruitsProgress>(Handle_Progress);
     }
 
@@ -118,6 +120,22 @@ internal class GangRecruitsHandInHandler : IHandler
 
         quest._playerReachedRequestedAmount = quest._deliveredRecruitCount >= quest._requestedRecruitCount;
         progress.Send(quest);
+    }
+
+    // The owner's client already counted the refused hand-in, so it gets the server's count back
+    private void Handle_PartyDoneLogicRejected(MessagePayload<PartyDoneLogicRejected> payload)
+    {
+        var requester = payload.What.Requester;
+        if (requester == null || !pendingHandIns.TryGetValue(requester, out var issue))
+        {
+            return;
+        }
+
+        pendingHandIns.Remove(requester);
+        if (issue.IssueQuest is Quest quest)
+        {
+            progress.Send(quest);
+        }
     }
 
     private void Handle_Progress(MessagePayload<NetworkGangRecruitsProgress> payload)

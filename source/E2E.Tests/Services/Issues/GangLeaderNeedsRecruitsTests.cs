@@ -161,6 +161,35 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>());
     }
 
+    [Fact]
+    public void ARefusedCommitSendsTheServerCountBackAndClearsTheHandIn()
+    {
+        scenario.Accept(scenario.ClientA);
+        var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
+        var ownerQuest = (Quest)scenario.QuestOf(scenario.ClientA);
+        scenario.Server.Call(() => serverQuest._questState = QuestBase.QuestStates.Ongoing);
+        scenario.ClientA.Call(() =>
+        {
+            ownerQuest._deliveredRecruitCount = 2;
+            scenario.ClientA.Resolve<IGangRecruitsProgress>().RequestHandIn(ownerQuest);
+        });
+
+        scenario.Server.Call(() =>
+        {
+            var broker = scenario.Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new PartyDoneLogicRejected(scenario.ClientA.NetPeer));
+            Assert.True(scenario.Server.ObjectManager.TryGetHandle(Get<CharacterObject>(scenario.Server, recruitId), out var handle));
+            broker.Publish(this, new PartyDoneLogicApplied(scenario.ClientA.NetPeer,
+                PartyScreenHelper.PartyScreenMode.TroopsManage,
+                new TroopRosterData(new[] { new TroopRosterElementData(handle, 2, 0, 0) }), scenario.OwnerHeroId));
+
+            Assert.Equal(0, serverQuest._deliveredRecruitCount);
+        });
+
+        Assert.Equal(0, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>()).Delivered);
+        scenario.ClientA.Call(() => Assert.Equal(0, ownerQuest._deliveredRecruitCount));
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 2350)]
