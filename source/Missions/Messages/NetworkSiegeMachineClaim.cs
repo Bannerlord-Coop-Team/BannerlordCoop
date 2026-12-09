@@ -18,14 +18,20 @@ public class NetworkSiegeMachineClaim : IEvent
     [ProtoMember(3)]
     public readonly bool IsRelease;
     [ProtoMember(4)]
-    public readonly NetworkSiegeLadderAnimationState LadderMotion;
+    public readonly SiegeLadderPose LadderPose;
+    [ProtoMember(5)]
+    public readonly int HostEpoch;
+    [ProtoMember(6)]
+    public readonly int AuthorityRevision;
 
     public NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease,
-        NetworkSiegeLadderAnimationState ladderMotion = null)
+        SiegeLadderPose ladderPose = null, int hostEpoch = 0, int authorityRevision = 0)
     {
         MachineId = machineId;
         ControllerId = controllerId;
         IsRelease = isRelease;
-        LadderMotion = ladderMotion;
+        LadderPose = ladderPose;
+        HostEpoch = hostEpoch;
+        AuthorityRevision = authorityRevision;
     }
 }

@@ -34,7 +34,7 @@ public class NetworkSiegeMachineAuthority : IEvent
     [ProtoMember(7)]
     public readonly bool HasStoneAmmo;
     [ProtoMember(8)]
-    public readonly NetworkSiegeLadderAnimationState LadderMotion;
+    public readonly SiegeLadderPose LadderPose;
 
     public NetworkSiegeMachineAuthority(
         int machineId,
@@ -43,7 +43,7 @@ public class NetworkSiegeMachineAuthority : IEvent
         int authorityRevision = 0,
         string senderControllerId = null,
         int stoneAmmo = -1,
-        NetworkSiegeLadderAnimationState ladderMotion = null)
+        SiegeLadderPose ladderPose = null)
     {
         MachineId = machineId;
         ControllerId = controllerId;
@@ -52,6 +52,6 @@ public class NetworkSiegeMachineAuthority : IEvent
         SenderControllerId = senderControllerId;
         StoneAmmo = stoneAmmo;
         HasStoneAmmo = stoneAmmo >= 0;
-        LadderMotion = ladderMotion;
+        LadderPose = ladderPose;
     }
 }

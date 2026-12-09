@@ -51,7 +51,8 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             .Returns((string controllerId) => controllerId == "host");
         network.Setup(n => n.SendAll(It.IsAny<IMessage>())).Callback<IMessage>(sentToAll.Add);
 
-        sut = new SiegeMachineStateReplicator(network.Object, broker, session.Object, agentRegistry.Object, new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+        sut = new SiegeMachineStateReplicator(network.Object, broker, session.Object, agentRegistry.Object,
+            new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(), Mock.Of<ISiegeLadderPresentation>());
     }
 
     // ------------------------------------------------------------------
@@ -186,7 +187,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             joinerSession.Object,
             new Mock<INetworkAgentRegistry>().Object,
             new HostEpochPolicy(),
-            Mock.Of<IRangedSiegeWeaponPresentation>());
+            Mock.Of<IRangedSiegeWeaponPresentation>(), Mock.Of<ISiegeLadderPresentation>());
 
         InvokeSetMachineAuthority(machineId, "remote-a");
         var authorityA = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(sentToAll));
@@ -472,9 +473,13 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void EqualAuthorityHostAndClaimantSnapshots_MergeBeforeMachineRegistration(bool hostFirst)
+    [InlineData(true, "ranged")]
+    [InlineData(false, "ranged")]
+    [InlineData(true, "tower")]
+    [InlineData(false, "tower")]
+    [InlineData(true, "stone pile")]
+    [InlineData(false, "stone pile")]
+    public void EqualAuthorityHostAndClaimantSnapshots_MergeBeforeMachineRegistration(bool hostFirst, string machine)
     {
         const int machineId = 18;
         const int authorityRevision = 4;
@@ -497,20 +502,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             hostEpoch: LocalEpoch,
             senderControllerId: "host",
             authorityRevision: authorityRevision);
-        var claimantState = new NetworkSiegeMachineState(
-            machineId,
-            hitPoints: -1f,
-            destructionState: -1,
-            gateState: -1,
-            ladderState: -1,
-            moveDistance: -1f,
-            hasArrived: false,
-            weaponState: 4,
-            aimDirection: 0.75f,
-            aimReleaseAngle: 0.25f,
-            hostEpoch: LocalEpoch,
-            senderControllerId: "claimant",
-            authorityRevision: authorityRevision);
+        var claimantState = ClaimantSnapshot(machineId, authorityRevision, machine);
 
         broker.Publish(this, hostFirst ? hostState : claimantState);
         broker.Publish(this, hostFirst ? claimantState : hostState);
@@ -519,17 +511,19 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         var pending = Assert.Single(PendingStates()).Value;
         Assert.Equal(42.5f, pending.HitPoints);
         Assert.Equal(2, pending.DestructionState);
-        Assert.Equal(4, pending.WeaponState);
-        Assert.Equal(0.75f, pending.AimDirection);
-        Assert.Equal(0.25f, pending.AimReleaseAngle);
+        AssertClaimantFields(claimantState, pending);
         Assert.Equal(LocalEpoch, pending.HostEpoch);
         Assert.Equal(authorityRevision, pending.AuthorityRevision);
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void EqualAuthorityHostAndClaimantSnapshots_MergeWhenMachineRegistersBetweenArrivals(bool hostFirst)
+    [InlineData(true, "ranged")]
+    [InlineData(false, "ranged")]
+    [InlineData(true, "tower")]
+    [InlineData(false, "tower")]
+    [InlineData(true, "stone pile")]
+    [InlineData(false, "stone pile")]
+    public void EqualAuthorityHostAndClaimantSnapshots_MergeWhenMachineRegistersBetweenArrivals(bool hostFirst, string machine)
     {
         const int machineId = 19;
         const int authorityRevision = 4;
@@ -552,20 +546,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             hostEpoch: LocalEpoch,
             senderControllerId: "host",
             authorityRevision: authorityRevision);
-        var claimantState = new NetworkSiegeMachineState(
-            machineId,
-            hitPoints: -1f,
-            destructionState: -1,
-            gateState: -1,
-            ladderState: -1,
-            moveDistance: -1f,
-            hasArrived: false,
-            weaponState: 4,
-            aimDirection: 0.75f,
-            aimReleaseAngle: 0.25f,
-            hostEpoch: LocalEpoch,
-            senderControllerId: "claimant",
-            authorityRevision: authorityRevision);
+        var claimantState = ClaimantSnapshot(machineId, authorityRevision, machine);
 
         broker.Publish(this, hostFirst ? hostState : claimantState);
         DrainGameThread();
@@ -577,11 +558,32 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         Assert.Empty(PendingStates());
         Assert.Equal(42.5f, stateToApply.HitPoints);
         Assert.Equal(2, stateToApply.DestructionState);
-        Assert.Equal(4, stateToApply.WeaponState);
-        Assert.Equal(0.75f, stateToApply.AimDirection);
-        Assert.Equal(0.25f, stateToApply.AimReleaseAngle);
+        AssertClaimantFields(claimantState, stateToApply);
         Assert.Equal(LocalEpoch, stateToApply.HostEpoch);
         Assert.Equal(authorityRevision, stateToApply.AuthorityRevision);
+    }
+
+    private static NetworkSiegeMachineState ClaimantSnapshot(int machineId, int authorityRevision, string machine)
+    {
+        bool tower = machine == "tower";
+        bool ranged = machine == "ranged";
+        return new NetworkSiegeMachineState(machineId, hitPoints: -1f, destructionState: -1,
+            gateState: tower ? 1 : -1, ladderState: -1, moveDistance: tower ? 18f : -1f, hasArrived: tower,
+            weaponState: ranged ? 4 : -1, aimDirection: ranged ? 0.75f : -1000f, aimReleaseAngle: ranged ? 0.25f : -1000f,
+            hostEpoch: LocalEpoch, stoneAmmo: machine == "stone pile" ? 7 : -1, senderControllerId: "claimant",
+            authorityRevision: authorityRevision);
+    }
+
+    private static void AssertClaimantFields(NetworkSiegeMachineState claimant, NetworkSiegeMachineState merged)
+    {
+        Assert.Equal(claimant.GateState, merged.GateState);
+        Assert.Equal(claimant.MoveDistance, merged.MoveDistance);
+        Assert.Equal(claimant.HasArrived, merged.HasArrived);
+        Assert.Equal(claimant.HasStoneAmmo, merged.HasStoneAmmo);
+        Assert.Equal(claimant.StoneAmmo, merged.StoneAmmo);
+        Assert.Equal(claimant.WeaponState, merged.WeaponState);
+        Assert.Equal(claimant.AimDirection, merged.AimDirection);
+        Assert.Equal(claimant.AimReleaseAngle, merged.AimReleaseAngle);
     }
 
     [Fact]
@@ -841,45 +843,6 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         Assert.Equal(0.25f, stamped.AimReleaseAngle);
         Assert.True(stamped.HasStoneAmmo);
         Assert.Equal(7, stamped.StoneAmmo);
-        Assert.Equal("us", stamped.SenderControllerId);
-        Assert.Equal(3, stamped.AuthorityRevision);
-    }
-
-    [Fact]
-    [Trait("Requirement", "BR-102")]
-    public void OutgoingLadderAnimationState_IsStampedWithTheSendersEpoch_PreservingEveryField()
-    {
-        var method = typeof(SiegeMachineStateReplicator).GetMethod(
-            "Stamp",
-            BindingFlags.Instance | BindingFlags.NonPublic,
-            null,
-            new[] { typeof(NetworkSiegeLadderAnimationState) },
-            null);
-        Assert.NotNull(method);
-
-        var frame = new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f));
-        var captured = new NetworkSiegeLadderAnimationState(
-            ladderId: 30,
-            animationSpeed: 1.73f,
-            animationProgress: 0.42f,
-            animationState: 2,
-            fallAngularSpeed: -0.5f,
-            frame: frame,
-            animationIndex: 17);
-        AuthorityRevisions()[30] = 3;
-        AuthorityEpochs()[30] = LocalEpoch + 1;
-
-        var stamped = Assert.IsType<NetworkSiegeLadderAnimationState>(
-            method!.Invoke(sut, new object[] { captured }));
-
-        Assert.Equal(LocalEpoch + 1, stamped.HostEpoch);
-        Assert.Equal(30, stamped.LadderId);
-        Assert.Equal(1.73f, stamped.AnimationSpeed);
-        Assert.Equal(0.42f, stamped.AnimationProgress);
-        Assert.Equal(2, stamped.AnimationState);
-        Assert.Equal(-0.5f, stamped.FallAngularSpeed);
-        Assert.Equal(frame.origin, stamped.Frame.origin);
-        Assert.Equal(17, stamped.AnimationIndex);
         Assert.Equal("us", stamped.SenderControllerId);
         Assert.Equal(3, stamped.AuthorityRevision);
     }

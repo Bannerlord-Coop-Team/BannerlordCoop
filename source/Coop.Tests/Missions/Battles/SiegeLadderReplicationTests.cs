@@ -4,6 +4,7 @@ using Common.Messaging;
 using Common.Tests.Utils;
 using GameInterface;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
 using HarmonyLib;
 using Missions;
 using Missions.Battles;
@@ -37,13 +38,13 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     private readonly Harmony harmony = new("coop.tests.siege-ladder-replication");
     private readonly List<IMessage> sent = new();
     private readonly List<IMessage> sentToJoiner = new();
+    private readonly Mock<ISiegeLadderPresentation> presentation = new();
     private readonly SiegeMachineStateReplicator sut;
     private readonly bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
     private readonly bool previousAuthorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
 
     private static Action<LadderState> entered;
-    private static Action<PoseWrite> wrotePose;
-    private static NetworkSiegeLadderAnimationState localMotion;
+    private SiegeLadderMotion localMotion = Motion(LadderAnimationState.Animated).Motion;
 
     public SiegeLadderReplicationTests()
     {
@@ -54,7 +55,9 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         network.Setup(n => n.SendAll(It.IsAny<IMessage>())).Callback<IMessage>(sent.Add);
         network.Setup(n => n.Send("joiner", It.IsAny<IMessage>())).Callback<string, IMessage>((_, packet) => sentToJoiner.Add(packet));
         sut = CreateReplicator(network.Object, broker, session.Object);
-        localMotion = Motion(LadderAnimationState.Animated);
+        presentation.Setup(p => p.CaptureMotion(It.IsAny<SiegeLadder>())).Returns(() => localMotion);
+        presentation.Setup(p => p.CapturePose(It.IsAny<SiegeLadder>()))
+            .Returns((SiegeLadder ladder) => new SiegeLadderPose(localMotion, (int)ladder.State, 2));
     }
 
     [Fact]
@@ -97,13 +100,14 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Readiness_ReplaysTransitionsAndTheSpeedAnchorInArrivalOrder(bool registerAfterGrant)
+    public void BufferedLadderUpdates_ReplayInArrivalOrderOnceGrantedAndRegistered(bool registerAfterGrant)
     {
         StubLadder();
         if (!registerAfterGrant) AddLadder(LadderState.OnLand);
         var replay = new List<(LadderState State, float? Speed)>();
         entered = state => replay.Add((state, null));
-        wrotePose = pose => replay.Add((pose.State, pose.Anchor.AnimationSpeed));
+        presentation.Setup(p => p.CorrectMotion(It.IsAny<SiegeLadder>(), It.IsAny<SiegeLadderMotion>()))
+            .Callback((SiegeLadder ladder, SiegeLadderMotion motion) => replay.Add((ladder.State, motion.AnimationSpeed)));
 
         broker.Publish(this, Transition(LadderState.BeingRaisedStartFromGround));
         broker.Publish(this, Transition(LadderState.BeingRaised));
@@ -133,19 +137,39 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     }
 
     [Fact]
+    [Trait("Requirement", "BR-102")]
+    public void MotionAnchor_CarriesTheKnownAuthorityAndCapturedMotion()
+    {
+        var ladder = AddLadder(LadderState.BeingRaised);
+        broker.Publish(this, new NetworkSiegeMachineAuthority(LadderId, "observer", HostEpoch + 1, 3, "next-host"));
+        DrainGameThread();
+
+        broker.Publish(this, new SiegeLadderMotionChanged(ladder));
+
+        var anchor = Assert.Single(sent.OfType<NetworkSiegeLadderAnimationState>());
+        Assert.Equal(localMotion, anchor.Motion);
+        Assert.Equal(LadderId, anchor.LadderId);
+        Assert.Equal(HostEpoch + 1, anchor.HostEpoch);
+        Assert.Equal(3, anchor.AuthorityRevision);
+        Assert.Equal("observer", anchor.SenderControllerId);
+    }
+
+    [Fact]
     public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition()
     {
         BecomeHost();
         StubLadder();
-        localMotion = Motion(LadderAnimationState.PhysicallyDynamic, LadderState.BeingPushedBack);
+        localMotion = Motion(LadderAnimationState.PhysicallyDynamic).Motion;
         var ladder = AddLadder(LadderState.BeingPushedBack);
         sut.CatchUpJoiner("joiner");
         DrainGameThread();
 
-        Assert.All(sentToJoiner.OfType<NetworkSiegeMachineState>(), packet => Assert.Equal(-1, packet.LadderState));
-        var anchor = Assert.Single(sentToJoiner.OfType<NetworkSiegeLadderAnimationState>());
-        Assert.Equal((int)LadderState.BeingPushedBack, anchor.LadderState);
-        Assert.Equal(localMotion.AnimationProgress, anchor.AnimationProgress);
+        Assert.Empty(sentToJoiner.OfType<NetworkSiegeLadderAnimationState>());
+        var snapshot = Assert.Single(sentToJoiner.OfType<NetworkSiegeMachineState>());
+        Assert.Equal(-1, snapshot.LadderState);
+        var pose = Assert.IsType<SiegeLadderPose>(snapshot.LadderPose);
+        Assert.Equal((int)LadderState.BeingPushedBack, pose.State);
+        Assert.Equal(localMotion, pose.Motion);
 
         Objects().Remove(ladder);
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
@@ -153,7 +177,7 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         using var joiner = CreateReplicator(Mock.Of<IBattleNetwork>(), joinerBroker, CreateSession("joiner").Object);
         var writes = new List<PoseWrite>();
         var transitions = new List<LadderState>();
-        wrotePose = writes.Add;
+        ObservePoseInstalls(writes);
         entered = transitions.Add;
         foreach (var packet in sentToJoiner)
         {
@@ -161,14 +185,14 @@ public sealed class SiegeLadderReplicationTests : IDisposable
             if (packet is NetworkSiegeMachineState state) joinerBroker.Publish(this, state);
             if (packet is NetworkSiegeLadderAnimationState motion) joinerBroker.Publish(this, motion);
         }
-        joinerBroker.Publish(this, Transition(LadderState.FallToLand, Host, anchor.AuthorityRevision));
+        joinerBroker.Publish(this, Transition(LadderState.FallToLand, Host, snapshot.AuthorityRevision));
         DrainGameThread();
         Assert.Empty(writes);
 
         var replica = AddLadder(LadderState.OnLand);
         joiner.Tick(0.25f);
 
-        AssertExactPose(anchor, Assert.Single(writes));
+        Assert.Equal(new PoseWrite(pose, SimulatedLocally: false, CaptureSuppressed: true), Assert.Single(writes));
         Assert.Equal(new[] { LadderState.BeingPushedBack, LadderState.FallToLand }, transitions);
         Assert.Equal(LadderState.FallToLand, replica.State);
     }
@@ -206,11 +230,13 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         BecomeHost();
         StubLadder();
         var ladder = AddLadder(LadderState.BeingRaised);
-        localMotion = Motion(LadderAnimationState.PhysicallyDynamic, LadderState.BeingRaised);
+        localMotion = Motion(LadderAnimationState.PhysicallyDynamic).Motion;
         broker.Publish(this, new NetworkSiegeMachineClaim(LadderId, Claimant, isRelease: false));
         DrainGameThread();
         var grant = Assert.Single(sent.OfType<NetworkSiegeMachineAuthority>());
-        Assert.Equal(Host, grant.LadderMotion.SenderControllerId);
+        Assert.Equal(Host, grant.SenderControllerId);
+        Assert.Equal((int)LadderState.BeingRaised, grant.LadderPose.State);
+        Assert.Equal(localMotion, grant.LadderPose.Motion);
         Assert.False(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId));
 
         var claimantNetwork = new Mock<IBattleNetwork>();
@@ -220,22 +246,23 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         using var claimant = CreateReplicator(claimantNetwork.Object, claimantBroker, CreateSession(Claimant).Object);
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
         var applied = new List<PoseWrite>();
-        wrotePose = applied.Add;
+        ObservePoseInstalls(applied);
         claimantBroker.Publish(this, grant);
         DrainGameThread();
-        AssertExactPose(grant.LadderMotion, Assert.Single(applied));
+        Assert.Equal(new PoseWrite(grant.LadderPose, SimulatedLocally: false, CaptureSuppressed: true), Assert.Single(applied));
         Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId));
 
         ladder.State = LadderState.BeingPushedBack;
-        localMotion = Motion(LadderAnimationState.PhysicallyDynamic, speed: TwoRaiserSpeed);
+        localMotion = Motion(LadderAnimationState.PhysicallyDynamic, speed: TwoRaiserSpeed).Motion;
         // This fixture delivers the grant without a local mount request, so the existing grace applies.
         claimant.Tick(9.75f);
         claimant.Tick(2f);
         var release = Assert.Single(outgoing.OfType<NetworkSiegeMachineClaim>());
         Assert.True(release.IsRelease);
-        Assert.Equal(grant.AuthorityRevision, release.LadderMotion.AuthorityRevision);
-        Assert.Equal(Claimant, release.LadderMotion.SenderControllerId);
-        Assert.Equal(TwoRaiserSpeed, release.LadderMotion.AnimationSpeed);
+        Assert.Equal(grant.HostEpoch, release.HostEpoch);
+        Assert.Equal(grant.AuthorityRevision, release.AuthorityRevision);
+        Assert.Equal(Claimant, release.ControllerId);
+        Assert.Equal(TwoRaiserSpeed, release.LadderPose.Motion.AnimationSpeed);
         Assert.False(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId));
 
         SiegeMissionAuthorityGate.IsLocalAuthority = true;
@@ -243,8 +270,44 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         broker.Publish(this, release);
         DrainGameThread();
         Assert.Equal(2, applied.Count);
-        AssertExactPose(release.LadderMotion, applied[1]);
+        Assert.Equal(new PoseWrite(release.LadderPose, SimulatedLocally: false, CaptureSuppressed: true), applied[1]);
         Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId));
+    }
+
+    [Fact]
+    public void FailedLadderAnchor_DoesNotBlockTheNextBufferedTransition()
+    {
+        StubLadder();
+        broker.Publish(this, new NetworkSiegeMachineAuthority(LadderId, Claimant, HostEpoch, 1, Host));
+        var anchor = Motion(LadderAnimationState.Animated, sender: Claimant, revision: 1);
+        broker.Publish(this, anchor);
+        broker.Publish(this, Transition(LadderState.FallToLand));
+        DrainGameThread();
+
+        presentation.Setup(p => p.CorrectMotion(It.IsAny<SiegeLadder>(), anchor.Motion))
+            .Throws(new InvalidOperationException("Native animation unavailable"));
+        var ladder = AddLadder(LadderState.BeingPushedBack);
+        sut.Tick(0.25f);
+        sut.Tick(0.25f);
+
+        Assert.Equal(LadderState.FallToLand, ladder.State);
+        presentation.Verify(p => p.CorrectMotion(ladder, anchor.Motion), Times.Once);
+    }
+
+    [Fact]
+    public void FailedGrantPose_EnablesTheNewSimulatorWithoutRetryingThePose()
+    {
+        StubLadder();
+        var ladder = AddLadder(LadderState.OnLand);
+        var pose = new SiegeLadderPose(localMotion, (int)LadderState.BeingRaised, 1);
+        presentation.Setup(p => p.InstallPose(ladder, pose)).Throws(new InvalidOperationException("Native frame unavailable"));
+
+        broker.Publish(this, new NetworkSiegeMachineAuthority(LadderId, "observer", HostEpoch, 1, Host, ladderPose: pose));
+        DrainGameThread();
+        sut.Tick(0.25f);
+
+        Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId));
+        presentation.Verify(p => p.InstallPose(ladder, pose), Times.Once);
     }
 
     private void BecomeHost()
@@ -264,8 +327,9 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         return session;
     }
 
-    private static SiegeMachineStateReplicator CreateReplicator(IBattleNetwork network, IMessageBroker broker, IBattleSession session)
-        => new(network, broker, session, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>());
+    private SiegeMachineStateReplicator CreateReplicator(IBattleNetwork network, IMessageBroker broker, IBattleSession session)
+        => new(network, broker, session, Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(),
+            Mock.Of<IRangedSiegeWeaponPresentation>(), presentation.Object);
 
     private SiegeLadder AddLadder(LadderState state)
     {
@@ -284,17 +348,26 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         => new(LadderId, -1f, -1, -1, (int)state, -1f, false, -1, -1000f, -1000f,
             HostEpoch, senderControllerId: sender, authorityRevision: revision);
 
-    private static NetworkSiegeLadderAnimationState Motion(LadderAnimationState mode, LadderState? state = null,
+    private static NetworkSiegeLadderAnimationState Motion(LadderAnimationState mode,
         float speed = 1f, string sender = Host, int revision = 0)
         => new(LadderId, speed, 0.45f, (int)mode, -0.53f, new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f)),
-            17, HostEpoch, sender, revision, state.HasValue ? (int)state.Value : -1, 2, 0.98f);
+            17, HostEpoch, sender, revision, 0.98f);
+
+    private void ObservePoseInstalls(List<PoseWrite> writes)
+    {
+        presentation.Setup(p => p.InstallPose(It.IsAny<SiegeLadder>(), It.IsAny<SiegeLadderPose>()))
+            .Callback((SiegeLadder ladder, SiegeLadderPose pose) =>
+            {
+                ladder.State = (LadderState)pose.State;
+                writes.Add(new PoseWrite(pose, SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId),
+                    SiegeMissionAuthorityGate.SuppressCapture));
+            });
+    }
 
     private void StubLadder()
     {
         Stub(typeof(SiegeLadder), "OnLadderStateChange", nameof(ObserveState));
         Stub(typeof(SiegeLadder), "CalculateNavigationAndPhysics", nameof(SkipNative));
-        Stub(typeof(SiegeMachineStateReplicator), "CaptureLadderAnimationState", nameof(ReadMotion));
-        Stub(typeof(SiegeMachineStateReplicator), "ApplyLadderPose", nameof(ObservePose));
     }
 
     private void Stub(Type type, string method, string prefix, int priority = Priority.Normal)
@@ -316,31 +389,6 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         return false;
     }
 
-    private static bool ReadMotion(SiegeLadder ladder, bool includeState, ref NetworkSiegeLadderAnimationState __result)
-    {
-        __result = new NetworkSiegeLadderAnimationState(LadderId, localMotion.AnimationSpeed, localMotion.AnimationProgress,
-            localMotion.AnimationState, localMotion.FallAngularSpeed, localMotion.Frame, localMotion.AnimationIndex,
-            ladderState: includeState ? (int)ladder.State : -1, actionAgentCount: includeState ? localMotion.ActionAgentCount : 0,
-            lastTargetDotProduct: localMotion.LastTargetDotProduct);
-        return false;
-    }
-
-    private static bool ObservePose(SiegeLadder ladder, NetworkSiegeLadderAnimationState state,
-        bool setFrame, bool setClip, bool setProgress)
-    {
-        wrotePose?.Invoke(new PoseWrite(ladder.State, state, ReadLadderField<float>(ladder, "_fallAngularSpeed"),
-            ReadLadderField<int>(ladder, "_currentActionAgentCount"), setFrame && setClip && setProgress,
-            SiegeMissionAuthorityGate.IsMachineSimulatedLocally(LadderId)));
-        return false;
-    }
-
-    private static T ReadLadderField<T>(SiegeLadder ladder, string field)
-        => (T)AccessTools.Field(typeof(SiegeLadder), field).GetValue(ladder);
-
-    private static void AssertExactPose(NetworkSiegeLadderAnimationState anchor, PoseWrite write)
-        => Assert.Equal(new PoseWrite((LadderState)anchor.LadderState, anchor, anchor.FallAngularSpeed,
-            anchor.ActionAgentCount, Exact: true, SimulatedLocally: false), write);
-
     private static void Refresh(SiegeMachineStateReplicator replicator)
         => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache").Invoke(replicator, null);
 
@@ -351,7 +399,6 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     {
         harmony.UnpatchAll(harmony.Id);
         entered = null;
-        wrotePose = null;
         sut.Dispose();
         broker.Dispose();
         mission.Dispose();
@@ -366,7 +413,6 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         public override bool IsDeactivated => false;
     }
 
-    /// <summary>The state captured immediately before the native pose write.</summary>
-    private readonly record struct PoseWrite(LadderState State, NetworkSiegeLadderAnimationState Anchor, float FallSpeed,
-        int UserCount, bool Exact, bool SimulatedLocally);
+    /// <summary>The pose and authority observed when the presenter is asked to install it.</summary>
+    private readonly record struct PoseWrite(SiegeLadderPose Pose, bool SimulatedLocally, bool CaptureSuppressed);
 }

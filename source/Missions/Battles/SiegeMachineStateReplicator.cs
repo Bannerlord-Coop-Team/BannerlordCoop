@@ -62,10 +62,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // Aim replication: -1000 sentinel (a valid angle can be -1) and vanilla's own re-send threshold.
     private const float AimSentinel = -1000f;
     private const float AimEpsilon = 0.02f;
-    private const float LadderAnimationSentinel = -1f;
     private const float LadderAnimationEpsilon = 0.01f;
-    private const float LadderFrameEpsilon = 0.02f;
-    private const float LadderProgressTolerance = 0.03f;
     private const float LadderCorrectionInterval = 1f;
 
     private static readonly ILogger Logger = LogManager.GetLogger<SiegeMachineStateReplicator>();
@@ -78,6 +75,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private readonly INetworkAgentRegistry agentRegistry;
     private readonly IHostEpochPolicy hostEpochPolicy;
     private readonly IRangedSiegeWeaponPresentation weaponPresentation;
+    private readonly ISiegeLadderPresentation ladderPresentation;
 
     // Machine cache + last broadcast state per machine id / deactivated ids (peers).
     // Game-thread only; reset when the mission changes (MissionObjectIds recycle across missions).
@@ -124,7 +122,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private int trackedObjectCount;
     private float pollTimer;
 
-    public SiegeMachineStateReplicator(IBattleNetwork network, IMessageBroker messageBroker, IBattleSession session, INetworkAgentRegistry agentRegistry, IHostEpochPolicy hostEpochPolicy, IRangedSiegeWeaponPresentation weaponPresentation)
+    public SiegeMachineStateReplicator(IBattleNetwork network, IMessageBroker messageBroker, IBattleSession session,
+        INetworkAgentRegistry agentRegistry, IHostEpochPolicy hostEpochPolicy, IRangedSiegeWeaponPresentation weaponPresentation,
+        ISiegeLadderPresentation ladderPresentation)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -132,10 +132,12 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         this.agentRegistry = agentRegistry;
         this.hostEpochPolicy = hostEpochPolicy;
         this.weaponPresentation = weaponPresentation;
+        this.ladderPresentation = ladderPresentation;
 
         messageBroker.Subscribe<NetworkSiegeMachineState>(Handle_NetworkMachineState);
         messageBroker.Subscribe<NetworkSiegeLadderAnimationState>(Handle_NetworkLadderAnimationState);
-        messageBroker.Subscribe<SiegeLadderChanged>(Handle_LocalLadderChanged);
+        messageBroker.Subscribe<SiegeLadderStateEntered>(Handle_LadderStateEntered);
+        messageBroker.Subscribe<SiegeLadderMotionChanged>(Handle_LadderMotionChanged);
         messageBroker.Subscribe<NetworkSiegeMachineClaim>(Handle_NetworkMachineClaim);
         messageBroker.Subscribe<NetworkSiegeMachineAuthority>(Handle_NetworkMachineAuthority);
         messageBroker.Subscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
@@ -151,7 +153,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     {
         messageBroker.Unsubscribe<NetworkSiegeMachineState>(Handle_NetworkMachineState);
         messageBroker.Unsubscribe<NetworkSiegeLadderAnimationState>(Handle_NetworkLadderAnimationState);
-        messageBroker.Unsubscribe<SiegeLadderChanged>(Handle_LocalLadderChanged);
+        messageBroker.Unsubscribe<SiegeLadderStateEntered>(Handle_LadderStateEntered);
+        messageBroker.Unsubscribe<SiegeLadderMotionChanged>(Handle_LadderMotionChanged);
         messageBroker.Unsubscribe<NetworkSiegeMachineClaim>(Handle_NetworkMachineClaim);
         messageBroker.Unsubscribe<NetworkSiegeMachineAuthority>(Handle_NetworkMachineAuthority);
         messageBroker.Unsubscribe<MissionPeerLeft>(Handle_MissionPeerLeft);
@@ -368,30 +371,40 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             && Math.Abs(previous.AimReleaseAngle - state.AimReleaseAngle) < AimEpsilon;
     }
 
-    private void Handle_LocalLadderChanged(MessagePayload<SiegeLadderChanged> payload)
+    private void Handle_LadderStateEntered(MessagePayload<SiegeLadderStateEntered> payload)
     {
         var ladder = payload.What.Ladder;
-        int id = ladder.Id.Id;
-        if (trackedMission != Mission.Current || !machinesById.TryGetValue(id, out var machine) || machine != ladder
-            || !SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id)
-            || !TryGetMachineAuthority(id, out var controller, out _, out _) || controller != session.OwnControllerId) return;
+        if (CanBroadcastLadder(ladder))
+            BroadcastMachineStateIfChanged(CaptureState(ladder, session.IsLocalHost, simulatedLocally: true));
+    }
 
-        if (payload.What.EnteredState is { } enteredState)
-            BroadcastMachineStateIfChanged(CaptureState(ladder, session.IsLocalHost, simulatedLocally: true,
-                ladderStateOverride: (int)enteredState));
-        else
+    private void Handle_LadderMotionChanged(MessagePayload<SiegeLadderMotionChanged> payload)
+    {
+        var ladder = payload.What.Ladder;
+        if (CanBroadcastLadder(ladder))
             BroadcastLadderMotionIfDue(ladder);
+    }
+
+    private bool CanBroadcastLadder(SiegeLadder ladder)
+    {
+        int id = ladder.Id.Id;
+        if (trackedMission != Mission.Current || !machinesById.TryGetValue(id, out var machine) || machine != ladder)
+            return false;
+
+        return SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id)
+            && TryGetMachineAuthority(id, out var controller, out _, out _) && controller == session.OwnControllerId;
     }
 
     private void BroadcastLadderMotionIfDue(SiegeLadder ladder)
     {
         int id = ladder.Id.Id;
         float now = Mission.Current.CurrentTime;
-        var motion = CaptureLadderAnimationState(ladder);
+        var motion = new NetworkSiegeLadderAnimationState(id, ladderPresentation.CaptureMotion(ladder),
+            GetSnapshotAuthorityEpoch(id), session.OwnControllerId, GetAuthorityRevision(id));
         lastSentLadderAnimations.TryGetValue(id, out var previous);
         if (!ShouldSendLadderMotion(previous.Motion, motion, now - previous.Time)) return;
 
-        network.SendAll(Stamp(motion));
+        network.SendAll(motion);
         lastSentLadderAnimations[id] = (motion, now);
     }
 
@@ -403,15 +416,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             || (motion.AnimationState != (int)SiegeLadder.LadderAnimationState.Static
                 && elapsed >= LadderCorrectionInterval);
 
-    private static bool LadderFramesEqual(MatrixFrame left, MatrixFrame right)
-    {
-        float thresholdSquared = LadderFrameEpsilon * LadderFrameEpsilon;
-        return (left.origin - right.origin).LengthSquared < thresholdSquared
-            && (left.rotation.s - right.rotation.s).LengthSquared < thresholdSquared
-            && (left.rotation.f - right.rotation.f).LengthSquared < thresholdSquared
-            && (left.rotation.u - right.rotation.u).LengthSquared < thresholdSquared;
-    }
-
     // Stamp the current host epoch, sender and per-machine claim revision at the send boundary.
     // CaptureState stays a pure machine read; lastSent keeps the unstamped capture.
     private NetworkSiegeMachineState Stamp(NetworkSiegeMachineState state)
@@ -422,25 +426,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             state.HasStoneAmmo ? state.StoneAmmo : -1,
             session.OwnControllerId,
             GetAuthorityRevision(state.MachineId),
-            state.HasMangonelAmmo ? state.MangonelAmmo : -1);
-    }
-
-    private NetworkSiegeLadderAnimationState Stamp(NetworkSiegeLadderAnimationState state)
-    {
-        return new NetworkSiegeLadderAnimationState(
-            state.LadderId,
-            state.AnimationSpeed,
-            state.AnimationProgress,
-            state.AnimationState,
-            state.FallAngularSpeed,
-            state.Frame,
-            state.AnimationIndex,
-            GetSnapshotAuthorityEpoch(state.LadderId),
-            session.OwnControllerId,
-            GetAuthorityRevision(state.LadderId),
-            state.LadderState,
-            state.ActionAgentCount,
-            state.LastTargetDotProduct);
+            state.HasMangonelAmmo ? state.MangonelAmmo : -1,
+            state.LadderPose);
     }
 
     private int GetAuthorityRevision(int machineId)
@@ -544,12 +531,12 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // Capture exactly the fields this simulator owns. The same routine is used for steady-state deltas and
     // on-demand join snapshots so a stable machine does not depend on having changed since the last join.
     private static NetworkSiegeMachineState CaptureState(UsableMachine machine, bool isHost, bool simulatedLocally,
-        int? ladderStateOverride = null)
+        SiegeLadderPose ladderPose = null)
     {
         ReadState(machine, out var hitPoints, out var destructionState, out var gateState, out var ladderState,
             out var moveDistance, out var hasArrived, out var weaponState, out var aimDirection,
             out var aimReleaseAngle, out var stoneAmmo);
-        ladderState = ladderStateOverride ?? ladderState;
+        if (!simulatedLocally || ladderPose != null) ladderState = -1;
 
         if (isHost && !simulatedLocally)
         {
@@ -561,7 +548,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             moveDistance = -1f;
             hasArrived = false;
             if (machine is CastleGate || machine is SiegeTower) gateState = -1;
-            if (machine is SiegeLadder) ladderState = -1;
             if (machine is StonePile) stoneAmmo = -1;
         }
         else if (!isHost)
@@ -571,7 +557,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (!simulatedLocally)
             {
                 gateState = -1;
-                ladderState = -1;
                 moveDistance = -1f;
                 hasArrived = false;
                 weaponState = -1;
@@ -583,31 +568,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
         return new NetworkSiegeMachineState(machine.Id.Id, hitPoints, destructionState, gateState, ladderState,
             moveDistance, hasArrived, weaponState, aimDirection, aimReleaseAngle, stoneAmmo: stoneAmmo,
-            mangonelAmmo: isHost && machine is Mangonel mangonel && mangonel.StartingAmmoCount > 0 ? mangonel.AmmoCount : -1);
-    }
-
-    private static NetworkSiegeLadderAnimationState CaptureLadderAnimationState(SiegeLadder ladder, bool includeState = false)
-    {
-        int animationIndex = ladder._ladderSkeleton.GetAnimationIndexAtChannel(0);
-        float animationSpeed = LadderAnimationSentinel;
-        float animationProgress = LadderAnimationSentinel;
-        if (animationIndex >= 0)
-        {
-            animationSpeed = ladder._ladderSkeleton.GetAnimationSpeedAtChannel(0);
-            animationProgress = ladder._ladderSkeleton.GetAnimationParameterAtChannel(0);
-        }
-
-        return new NetworkSiegeLadderAnimationState(
-            ladder.Id.Id,
-            animationSpeed,
-            animationProgress,
-            (int)ladder._animationState,
-            ladder._fallAngularSpeed,
-            ladder._ladderObject.GameEntity.GetGlobalFrame(),
-            animationIndex,
-            ladderState: includeState ? (int)ladder.State : -1,
-            actionAgentCount: includeState ? ladder._currentActionAgentCount : 0,
-            lastTargetDotProduct: ladder._lastDotProductOfAnimationAndTargetRotation);
+            mangonelAmmo: isHost && machine is Mangonel mangonel && mangonel.StartingAmmoCount > 0 ? mangonel.AmmoCount : -1,
+            ladderPose: ladderPose);
     }
 
     private void DeactivateNewMachines()
@@ -936,14 +898,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 if (unused >= ReleaseAfterUnusedSeconds)
                 {
                     unusedOwnedSeconds.Remove(machineId);
-                    var pose = machine is SiegeLadder ladder ? Stamp(CaptureLadderAnimationState(ladder, includeState: true)) : null;
-                    network.SendAll(new NetworkSiegeMachineClaim(machineId, session.OwnControllerId, isRelease: true, ladderMotion: pose));
-                    if (pose != null && pose.AuthorityRevision == GetAuthorityRevision(machineId)
-                        && pose.HostEpoch == GetAuthorityEpoch(machineId))
-                    {
-                        releasingLadders.Add(machineId);
-                        PushClaimsToGate();
-                    }
+                    SendRelease(machine);
                 }
                 else
                 {
@@ -972,6 +927,22 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 network.SendAll(new NetworkSiegeMachineClaim(machineId, session.OwnControllerId, isRelease: false));
             }
         }
+    }
+
+    private void SendRelease(UsableMachine machine)
+    {
+        int machineId = machine.Id.Id;
+        if (machine is not SiegeLadder ladder)
+        {
+            network.SendAll(new NetworkSiegeMachineClaim(machineId, session.OwnControllerId, isRelease: true));
+            return;
+        }
+
+        if (!authorityEpochs.TryGetValue(machineId, out int hostEpoch)) return;
+        network.SendAll(new NetworkSiegeMachineClaim(machineId, session.OwnControllerId, isRelease: true,
+            ladderPresentation.CapturePose(ladder), hostEpoch, GetAuthorityRevision(machineId)));
+        releasingLadders.Add(machineId);
+        PushClaimsToGate();
     }
 
     // [Grantee, game thread] Seat our own nearest eligible troops on the granted machine's empty
@@ -1078,10 +1049,12 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             {
                 if (claimedMachines.TryGetValue(obj.MachineId, out var owner) && owner == obj.ControllerId)
                 {
-                    var pose = obj.LadderMotion;
-                    if (pose != null && (pose.LadderId != obj.MachineId || pose.LadderState < 0
-                        || pose.SenderControllerId != owner || pose.HostEpoch != GetAuthorityEpoch(obj.MachineId)
-                        || pose.AuthorityRevision != GetAuthorityRevision(obj.MachineId))) return;
+                    if (obj.LadderPose != null && !MatchesCurrentAuthority(obj.MachineId, obj.HostEpoch, obj.AuthorityRevision))
+                    {
+                        Logger.Debug("[BattleSync] Ignoring stale release for ladder {LadderId} at epoch {Epoch}, revision {Revision}",
+                            obj.MachineId, obj.HostEpoch, obj.AuthorityRevision);
+                        return;
+                    }
 
                     // An unused hand-back of a crew grant blocks an immediate identical re-grant.
                     if (proximityGrants.Remove(obj.MachineId))
@@ -1089,7 +1062,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                         regrantCooldown[obj.MachineId] = RegrantCooldownSeconds;
                     }
 
-                    SetMachineAuthority(obj.MachineId, null, pose);
+                    SetMachineAuthority(obj.MachineId, null, obj.LadderPose);
                 }
                 return;
             }
@@ -1142,7 +1115,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             session.OwnControllerId));
 
     // [Host, game thread] Record and announce a machine's simulation owner (null = back to the host).
-    private void SetMachineAuthority(int machineId, string controllerId, NetworkSiegeLadderAnimationState releasedPose = null)
+    private void SetMachineAuthority(int machineId, string controllerId, SiegeLadderPose releasedPose = null)
     {
         NormalizeAuthorityForCurrentHost(machineId, initializeIfMissing: false);
         int hostEpoch = session.HostEpoch;
@@ -1155,7 +1128,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             && machinesById.TryGetValue(machineId, out var machine))
         {
             if (machine is StonePile stonePile) stoneAmmo = stonePile.AmmoCount;
-            if (machine is SiegeLadder ladder) pose = Stamp(CaptureLadderAnimationState(ladder, includeState: true));
+            if (machine is SiegeLadder ladder) pose = ladderPresentation.CapturePose(ladder);
         }
         int authorityRevision = GetAuthorityEpoch(machineId) == hostEpoch
             ? GetAuthorityRevision(machineId) + 1
@@ -1177,9 +1150,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         pendingMachineHandoffs.Remove(machineId);
         if (releasedPose != null)
         {
-            pendingMachineHandoffs[machineId] = decision;
             // The host still runs as a replica while installing the claimant's final pose.
-            DrainPendingMachineHandoffs();
+            if (!TryResolveMachine(machineId, out var releasedMachine))
+                pendingMachineHandoffs[machineId] = decision;
+            else if (releasedMachine is SiegeLadder ladder)
+                ApplyReplicatedLadder(ladder, () => ladderPresentation.InstallPose(ladder, releasedPose));
         }
         PushClaimsToGate();
         // Every authority revision needs a freshly stamped host-owned snapshot, including a
@@ -1248,7 +1223,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             {
                 releasingLadders.Remove(obj.MachineId);
                 pendingMachineHandoffs.Remove(obj.MachineId);
-                if (obj.HasStoneAmmo || (obj.LadderMotion != null && obj.ControllerId == session.OwnControllerId))
+                if (obj.HasStoneAmmo || (obj.LadderPose != null && obj.ControllerId == session.OwnControllerId))
                     pendingMachineHandoffs[obj.MachineId] = obj;
             }
             DrainPendingMachineStates();
@@ -1355,8 +1330,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // Install transfer poses before enabling the next simulator and replaying its buffered updates.
     private void DrainPendingMachineStates()
     {
-        DrainPendingMachineHandoffs();
-        PushClaimsToGate();
+        UpdateClaimsAfterHandoffs();
         DrainPendingGeneralMachineStates();
         if (pendingLadderUpdates.Count == 0) return;
         foreach (int id in new List<int>(pendingLadderUpdates.Keys))
@@ -1366,13 +1340,12 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
     }
 
-    private void DrainPendingMachineHandoffs()
+    private void UpdateClaimsAfterHandoffs(Action applyCurrentState = null)
     {
         foreach (var entry in new List<KeyValuePair<int, NetworkSiegeMachineAuthority>>(pendingMachineHandoffs))
         {
             var handoff = entry.Value;
-            if (handoff.HostEpoch != GetAuthorityEpoch(entry.Key)
-                || handoff.AuthorityRevision != GetAuthorityRevision(entry.Key)
+            if (!MatchesCurrentAuthority(entry.Key, handoff.HostEpoch, handoff.AuthorityRevision)
                 || handoff.SenderControllerId != GetAuthorityHostController(entry.Key))
             {
                 pendingMachineHandoffs.Remove(entry.Key);
@@ -1380,21 +1353,19 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
             if (!machinesById.TryGetValue(entry.Key, out var machine)) continue;
 
-            bool wasSuppressed = SiegeMissionAuthorityGate.SuppressCapture;
-            SiegeMissionAuthorityGate.SuppressCapture = true;
-            try
+            // Consume the ladder pose before the native apply so a failure cannot block its new simulator.
+            if (machine is SiegeLadder ladder && handoff.LadderPose != null)
             {
-                // Apply the baseline before any buffered pickup from the new simulator.
-                if (machine is StonePile pile) pile.SetAmmo(handoff.StoneAmmo);
-                if (machine is SiegeLadder ladder && handoff.LadderMotion != null)
-                    ApplyLadderAnimation(ladder, handoff.LadderMotion);
                 pendingMachineHandoffs.Remove(entry.Key);
+                ApplyReplicatedLadder(ladder, () => ladderPresentation.InstallPose(ladder, handoff.LadderPose));
+                continue;
             }
-            finally
-            {
-                SiegeMissionAuthorityGate.SuppressCapture = wasSuppressed;
-            }
+
+            if (machine is StonePile pile) ApplyWithCaptureSuppressed(() => pile.SetAmmo(handoff.StoneAmmo));
+            pendingMachineHandoffs.Remove(entry.Key);
         }
+        applyCurrentState?.Invoke();
+        PushClaimsToGate();
     }
 
     private void DrainPendingGeneralMachineStates()
@@ -1422,7 +1393,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
             if (!machinesById.TryGetValue(pending.Key, out var machine)) continue;
 
-            ApplyReceivedState(machine, pending.Value);
+            ApplyWithCaptureSuppressed(() => Apply(machine, pending.Value));
 
             if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(pending.Key))
             {
@@ -1458,25 +1429,36 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     {
         var ladder = machine as SiegeLadder;
         var queue = pendingLadderUpdates[id];
-        if (machine != null && ladder == null) queue.Clear();
+        if (machine != null && ladder == null)
+        {
+            // An id can resolve after registration to an object with no ladder presentation.
+            pendingLadderUpdates.Remove(id);
+            return;
+        }
+
         bool ready = ladder != null && !pendingMachineHandoffs.ContainsKey(id);
-        // Future grants can wait while updates for the current authority replay in arrival order.
+        // Requeue only entries that still need registration or authority, preserving their arrival order.
         for (int remaining = queue.Count; remaining > 0; remaining--)
         {
-            var update = queue.Peek();
-            var authority = DropStaleHostEpoch(update.HostEpoch, nameof(PendingLadderUpdate))
-                ? SnapshotAuthority.Drop
-                : ClassifySnapshotAuthority(id, update.HostEpoch, update.AuthorityRevision, update.SenderControllerId);
-            if (authority == SnapshotAuthority.Apply && ready)
+            var update = queue.Dequeue();
+            if (DropStaleHostEpoch(update.HostEpoch, nameof(PendingLadderUpdate))) continue;
+            var authority = ClassifySnapshotAuthority(id, update.HostEpoch, update.AuthorityRevision, update.SenderControllerId);
+            if (authority == SnapshotAuthority.Drop) continue;
+            if (authority == SnapshotAuthority.Buffer || !ready)
             {
-                if (update.State != null)
-                    ApplyReceivedState(ladder, ReconcilePendingMachineStateForLiveApply(update.State));
-                else if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id))
-                    ApplyReceivedState(ladder, null, update.Motion);
+                queue.Enqueue(update);
+                continue;
             }
 
-            queue.Dequeue();
-            if (authority == SnapshotAuthority.Buffer || (authority == SnapshotAuthority.Apply && !ready)) queue.Enqueue(update);
+            ApplyReplicatedLadder(ladder, () =>
+            {
+                if (update.State != null)
+                    Apply(ladder, ReconcilePendingMachineStateForLiveApply(update.State));
+
+                if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(id)) return;
+                if (update.State?.LadderPose is { } pose) ladderPresentation.InstallPose(ladder, pose);
+                if (update.Motion != null) ladderPresentation.CorrectMotion(ladder, update.Motion.Motion);
+            });
         }
         if (queue.Count == 0) pendingLadderUpdates.Remove(id);
     }
@@ -1546,7 +1528,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (DropStaleHostEpoch(obj.HostEpoch, nameof(NetworkSiegeMachineState))) return;
 
             RefreshMachineCache();
-            if (obj.LadderState >= 0)
+            if (obj.LadderState >= 0 || obj.LadderPose != null)
             {
                 QueueLadderUpdate(obj.MachineId, new PendingLadderUpdate(State: obj, Motion: null));
                 return;
@@ -1563,11 +1545,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 return;
             }
 
-            DrainPendingMachineHandoffs();
             var stateToApply = ReconcilePendingMachineStateForLiveApply(obj);
-            ApplyReceivedState(machine, stateToApply);
+            UpdateClaimsAfterHandoffs(() => ApplyWithCaptureSuppressed(() => Apply(machine, stateToApply)));
 
-            PushClaimsToGate();
             if (machine is SiegeLadder && pendingLadderUpdates.ContainsKey(obj.MachineId))
                 DrainLadderUpdates(obj.MachineId, machine);
 
@@ -1702,6 +1682,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             : SnapshotAuthority.Drop;
     }
 
+    private bool MatchesCurrentAuthority(int machineId, int hostEpoch, int revision)
+        => hostEpoch == GetAuthorityEpoch(machineId) && revision == GetAuthorityRevision(machineId);
+
     private enum SnapshotAuthority
     {
         Apply,
@@ -1709,19 +1692,29 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         Drop,
     }
 
-    private static void ApplyReceivedState(UsableMachine machine, NetworkSiegeMachineState state,
-        NetworkSiegeLadderAnimationState motion = null)
+    private static void ApplyWithCaptureSuppressed(Action apply)
     {
         bool wasSuppressed = SiegeMissionAuthorityGate.SuppressCapture;
         SiegeMissionAuthorityGate.SuppressCapture = true;
         try
         {
-            if (motion == null) Apply(machine, state);
-            else ApplyLadderAnimation((SiegeLadder)machine, motion);
+            apply();
         }
         finally
         {
             SiegeMissionAuthorityGate.SuppressCapture = wasSuppressed;
+        }
+    }
+
+    private static void ApplyReplicatedLadder(SiegeLadder ladder, Action apply)
+    {
+        try
+        {
+            ApplyWithCaptureSuppressed(apply);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "[BattleSync] Failed to apply an update for siege ladder {LadderId}", ladder.Id.Id);
         }
     }
 
@@ -1844,60 +1837,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
 
     private static bool ShouldSnapMovement(float error)
         => error > MoveDistanceSnapThreshold || error < -MoveDistanceThreshold;
-
-    private static void ApplyLadderAnimation(SiegeLadder ladder, NetworkSiegeLadderAnimationState state)
-    {
-        bool exact = state.LadderState >= 0;
-        if (exact) ladder.State = (SiegeLadder.LadderState)state.LadderState;
-
-        var local = exact ? state : CaptureLadderAnimationState(ladder);
-        var mode = (SiegeLadder.LadderAnimationState)state.AnimationState;
-        // An observer can finish the fall while the simulator's landing transition is in flight.
-        bool landed = local.AnimationState == (int)SiegeLadder.LadderAnimationState.Static && local.AnimationIndex >= 0
-            && (local.AnimationIndex == ladder._trembleGroundAnimationIndex
-                || local.AnimationIndex == ladder._trembleWallLightAnimationIndex
-                || local.AnimationIndex == ladder._trembleWallHeavyAnimationIndex);
-        if (!exact && landed && mode != SiegeLadder.LadderAnimationState.Static) return;
-
-        bool setFrame = exact || local.AnimationState != state.AnimationState || !LadderFramesEqual(local.Frame, state.Frame);
-        bool setClip = exact || local.AnimationIndex != state.AnimationIndex;
-        float progressError = state.AnimationProgress - local.AnimationProgress;
-        bool setProgress = setClip || (Math.Abs(progressError) >= LadderProgressTolerance && (!landed || progressError > 0f));
-        ladder._animationState = mode;
-        if (exact) ladder._currentActionAgentCount = state.ActionAgentCount;
-        if (setFrame) ladder._lastDotProductOfAnimationAndTargetRotation = state.LastTargetDotProduct;
-        if (setFrame || mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
-            ladder._fallAngularSpeed = state.FallAngularSpeed;
-        ApplyLadderPose(ladder, state, setFrame, setClip, setProgress);
-    }
-
-    private static void ApplyLadderPose(SiegeLadder ladder, NetworkSiegeLadderAnimationState state,
-        bool setFrame, bool setClip, bool setProgress)
-    {
-        if (setFrame)
-        {
-            var frame = state.Frame;
-            frame.rotation.Orthonormalize();
-            ladder._ladderObject.GameEntity.SetGlobalFrame(frame);
-            if (ladder._animationState == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
-            {
-                bool toWall = ladder.State is SiegeLadder.LadderState.BeingRaised
-                    or SiegeLadder.LadderState.BeingRaisedStartFromGround or SiegeLadder.LadderState.BeingPushedBackStopped;
-                var target = toWall ? ladder._ladderUpFrame.origin : ladder._ladderDownFrame.origin;
-                ladder._ladderObject.SetLocalPositionSmoothStep(ref target);
-            }
-        }
-
-        var skeleton = ladder._ladderSkeleton;
-        if (setClip) skeleton.SetAnimationAtChannel(state.AnimationIndex, 0);
-        if (state.AnimationIndex >= 0)
-        {
-            skeleton.SetAnimationSpeedAtChannel(0, state.AnimationSpeed);
-            if (setProgress) skeleton.SetAnimationParameterAtChannel(0, MBMath.ClampFloat(state.AnimationProgress, 0f, 1f));
-            if (setFrame || setProgress) skeleton.ForceUpdateBoneFrames();
-        }
-        ladder.CalculateNavigationAndPhysics();
-    }
 
     internal static IEnumerable<SiegeLadder.LadderState> GetLadderTransitionStates(
         SiegeLadder.LadderState currentState,
@@ -2042,7 +1981,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 }
             }
 
-            int sent = 0;
             ReplayMangonelLoads(controllerId);
             var machineIds = new List<int>(machines.Count);
             foreach (var machine in machines)
@@ -2050,34 +1988,26 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 machineIds.Add(machine.Id.Id);
             }
 
-            sent = SendJoinStateSnapshots(
+            int sent = SendJoinStateSnapshots(
                 isHost,
                 session.OwnControllerId,
                 machineIds,
                 claimedMachines,
-                (machineId, simulatedLocally) => CaptureState(machinesById[machineId], isHost, simulatedLocally,
-                    ladderStateOverride: -1),
-                state => network.Send(controllerId, Stamp(state)));
-
-            int ladderAnimationsSent = 0;
-            foreach (var machine in machines)
-            {
-                if (!(machine is SiegeLadder ladder)
-                    || !SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machine.Id.Id))
+                (machineId, simulatedLocally) =>
                 {
-                    continue;
-                }
+                    var machine = machinesById[machineId];
+                    if (machine is not SiegeLadder ladder) return CaptureState(machine, isHost, simulatedLocally);
 
-                network.Send(controllerId, Stamp(CaptureLadderAnimationState(ladder, includeState: true)));
-                ladderAnimationsSent++;
-            }
+                    // Only the active simulator sends ladder state, as part of the complete join pose.
+                    bool ownsLadder = SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId);
+                    var pose = ownsLadder ? ladderPresentation.CapturePose(ladder) : null;
+                    return CaptureState(ladder, isHost, ownsLadder, pose);
+                },
+                state => network.Send(controllerId, Stamp(state)));
 
             if (sent > 0)
                 Logger.Information("[BattleSync] Replayed {Count} siege machine state(s) to joining {Controller} as {Role}",
                     sent, controllerId, isHost ? "host" : "claimant");
-            if (ladderAnimationsSent > 0)
-                Logger.Information("[BattleSync] Replayed {Count} siege ladder animation state(s) to joining {Controller}",
-                    ladderAnimationsSent, controllerId);
         });
     }
 

@@ -39,7 +39,7 @@ internal class SiegeLadderAuthorityPatches
     {
         if (__state == (__instance._currentActionAgentCount, __instance._animationState)) return;
         if (ShouldCapture(__instance) && ContainerProvider.TryResolve<IMessageBroker>(out var broker))
-            broker.Publish(__instance, new SiegeLadderChanged(__instance));
+            broker.Publish(__instance, new SiegeLadderMotionChanged(__instance));
     }
 
     [HarmonyPatch(typeof(SiegeLadder), "OnTick")]
@@ -99,7 +99,7 @@ internal class SiegeLadderAuthorityPatches
     {
         // The native callback can enter another state before returning.
         if (ShouldCapture(__instance) && ContainerProvider.TryResolve<IMessageBroker>(out var broker))
-            broker.Publish(__instance, new SiegeLadderChanged(__instance, __instance.State));
+            broker.Publish(__instance, new SiegeLadderStateEntered(__instance));
     }
 
     private static bool ShouldCapture(SiegeLadder ladder)

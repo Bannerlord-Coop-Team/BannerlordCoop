@@ -5,7 +5,7 @@ using TaleWorlds.Library;
 namespace Missions.Messages;
 
 /// <summary>
-/// A simulator's motion anchor, or a full state and pose for catch-up and transfer.
+/// A simulator's motion anchor for a ladder already advancing on observers.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkSiegeLadderAnimationState : IEvent
@@ -32,14 +32,19 @@ public class NetworkSiegeLadderAnimationState : IEvent
     public readonly string SenderControllerId;
     [ProtoMember(10)]
     public readonly int AuthorityRevision;
-    /// <summary>The state to install with a full pose, or -1 for a motion-only anchor.</summary>
-    public int LadderState => ladderStateWire - 1;
-    [ProtoMember(11)]
-    private readonly int ladderStateWire;
-    [ProtoMember(12)]
-    public readonly int ActionAgentCount;
     [ProtoMember(13)]
     public readonly float LastTargetDotProduct;
+
+    public SiegeLadderMotion Motion => new(AnimationSpeed, AnimationProgress, AnimationState,
+        FallAngularSpeed, Frame, AnimationIndex, LastTargetDotProduct);
+
+    public NetworkSiegeLadderAnimationState(int ladderId, SiegeLadderMotion motion,
+        int hostEpoch, string senderControllerId, int authorityRevision)
+        : this(ladderId, motion.AnimationSpeed, motion.AnimationProgress, motion.AnimationState,
+            motion.FallAngularSpeed, motion.Frame, motion.AnimationIndex,
+            hostEpoch, senderControllerId, authorityRevision, motion.LastTargetDotProduct)
+    {
+    }
 
     public NetworkSiegeLadderAnimationState(
         int ladderId,
@@ -52,8 +57,6 @@ public class NetworkSiegeLadderAnimationState : IEvent
         int hostEpoch = 0,
         string senderControllerId = null,
         int authorityRevision = 0,
-        int ladderState = -1,
-        int actionAgentCount = 0,
         float lastTargetDotProduct = -1000f)
     {
         LadderId = ladderId;
@@ -66,8 +69,6 @@ public class NetworkSiegeLadderAnimationState : IEvent
         HostEpoch = hostEpoch;
         SenderControllerId = senderControllerId;
         AuthorityRevision = authorityRevision;
-        ladderStateWire = ladderState + 1;
-        ActionAgentCount = actionAgentCount;
         LastTargetDotProduct = lastTargetDotProduct;
     }
 }
