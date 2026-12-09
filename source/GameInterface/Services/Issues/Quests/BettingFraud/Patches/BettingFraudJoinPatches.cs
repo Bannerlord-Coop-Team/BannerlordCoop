@@ -8,6 +8,7 @@ using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest;
 
 namespace GameInterface.Services.Issues.Quests.BettingFraud.Patches;
@@ -55,6 +56,14 @@ internal class BettingFraudJoinPatches
         }
 
         return false;
+    }
+
+    // Co-op switches menus while the tournament mission is up, and the thug's map talk cant open over a mission
+    [HarmonyPatch(typeof(Quest), nameof(Quest.OnGameMenuOpened))]
+    [HarmonyPrefix]
+    private static bool GameMenuOpenedPrefix()
+    {
+        return Mission.Current == null;
     }
 
     [HarmonyPatch(typeof(Quest), nameof(Quest.StartTournamentMission))]
