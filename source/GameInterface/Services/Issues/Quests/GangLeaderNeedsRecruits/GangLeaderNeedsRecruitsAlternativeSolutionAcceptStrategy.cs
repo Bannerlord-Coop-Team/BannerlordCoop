@@ -5,7 +5,7 @@ using TaleWorlds.CampaignSystem.Issues;
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 
 /// <summary>Sending a companion derives nothing per machine beyond the difficulty the framework already carries.</summary>
-internal class GangRecruitsAlternativeSolutionAcceptStrategy : IAlternativeSolutionAcceptStrategy
+internal class GangLeaderNeedsRecruitsAlternativeSolutionAcceptStrategy : IAlternativeSolutionAcceptStrategy
 {
     public byte[] Capture(IssueBase issue) => Array.Empty<byte>();
 

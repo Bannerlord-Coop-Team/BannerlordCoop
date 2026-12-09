@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
@@ -17,7 +18,8 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 
 /// <summary>
 /// Counts the gang leader's recruits on the server. The owner's client runs the hand-in screen and its party screen
-/// commit takes the troops on the server, so the server counts what that commit took and sends its count back.
+/// commit takes the troops on the server, so the server counts what that commit took and sends its count back, which
+/// the owner's client applies.
 /// </summary>
 internal class GangRecruitsHandInHandler : IHandler
 {
@@ -50,6 +52,7 @@ internal class GangRecruitsHandInHandler : IHandler
         messageBroker.Subscribe<PartyDoneLogicApplied>(Handle_PartyDoneLogicApplied);
         messageBroker.Subscribe<PartyDoneLogicRejected>(Handle_PartyDoneLogicRejected);
         messageBroker.Subscribe<NetworkGangRecruitsProgress>(Handle_Progress);
+        messageBroker.Subscribe<PlayerDisconnected>(Handle_Disconnected);
     }
 
     public void Dispose()
@@ -58,6 +61,7 @@ internal class GangRecruitsHandInHandler : IHandler
         messageBroker.Unsubscribe<PartyDoneLogicApplied>(Handle_PartyDoneLogicApplied);
         messageBroker.Unsubscribe<PartyDoneLogicRejected>(Handle_PartyDoneLogicRejected);
         messageBroker.Unsubscribe<NetworkGangRecruitsProgress>(Handle_Progress);
+        messageBroker.Unsubscribe<PlayerDisconnected>(Handle_Disconnected);
     }
 
     private void Handle_RequestHandIn(MessagePayload<RequestGangRecruitsHandIn> payload)
@@ -100,25 +104,22 @@ internal class GangRecruitsHandInHandler : IHandler
         }
 
         pendingHandIns.Remove(data.Requester);
-        if (data.Mode != PartyScreenHelper.PartyScreenMode.TroopsManage || !(issue.IssueQuest is Quest quest) || !quest.IsOngoing)
+        if (!(issue.IssueQuest is Quest quest) || !quest.IsOngoing)
         {
-            Logger.Warning("Skipped the recruit hand-in of {issue}: the commit was in {mode} mode or the quest ended",
-                issue.StringId, data.Mode);
+            Logger.Warning("Skipped the recruit hand-in of {issue} because the quest is no longer running", issue.StringId);
             return;
         }
 
-        foreach (var element in rosters.UnpackTroopRosterData(data.MemberDelta))
+        // The owner's client already counted the hand-in, so it gets the server's count back
+        if (data.Mode != PartyScreenHelper.PartyScreenMode.TroopsManage)
         {
-            if (element.Number <= 0)
-            {
-                continue;
-            }
-
-            quest._rewardGold += quest.RewardForEachRecruit(element.Character) * element.Number;
-            quest._deliveredRecruitCount += element.Number;
+            Logger.Warning("Skipped the recruit hand-in of {issue} because the commit was in {mode} mode",
+                issue.StringId, data.Mode);
+            progress.Send(quest);
+            return;
         }
 
-        quest._playerReachedRequestedAmount = quest._deliveredRecruitCount >= quest._requestedRecruitCount;
+        progress.Count(quest, rosters.UnpackTroopRosterData(data.MemberDelta));
         progress.Send(quest);
     }
 
@@ -136,6 +137,12 @@ internal class GangRecruitsHandInHandler : IHandler
         {
             progress.Send(quest);
         }
+    }
+
+    private void Handle_Disconnected(MessagePayload<PlayerDisconnected> payload)
+    {
+        var peer = payload.What.PlayerId;
+        GameThread.RunSafe(() => pendingHandIns.Remove(peer), context: nameof(GangRecruitsHandInHandler));
     }
 
     private void Handle_Progress(MessagePayload<NetworkGangRecruitsProgress> payload)

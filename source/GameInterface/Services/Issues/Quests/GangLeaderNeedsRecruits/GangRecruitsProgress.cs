@@ -1,28 +1,26 @@
-﻿using Common.Logging;
-using Common.Network;
+﻿using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using Serilog;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Roster;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsRecruitsIssueBehavior.GangLeaderNeedsRecruitsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 
 /// <summary>
-/// Sends the owner's recruit hand-in to the server, and the server's recruit count back to the owner.
+/// Counts the recruits a hand-in took on the server, and sends the server's recruit count to the quest's owner.
 /// </summary>
 internal interface IGangRecruitsProgress
 {
-    void RequestHandIn(Quest quest);
+    void Count(Quest quest, IEnumerable<TroopRosterElement> left);
 
     void Send(Quest quest);
 }
 
 internal class GangRecruitsProgress : IGangRecruitsProgress
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<GangRecruitsProgress>();
-
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IIssueOwnerResolver ownerResolver;
@@ -37,21 +35,20 @@ internal class GangRecruitsProgress : IGangRecruitsProgress
         this.players = players;
     }
 
-    public void RequestHandIn(Quest quest)
+    public void Count(Quest quest, IEnumerable<TroopRosterElement> left)
     {
-        var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null)
+        foreach (var element in left)
         {
-            Logger.Warning("Found no issue for {quest}, the recruit hand-in was not sent", quest.StringId);
-            return;
+            if (element.Number <= 0)
+            {
+                continue;
+            }
+
+            quest._rewardGold += quest.RewardForEachRecruit(element.Character) * element.Number;
+            quest._deliveredRecruitCount += element.Number;
         }
 
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId))
-        {
-            return;
-        }
-
-        network.SendAll(new RequestGangRecruitsHandIn(issueOwnerId, issue.StringId));
+        quest._playerReachedRequestedAmount = quest._deliveredRecruitCount >= quest._requestedRecruitCount;
     }
 
     public void Send(Quest quest)

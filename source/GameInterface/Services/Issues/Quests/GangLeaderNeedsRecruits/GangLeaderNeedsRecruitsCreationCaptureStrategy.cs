@@ -10,7 +10,7 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 /// The issue constructor rolls nothing. Debug givers must be gang leaders in a settlement, because the quest start
 /// log and the companion start log read the giver's settlement.
 /// </summary>
-internal class GangRecruitsCreationCaptureStrategy : ICreationCaptureStrategy
+internal class GangLeaderNeedsRecruitsCreationCaptureStrategy : ICreationCaptureStrategy
 {
     public byte[] Capture(IssueBase issue) => Array.Empty<byte>();
 

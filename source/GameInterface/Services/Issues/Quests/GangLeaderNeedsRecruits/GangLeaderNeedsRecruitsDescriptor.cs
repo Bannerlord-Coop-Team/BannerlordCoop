@@ -5,7 +5,7 @@ using Issue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsRecruitsIssueBehav
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 
 /// <summary>Registers the gang leader's recruits quest with the co-op quest framework.</summary>
-internal class GangRecruitsDescriptor : IQuestTypeDescriptor
+internal class GangLeaderNeedsRecruitsDescriptor : IQuestTypeDescriptor
 {
     public Type IssueType => typeof(Issue);
     public ICreationCaptureStrategy CreationCaptureStrategy { get; }
@@ -13,11 +13,11 @@ internal class GangRecruitsDescriptor : IQuestTypeDescriptor
     public IAlternativeSolutionAcceptStrategy AlternativeSolutionAcceptStrategy { get; }
     public IFinalizationProofStrategy FinalizationProofStrategy { get; }
 
-    public GangRecruitsDescriptor(
-        GangRecruitsCreationCaptureStrategy creationCaptureStrategy,
-        GangRecruitsQuestSolutionAcceptStrategy questSolutionAcceptStrategy,
-        GangRecruitsAlternativeSolutionAcceptStrategy alternativeSolutionAcceptStrategy,
-        GangRecruitsFinalizationProofStrategy finalizationProofStrategy)
+    public GangLeaderNeedsRecruitsDescriptor(
+        GangLeaderNeedsRecruitsCreationCaptureStrategy creationCaptureStrategy,
+        GangLeaderNeedsRecruitsQuestSolutionAcceptStrategy questSolutionAcceptStrategy,
+        GangLeaderNeedsRecruitsAlternativeSolutionAcceptStrategy alternativeSolutionAcceptStrategy,
+        GangLeaderNeedsRecruitsFinalizationProofStrategy finalizationProofStrategy)
     {
         CreationCaptureStrategy = creationCaptureStrategy;
         QuestSolutionAcceptStrategy = questSolutionAcceptStrategy;

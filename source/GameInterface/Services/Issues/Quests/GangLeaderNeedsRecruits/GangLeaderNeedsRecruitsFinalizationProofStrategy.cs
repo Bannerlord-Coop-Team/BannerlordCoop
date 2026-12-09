@@ -10,20 +10,20 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 /// Pays the gang leader's reward when the server counted the requested recruits, otherwise sends the owner the
 /// server's count so their pay line goes away.
 /// </summary>
-internal class GangRecruitsFinalizationProofStrategy : IFinalizationProofStrategy
+internal class GangLeaderNeedsRecruitsFinalizationProofStrategy : IFinalizationProofStrategy
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<GangRecruitsFinalizationProofStrategy>();
+    private static readonly ILogger Logger = LogManager.GetLogger<GangLeaderNeedsRecruitsFinalizationProofStrategy>();
 
     private readonly IGangRecruitsProgress progress;
 
-    public GangRecruitsFinalizationProofStrategy(IGangRecruitsProgress progress)
+    public GangLeaderNeedsRecruitsFinalizationProofStrategy(IGangRecruitsProgress progress)
     {
         this.progress = progress;
     }
 
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
-        if (!(quest is Quest recruitsQuest) || (GangRecruitsBranch)proof != GangRecruitsBranch.Paid)
+        if (!(quest is Quest recruitsQuest) || (GangLeaderNeedsRecruitsBranch)proof != GangLeaderNeedsRecruitsBranch.Paid)
         {
             return false;
         }

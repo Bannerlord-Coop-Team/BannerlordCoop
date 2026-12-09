@@ -11,7 +11,7 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 /// The requested recruit count comes from the per machine difficulty and the due time from each machine's clock, so
 /// the accepting client's values are forced onto every copy of the quest.
 /// </summary>
-internal class GangRecruitsQuestSolutionAcceptStrategy : IQuestSolutionAcceptStrategy
+internal class GangLeaderNeedsRecruitsQuestSolutionAcceptStrategy : IQuestSolutionAcceptStrategy
 {
     public byte[] Capture(IssueBase issue)
     {
