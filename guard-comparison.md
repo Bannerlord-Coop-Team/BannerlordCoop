@@ -4,7 +4,7 @@ The runs used the same save and observer inputs. The BEFORE build adds the evide
 
 In the moving foot weapon-guard test, the defender sent two redundant right-guard pose entries after the hold settled on BEFORE. Those entries used 42 serialized channel bytes. AFTER sent zero of those entries and zero bytes for them. Both legs recorded the block and the subsequent guard direction change and release.
 
-The tables report the captured measurements. The full animation comparison has open findings below. In particular, the AFTER moving foot-shield contact occurred at 0.00 m/s, both field release probes recorded zero damage, and the defender used different arena fall clips between legs.
+The tables report the captured measurements. The full comparator flagged 57 differences. In the moving foot-shield case the AFTER striking client reported 0.00 m/s at contact, while the defender's closest sample recorded 0.97 m/s 15 ms earlier. Both legs recorded a shield parry. The field release follow-up struck at no held guard and did zero damage in both legs. Both Danustica terminal sequences incapacitated the defender after 13 contacts, with one point of damage on the final hit. The local defender's final fall clip differed.
 
 
 Animation timing tolerance is 180 ms and progress tolerance is 0.20. Damage tolerance is 2.0 HP for the same contact.
