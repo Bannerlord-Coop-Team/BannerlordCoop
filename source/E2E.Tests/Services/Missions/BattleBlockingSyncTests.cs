@@ -1247,7 +1247,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             var handler = context.Component.AgentActionHandler;
 
             var nativeGuard = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,
-                Agent.GuardMode.Left, -1, null, null, null, nativeGuardChannel: 1);
+                Agent.GuardMode.Left, guardReactionChannel: -1, action0Speed: null, action1Speed: null,
+                capturedEquipment: null, nativeGuardChannel: 1);
             var recovery = new AgentActionData(owner);
             mirror.Action1Index = 203;
             var parry = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,

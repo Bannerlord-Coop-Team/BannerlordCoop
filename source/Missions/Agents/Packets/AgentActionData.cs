@@ -220,6 +220,9 @@ namespace Missions.Agents.Packets
             || guardMode == Agent.GuardMode.Left
             || guardMode == Agent.GuardMode.Right;
 
+        internal static bool IsGuardInputHeld(Agent.MovementControlFlag defendFlags, Agent.GuardMode guardMode) =>
+            defendFlags != Agent.MovementControlFlag.None || IsGuardMode(guardMode);
+
         internal static Agent.GuardMode GetGuardModeFromDefendFlags(
             Agent.MovementControlFlag defendFlags)
         {
@@ -308,14 +311,16 @@ namespace Missions.Agents.Packets
                 || actionType == Agent.ActionCodeType.BlockedMelee;
         }
 
-        internal static (int Action, int Presentation) SelectGuardChannels(
-            ActionChannels channels, bool isMounted, int guardReactionChannel, int nativeGuardChannel = -1)
-        {
-            int explicitChannel = guardReactionChannel >= 0 ? guardReactionChannel : nativeGuardChannel;
-            if (!isMounted)
-                return (explicitChannel >= 0 ? explicitChannel : GetDefendingActionChannel(channels), -1);
+        internal static bool IsDefendingParry(Agent agent, int channel, Agent.ActionCodeType actionType) =>
+            IsDefendingAction(actionType) && agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry;
 
-            if (explicitChannel >= 0) return (explicitChannel, explicitChannel);
+        internal static (int Action, int Presentation) SelectGuardChannels(
+            ActionChannels channels, bool isMounted, int selectedChannel = -1)
+        {
+            if (!isMounted)
+                return (selectedChannel >= 0 ? selectedChannel : GetDefendingActionChannel(channels), -1);
+
+            if (selectedChannel >= 0) return (selectedChannel, selectedChannel);
             if (IsGuardReactionAction(channels.Channel1.Type)) return (1, 1);
             if (IsGuardReactionAction(channels.Channel0.Type)) return (0, 0);
 
@@ -355,15 +360,13 @@ namespace Missions.Agents.Packets
             return (guardMode, IsGuardMode(guardMode) ? 0 : -1);
         }
 
-        internal static bool TryGetSettledGuardChannel(
+        internal static bool IsSettledGuard(
             Agent agent,
             (Agent.GuardMode Mode, int Channel) observedGuard,
-            Agent.GuardMode expectedGuard,
-            out int channel)
+            Agent.GuardMode expectedGuard)
         {
-            channel = observedGuard.Channel;
-            return channel >= 0 && observedGuard.Mode == expectedGuard
-                && agent.GetCurrentActionStage(channel) == Agent.ActionStage.Defend;
+            return observedGuard.Channel >= 0 && observedGuard.Mode == expectedGuard
+                && agent.GetCurrentActionStage(observedGuard.Channel) == Agent.ActionStage.Defend;
         }
 
         internal static Agent.GuardMode GetGuardModeForDefendingChannel(
@@ -491,9 +494,9 @@ namespace Missions.Agents.Packets
             GuardState = ToWireGuardState(guardMode);
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
-            UsesNativeGuardPose = nativeGuardChannel >= 0;
+            UsesNativeGuardPose = !hasGuardReaction && nativeGuardChannel >= 0;
             var (guardActionChannel, guardPresentationChannel) = SelectGuardChannels(
-                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : -1, nativeGuardChannel);
+                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : nativeGuardChannel);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
             GuardActionChannelWire = guardActionChannel + 1;
             Agent.ActionCodeType guardActionType = actionChannels.ForChannel(guardActionChannel).Type;
@@ -792,9 +795,7 @@ namespace Missions.Agents.Packets
                 return false;
             }
 
-            return IsDefendingAction(actionType)
-                && agent.GetCurrentActionStage(channel)
-                    == Agent.ActionStage.DefendParry;
+            return IsDefendingParry(agent, channel, actionType);
         }
 
         [ProtoMember(1)]
@@ -924,6 +925,6 @@ namespace Missions.Agents.Packets
         internal Agent.MovementControlFlag DefendFlags =>
             GetDefendMovementFlags((Agent.MovementControlFlag)MovementFlag);
         internal Agent.GuardMode GuardMode => FromWireGuardState(GuardState);
-        internal bool HasHeldGuardInput => DefendFlags != Agent.MovementControlFlag.None || IsGuardMode(GuardMode);
+        internal bool HasHeldGuardInput => IsGuardInputHeld(DefendFlags, GuardMode);
     }
 }

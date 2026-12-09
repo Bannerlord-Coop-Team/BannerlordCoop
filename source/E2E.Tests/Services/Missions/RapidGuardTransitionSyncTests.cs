@@ -124,10 +124,11 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(Agent.UsageDirection.DefendRight)]
-    [InlineData(Agent.UsageDirection.DefendLeft)]
-    [InlineData(Agent.UsageDirection.None)]
-    public void PollActions_MountedGuardDirectionChange_UsesInputBeforeNativeGuardCatchesUp(Agent.UsageDirection poseWhenInputChanges)
+    [InlineData(Agent.UsageDirection.DefendRight, 1, 0)]
+    [InlineData(Agent.UsageDirection.DefendLeft, 1, 1)]
+    [InlineData(Agent.UsageDirection.None, -1, 1)]
+    public void PollActions_MountedGuardDirectionChange_SendsInputAndAnyLatePoseOnce(
+        Agent.UsageDirection poseWhenInputChanges, int expectedInputChannel, int expectedLatePackets)
     {
         RunScenario("owner", context =>
         {
@@ -179,7 +180,7 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
                     | Agent.MovementControlFlag.DefendRight,
                 rightGuard.DefendFlags);
             Assert.Equal(Agent.GuardMode.Right, rightGuard.GuardMode);
-            Assert.Equal(poseWhenInputChanges == Agent.UsageDirection.None ? -1 : 1, rightGuard.GuardActionChannel);
+            Assert.Equal(expectedInputChannel, rightGuard.GuardActionChannel);
             Assert.Equal(2L, Assert.Single(packet.Sequences));
 
             context.Network.NetworkSentPackets.Packets.Clear();
@@ -193,17 +194,12 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
             mirror.Action1Index = 202;
             mirror.Action1CodeType = Agent.ActionCodeType.DefendRight1h;
             context.Component.AgentActionHandler.PollActions();
-            var realizedPackets = context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>();
-            if (poseWhenInputChanges != Agent.UsageDirection.DefendRight)
-            {
-                AgentActionData realizedGuard = Assert.Single(Assert.Single(realizedPackets).Actions);
-                Assert.Equal(202, realizedGuard.Action1Index);
-                context.Network.NetworkSentPackets.Packets.Clear();
-            }
-            else
-            {
-                Assert.Empty(realizedPackets);
-            }
+            var realizedPackets = context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>().ToArray();
+            Assert.Equal(expectedLatePackets, realizedPackets.Length);
+            Assert.All(realizedPackets, realized => Assert.Equal(202, Assert.Single(realized.Actions).Action1Index));
+            context.Network.NetworkSentPackets.Packets.Clear();
+            context.Component.AgentActionHandler.PollActions();
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
 
             mirror.MovementFlags =
                 Agent.MovementControlFlag.DefendBlock
@@ -510,10 +506,12 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(Agent.ActionStage.None)]
-    [InlineData(Agent.ActionStage.DefendParry)]
-    [InlineData(Agent.ActionStage.Defend)]
-    public void MountedPuppet_ReleaseClearsInstalledPoseUntilNativeRearmCompletes(Agent.ActionStage matchingStage)
+    [InlineData(Agent.ActionStage.None, false, -1, 2)]
+    [InlineData(Agent.ActionStage.DefendParry, false, -1, 2)]
+    [InlineData(Agent.ActionStage.Defend, false, 3078, 1)]
+    [InlineData(Agent.ActionStage.DefendParry, true, 3078, 1)]
+    public void MountedPuppet_ReleaseClearsInstalledPoseUntilNativeRearmCompletes(
+        Agent.ActionStage matchingStage, bool sendFollowUp, int expectedIndex, int expectedWrites)
     {
         RunScenario("peer", context =>
         {
@@ -541,7 +539,8 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
             ownerMirror.GuardMode = Agent.GuardMode.Right;
             ownerMirror.MovementFlags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendRight;
             ownerMirror.Action1Direction = Agent.UsageDirection.DefendRight;
-            ApplyOwnerAction(context.Component, 2L, agentId, owner);
+            long sequence = 2;
+            ApplyOwnerAction(context.Component, sequence, agentId, owner);
             Assert.Equal(Agent.MovementControlFlag.DefendBlock,
                 AgentActionData.GetDefendMovementFlags(puppetMirror.MovementFlags));
             Assert.Equal(1, puppetMirror.SetActionChannelCalls);
@@ -556,23 +555,29 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
                 puppetMirror.Action1Stage = matchingStage;
                 handler.ReplayRemoteGuardReactions();
             }
-            if (matchingStage == Agent.ActionStage.DefendParry)
+            if (sendFollowUp)
+            {
+                // The matching snapshot arrives while the receiving puppet still has to finish its parry.
+                ownerMirror.Action1Stage = Agent.ActionStage.Defend;
+                ApplyOwnerAction(context.Component, ++sequence, agentId, owner);
+                puppetMirror.Action1Stage = Agent.ActionStage.Defend;
+                handler.ReplayRemoteGuardReactions();
+            }
+            else if (matchingStage == Agent.ActionStage.DefendParry)
             {
                 // A matching reaction can finish before the native guard actually switches.
                 puppetMirror.Action1Direction = Agent.UsageDirection.DefendLeft;
                 puppetMirror.Action1Stage = Agent.ActionStage.Defend;
             }
-            bool nativeRearmCompleted = matchingStage == Agent.ActionStage.Defend;
-
             var release = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
                 Agent.MovementControlFlag.None, Agent.GuardMode.None);
-            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { release }, new[] { 3L }));
+            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { release }, new[] { ++sequence }));
             handler.ApplyRemoteGuardStates();
 
             Assert.Equal(Agent.MovementControlFlag.None, puppetMirror.MovementFlags);
             Assert.Equal(Agent.GuardMode.None, puppetMirror.GuardMode);
-            Assert.Equal(nativeRearmCompleted ? 3078 : ActionIndexCache.act_none.Index, puppetMirror.Action1Index);
-            Assert.Equal(nativeRearmCompleted ? 1 : 2, puppetMirror.SetActionChannelCalls);
+            Assert.Equal(expectedIndex, puppetMirror.Action1Index);
+            Assert.Equal(expectedWrites, puppetMirror.SetActionChannelCalls);
         });
     }
 

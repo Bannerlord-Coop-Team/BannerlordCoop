@@ -115,8 +115,10 @@ public class AgentActionPacketSerializationTests
 
         var channels = new AgentActionData.ActionChannels(owner);
         var flags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
-        var snapshot = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left, -1, null, null, null);
-        var native = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left, -1, null, null, null, channel);
+        var snapshot = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null);
+        var native = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null, nativeGuardChannel: channel);
         int snapshotBytes = serializer.Serialize(Packet(snapshot)).Length;
         int nativeBytes = serializer.Serialize(Packet(native)).Length;
         Assert.Equal(snapshotBytes - 2, nativeBytes);
