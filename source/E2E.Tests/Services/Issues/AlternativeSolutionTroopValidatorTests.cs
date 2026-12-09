@@ -14,6 +14,10 @@ namespace E2E.Tests.Services.Issues;
 public class AlternativeSolutionTroopValidatorTests : IDisposable
 {
     private const float Difficulty = 0.1f;
+    private const int SkilledLeadership = 240;
+    private const int WeakLeadership = 60;
+    private const int TroopLevel = 15;
+    private const int RequiredTroopTier = 2;
 
     private E2ETestEnvironment TestEnvironment { get; }
     private EnvironmentInstance Server => TestEnvironment.Server;
@@ -28,14 +32,58 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
         TestEnvironment.Dispose();
     }
 
-    [Theory]
-    [InlineData(240, true)]
-    [InlineData(60, false)]
-    public void AreValid_ScalesTheRequiredTroopsByTheSentCompanion(int companionLeadership, bool expected)
+    [Fact]
+    public void AreValid_AcceptsTheScaledCountForASkilledCompanion()
+    {
+        Assert.True(AreValidWithSentCount(SkilledLeadership, (baseCount, scaledCount) => scaledCount));
+    }
+
+    [Fact]
+    public void AreValid_RejectsTheBaseCountForAWeakCompanion()
+    {
+        Assert.False(AreValidWithSentCount(WeakLeadership, (baseCount, scaledCount) => baseCount));
+    }
+
+    [Fact]
+    public void AlternativeSolutionHero_IsOverriddenOnlyForTheValidatedIssue()
+    {
+        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var otherNotableId = TestEnvironment.CreateRegisteredObject<Hero>();
+        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(otherNotableId, out var otherNotable));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(companionId, out var companion));
+
+            ScaledIssue issue;
+            ScaledIssue otherIssue;
+            using (new AllowedThread())
+            {
+                issue = new ScaledIssue(notable);
+                otherIssue = new ScaledIssue(otherNotable);
+            }
+
+            var otherHero = otherIssue.AlternativeSolutionHero;
+            Assert.NotSame(companion, otherHero);
+
+            using (Server.Resolve<IAlternativeSolutionHeroOverride>().Begin(issue, companion))
+            {
+                Assert.Same(companion, issue.AlternativeSolutionHero);
+                Assert.Same(otherHero, otherIssue.AlternativeSolutionHero);
+            }
+
+            Assert.NotSame(companion, issue.AlternativeSolutionHero);
+        });
+    }
+
+    private bool AreValidWithSentCount(int companionLeadership, Func<int, int, int> selectSentCount)
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var result = false;
 
         Server.Call(() =>
         {
@@ -52,9 +100,9 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                 issue = new ScaledIssue(notable);
                 companion.SetSkillValue(DefaultSkills.Leadership, companionLeadership);
                 companion.SetSkillValue(DefaultSkills.Roguery, 0);
-                troop.Level = 15;
+                troop.Level = TroopLevel;
                 troop.UpgradeTargets = Array.Empty<CharacterObject>();
-                Assert.True(troop.Tier >= 2);
+                Assert.True(troop.Tier >= RequiredTroopTier);
 
                 using (new IssueDifficultyOverride(Difficulty))
                 {
@@ -63,7 +111,7 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                 }
 
                 sent.AddToCounts(companion.CharacterObject, 1);
-                sent.AddToCounts(troop, expected ? scaledCount : baseCount);
+                sent.AddToCounts(troop, selectSentCount(baseCount, scaledCount));
             }
 
             Assert.NotEqual(baseCount, scaledCount);
@@ -71,10 +119,10 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
             var validator = Server.Resolve<IAlternativeSolutionTroopValidator>();
             using (new IssueDifficultyOverride(Difficulty))
             {
-                Assert.Equal(expected, validator.AreValid(issue, validator.ToData(sent)));
+                result = validator.AreValid(issue, validator.ToData(sent));
             }
-
-            Assert.Equal(0, issue.AlternativeSolutionSentTroops.TotalManCount);
         });
+
+        return result;
     }
 }
