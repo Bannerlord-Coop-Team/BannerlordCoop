@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using TaleWorlds.MountAndBlade;
+using Path = System.IO.Path;
 
 namespace Missions.Diagnostics;
 
@@ -32,6 +33,7 @@ internal sealed class MissionAnimationEvidence
     private long sentActionPacketBytes;
     private bool truncated;
     private string packetReadError;
+    private double? durationMilliseconds;
 
     public MissionAnimationEvidence(Mission mission, string path, Guid[] agentIds)
     {
@@ -248,11 +250,12 @@ internal sealed class MissionAnimationEvidence
 
     public string Write()
     {
+        durationMilliseconds ??= ElapsedMilliseconds();
         var document = new
         {
             schema = "coop-battle-animation/1",
             startUtc,
-            durationMilliseconds = ElapsedMilliseconds(),
+            durationMilliseconds = durationMilliseconds.Value,
             agentIds,
             truncated,
             samples,
@@ -264,11 +267,21 @@ internal sealed class MissionAnimationEvidence
             locomotionChannelCounts,
             locomotionChannelBytes,
         };
-        using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-        using (var writer = new StreamWriter(file))
-            JsonSerializer.CreateDefault().Serialize(writer, document);
+        string temporaryPath = Path.Combine(Path.GetDirectoryName(path), $"{Guid.NewGuid():N}.tmp");
+        var file = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (file)
+            using (var writer = new StreamWriter(file))
+                JsonSerializer.CreateDefault().Serialize(writer, document);
 
-        return path;
+            File.Move(temporaryPath, path);
+            return path;
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
     }
 }
 #endif

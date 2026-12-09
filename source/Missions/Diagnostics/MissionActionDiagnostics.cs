@@ -254,7 +254,8 @@ internal static class MissionActionDiagnostics
     public static void RecordActionPacketSent(AgentActionPacket packet, byte[] payload)
     {
         RecordActionPacketSent(packet, payload.Length);
-        animationEvidence?.RecordSent(packet, payload);
+        if (animationTraceEnabled)
+            animationEvidence?.RecordSent(packet, payload);
     }
 
     public static void RecordActionPacketReceived(

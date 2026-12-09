@@ -141,6 +141,43 @@ public class AgentActionPacketSerializationTests
         }
     }
 
+    [Fact]
+    public void AnimationTrace_RetryAfterFailedStopWritesTheFrozenCapture()
+    {
+        using var fixture = new MissionEngineFixture();
+        AgentActionPacket packet = Packet(new AgentActionData(CreateAgent(out _)));
+        byte[] payload = serializer.Serialize(packet);
+        string folder = Path.Combine(Path.GetTempPath(), $"coop-animation-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "trace.json");
+        const string existingContent = "Existing trace";
+        MissionActionDiagnostics.StartAnimationTrace(path, packet.AgentIds);
+        try
+        {
+            MissionActionDiagnostics.RecordActionPacketSent(packet, payload);
+            File.WriteAllText(path, existingContent);
+
+            Assert.Throws<IOException>(() => MissionActionDiagnostics.SnapshotAnimationTrace(stop: true));
+            Assert.Equal(existingContent, File.ReadAllText(path));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(folder)));
+
+            MissionActionDiagnostics.RecordActionPacketSent(packet, payload);
+            File.Delete(path);
+            JObject stop = JObject.Parse(MissionActionDiagnostics.SnapshotAnimationTrace(stop: true));
+            Assert.Equal(path, stop.Value<string>("evidenceFile"));
+            JObject evidence = JObject.Parse(File.ReadAllText(path));
+            Assert.Equal(1, evidence.Value<int>("sentActionPackets"));
+            Assert.Equal(payload.Length, evidence.Value<int>("sentActionPacketBytes"));
+        }
+        finally
+        {
+            MissionActionDiagnostics.StartAnimationTrace();
+            MissionActionDiagnostics.SnapshotAnimationTrace(stop: true);
+            File.Delete(path);
+            Directory.Delete(folder);
+        }
+    }
+
     private static void ReadAnimationEvidenceActionName(int actionCode, ref string __result)
     {
         if (actionCode == 1401)
