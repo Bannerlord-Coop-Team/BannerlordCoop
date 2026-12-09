@@ -137,7 +137,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[11] = MachineState(machineId: 11, hostEpoch: 0);
-        LastSentLadderAnimations()[11] = (LadderAnimationState(ladderId: 11, hostEpoch: 0), 0f);
+        LastSentLadderAnimations()[11] = (LadderAnimationState(ladderId: 11, hostEpoch: 0).Motion, 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             11, "us", hostEpoch: LocalEpoch, authorityRevision: 2));
@@ -156,7 +156,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[17] = MachineState(machineId: 17, hostEpoch: LocalEpoch);
-        LastSentLadderAnimations()[17] = (LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch), 0f);
+        LastSentLadderAnimations()[17] = (LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch).Motion, 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             17, "us", hostEpoch: LocalEpoch + 1, authorityRevision: 0,
@@ -255,12 +255,21 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         if (proximityGrant) ProximityGrants().Add(machineId);
         sentToAll.Clear();
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-b", isRelease: true));
+        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-b", isRelease: true,
+            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision));
         DrainGameThread();
         AssertSingleClaim(machineId, "remote-a");
         Assert.Empty(sentToAll);
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true));
+        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true,
+            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision - 1));
+        DrainGameThread();
+        AssertSingleClaim(machineId, "remote-a");
+        Assert.Empty(sentToAll);
+
+        var release = new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true,
+            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision);
+        broker.Publish(this, release);
         DrainGameThread();
         Assert.Empty(ClaimedMachines());
         Assert.DoesNotContain(machineId, ProximityGrants());
@@ -272,7 +281,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         Assert.Equal(granted.AuthorityRevision + 1, handback.AuthorityRevision);
         Assert.Equal(LocalEpoch, handback.HostEpoch);
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true));
+        broker.Publish(this, release);
         DrainGameThread();
         Assert.Single(sentToAll);
     }
@@ -473,13 +482,9 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, "ranged")]
-    [InlineData(false, "ranged")]
-    [InlineData(true, "tower")]
-    [InlineData(false, "tower")]
-    [InlineData(true, "stone pile")]
-    [InlineData(false, "stone pile")]
-    public void EqualAuthorityHostAndClaimantSnapshots_MergeBeforeMachineRegistration(bool hostFirst, string machine)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EqualAuthorityHostAndClaimantSnapshots_MergeBeforeMachineRegistration(bool hostFirst)
     {
         const int machineId = 18;
         const int authorityRevision = 4;
@@ -502,7 +507,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             hostEpoch: LocalEpoch,
             senderControllerId: "host",
             authorityRevision: authorityRevision);
-        var claimantState = ClaimantSnapshot(machineId, authorityRevision, machine);
+        var claimantState = ClaimantSnapshot(machineId, authorityRevision);
 
         broker.Publish(this, hostFirst ? hostState : claimantState);
         broker.Publish(this, hostFirst ? claimantState : hostState);
@@ -517,13 +522,9 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, "ranged")]
-    [InlineData(false, "ranged")]
-    [InlineData(true, "tower")]
-    [InlineData(false, "tower")]
-    [InlineData(true, "stone pile")]
-    [InlineData(false, "stone pile")]
-    public void EqualAuthorityHostAndClaimantSnapshots_MergeWhenMachineRegistersBetweenArrivals(bool hostFirst, string machine)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EqualAuthorityHostAndClaimantSnapshots_MergeWhenMachineRegistersBetweenArrivals(bool hostFirst)
     {
         const int machineId = 19;
         const int authorityRevision = 4;
@@ -546,7 +547,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
             hostEpoch: LocalEpoch,
             senderControllerId: "host",
             authorityRevision: authorityRevision);
-        var claimantState = ClaimantSnapshot(machineId, authorityRevision, machine);
+        var claimantState = ClaimantSnapshot(machineId, authorityRevision);
 
         broker.Publish(this, hostFirst ? hostState : claimantState);
         DrainGameThread();
@@ -563,16 +564,12 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         Assert.Equal(authorityRevision, stateToApply.AuthorityRevision);
     }
 
-    private static NetworkSiegeMachineState ClaimantSnapshot(int machineId, int authorityRevision, string machine)
-    {
-        bool tower = machine == "tower";
-        bool ranged = machine == "ranged";
-        return new NetworkSiegeMachineState(machineId, hitPoints: -1f, destructionState: -1,
-            gateState: tower ? 1 : -1, ladderState: -1, moveDistance: tower ? 18f : -1f, hasArrived: tower,
-            weaponState: ranged ? 4 : -1, aimDirection: ranged ? 0.75f : -1000f, aimReleaseAngle: ranged ? 0.25f : -1000f,
-            hostEpoch: LocalEpoch, stoneAmmo: machine == "stone pile" ? 7 : -1, senderControllerId: "claimant",
+    // Exercise every field the merge preserves from a claimant snapshot.
+    private static NetworkSiegeMachineState ClaimantSnapshot(int machineId, int authorityRevision)
+        => new(machineId, hitPoints: -1f, destructionState: -1, gateState: 1, ladderState: -1,
+            moveDistance: 18f, hasArrived: true, weaponState: 4, aimDirection: 0.75f, aimReleaseAngle: 0.25f,
+            hostEpoch: LocalEpoch, stoneAmmo: 7, senderControllerId: "claimant",
             authorityRevision: authorityRevision);
-    }
 
     private static void AssertClaimantFields(NetworkSiegeMachineState claimant, NetworkSiegeMachineState merged)
     {
@@ -866,10 +863,8 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         int hostEpoch,
         string senderControllerId = "host",
         int authorityRevision = 0)
-        => new(ladderId, animationSpeed: -1f, animationProgress: -1f, animationState: 0,
-            fallAngularSpeed: 0f, frame: MatrixFrame.Identity, animationIndex: -1,
-            hostEpoch: hostEpoch, senderControllerId: senderControllerId,
-            authorityRevision: authorityRevision);
+        => new(ladderId, new SiegeLadderMotion(-1f, -1f, 0, 0f, MatrixFrame.Identity, -1, -1000f),
+            hostEpoch, senderControllerId, authorityRevision);
 
     private Dictionary<int, string> ClaimedMachines()
         => GetField<Dictionary<int, string>>("claimedMachines");
@@ -914,8 +909,8 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     private Dictionary<int, NetworkSiegeMachineState> LastSentStates()
         => GetField<Dictionary<int, NetworkSiegeMachineState>>("lastSent");
 
-    private Dictionary<int, (NetworkSiegeLadderAnimationState Motion, float Time)> LastSentLadderAnimations()
-        => GetField<Dictionary<int, (NetworkSiegeLadderAnimationState Motion, float Time)>>("lastSentLadderAnimations");
+    private Dictionary<int, (SiegeLadderMotion Motion, float Time)> LastSentLadderAnimations()
+        => GetField<Dictionary<int, (SiegeLadderMotion Motion, float Time)>>("lastSentLadderAnimations");
 
     private void InvokePrivate(string methodName)
     {

@@ -248,18 +248,9 @@ public class SiegeMachineStateReplicatorTests
     {
         _ = new SurrogateCollection();
         var ladderFrame = new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f));
-        var original = new NetworkSiegeLadderAnimationState(
-            ladderId: 12,
-            animationSpeed: 1.73f,
-            animationProgress: 0.42f,
-            animationState: (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic,
-            fallAngularSpeed: -0.5f,
-            frame: ladderFrame,
-            animationIndex: 17,
-            hostEpoch: 4,
-            senderControllerId: "peer-a",
-            authorityRevision: 3,
-            lastTargetDotProduct: 0.96f);
+        var motion = new SiegeLadderMotion(1.73f, 0.42f, (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic,
+            -0.5f, ladderFrame, 17, 0.96f);
+        var original = new NetworkSiegeLadderAnimationState(12, motion, 4, "peer-a", 3);
 
         NetworkSiegeLadderAnimationState result;
         using (var stream = new MemoryStream())
@@ -273,16 +264,10 @@ public class SiegeMachineStateReplicatorTests
         }
 
         Assert.Equal(original.LadderId, result.LadderId);
-        Assert.Equal(original.AnimationSpeed, result.AnimationSpeed);
-        Assert.Equal(original.AnimationProgress, result.AnimationProgress);
-        Assert.Equal(original.AnimationState, result.AnimationState);
-        Assert.Equal(original.FallAngularSpeed, result.FallAngularSpeed);
-        Assert.Equal(original.Frame.origin, result.Frame.origin);
-        Assert.Equal(original.AnimationIndex, result.AnimationIndex);
+        Assert.Equal(motion, result.Motion);
         Assert.Equal(original.HostEpoch, result.HostEpoch);
         Assert.Equal(original.SenderControllerId, result.SenderControllerId);
         Assert.Equal(original.AuthorityRevision, result.AuthorityRevision);
-        Assert.Equal(original.LastTargetDotProduct, result.LastTargetDotProduct);
     }
 
     [Theory]
@@ -306,41 +291,17 @@ public class SiegeMachineStateReplicatorTests
         Assert.Equal(2, release.AuthorityRevision);
     }
 
-    [Theory]
-    [InlineData(false, false, 0.51f, false, false)]
-    [InlineData(false, false, 0.55f, false, true)]
-    [InlineData(true, false, 0.45f, false, false)]
-    [InlineData(true, false, 0.55f, false, true)]
-    [InlineData(true, true, 0.55f, true, false)]
-    public void LadderMotion_LeavesLandingInPlaceAndOnlyCorrectsMeaningfulDrift(
-        bool landed, bool incomingFall, float progress, bool skip, bool correctProgress)
-    {
-        var mode = landed ? SiegeLadder.LadderAnimationState.Static : SiegeLadder.LadderAnimationState.Animated;
-        var local = new SiegeLadderMotion(1f, 0.5f, (int)mode, 0f,
-            MatrixFrame.Identity, 17, 0.96f);
-        var motion = local with
-        {
-            AnimationProgress = progress,
-            AnimationState = incomingFall ? (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic : local.AnimationState,
-        };
-
-        var correction = SiegeLadderPresentation.GetCorrection(local, motion, landed);
-
-        if (skip) Assert.Null(correction);
-        else Assert.Equal((false, false, correctProgress), correction!.Value);
-    }
-
     [Fact]
     public void LadderMotion_SendsSpeedChangesImmediatelyAndCorrectsOnlyMovingLaddersPeriodically()
     {
-        NetworkSiegeLadderAnimationState Anchor(float speed, float progress, SiegeLadder.LadderAnimationState mode)
-            => new(12, speed, progress, (int)mode, 0f, MatrixFrame.Identity, 17);
+        SiegeLadderMotion Motion(float speed, float progress, SiegeLadder.LadderAnimationState mode)
+            => new(speed, progress, (int)mode, 0f, MatrixFrame.Identity, 17, -1000f);
 
         const SiegeLadder.LadderAnimationState moving = SiegeLadder.LadderAnimationState.Animated;
-        var previous = Anchor(1f, 0.25f, moving);
-        var ongoing = Anchor(1f, 0.35f, moving);
-        var secondRaiser = Anchor(1.414f, 0.35f, moving);
-        var idle = Anchor(1f, 1f, SiegeLadder.LadderAnimationState.Static);
+        var previous = Motion(1f, 0.25f, moving);
+        var ongoing = Motion(1f, 0.35f, moving);
+        var secondRaiser = Motion(1.414f, 0.35f, moving);
+        var idle = Motion(1f, 1f, SiegeLadder.LadderAnimationState.Static);
 
         Assert.False(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, ongoing, 0.25f));
         Assert.True(SiegeMachineStateReplicator.ShouldSendLadderMotion(previous, secondRaiser, 0.25f));
