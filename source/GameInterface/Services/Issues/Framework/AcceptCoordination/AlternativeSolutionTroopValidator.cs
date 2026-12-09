@@ -1,7 +1,7 @@
 ﻿using GameInterface.Services.Alleys;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.TroopRosters.Data;
-using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -14,10 +14,12 @@ namespace GameInterface.Services.Issues.Framework.AcceptCoordination;
 internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopValidator
 {
     private readonly IAlleyGarrisonData rosterData;
+    private readonly IAlternativeSolutionHeroOverride heroOverride;
 
-    public AlternativeSolutionTroopValidator(IAlleyGarrisonData rosterData)
+    public AlternativeSolutionTroopValidator(IAlleyGarrisonData rosterData, IAlternativeSolutionHeroOverride heroOverride)
     {
         this.rosterData = rosterData;
+        this.heroOverride = heroOverride;
     }
 
     public TroopRosterElementData[] ToData(TroopRoster roster) => rosterData.ToData(roster);
@@ -25,13 +27,25 @@ internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopVali
     public bool AreValid(IssueBase issue, TroopRosterElementData[] troops)
     {
         var roster = rosterData.FromData(troops);
-        var companion = roster.GetTroopRoster().FirstOrDefault(element => element.Character.IsHero).Character?.HeroObject;
 
         // Vanilla scales the required troops by the companion in the sent troops, which arent applied yet
-        using (new AlternativeSolutionHeroOverride(companion))
+        using (heroOverride.Begin(issue, GetCompanion(roster)))
         {
             return issue.DoTroopsSatisfyAlternativeSolution(roster, out _);
         }
+    }
+
+    public Hero GetCompanion(TroopRoster roster)
+    {
+        foreach (var element in roster.GetTroopRoster())
+        {
+            if (element.Character != null && element.Character.IsHero)
+            {
+                return element.Character.HeroObject;
+            }
+        }
+
+        return null;
     }
 
     public void Apply(IssueBase issue, TroopRosterElementData[] troops)

@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.TroopRosters.Data;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -11,6 +12,9 @@ public interface IAlternativeSolutionTroopValidator
 
     // Whether the troops satisfy what the issue's alternative solution asks for
     bool AreValid(IssueBase issue, TroopRosterElementData[] troops);
+
+    // The first hero in the roster, the companion leading the sent troops, or null
+    Hero GetCompanion(TroopRoster roster);
 
     // Replaces the troops the issue has sent
     void Apply(IssueBase issue, TroopRosterElementData[] troops);
