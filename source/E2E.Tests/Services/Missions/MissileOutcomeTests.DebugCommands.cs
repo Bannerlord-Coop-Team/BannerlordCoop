@@ -188,16 +188,15 @@ public partial class MissileOutcomeTests
             peer.Instance.Call(() => target = native.AddDebugMachine(peer, 47));
             using var sourceState = DebugSiegeState(shooter, true);
             using var targetState = DebugSiegeState(peer, false);
-            bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
-            bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+            var shooterAuthority = shooter.Instance.Resolve<ISiegeMachineAuthorityRegistry>();
+            var peerAuthority = peer.Instance.Resolve<ISiegeMachineAuthorityRegistry>();
             try
             {
                 NetworkSiegeMachineState state = null!;
                 shooter.Instance.Call(() =>
                 {
-                    SiegeMissionAuthorityGate.IsLocalAuthority = true;
-                    SiegeMissionAuthorityGate.IsAuthorityKnown = true;
-                    var result = new Commands.DestroyMissileParentCoopCommand().ProcessCommand(new CoopCommandArgsFactory().FromValues(new[] { "47" }));
+                    shooterAuthority.SetAuthority(isLocalAuthority: true, isKnown: true);
+                    var result = new Commands.DestroyMissileParentCoopCommand(shooterAuthority).ProcessCommand(new CoopCommandArgsFactory().FromValues(new[] { "47" }));
                     Assert.True(result.Succeeded, result.Output);
                     Assert.Contains("\"before\":0,\"after\":1", result.Output);
                     Assert.True(source.IsDestroyed);
@@ -207,8 +206,7 @@ public partial class MissileOutcomeTests
                 });
                 peer.Instance.Call(() =>
                 {
-                    SiegeMissionAuthorityGate.IsLocalAuthority = false;
-                    SiegeMissionAuthorityGate.IsAuthorityKnown = true;
+                    peerAuthority.SetAuthority(isLocalAuthority: false, isKnown: true);
                     peer.Receive(state);
                     Assert.True(target.IsDestroyed);
                     Assert.Equal(1, target._currentStateIndex);
@@ -217,9 +215,8 @@ public partial class MissileOutcomeTests
             }
             finally
             {
-                SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
-                SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
-                SiegeMissionAuthorityGate.ResetClaimedMachines();
+                shooterAuthority.Reset();
+                peerAuthority.Reset();
             }
         }, realParenting: true);
     }
@@ -233,7 +230,8 @@ public partial class MissileOutcomeTests
         session.SetupGet(value => value.HostEpoch).Returns(1);
         session.Setup(value => value.IsHostController("shooter")).Returns(true);
         var state = new SiegeMachineStateReplicator(client.Network, client.Broker, session.Object,
-            client.Instance.Resolve<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation());
+            client.Instance.Resolve<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation(),
+            client.Instance.Resolve<ISiegeMachineAuthorityRegistry>());
         var controller = client.Mission.Shell.GetMissionBehavior<CoopBattleController>();
         AccessTools.Field(typeof(CoopBattleController), "<Session>k__BackingField").SetValue(controller, session.Object);
         AccessTools.Field(typeof(CoopBattleController), "siegeMachineState").SetValue(controller, state);

@@ -5,6 +5,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -705,7 +706,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     [InlineData(true)]
     public void RuntimeShipChildOutcome_ResolvesTheNavalPathAndFollowsTheChild(bool bounce)
     {
-        var shipEngine = new global::Missions.Naval.NavalShipEngine(null!, null!, null!, null!, null!, null!, null!, null!, null!);
+        var shipEngine = new global::Missions.Naval.NavalShipEngine(null!, null!, null!, null!, null!, null!, null!, null!, null!,
+            new SiegeMachineAuthorityRegistry());
         RunClients((shooter, peer, native) =>
         {
             MissionObject sourceHull = null!, targetHull = null!, sourceChild = null!, targetChild = null!;

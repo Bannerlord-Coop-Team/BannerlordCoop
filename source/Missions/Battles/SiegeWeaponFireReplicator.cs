@@ -33,6 +33,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
     private readonly ISiegeGateHitApplier gateHitApplier;
     private readonly IHostEpochPolicy hostEpochPolicy;
     private readonly IRangedSiegeWeaponPresentation weaponPresentation;
+    private readonly ISiegeMachineAuthorityRegistry siegeAuthority;
     private readonly Dictionary<int, List<NetworkSiegeWeaponFired>> pendingNetworkFires =
         new Dictionary<int, List<NetworkSiegeWeaponFired>>();
 
@@ -47,7 +48,8 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         ISiegeMachineStateReplicator machineState,
         ISiegeGateHitApplier gateHitApplier,
         IHostEpochPolicy hostEpochPolicy,
-        IRangedSiegeWeaponPresentation weaponPresentation)
+        IRangedSiegeWeaponPresentation weaponPresentation,
+        ISiegeMachineAuthorityRegistry siegeAuthority)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -57,6 +59,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         this.gateHitApplier = gateHitApplier;
         this.hostEpochPolicy = hostEpochPolicy;
         this.weaponPresentation = weaponPresentation;
+        this.siegeAuthority = siegeAuthority;
 
         machineState.AuthorityChanged += Handle_AuthorityChanged;
         messageBroker.Subscribe<SiegeWeaponFired>(Handle_LocalFire);
@@ -174,7 +177,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
             return;
 
         // The machine's simulator fired natively; everyone else replays it.
-        if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(msg.MachineId)) return;
+        if (siegeAuthority.IsMachineSimulatedLocally(msg.MachineId)) return;
 
         var weapon = FindMissionObject<RangedSiegeWeapon>(msg.MachineId);
         if (weapon == null)
@@ -302,7 +305,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         GameThread.RunSafe(() =>
         {
             if (disposed || Mission.Current == null) return;
-            if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(msg.MachineId)) return;
+            if (siegeAuthority.IsMachineSimulatedLocally(msg.MachineId)) return;
 
             var ram = FindMissionObject<BatteringRam>(msg.MachineId);
             var body = ram?._batteringRamBody?.GetFirstScriptOfType<SynchedMissionObject>();
@@ -377,7 +380,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         }
         if (authorityOrder != 0) return;
 
-        bool ramSimulatedLocally = SiegeMissionAuthorityGate.IsMachineSimulatedLocally(msg.RamId);
+        bool ramSimulatedLocally = siegeAuthority.IsMachineSimulatedLocally(msg.RamId);
         if (ramSimulatedLocally) return;
 
         if (!gateHitApplier.TryApply(msg, ShouldApplyHostGateDamage(session.IsLocalHost, ramSimulatedLocally)))

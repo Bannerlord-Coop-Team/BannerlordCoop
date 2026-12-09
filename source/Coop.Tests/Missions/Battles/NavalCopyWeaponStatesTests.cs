@@ -1,4 +1,5 @@
 ﻿#if COOP_NAVAL
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Messages;
 using Missions.Naval;
@@ -50,7 +51,7 @@ public class NavalCopyWeaponStatesTests
     public void ApplyWeaponState_RemembersTheAuthoritysState()
     {
         var store = new Mock<INavalCopyWeaponStates>();
-        var engine = new NavalShipEngine(null!, null!, null!, store.Object, null!, null!, null!, null!, null!);
+        var engine = new NavalShipEngine(null!, null!, null!, store.Object, null!, null!, null!, null!, null!, new SiegeMachineAuthorityRegistry());
         var weapon = ShipTestHulls.CreateWeapon();
         AccessTools.Field(typeof(ScriptComponentBehavior), "_gameEntity").SetValue(weapon, NavalShipEngineTests.ValidEntity());
         var state = State(RangedSiegeWeapon.WeaponState.LoadingAmmo, 0);
@@ -65,7 +66,7 @@ public class NavalCopyWeaponStatesTests
     public void SimulatedWeapons_ForgetTheirStates_AndClearingForgetsAll()
     {
         var store = new Mock<INavalCopyWeaponStates>();
-        var engine = new NavalShipEngine(null!, null!, null!, store.Object, null!, null!, null!, null!, null!);
+        var engine = new NavalShipEngine(null!, null!, null!, store.Object, null!, null!, null!, null!, null!, new SiegeMachineAuthorityRegistry());
         var own = new List<MissionObject> { ShipTestHulls.CreateWeapon() };
 
         engine.SetSimulatedWeapons(own);

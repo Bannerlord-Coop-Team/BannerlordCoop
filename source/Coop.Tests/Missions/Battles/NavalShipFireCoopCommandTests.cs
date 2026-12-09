@@ -1,5 +1,6 @@
 ﻿#if COOP_NAVAL && DEBUG
 using Common.Commands;
+using GameInterface.Services.MapEvents;
 using Missions.Naval;
 using Moq;
 using Xunit;
@@ -28,7 +29,7 @@ public class NavalShipFireCoopCommandTests
     [InlineData("5d5b", "e4f7", "status", "status")]
     public void Fire_WithBadArguments_ShowsTheUsage(params string[] args)
     {
-        var result = new NavalShipFireCoopCommand().ProcessCommand(Args(args));
+        var result = new NavalShipFireCoopCommand(new SiegeMachineAuthorityRegistry()).ProcessCommand(Args(args));
 
         Assert.False(result.Succeeded);
         Assert.Equal(NavalShipFireCoopCommand.Usage, result.Output);
@@ -37,7 +38,7 @@ public class NavalShipFireCoopCommandTests
     [Fact]
     public void Fire_OutsideANavalBattle_Fails()
     {
-        var result = new NavalShipFireCoopCommand().ProcessCommand(Args("5d5b", "e4f7"));
+        var result = new NavalShipFireCoopCommand(new SiegeMachineAuthorityRegistry()).ProcessCommand(Args("5d5b", "e4f7"));
 
         Assert.False(result.Succeeded);
         Assert.Equal("No active coop naval battle mission.", result.Output);

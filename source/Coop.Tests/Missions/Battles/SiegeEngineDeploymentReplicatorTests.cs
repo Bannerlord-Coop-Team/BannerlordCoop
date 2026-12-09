@@ -1,16 +1,23 @@
-using Common.Messaging;
+﻿using Common.Messaging;
+using Common.Tests.Utils;
+using Common.Util;
+using HarmonyLib;
 using Missions;
 using Missions.Battles;
 using Moq;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using TaleWorlds.Engine;
+using TaleWorlds.MountAndBlade;
 using Xunit;
 
 namespace Coop.Tests.Missions.Battles;
 
+[Collection("Mission.Current")]
 public class SiegeEngineDeploymentReplicatorTests : IDisposable
 {
+    private readonly Harmony harmony = new("coop.tests.siege-engine-deployment-replicator");
     private readonly Mock<IBattleNetwork> network = new();
     private readonly Mock<IMessageBroker> messageBroker = new();
     private readonly Mock<IBattleSession> session = new();
@@ -133,6 +140,69 @@ public class SiegeEngineDeploymentReplicatorTests : IDisposable
         Assert.Equal(0, effects);
     }
 
+    // A received placement re-runs vanilla Disband/Deploy under AllowedThread, so the capture patch doesn't echo it.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(nameof(Ballista))]
+    public void ReceivedPlacementApply_RunsVanillaInsideAllowedThread(string? weaponTypeName)
+    {
+        using var mission = new MissionCurrentScope();
+        AccessTools.Property(typeof(Mission), nameof(Mission.CurrentState))
+            .SetValue(mission.Instance, Mission.State.Continuing);
+        var point = ShipTestHulls.Uninitialized<DeploymentPoint>();
+        AccessTools.Property(typeof(DeploymentPoint), nameof(DeploymentPoint.DeployedWeapon))
+            .SetValue(point, ShipTestHulls.Uninitialized<Ballista>());
+        ((ICollection<MissionObject>)mission.Instance.MissionObjects).Add(point);
+        disbandRanAllowed = null;
+        deployRanAllowed = null;
+        Stub(AccessTools.Method(typeof(DeploymentPoint), nameof(DeploymentPoint.Disband)), nameof(RecordDisband));
+        Stub(AccessTools.Method(typeof(DeploymentPoint), nameof(DeploymentPoint.Deploy), new[] { typeof(Type) }),
+            nameof(RecordDeploy));
+        Stub(AccessTools.PropertyGetter(typeof(DeploymentPoint), nameof(DeploymentPoint.DeployableWeaponTypes)),
+            nameof(DeployableBallista));
+        using var replicator = new SiegeEngineDeploymentReplicator(Mock.Of<IBattleNetwork>(),
+            new TestMessageBroker(), session.Object, new HostEpochPolicy());
+        var apply = typeof(SiegeEngineDeploymentReplicator)
+            .GetMethod("TryApplyPlacement", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(apply);
+
+        Assert.True((bool)apply.Invoke(replicator, new object[] { point.Id.Id, weaponTypeName }));
+
+        Assert.True(disbandRanAllowed);
+        Assert.Equal(weaponTypeName == null ? null : (bool?)true, deployRanAllowed);
+    }
+
+    private static bool? deployRanAllowed;
+    // Records whether the received Deploy ran inside AllowedThread and skips the native deploy.
+    private static bool RecordDeploy()
+    {
+        deployRanAllowed = AllowedThread.IsThisThreadAllowed();
+        return false;
+    }
+
+    // Offers a ballista without reading the uninitialized point's weapon list.
+    private static bool DeployableBallista(ref IEnumerable<Type> __result)
+    {
+        __result = new[] { typeof(Ballista) };
+        return false;
+    }
+
+    private static bool? disbandRanAllowed;
+    // Records whether the received Disband ran inside AllowedThread and skips the native disband.
+    private static bool RecordDisband(ref ScriptComponentBehavior __result)
+    {
+        disbandRanAllowed = AllowedThread.IsThisThreadAllowed();
+        __result = null;
+        return false;
+    }
+
+    // Replaces the method with a recording prefix from this class for the test's lifetime.
+    private void Stub(MethodInfo method, string prefix)
+    {
+        Assert.NotNull(method);
+        harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeEngineDeploymentReplicatorTests), prefix)));
+    }
+
     private void Invoke(string methodName, params object[] arguments)
     {
         var method = typeof(SiegeEngineDeploymentReplicator).GetMethod(
@@ -163,5 +233,9 @@ public class SiegeEngineDeploymentReplicatorTests : IDisposable
         Assert.Equal(weaponType, transition.Value);
     }
 
-    public void Dispose() => sut.Dispose();
+    public void Dispose()
+    {
+        harmony.UnpatchAll(harmony.Id);
+        sut.Dispose();
+    }
 }
