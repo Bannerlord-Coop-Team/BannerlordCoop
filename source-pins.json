@@ -1,0 +1,37 @@
+{
+  "pr": 5054,
+  "venue": "Danustica (town_ES1), ladder-only assault",
+  "before": {
+    "productHead": "b127b6a7b7c833a934d4190c128fb846d2bd9211",
+    "head": "4042bb7704b1ac8f8cc62b6c5fa5238902c81b20",
+    "tree": "ff846a233e8d46ad33677e1deba5e2ae08941115"
+  },
+  "after": {
+    "productHead": "577f9716d1e0e94227931065356e6fcb9efa07f2",
+    "head": "f058ec50a9eed1a264ce59a337600a4b620889f1",
+    "tree": "8f3d165c20d8a64cdcaea7078c70eea21cf6a928"
+  },
+  "sameSaveAndScenario": true,
+  "scenarioSha256": "d5cfee435684cb706be73ba5ad37b0bc394689181925384e7c874f64e93114d6",
+  "comparatorSha256": "90890d3525344ba2bfbcb0952b72723d33a48ad271b1ed2c0725e5b81381eab8",
+  "artifacts": {
+    "after/interruption.gif": "9ca6f1149f33e37a20e983b6f60050078c3333f5b2cf1de63c05b0cebb5193a2",
+    "after/interruption.mp4": "9cf3be9bbafdc469182fa4ba45bdda0aab48668fa8626f5a08a4c6fd2c87f763",
+    "after/ladder-settled-testclient.png": "461730b3361b42183cd7e64ca3e3512369ad62069697a67fe5080d998c612aa3",
+    "after/ladder-settled-testclient2.png": "4499e8bbeb7e6e64c067dd962558eeddb7fc0e5311beefde7eee9655f89d2cc5",
+    "after/push-back.gif": "9e6c72c157102ce412a7db5b1251b501bb44e2cde4693b47a62d4f602e3d449e",
+    "after/push-back.mp4": "eb2834ff63eab6ae466ac3d4f0b3fce1cf2657c04e94bb33e466ba5dec5ef571",
+    "after/raise.gif": "47fd0fd94afb40e3ba6ba2d5aa2740071529a2dbae6ec119805255d80196a3ff",
+    "after/raise.mp4": "d34e7e773725ad1f3d66b60aa43b28ac3afa0d58883529ef3f078f0c43779601",
+    "before/interruption.gif": "689685a9c854ae61f83a8ed760e691a7a52dffe6e6b70b26da267e4f9e5010fd",
+    "before/interruption.mp4": "08f9031a6517bc639df9e689f1b7bdea006ecf129f3e9dc13b9cf8996063c890",
+    "before/ladder-settled-testclient.png": "8cfe1b070d419e29543bbf67230717193f733e2d155dcdd274a27421097c2826",
+    "before/ladder-settled-testclient2.png": "d1d573bcf74f904fe6be5bdec4e1d6a665a118981e54bd2f90403ecd9ce88e50",
+    "before/push-back.gif": "8e4deed6cdfa4943c826113ce492a67c5a996222231dc736fd991fe05754c8a1",
+    "before/push-back.mp4": "55142650f24810a9eb72099cc12bab1499fb032be75bd666268b49379e320f30",
+    "before/raise.gif": "2009a0e9a148bd0c5c6468ed76977204c304d1976a2257c5dd1d7a7f4a2d0c94",
+    "before/raise.mp4": "83ea1ef1d46ffa01870ce2620a71cdaa5549501eab041b73a90ae2798cbf8d65",
+    "comparison.md": "383ab0b9d5c137d175e2ba4071e429100af4b4bf3d5561be6431cdd33afacd8d",
+    "how-to-test.md": "471fde1a936c61b511944dcdc71dba31601aa7a46a1b83babe977e6332a60cb6"
+  }
+}
