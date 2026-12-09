@@ -604,7 +604,7 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void RemoteGuardRelease_DoesNotClearAnExplicitParry()
+    public void RemoteGuardRelease_PreservesTheInstalledPoseDuringANativeParry()
     {
         RunScenario("peer", context =>
         {
@@ -624,27 +624,20 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
             ApplyOwnerAction(context.Component, 1L, agentId, owner);
             handler.ApplyRemoteGuardStates();
 
-            ownerMirror.Action1Index = 3090;
-            var parry = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), held,
-                Agent.GuardMode.Left, guardReactionChannel: 1);
-            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { parry }, new[] { 2L }));
-            Assert.Equal(3090, puppetMirror.Action1Index);
+            Assert.Equal(3078, puppetMirror.Action1Index);
+            Assert.Equal(1, puppetMirror.SetActionChannelCalls);
+            // The native puppet enters parry without changing the installed action index.
             puppetMirror.Action1CodeType = Agent.ActionCodeType.Guard;
             puppetMirror.Action1Stage = Agent.ActionStage.DefendParry;
             puppetMirror.Action1Direction = Agent.UsageDirection.DefendLeft;
 
-            ownerMirror.Action1Index = 3078;
-            ApplyOwnerAction(context.Component, 3L, agentId, owner);
-            Assert.Equal(3090, puppetMirror.Action1Index);
-            int actionWrites = puppetMirror.SetActionChannelCalls;
-
             var release = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
                 Agent.MovementControlFlag.None, Agent.GuardMode.None);
-            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { release }, new[] { 4L }));
+            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { release }, new[] { 2L }));
             handler.ApplyRemoteGuardStates();
             Assert.Equal(Agent.MovementControlFlag.None, puppetMirror.MovementFlags);
-            Assert.Equal(3090, puppetMirror.Action1Index);
-            Assert.Equal(actionWrites, puppetMirror.SetActionChannelCalls);
+            Assert.Equal(3078, puppetMirror.Action1Index);
+            Assert.Equal(1, puppetMirror.SetActionChannelCalls);
         });
     }
 

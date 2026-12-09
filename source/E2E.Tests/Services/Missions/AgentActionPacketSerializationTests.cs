@@ -124,6 +124,8 @@ public class AgentActionPacketSerializationTests
         AgentActionData result = RoundTrip(native);
         Assert.True(result.UsesNativeGuardPose);
         Assert.Equal(channel, result.GuardActionChannel);
+        Assert.Null(result.GetActionSnapshot(channel));
+        Assert.Equal(ActionIndexCache.act_none, result.GetActionSnapshot(1 - channel));
         Assert.Equal(ActionIndexCache.act_none.Index, channel == 0 ? result.Action0Index : result.Action1Index);
     }
 
