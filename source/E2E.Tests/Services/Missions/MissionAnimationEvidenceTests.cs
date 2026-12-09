@@ -4,8 +4,10 @@ using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Surrogates;
 using HarmonyLib;
+using Missions;
 using Missions.Agents.Packets;
 using Missions.Diagnostics;
+using Moq;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -86,16 +88,21 @@ public class MissionAnimationEvidenceTests
     public void AnimationTrace_RetryAfterFailedStopWritesTheFrozenCapture()
     {
         using var fixture = new MissionEngineFixture();
-        AgentActionPacket packet = Packet(new AgentActionData(CreateAgent(out _)));
+        Agent agent = CreateAgent(out _);
+        AgentActionPacket packet = Packet(new AgentActionData(agent));
+        var registry = new Mock<INetworkAgentRegistry>();
+        Guid selectedId = packet.AgentIds[0];
+        registry.Setup(value => value.TryGetCosmeticAgentId(agent, out selectedId)).Returns(true);
         byte[] payload = Serialize(packet);
         string folder = Path.Combine(Path.GetTempPath(), $"coop-animation-{Guid.NewGuid():N}");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "trace.json");
         const string existingContent = "Existing trace";
-        MissionActionDiagnostics.StartAnimationTrace(path, packet.AgentIds);
         try
         {
+            Assert.True(MissionActionDiagnostics.TryStartAnimationEvidence(path, packet.AgentIds));
             MissionActionDiagnostics.RecordAnimationEvidenceSent(packet, payload);
+            MissionActionDiagnostics.RecordAnimationReaction(registry.Object, agent, null, "StrikeAgent", 39);
             File.WriteAllText(path, existingContent);
 
             Assert.Throws<IOException>(() => MissionActionDiagnostics.SnapshotAnimationTrace(stop: true));
@@ -103,18 +110,23 @@ public class MissionAnimationEvidenceTests
             Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(folder)));
 
             MissionActionDiagnostics.RecordAnimationEvidenceSent(packet, payload);
+            MissionActionDiagnostics.RecordAnimationReaction(registry.Object, agent, null, "StrikeAgent", 7);
             File.Delete(path);
             JObject stop = JObject.Parse(MissionActionDiagnostics.SnapshotAnimationTrace(stop: true));
             Assert.Equal(path, stop.Value<string>("evidenceFile"));
+            Assert.Equal(false, stop.Value<bool?>("truncated"));
+            Assert.Equal(JTokenType.Null, stop["packetReadError"]!.Type);
             JObject evidence = JObject.Parse(File.ReadAllText(path));
             Assert.Equal(1, evidence.Value<int>("sentActionPackets"));
             Assert.Equal(payload.Length, evidence.Value<int>("sentActionPacketBytes"));
+            Assert.Equal(39, Assert.Single(Assert.IsType<JArray>(evidence["reactions"])).Value<int>("damage"));
         }
         finally
         {
             MissionActionDiagnostics.StartAnimationTrace();
             MissionActionDiagnostics.SnapshotAnimationTrace(stop: true);
-            File.Delete(path);
+            foreach (string file in Directory.EnumerateFiles(folder))
+                File.Delete(file);
             Directory.Delete(folder);
         }
     }

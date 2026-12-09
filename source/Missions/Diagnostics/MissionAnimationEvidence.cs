@@ -35,6 +35,11 @@ internal sealed class MissionAnimationEvidence
     private string packetReadError;
     private double? durationMilliseconds;
 
+    public bool Truncated => truncated;
+    public string PacketReadError => packetReadError;
+
+    private bool IsRecording => !durationMilliseconds.HasValue && Mission.Current == mission;
+
     public MissionAnimationEvidence(Mission mission, string path, HashSet<Guid> agentIds)
     {
         this.mission = mission;
@@ -44,7 +49,7 @@ internal sealed class MissionAnimationEvidence
 
     public void Sample(INetworkAgentRegistry registry)
     {
-        if (mission != Mission.Current) return;
+        if (!IsRecording) return;
 
         double milliseconds = ElapsedMilliseconds();
         foreach (Guid id in agentIds)
@@ -83,15 +88,15 @@ internal sealed class MissionAnimationEvidence
     public void RecordReaction(
         INetworkAgentRegistry registry, Agent affected, Agent affector, string kind, int damage)
     {
-        if (Mission.Current != mission) return;
+        if (!IsRecording) return;
 
         Guid affectedId = Guid.Empty;
         Guid affectorId = Guid.Empty;
         bool affectedKnown = affected != null && registry.TryGetCosmeticAgentId(affected, out affectedId);
         bool affectorKnown = affector != null && registry.TryGetCosmeticAgentId(affector, out affectorId);
-        if ((!affectedKnown || !agentIds.Contains(affectedId))
-            && (!affectorKnown || !agentIds.Contains(affectorId)))
-            return;
+        bool involvesSelected = (affectedKnown && agentIds.Contains(affectedId))
+            || (affectorKnown && agentIds.Contains(affectorId));
+        if (!involvesSelected) return;
         if (reactions.Count == MaximumSamples)
         {
             truncated = true;
@@ -112,7 +117,7 @@ internal sealed class MissionAnimationEvidence
 
     public void RecordSent(AgentActionPacket packet, byte[] wrapped)
     {
-        if (Mission.Current != mission) return;
+        if (!IsRecording) return;
 
         sentActionPackets++;
         sentActionPacketBytes += wrapped.Length;
@@ -198,34 +203,7 @@ internal sealed class MissionAnimationEvidence
                     continue;
                 }
 
-                var item = reader.StartSubItem();
-                int channel0Bytes = 0;
-                int channel1Bytes = 0;
-                while (true)
-                {
-                    long start = reader.GetPosition();
-                    field = reader.ReadFieldHeader();
-                    if (field == 0) break;
-                    reader.SkipField();
-                    int bytes = (int)(reader.GetPosition() - start);
-                    switch (field)
-                    {
-                        case AgentActionData.Action0ProgressField:
-                        case AgentActionData.Action0FlagField:
-                        case AgentActionData.Action0IndexField:
-                        case AgentActionData.Action0SpeedField:
-                            channel0Bytes += bytes;
-                            break;
-                        case AgentActionData.Action1ProgressField:
-                        case AgentActionData.Action1FlagField:
-                        case AgentActionData.Action1IndexField:
-                        case AgentActionData.Action1SpeedField:
-                            channel1Bytes += bytes;
-                            break;
-                    }
-                }
-                reader.EndSubItem(item);
-                rows.Add((channel0Bytes, channel1Bytes));
+                rows.Add(ReadActionChannelBytes(ref reader));
             }
             return rows;
         }
@@ -233,6 +211,38 @@ internal sealed class MissionAnimationEvidence
         {
             reader.Dispose();
         }
+    }
+
+    private static (int Channel0, int Channel1) ReadActionChannelBytes(ref ProtoReader.State reader)
+    {
+        var item = reader.StartSubItem();
+        int channel0Bytes = 0;
+        int channel1Bytes = 0;
+        while (true)
+        {
+            long start = reader.GetPosition();
+            int field = reader.ReadFieldHeader();
+            if (field == 0) break;
+            reader.SkipField();
+            int bytes = (int)(reader.GetPosition() - start);
+            switch (field)
+            {
+                case AgentActionData.Action0ProgressField:
+                case AgentActionData.Action0FlagField:
+                case AgentActionData.Action0IndexField:
+                case AgentActionData.Action0SpeedField:
+                    channel0Bytes += bytes;
+                    break;
+                case AgentActionData.Action1ProgressField:
+                case AgentActionData.Action1FlagField:
+                case AgentActionData.Action1IndexField:
+                case AgentActionData.Action1SpeedField:
+                    channel1Bytes += bytes;
+                    break;
+            }
+        }
+        reader.EndSubItem(item);
+        return (channel0Bytes, channel1Bytes);
     }
 
     internal static bool IsLocomotionName(string name) =>

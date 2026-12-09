@@ -1114,15 +1114,14 @@ internal static class BattleDebugCommands
             if (!Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path))
                 return Failed("The evidence file must be new and in an existing folder.");
             string[] requestedIds = args[2].Split(',');
-            if (requestedIds.Length > MissionAnimationEvidence.MaximumAgents)
-                return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
             var agentIds = new Guid[requestedIds.Length];
             for (int i = 0; i < requestedIds.Length; i++)
             {
                 if (!Guid.TryParse(requestedIds[i], out agentIds[i]) || agentIds[i] == Guid.Empty)
                     return Failed("Each selected agent needs a network GUID.");
             }
-            MissionActionDiagnostics.StartAnimationTrace(path, agentIds);
+            if (!MissionActionDiagnostics.TryStartAnimationEvidence(path, agentIds))
+                return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
             return Succeeded("Battle animation trace is ON.");
         }
     }
