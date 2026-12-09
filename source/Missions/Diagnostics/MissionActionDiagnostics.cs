@@ -91,6 +91,7 @@ internal static class MissionActionDiagnostics
 
     private static bool animationTraceEnabled;
     private static MissionAnimationEvidence animationEvidence;
+    private static bool explicitAgentSelection;
     private static bool traceAgentsSelected;
     private static long traceStartedAt;
     private static int traceGeneration;
@@ -251,9 +252,8 @@ internal static class MissionActionDiagnostics
         int serializedBytes) =>
         RecordActionPacket(packet, serializedBytes, sent: true);
 
-    public static void RecordActionPacketSent(AgentActionPacket packet, byte[] payload)
+    public static void RecordAnimationEvidenceSent(AgentActionPacket packet, byte[] payload)
     {
-        RecordActionPacketSent(packet, payload.Length);
         if (animationTraceEnabled)
             animationEvidence?.RecordSent(packet, payload);
     }
@@ -447,9 +447,12 @@ internal static class MissionActionDiagnostics
         AttackTraceAgentIds.Clear();
         GuardTraceAgentIds.Clear();
         WieldTraceAgentIds.Clear();
-        animationEvidence = evidencePath == null ? null : new MissionAnimationEvidence(Mission.Current, evidencePath, agentIds);
-        traceAgentsSelected = agentIds != null;
+        explicitAgentSelection = agentIds != null;
+        traceAgentsSelected = explicitAgentSelection;
         if (agentIds != null) TraceAgentIds.UnionWith(agentIds);
+        animationEvidence = evidencePath == null
+            ? null
+            : new MissionAnimationEvidence(Mission.Current, evidencePath, TraceAgentIds);
         traceGeneration = 0;
         outboundUpdates = 0;
         remoteApplies = 0;
@@ -632,7 +635,7 @@ internal static class MissionActionDiagnostics
                     continue;
                 }
                 if (!TraceAgentIds.Contains(info.AgentId)
-                    && (animationEvidence != null || !TrySelectActionTraceAgent(info.AgentId, agent)))
+                    && (explicitAgentSelection || !TrySelectActionTraceAgent(info.AgentId, agent)))
                 {
                     continue;
                 }

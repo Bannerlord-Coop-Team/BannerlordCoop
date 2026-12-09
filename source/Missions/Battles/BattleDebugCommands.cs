@@ -11,6 +11,7 @@ using GameInterface.Services.ObjectManager;
 using Missions.Agents.Packets;
 using Newtonsoft.Json;
 #if DEBUG
+using Common.BattleBenchmark;
 using Missions.Diagnostics;
 using Missions.Messages;
 using Common.Network;
@@ -1086,22 +1087,7 @@ internal static class BattleDebugCommands
                         MissionActionDiagnostics.StartAnimationTrace();
                         return Succeeded("Battle animation trace is ON.");
                     }
-                    if (args.Count != 3 || Mission.Current == null || !Path.IsPathRooted(args[1]))
-                        return Failed("Evidence tracing requires an active mission, an absolute file path and agent IDs.");
-                    string path = Path.GetFullPath(args[1]);
-                    if (!Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path))
-                        return Failed("The evidence file must be new and in an existing folder.");
-                    string[] requestedIds = args[2].Split(',');
-                    if (requestedIds.Length > MissionAnimationEvidence.MaximumAgents)
-                        return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
-                    var agentIds = new Guid[requestedIds.Length];
-                    for (int i = 0; i < requestedIds.Length; i++)
-                    {
-                        if (!Guid.TryParse(requestedIds[i], out agentIds[i]) || agentIds[i] == Guid.Empty)
-                            return Failed("Each selected agent needs a network GUID.");
-                    }
-                    MissionActionDiagnostics.StartAnimationTrace(path, agentIds);
-                    return Succeeded("Battle animation trace is ON.");
+                    return StartEvidenceTrace(args);
                 case "snapshot":
                     return Succeeded("BATTLE_ANIMATION_TRACE " +
                            MissionActionDiagnostics.SnapshotAnimationTrace(
@@ -1118,6 +1104,26 @@ internal static class BattleDebugCommands
                 default:
                     return Failed("Invalid command argument value.");
             }
+        }
+
+        private static CoopCommandResult StartEvidenceTrace(ICoopCommandArgs args)
+        {
+            if (args.Count != 3 || Mission.Current == null || !BattleBenchmarkRecorder.IsFullyQualified(args[1]))
+                return Failed("Evidence tracing requires an active mission, an absolute file path and agent IDs.");
+            string path = Path.GetFullPath(args[1]);
+            if (!Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path))
+                return Failed("The evidence file must be new and in an existing folder.");
+            string[] requestedIds = args[2].Split(',');
+            if (requestedIds.Length > MissionAnimationEvidence.MaximumAgents)
+                return Failed($"Select at most {MissionAnimationEvidence.MaximumAgents} agents.");
+            var agentIds = new Guid[requestedIds.Length];
+            for (int i = 0; i < requestedIds.Length; i++)
+            {
+                if (!Guid.TryParse(requestedIds[i], out agentIds[i]) || agentIds[i] == Guid.Empty)
+                    return Failed("Each selected agent needs a network GUID.");
+            }
+            MissionActionDiagnostics.StartAnimationTrace(path, agentIds);
+            return Succeeded("Battle animation trace is ON.");
         }
     }
 

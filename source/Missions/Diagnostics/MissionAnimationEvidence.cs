@@ -35,11 +35,11 @@ internal sealed class MissionAnimationEvidence
     private string packetReadError;
     private double? durationMilliseconds;
 
-    public MissionAnimationEvidence(Mission mission, string path, Guid[] agentIds)
+    public MissionAnimationEvidence(Mission mission, string path, HashSet<Guid> agentIds)
     {
         this.mission = mission;
         this.path = path;
-        this.agentIds = new HashSet<Guid>(agentIds);
+        this.agentIds = agentIds;
     }
 
     public void Sample(INetworkAgentRegistry registry)
@@ -120,33 +120,84 @@ internal sealed class MissionAnimationEvidence
 
         try
         {
-            RecordSerializedActions(packet, wrapped);
+            RecordActionRows(packet, wrapped);
         }
         catch (Exception exception)
         {
-            packetReadError = exception.Message;
+            packetReadError = exception.ToString();
         }
     }
 
-    private void RecordSerializedActions(AgentActionPacket packet, byte[] wrapped)
+    private void RecordActionRows(AgentActionPacket packet, byte[] wrapped)
     {
         double milliseconds = ElapsedMilliseconds();
+        var channelBytes = MeasureChannelBytes(wrapped);
+        if (channelBytes.Count != packet.Actions.Length)
+        {
+            packetReadError = "Serialized action count differed from the packet.";
+            return;
+        }
+
+        for (int row = 0; row < channelBytes.Count; row++)
+        {
+            AgentActionData action = packet.Actions[row];
+            Guid id = packet.AgentIds[row];
+            bool selected = agentIds.Contains(id);
+            if (action.IsMounted && !selected) continue;
+
+            var (channel0Bytes, channel1Bytes) = channelBytes[row];
+            string name0 = ReadActionName(action.Action0Index);
+            string name1 = ReadActionName(action.Action1Index);
+            // Locomotion totals cover every on-foot agent in the packet.
+            if (!action.IsMounted)
+            {
+                CountLocomotionChannel(0, name0, channel0Bytes);
+                CountLocomotionChannel(1, name1, channel1Bytes);
+            }
+            if (!selected) continue;
+            if (sentActions.Count == MaximumSamples)
+            {
+                truncated = true;
+                continue;
+            }
+            sentActions.Add(new
+            {
+                milliseconds,
+                agentId = id,
+                controllerId = packet.ControllerId,
+                battleHostEpoch = packet.BattleHostEpoch,
+                sequence = packet.Sequences[row],
+                authorityRevision = action.AuthorityRevision,
+                equipmentRevision = action.EquipmentRevision,
+                hasEquipment = action.Equipment.HasValue,
+                mounted = action.IsMounted,
+                guardMode = action.GuardMode.ToString(),
+                defendFlags = action.DefendFlags.ToString(),
+                guardActionChannel = action.GuardActionChannel,
+                guardActionIsDefending = action.GuardActionIsDefending,
+                guardActionIsReaction = action.GuardActionIsReaction,
+                channel0 = new { index = action.Action0Index, name = name0, bytes = channel0Bytes },
+                channel1 = new { index = action.Action1Index, name = name1, bytes = channel1Bytes },
+            });
+        }
+    }
+
+    internal static IReadOnlyList<(int Channel0, int Channel1)> MeasureChannelBytes(byte[] wrapped)
+    {
         ProtoBufSerializer.ReadWrapper(wrapped, out _, out int offset, out int length);
         var reader = ProtoReader.State.Create(new ReadOnlyMemory<byte>(wrapped, offset, length), null, null);
+        var rows = new List<(int, int)>();
         try
         {
-            int row = 0;
             int field;
             while ((field = reader.ReadFieldHeader()) != 0)
             {
-                if (field != 2)
+                if (field != AgentActionPacket.ActionsField)
                 {
                     reader.SkipField();
                     continue;
                 }
 
-                int actionRow = row++;
-                AgentActionData action = packet.Actions[actionRow];
                 var item = reader.StartSubItem();
                 int channel0Bytes = 0;
                 int channel1Bytes = 0;
@@ -157,52 +208,26 @@ internal sealed class MissionAnimationEvidence
                     if (field == 0) break;
                     reader.SkipField();
                     int bytes = (int)(reader.GetPosition() - start);
-                    if (field == 1 || field == 2 || field == 3 || field == 13)
-                        channel0Bytes += bytes;
-                    else if (field == 4 || field == 5 || field == 6 || field == 14)
-                        channel1Bytes += bytes;
+                    switch (field)
+                    {
+                        case AgentActionData.Action0ProgressField:
+                        case AgentActionData.Action0FlagField:
+                        case AgentActionData.Action0IndexField:
+                        case AgentActionData.Action0SpeedField:
+                            channel0Bytes += bytes;
+                            break;
+                        case AgentActionData.Action1ProgressField:
+                        case AgentActionData.Action1FlagField:
+                        case AgentActionData.Action1IndexField:
+                        case AgentActionData.Action1SpeedField:
+                            channel1Bytes += bytes;
+                            break;
+                    }
                 }
                 reader.EndSubItem(item);
-
-                Guid id = packet.AgentIds[actionRow];
-                bool selected = agentIds.Contains(id);
-                if (!selected && action.IsMounted) continue;
-
-                string name0 = ReadActionName(action.Action0Index);
-                string name1 = ReadActionName(action.Action1Index);
-                if (!action.IsMounted)
-                {
-                    CountLocomotionChannel(0, name0, channel0Bytes);
-                    CountLocomotionChannel(1, name1, channel1Bytes);
-                }
-                if (!selected) continue;
-                if (sentActions.Count == MaximumSamples)
-                {
-                    truncated = true;
-                    continue;
-                }
-                sentActions.Add(new
-                {
-                    milliseconds,
-                    agentId = id,
-                    controllerId = packet.ControllerId,
-                    battleHostEpoch = packet.BattleHostEpoch,
-                    sequence = packet.Sequences[actionRow],
-                    authorityRevision = action.AuthorityRevision,
-                    equipmentRevision = action.EquipmentRevision,
-                    hasEquipment = action.Equipment.HasValue,
-                    mounted = action.IsMounted,
-                    guardMode = action.GuardMode.ToString(),
-                    defendFlags = action.DefendFlags.ToString(),
-                    guardActionChannel = action.GuardActionChannel,
-                    guardActionIsDefending = action.GuardActionIsDefending,
-                    guardActionIsReaction = action.GuardActionIsReaction,
-                    channel0 = new { index = action.Action0Index, name = name0, bytes = channel0Bytes },
-                    channel1 = new { index = action.Action1Index, name = name1, bytes = channel1Bytes },
-                });
+                rows.Add((channel0Bytes, channel1Bytes));
             }
-            if (row != packet.Actions.Length)
-                throw new InvalidDataException("Serialized action count differed from the packet.");
+            return rows;
         }
         finally
         {
@@ -250,6 +275,7 @@ internal sealed class MissionAnimationEvidence
 
     public string Write()
     {
+        // A retry uses the capture duration from the first stop.
         durationMilliseconds ??= ElapsedMilliseconds();
         var document = new
         {
