@@ -147,8 +147,20 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             }
 
             Agent mount = agent.MountAgent;
-            if (!pendingDeaths.ContainsKey(death.AgentId))
-                LogMountState("before", agent, mount);
+            bool drained = pendingDeaths.ContainsKey(death.AgentId);
+            LogMountState("before", agent, mount);
+            Logger.Information(
+                "[DeathDiag] Applying death: agentId={AgentId} agentIndex={AgentIndex} drained={Drained} " +
+                "spawnAgeSec={SpawnAge:0.000} riderIndex={RiderIndex} mountIndex={MountIndex} " +
+                "mountActive={MountActive} time={Time:0.000}",
+                death.AgentId,
+                agentIndex,
+                drained,
+                PuppetSpawnAge.Seconds(info, mission),
+                agent.RiderAgent?.Index ?? -1,
+                mount?.Index ?? -1,
+                mount?.IsActive() ?? false,
+                mission.CurrentTime);
 
             Agent affectorAgent = null;
             if (death.AffectorAgentId != Guid.Empty

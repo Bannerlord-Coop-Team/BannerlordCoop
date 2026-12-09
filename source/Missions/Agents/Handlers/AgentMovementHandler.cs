@@ -2044,6 +2044,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             _dismountedHorses[agent] = horse;
             _interpolator.Forget(horse);
             agent.MountAgent = null;
+            LogMountLink("dismount", agent, horse, "none");
             RestoreLocallyControlledMount(horse);
         }
         else if (ownerMounted && !agent.HasMount)
@@ -2054,9 +2055,14 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 agent,
                 riderIdentityScopeId,
                 data.MountData);
-            if (horse == null) _dismountedHorses.TryGetValue(agent, out horse);
+            string horseSource = horse != null ? "registered" : "none";
+            if (horse == null && _dismountedHorses.TryGetValue(agent, out horse) && horse != null)
+                horseSource = "dismounted";
             if (horse != null && horse.IsActive() && horse.RiderAgent == null)
+            {
                 agent.MountAgent = horse;
+                LogMountLink("remount", agent, horse, horseSource);
+            }
             _dismountedHorses.Remove(agent);
             if (!agent.HasMount)
                 resolvedMountIdentities.Remove(agent);
@@ -2079,9 +2085,36 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                     _interpolator.Forget(previous);
                 }
                 agent.MountAgent = reported;
+                LogMountLink("switch", agent, reported, "registered");
                 RestoreLocallyControlledMount(previous);
             }
         }
+    }
+
+    // CR-RUT8F diagnostics: one line per MountAgent write on a puppet, with both agents' age since they were
+    // registered, to tell a link to a half-built horse from a death applied to a half-built partner.
+    private void LogMountLink(string linkCase, Agent rider, Agent horse, string horseSource)
+    {
+        Guid riderId = agentRegistry.TryGetAgentInfo(rider, out var riderInfo) ? riderInfo.AgentId : Guid.Empty;
+        Guid horseId = horse != null && agentRegistry.TryGetAgentInfo(horse, out var horseInfo)
+            ? horseInfo.AgentId
+            : Guid.Empty;
+        Logger.Information(
+            "[MountDiag] SyncMountState {Case:l}: riderId={RiderId} riderIndex={RiderIndex} horseId={HorseId} " +
+            "horseIndex={HorseIndex} horseActive={HorseActive} horseRiderIndex={HorseRiderIndex} " +
+            "horseSource={HorseSource:l} riderSpawnAgeSec={RiderSpawnAge:0.000} " +
+            "horseSpawnAgeSec={HorseSpawnAge:0.000} time={Time:0.000}",
+            linkCase,
+            riderId,
+            rider.Index,
+            horseId,
+            horse?.Index ?? -1,
+            horse?.IsActive() ?? false,
+            horse?.RiderAgent?.Index ?? -1,
+            horseSource,
+            PuppetSpawnAge.Seconds(agentRegistry, rider),
+            PuppetSpawnAge.Seconds(agentRegistry, horse),
+            rider.Mission?.CurrentTime ?? -1f);
     }
 
     // A locally driven rider needs a live horse controller; so does a locally authoritative loose horse.

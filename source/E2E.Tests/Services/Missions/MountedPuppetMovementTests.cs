@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
+using Common.Logging;
 using Common.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
@@ -2049,6 +2051,69 @@ public class MountedPuppetMovementTests : MissionTestEnvironment
             Assert.Equal(1, oldHorseMirror.SetMaximumSpeedLimitCalls);
             Assert.Equal(AgentControllerType.None, newHorseMirror.Controller);
         });
+    }
+
+    // CR-RUT8F: each MountAgent write on a puppet logs one line naming both agents and their spawn ages.
+    [Theory]
+    [InlineData("dismount")]
+    [InlineData("remount")]
+    [InlineData("switch")]
+    public void MountWrite_LogsOneMountDiagLine(string linkCase)
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+        SetControllerId(peer, "peer");
+
+        var riderId = Guid.NewGuid();
+        var horseId = Guid.NewGuid();
+        var lines = new ConcurrentQueue<string>();
+        Action<string> capture = message =>
+        {
+            if (message.Contains("[MountDiag] SyncMountState") && message.Contains(riderId.ToString()))
+                lines.Enqueue(message);
+        };
+        OutputSinkManager.AddLogCallback(capture);
+
+        try
+        {
+            peer.Call(() =>
+            {
+                var mock = CreateMovementMission(fixture, peer);
+                NetPeer sender = RegisterMovementSender(peer, "owner");
+                var registry = peer.Resolve<INetworkAgentRegistry>();
+                var component = peer.Resolve<ICoopMissionComponent>();
+
+                Agent rider = SpawnRider(mock);
+                Agent seatHorse = linkCase == "remount" ? null : mock.SpawnMount(rider);
+                Agent reportedHorse = linkCase == "dismount" ? null : mock.SpawnMount();
+                Assert.True(registry.TryRegisterAgent("owner", riderId, rider));
+                if (seatHorse != null)
+                    Assert.True(registry.TryRegisterAgent("owner", linkCase == "dismount" ? horseId : Guid.NewGuid(), seatHorse));
+                if (reportedHorse != null) Assert.True(registry.TryRegisterAgent("owner", horseId, reportedHorse));
+
+                AgentData data = CreateAgentData(
+                    riderPosition: Vec3.Zero,
+                    riderDirection: Vec2.Forward,
+                    ownerSpeed: 0f,
+                    mountData: reportedHorse == null ? null : new AgentMountData(reportedHorse, horseId));
+                component.AgentMovementHandler.HandlePacket(
+                    sender,
+                    new MovementPacket(new[] { riderId }, new[] { data }));
+
+                Assert.Same(reportedHorse, rider.MountAgent);
+            });
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(capture);
+        }
+
+        string line = Assert.Single(lines);
+        Assert.Contains($"SyncMountState {linkCase}:", line);
+        Assert.Contains($"horseId={horseId}", line);
+        Assert.Contains($"horseSource={(linkCase == "dismount" ? "none" : "registered")}", line);
+        Assert.Contains("riderSpawnAgeSec=0.000", line);
+        Assert.Contains("horseSpawnAgeSec=0.000", line);
     }
 
     [Fact]

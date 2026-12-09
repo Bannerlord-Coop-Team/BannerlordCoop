@@ -670,6 +670,10 @@ public class CoopAgentInfo
     public string CurrentAuthority { get; internal set; }
     public long AuthorityRevision { get; internal set; }
 
+    // Mission time when this record was made, or -1 with no mission; puppets register right after their spawn.
+    // Only read by diagnostics, to log how old a puppet is when a mount link or a death reaches it.
+    internal float RegisteredMissionTime { get; }
+
     // Whether this client already ran the fleeing side effects of the owner's current panic.
     internal bool PanicNotified { get; set; }
 
@@ -707,5 +711,6 @@ public class CoopAgentInfo
         AgentId = agentId;
         MovementId = movementId;
         AuthorityRevision = authorityRevision;
+        RegisteredMissionTime = agent?.Mission?.CurrentTime ?? -1f;
     }
 }
