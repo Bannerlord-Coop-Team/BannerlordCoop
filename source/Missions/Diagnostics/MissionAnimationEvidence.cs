@@ -38,6 +38,7 @@ internal sealed class MissionAnimationEvidence
     public bool Truncated => truncated;
     public string PacketReadError => packetReadError;
 
+    // The first Write fixes the duration and freezes the capture.
     private bool IsRecording => !durationMilliseconds.HasValue && Mission.Current == mission;
 
     public MissionAnimationEvidence(Mission mission, string path, HashSet<Guid> agentIds)

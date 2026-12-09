@@ -69,6 +69,7 @@ public class MissionAnimationEvidenceTests
             Assert.Equal(JTokenType.Null, result["packetReadError"]!.Type);
             Assert.Equal(payload.Length, result.Value<int>("sentActionPacketBytes"));
             Assert.Equal(new[] { 1, 1 }, result["locomotionChannelCounts"]!.Values<int>());
+            // Index (3) and speed (5) cost 8 bytes. Progress adds 5 and the flag adds 2.
             Assert.Equal(new[] { 15, 8 }, result["locomotionChannelBytes"]!.Values<int>());
             JToken action = Assert.Single(Assert.IsType<JArray>(result["sentActions"]));
             Assert.Equal(packet.AgentIds[0].ToString("D"), action.Value<string>("agentId"));
