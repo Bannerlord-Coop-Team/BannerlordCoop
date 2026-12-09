@@ -577,6 +577,33 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void MountedBlockedAttack_ClearsWhenTheOwnerEndsTheReaction()
+    {
+        RunScenario("peer", context =>
+        {
+            var agentId = Guid.NewGuid();
+            Agent puppet = SpawnRegisteredAgent(
+                context, "owner", agentId, AgentControllerType.None, out MirrorAgent puppetMirror);
+            Agent owner = SpawnAgent(context, AgentControllerType.Player, out MirrorAgent ownerMirror);
+            context.Mock.SpawnMount(puppet);
+            context.Mock.SpawnMount(owner);
+
+            const int blockedMountedSlash = 2275;
+            ownerMirror.Action1Index = blockedMountedSlash;
+            ownerMirror.Action1CodeType = Agent.ActionCodeType.BlockedMelee;
+            ApplyOwnerAction(context.Component, 1L, agentId, owner);
+            Assert.Equal(blockedMountedSlash, puppetMirror.Action1Index);
+            puppetMirror.Action1CodeType = Agent.ActionCodeType.BlockedMelee;
+
+            ownerMirror.Action1Index = ActionIndexCache.act_none.Index;
+            ownerMirror.Action1CodeType = Agent.ActionCodeType.Other;
+            ApplyOwnerAction(context.Component, 2L, agentId, owner);
+
+            Assert.Equal(ActionIndexCache.act_none.Index, puppetMirror.Action1Index);
+        });
+    }
+
+    [Fact]
     public void RemoteGuardRelease_DoesNotClearAnExplicitParry()
     {
         RunScenario("peer", context =>

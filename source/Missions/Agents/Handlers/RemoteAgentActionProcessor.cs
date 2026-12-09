@@ -859,10 +859,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     }
 
     private static ActionIndexCache? GetInstalledGuardAction(
-        ActionIndexCache? previous, ActionIndexCache? applied, bool appliesGuard)
+        ActionIndexCache? previous, ActionIndexCache? applied, bool tracksPresentation)
     {
         if (!applied.HasValue) return previous;
-        return appliesGuard && applied.Value != ActionIndexCache.act_none ? applied : null;
+        return tracksPresentation && applied.Value != ActionIndexCache.act_none ? applied : null;
     }
 
     private static bool CanCarryForwardGuardAction(AgentActionData data, int channel, RemoteGuardState previous)
@@ -1060,7 +1060,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             1 => new ActionIndexCache(data.Action1Index),
             _ => ActionIndexCache.act_none,
         };
-        bool hasHeldInput = data.DefendFlags != Agent.MovementControlFlag.None || AgentActionData.IsGuardMode(data.GuardMode);
+        bool hasHeldInput = HasHeldGuardInput(data);
         bool drivesMountedReaction = data.IsPlayerControlled && data.GuardActionIsReaction
             && GetMountedGuardPresentationChannel(data) >= 0;
         if (!hasHeldInput && (!drivesMountedReaction || guardAction == ActionIndexCache.act_none))
@@ -1068,11 +1068,12 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             state.RetainedGuard = null;
             RemoveAgentStateIfEmpty(agentId, state);
             _retainedGuardAgentIds.Remove(agentId);
-            ClearRemoteDefendState(agent, previousGuard);
+            ClearRemoteDefendState(agent, previousGuard, data);
             return;
         }
 
-        bool heldPose = data.GuardActionIsDefending && !data.GuardActionIsReaction;
+        bool tracksPresentation = (data.GuardActionIsDefending && !data.GuardActionIsReaction)
+            || (drivesMountedReaction && !hasHeldInput);
         bool carryGuard = hasHeldInput && CanCarryForwardGuardAction(data, guardActionChannel, previousGuard);
         state.RetainedGuard = new RemoteGuardState(
             action,
@@ -1085,12 +1086,15 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                 && previousGuard?.HasGuardCommand == true,
             MountedGuardRearm = mountedGuardRearm,
             InstalledGuardAction0 = GetInstalledGuardAction(
-                previousGuard?.InstalledGuardAction0, appliedActions.Channel0, heldPose && guardActionChannel == 0),
+                previousGuard?.InstalledGuardAction0, appliedActions.Channel0, tracksPresentation && guardActionChannel == 0),
             InstalledGuardAction1 = GetInstalledGuardAction(
-                previousGuard?.InstalledGuardAction1, appliedActions.Channel1, heldPose && guardActionChannel == 1),
+                previousGuard?.InstalledGuardAction1, appliedActions.Channel1, tracksPresentation && guardActionChannel == 1),
         };
         _retainedGuardAgentIds.Add(agentId);
     }
+
+    private static bool HasHeldGuardInput(AgentActionData data) =>
+        data.DefendFlags != Agent.MovementControlFlag.None || AgentActionData.IsGuardMode(data.GuardMode);
 
     private void ApplyRetainedGuardCommand(
         Agent agent,
@@ -1216,7 +1220,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
     private void ClearRetainedGuardAction(
         Agent agent,
         int channel,
-        ActionIndexCache? installedAction)
+        ActionIndexCache? installedAction,
+        bool ownerEndedMountedReaction)
     {
         if (!installedAction.HasValue) return;
 
@@ -1225,8 +1230,9 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (!ownsAgentAction && currentAction != ActionIndexCache.act_none)
             return;
 
-        if (ownsAgentAction && (AgentActionData.IsGuardReactionAction(agent.GetCurrentActionType(channel))
-            || agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry))
+        if (ownsAgentAction && !ownerEndedMountedReaction
+            && (AgentActionData.IsGuardReactionAction(agent.GetCurrentActionType(channel))
+                || agent.GetCurrentActionStage(channel) == Agent.ActionStage.DefendParry))
         {
             return;
         }
@@ -1240,7 +1246,7 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             return;
         }
 
-        // Only clear the action this retained guard owns; leave reactions and attacks alone.
+        // Only clear the action the retained state installed.
 #if DEBUG
         if (MissionActionDiagnostics.AnimationTraceEnabled)
         {
@@ -1271,10 +1277,18 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
 
     private void ClearRemoteDefendState(
         Agent agent,
-        RemoteGuardState retainedGuard = null)
+        RemoteGuardState retainedGuard = null,
+        AgentActionData release = null)
     {
-        ClearRetainedGuardAction(agent, 0, retainedGuard?.InstalledGuardAction0);
-        ClearRetainedGuardAction(agent, 1, retainedGuard?.InstalledGuardAction1);
+        // A mounted attacker's replicated blocked swing ends when its owner clears that channel.
+        bool canEndMountedReaction = release != null
+            && retainedGuard?.DrivesMountedReactionPresentation == true
+            && !HasHeldGuardInput(retainedGuard.Action.Data);
+        int reactionChannel = canEndMountedReaction ? retainedGuard.GuardActionChannel : -1;
+        ClearRetainedGuardAction(agent, 0, retainedGuard?.InstalledGuardAction0,
+            reactionChannel == 0 && release.Action0Index == ActionIndexCache.act_none.Index);
+        ClearRetainedGuardAction(agent, 1, retainedGuard?.InstalledGuardAction1,
+            reactionChannel == 1 && release.Action1Index == ActionIndexCache.act_none.Index);
         AgentActionData.ApplyDefendMovementFlags(
             agent,
             Agent.MovementControlFlag.None);
