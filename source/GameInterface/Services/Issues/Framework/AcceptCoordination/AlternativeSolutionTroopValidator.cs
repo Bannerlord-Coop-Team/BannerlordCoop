@@ -1,6 +1,7 @@
 ﻿using GameInterface.Services.Alleys;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.TroopRosters.Data;
+using System.Linq;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -23,7 +24,14 @@ internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopVali
 
     public bool AreValid(IssueBase issue, TroopRosterElementData[] troops)
     {
-        return issue.DoTroopsSatisfyAlternativeSolution(rosterData.FromData(troops), out _);
+        var roster = rosterData.FromData(troops);
+        var companion = roster.GetTroopRoster().FirstOrDefault(element => element.Character.IsHero).Character?.HeroObject;
+
+        // Vanilla scales the required troops by the companion in the sent troops, which arent applied yet
+        using (new AlternativeSolutionHeroOverride(companion))
+        {
+            return issue.DoTroopsSatisfyAlternativeSolution(roster, out _);
+        }
     }
 
     public void Apply(IssueBase issue, TroopRosterElementData[] troops)
