@@ -4,9 +4,6 @@ using Newtonsoft.Json;
 using System;
 using System.IO;
 using System.Linq;
-using TaleWorlds.Library;
-using TaleWorlds.ModuleManager;
-using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Modules.Commands;
 
@@ -14,11 +11,13 @@ namespace GameInterface.Services.Modules.Commands;
 public sealed class ModPatchInventoryCommand : ICoopCommand
 {
     private readonly IModPatchInventory inventory;
+    private readonly ILoadedModuleProvider moduleProvider;
     private readonly ICoopLogFile logFile;
 
-    public ModPatchInventoryCommand(IModPatchInventory inventory, ICoopLogFile logFile)
+    public ModPatchInventoryCommand(IModPatchInventory inventory, ILoadedModuleProvider moduleProvider, ICoopLogFile logFile)
     {
         this.inventory = inventory;
+        this.moduleProvider = moduleProvider;
         this.logFile = logFile;
     }
 
@@ -34,18 +33,7 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
         if (string.IsNullOrEmpty(logFile.Path))
             return new CoopCommandResult(false, "No Coop log file is open, so there is no folder to write the report to.");
 
-        var modules = ModuleHelper.GetActiveModules()
-            .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath,
-                ModPatchInventory.GameBinFallbackPaths(
-                    Path.Combine(module.FolderPath, "bin", TaleWorlds.Library.Common.ConfigName),
-                    // The game's Module.LoadSubModules skips submodules this process can't load, such as server only ones.
-                    module.SubModules
-                        .Where(subModule => Module.CurrentModule.CheckIfSubmoduleCanBeLoadable(subModule))
-                        .SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName)),
-                    ManagedDllFolder.Name,
-                    File.Exists)))
-            .ToList();
-        var report = inventory.Build(modules);
+        var report = inventory.Build(moduleProvider.GetLoadedModules());
 
         // Named after this process's own log, so two clients on one install don't overwrite each other's report.
         var path = Path.ChangeExtension(logFile.Path, null) + "_mod_patches.json";

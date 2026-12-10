@@ -1,7 +1,5 @@
-﻿using Common.Logging;
-using GameInterface.AutoSync;
+﻿using GameInterface.AutoSync;
 using HarmonyLib;
-using Serilog;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,32 +20,22 @@ public interface IModPatchInventory
 /// <inheritdoc cref="IModPatchInventory"/>
 public class ModPatchInventory : IModPatchInventory
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<ModPatchInventory>();
-
     // Linux dedicated servers can sit on a case sensitive file system.
     private static readonly StringComparison PathComparison =
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     public ModPatchReport Build(IReadOnlyList<LoadedModule> modules)
     {
-        var folders = modules.Select(module => (module.Id, Folder: AsFolder(module.FolderPath))).ToList();
-
-        string ModuleOf(Assembly assembly)
+        // Coop's own assembly alone carries tens of thousands of patches, so each assembly is matched once.
+        var moduleByAssembly = new Dictionary<Assembly, string>();
+        string ModuleOfAssembly(Assembly assembly)
         {
+            if (moduleByAssembly.TryGetValue(assembly, out var cached)) return cached;
             // AutoSync compiles Coop's sync patches at runtime into an assembly with no file.
             var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
-            if (source.IsDynamic || string.IsNullOrEmpty(source.Location)) return null;
-            var location = Path.GetFullPath(source.Location);
-            var byFolder = folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, PathComparison)).Id;
-            if (byFolder != null) return byFolder;
-
-            // The game loads a submodule DLL from its own bin folder when the module's bin lacks it, so fall back to the
-            // one module whose declared fallback path is this file. Two modules declaring it leaves the assembly unattributed.
-            var declaring = modules
-                .Where(module => module.GameBinDllPaths.Any(path => string.Equals(path, location, PathComparison)))
-                .Take(2)
-                .ToList();
-            return declaring.Count == 1 ? declaring[0].Id : null;
+            var module = source.IsDynamic || string.IsNullOrEmpty(source.Location) ? null : ModuleOf(source.Location, modules);
+            moduleByAssembly[assembly] = module;
+            return module;
         }
 
         IEnumerable<PatchEntry> Entries(string kind, IEnumerable<Patch> patches) => patches.Select(patch =>
@@ -56,7 +44,7 @@ public class ModPatchInventory : IModPatchInventory
             return new PatchEntry
             {
                 Kind = kind,
-                Module = ModuleOf(assembly),
+                Module = ModuleOfAssembly(assembly),
                 Assembly = assembly.GetName().Name,
                 Owner = patch.owner,
                 Priority = patch.priority,
@@ -65,7 +53,7 @@ public class ModPatchInventory : IModPatchInventory
         });
 
         var report = new ModPatchReport();
-        var byModule = AppDomain.CurrentDomain.GetAssemblies().ToLookup(ModuleOf, assembly => assembly.GetName());
+        var byModule = AppDomain.CurrentDomain.GetAssemblies().ToLookup(ModuleOfAssembly, assembly => assembly.GetName());
         report.Modules.AddRange(modules.Select(module => new ModuleEntry
         {
             Id = module.Id,
@@ -77,7 +65,7 @@ public class ModPatchInventory : IModPatchInventory
         }));
 
         // Coop is whichever module this assembly was loaded from, so a renamed module folder is still found.
-        var coop = ModuleOf(typeof(ModPatchInventory).Assembly);
+        var coop = ModuleOfAssembly(typeof(ModPatchInventory).Assembly);
         foreach (var method in Harmony.GetAllPatchedMethods().ToList())
         {
             var info = Harmony.GetPatchInfo(method);
@@ -105,24 +93,23 @@ public class ModPatchInventory : IModPatchInventory
         return report;
     }
 
-    /// <summary>Where Module.LoadSubModules takes each declared DLL the module's own bin folder lacks.</summary>
-    internal static List<string> GameBinFallbackPaths(
-        string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists)
+    /// <summary>The module an assembly file belongs to, or null when no single module can be found.</summary>
+    internal static string ModuleOf(string location, IReadOnlyList<LoadedModule> modules)
     {
-        var paths = new List<string>();
-        // The game keeps loading past a blank or malformed declaration, so skip it rather than fail the whole report.
-        foreach (var name in declaredNames.Where(name => !string.IsNullOrWhiteSpace(name)))
-        {
-            try
-            {
-                if (!fileExists(Path.Combine(moduleBinFolder, name))) paths.Add(Path.GetFullPath(managedDllFolder + name));
-            }
-            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
-            {
-                Logger.Warning("Skipped the declared DLL {Name} in {Folder}: {Reason}", name, moduleBinFolder, e.Message);
-            }
-        }
-        return paths;
+        var path = Path.GetFullPath(location);
+        var byFolder = modules
+            .Where(module => path.StartsWith(AsFolder(module.FolderPath), PathComparison))
+            .Select(module => module.Id)
+            .FirstOrDefault();
+        if (byFolder != null) return byFolder;
+
+        // The game loads a submodule DLL from its own bin folder when the module's bin lacks it, so fall back to the
+        // one module whose declared fallback path is this file. Two modules declaring it leaves the assembly unattributed.
+        var declaring = modules
+            .Where(module => module.GameBinDllPaths.Any(declared => string.Equals(declared, path, PathComparison)))
+            .Take(2)
+            .ToList();
+        return declaring.Count == 1 ? declaring[0].Id : null;
     }
 
     // A patch from outside every module folder, such as a byte loaded assembly, names no second module.

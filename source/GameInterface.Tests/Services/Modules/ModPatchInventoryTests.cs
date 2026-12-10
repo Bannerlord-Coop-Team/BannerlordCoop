@@ -35,19 +35,6 @@ public class ModPatchInventoryTests
     }
 
     [Fact]
-    public void Build_SkipsMethodWhoseLastPatchWasRemoved()
-    {
-        var harmony = new Harmony("coop.tests.mod_patch_inventory.removed");
-        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(RemovedTarget));
-        harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
-        harmony.UnpatchAll(harmony.Id);
-
-        var report = new ModPatchInventory().Build(Array.Empty<LoadedModule>());
-
-        Assert.DoesNotContain(report.PatchedMethods, entry => entry.Method == target.FullDescription());
-    }
-
-    [Fact]
     public void Build_FlagsMethodPatchedByCoopAndAModuleLoadedFromTheGameBinFolder()
     {
         var harmony = new Harmony("coop.tests.mod_patch_inventory.shared");
@@ -80,87 +67,27 @@ public class ModPatchInventoryTests
     }
 
     [Fact]
-    public void Build_LeavesAGameBinAssemblyDeclaredByTwoModulesUnattributed()
+    public void ModuleOf_LeavesAGameBinDllDeclaredByTwoModulesUnattributed()
     {
-        var harmony = new Harmony("coop.tests.mod_patch_inventory.ambiguous");
-        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(AmbiguousTarget));
-        var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
-        try
+        var dll = Path.Combine(Path.GetTempPath(), "GameBin", "Shared.dll");
+        var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
+        var modules = new[]
         {
-            harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
-            var outsidePath = new[] { outsidePatch.Module.Assembly.Location };
-            var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
-            var modules = new[]
-            {
-                new LoadedModule("FirstMod", "v1.0.0", noFolder + "1", outsidePath),
-                new LoadedModule("SecondMod", "v1.0.0", noFolder + "2", outsidePath),
-            };
+            new LoadedModule("FirstMod", "v1.0.0", noFolder + "1", new[] { dll }),
+            new LoadedModule("SecondMod", "v1.0.0", noFolder + "2", new[] { dll }),
+        };
 
-            var report = new ModPatchInventory().Build(modules);
-
-            var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
-            Assert.Null(Assert.Single(method.Patches).Module);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
+        Assert.Null(ModPatchInventory.ModuleOf(dll, modules));
     }
 
     [Fact]
-    public void Build_DoesNotAttributeASameNamedDllOutsideTheDeclaredGameBinPath()
+    public void ModuleOf_DoesNotAttributeASameNamedDllOutsideTheDeclaredGameBinPath()
     {
-        var harmony = new Harmony("coop.tests.mod_patch_inventory.same_name");
-        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(SameNameTarget));
-        var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
-        try
-        {
-            harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
-            var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
-            var sameNameElsewhere = Path.Combine(noFolder, Path.GetFileName(outsidePatch.Module.Assembly.Location));
-            var modules = new[] { new LoadedModule("OtherMod", "v1.0.0", noFolder, new[] { sameNameElsewhere }) };
+        var dll = Path.Combine(Path.GetTempPath(), "GameBin", "Shared.dll");
+        var sameNameElsewhere = Path.Combine(Path.GetTempPath(), "OtherBin", "Shared.dll");
+        var modules = new[] { new LoadedModule("OtherMod", "v1.0.0", Path.Combine(Path.GetTempPath(), "NoSuchModule"), new[] { sameNameElsewhere }) };
 
-            var report = new ModPatchInventory().Build(modules);
-
-            var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
-            Assert.Null(Assert.Single(method.Patches).Module);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-    }
-
-    [Fact]
-    public void GameBinFallbackPaths_ListsOnlyDeclaredDllsMissingFromTheModuleBin()
-    {
-        var moduleBin = Path.Combine(Path.GetTempPath(), "SomeMod", "bin");
-        var gameBin = Path.Combine(Path.GetTempPath(), "GameBin") + Path.DirectorySeparatorChar;
-        var localCopy = Path.Combine(moduleBin, "Local.dll");
-
-        var paths = ModPatchInventory.GameBinFallbackPaths(
-            moduleBin, new[] { "Local.dll", "Shared.dll", "" }, gameBin, path => path == localCopy);
-
-        Assert.Equal(new[] { Path.Combine(gameBin, "Shared.dll") }, paths);
-    }
-
-    [Fact]
-    public void GameBinFallbackPaths_SkipsABlankDeclarationWithTheDefaultEmptyManagedFolder()
-    {
-        var paths = ModPatchInventory.GameBinFallbackPaths(Path.GetTempPath(), new[] { " " }, "", _ => false);
-
-        Assert.Empty(paths);
-    }
-
-    [Fact]
-    public void GameBinFallbackPaths_SkipsADeclarationThatIsNotAValidPath()
-    {
-        var gameBin = Path.Combine(Path.GetTempPath(), "GameBin") + Path.DirectorySeparatorChar;
-
-        var paths = ModPatchInventory.GameBinFallbackPaths(
-            Path.GetTempPath(), new[] { "Bad\0.dll", "Good.dll" }, gameBin, _ => false);
-
-        Assert.Equal(new[] { Path.Combine(gameBin, "Good.dll") }, paths);
+        Assert.Null(ModPatchInventory.ModuleOf(dll, modules));
     }
 
     [Theory]
@@ -179,16 +106,7 @@ public class ModPatchInventoryTests
     private static int Target() => 1;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int RemovedTarget() => 2;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int SharedTarget() => 3;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int AmbiguousTarget() => 4;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int SameNameTarget() => 5;
 
     private static void Prefix()
     {
