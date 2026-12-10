@@ -5,12 +5,16 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
 
-/// <summary>Reads and updates a siege ladder's native frame and skeleton on the game thread.</summary>
+/// <summary>[Game thread] Captures and installs a siege ladder's state, user count, frame and skeleton motion.</summary>
 public interface ISiegeLadderPresentation
 {
     SiegeLadderMotion CaptureMotion(SiegeLadder ladder);
     SiegeLadderPose CapturePose(SiegeLadder ladder);
+
+    /// <summary>[Game thread, with capture suppressed] Installs a complete pose for a join or handoff.</summary>
     void InstallPose(SiegeLadder ladder, SiegeLadderPose pose);
+
+    /// <summary>[Game thread, with capture suppressed] Corrects the motion of a ladder that advances locally.</summary>
     void CorrectMotion(SiegeLadder ladder, SiegeLadderMotion motion);
 }
 
@@ -35,11 +39,15 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
     {
         var skeleton = ladder._ladderSkeleton;
         int clip = skeleton.GetAnimationIndexAtChannel(0);
+        bool hasClip = clip >= 0;
         return new SiegeLadderMotion(
-            clip >= 0 ? skeleton.GetAnimationSpeedAtChannel(0) : -1f,
-            clip >= 0 ? skeleton.GetAnimationParameterAtChannel(0) : -1f,
-            (int)ladder._animationState, ladder._fallAngularSpeed, ladder._ladderObject.GameEntity.GetGlobalFrame(),
-            clip, ladder._lastDotProductOfAnimationAndTargetRotation);
+            AnimationSpeed: hasClip ? skeleton.GetAnimationSpeedAtChannel(0) : -1f,
+            AnimationProgress: hasClip ? skeleton.GetAnimationParameterAtChannel(0) : -1f,
+            AnimationState: (int)ladder._animationState,
+            FallAngularSpeed: ladder._fallAngularSpeed,
+            Frame: ladder._ladderObject.GameEntity.GetGlobalFrame(),
+            AnimationIndex: clip,
+            LastTargetDotProduct: ladder._lastDotProductOfAnimationAndTargetRotation);
     }
 
     public SiegeLadderPose CapturePose(SiegeLadder ladder)
@@ -55,14 +63,19 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
     public void CorrectMotion(SiegeLadder ladder, SiegeLadderMotion motion)
     {
         var local = CaptureMotion(ladder);
-        int clip = local.AnimationIndex;
-        bool landed = local.AnimationState == (int)SiegeLadder.LadderAnimationState.Static && clip >= 0
-            && (clip == ladder._trembleGroundAnimationIndex || clip == ladder._trembleWallLightAnimationIndex
-                || clip == ladder._trembleWallHeavyAnimationIndex);
+        bool landed = HasLanded(local, ladder._trembleGroundAnimationIndex,
+            ladder._trembleWallLightAnimationIndex, ladder._trembleWallHeavyAnimationIndex);
 
         var correction = GetCorrection(local, motion, landed);
         if (correction is { } write)
             ApplyMotion(ladder, motion, write);
+    }
+
+    internal static bool HasLanded(SiegeLadderMotion local, int groundClip, int wallLightClip, int wallHeavyClip)
+    {
+        int clip = local.AnimationIndex;
+        return local.AnimationState == (int)SiegeLadder.LadderAnimationState.Static && clip >= 0
+            && (clip == groundClip || clip == wallLightClip || clip == wallHeavyClip);
     }
 
     internal static MotionWrites? GetCorrection(SiegeLadderMotion local, SiegeLadderMotion motion, bool landed)
@@ -95,6 +108,7 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
         bool setFrame = (writes & MotionWrites.Frame) != 0;
         var mode = (SiegeLadder.LadderAnimationState)motion.AnimationState;
         ladder._animationState = mode;
+        // A falling ladder follows the simulator's angular speed even while its frame is within tolerance.
         if (setFrame || mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
             ladder._fallAngularSpeed = motion.FallAngularSpeed;
 

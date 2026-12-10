@@ -24,8 +24,17 @@ public class NetworkSiegeMachineClaim : IEvent
     [ProtoMember(6)]
     public readonly int AuthorityRevision;
 
-    public NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease,
-        SiegeLadderPose ladderPose = null, int hostEpoch = 0, int authorityRevision = 0)
+    public NetworkSiegeMachineClaim(int machineId, string controllerId)
+        : this(machineId, controllerId, false, 0, 0, null)
+    {
+    }
+
+    public static NetworkSiegeMachineClaim Release(int machineId, string controllerId, int hostEpoch,
+        int authorityRevision, SiegeLadderPose ladderPose = null)
+        => new(machineId, controllerId, true, hostEpoch, authorityRevision, ladderPose);
+
+    private NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease, int hostEpoch,
+        int authorityRevision, SiegeLadderPose ladderPose)
     {
         MachineId = machineId;
         ControllerId = controllerId;

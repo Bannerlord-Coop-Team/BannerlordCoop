@@ -35,4 +35,30 @@ public class SiegeLadderPresentationTests
 
         Assert.Equal((MotionWrites?)expectedWrites, correction);
     }
+
+    [Theory]
+    [InlineData(0.01f, (int)MotionWrites.None)]
+    [InlineData(0.05f, (int)MotionWrites.Frame)]
+    public void LadderMotion_CorrectsSameModeFrameDriftOutsideTheTolerance(float frameOffset, int expectedWrites)
+    {
+        var motion = new SiegeLadderMotion(1f, 0.5f, (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic, -0.53f,
+            MatrixFrame.Identity, 17, 0.96f);
+        var anchor = motion with { Frame = new MatrixFrame(Mat3.Identity, new Vec3(frameOffset, 0f, 0f)) };
+
+        Assert.Equal((MotionWrites?)expectedWrites, SiegeLadderPresentation.GetCorrection(motion, anchor, landed: false));
+    }
+
+    [Theory]
+    [InlineData((int)SiegeLadder.LadderAnimationState.Static, 17, 17, true)]
+    [InlineData((int)SiegeLadder.LadderAnimationState.Static, 18, 17, true)]
+    [InlineData((int)SiegeLadder.LadderAnimationState.Static, 19, 17, true)]
+    [InlineData((int)SiegeLadder.LadderAnimationState.Static, 20, 17, false)]
+    [InlineData((int)SiegeLadder.LadderAnimationState.Static, -1, -1, false)]
+    [InlineData((int)SiegeLadder.LadderAnimationState.PhysicallyDynamic, 17, 17, false)]
+    public void LadderMotion_RecognizesOnlyStaticLandingClips(int mode, int clip, int groundClip, bool landed)
+    {
+        var motion = new SiegeLadderMotion(1f, 0.5f, mode, 0f, MatrixFrame.Identity, clip, 0.96f);
+
+        Assert.Equal(landed, SiegeLadderPresentation.HasLanded(motion, groundClip, wallLightClip: 18, wallHeavyClip: 19));
+    }
 }

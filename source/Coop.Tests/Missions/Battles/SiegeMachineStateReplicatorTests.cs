@@ -282,11 +282,13 @@ public class SiegeMachineStateReplicatorTests
         var join = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineState(12, 100f, 0, -1, -1, -1f, false,
             -1, -1000f, -1000f, 4, senderControllerId: "owner", authorityRevision: 2, ladderPose: pose));
         var grant = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineAuthority(12, "next", 4, 3, "host", ladderPose: pose));
-        var release = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineClaim(12, "owner", isRelease: true, pose, 4, 2));
+        var release = ProtoBuf.Serializer.DeepClone(NetworkSiegeMachineClaim.Release(12, "owner", 4, 2, pose));
 
         Assert.All(new[] { join.LadderPose, grant.LadderPose, release.LadderPose }, decoded => Assert.Equal(pose, decoded));
         Assert.Equal(-1, join.LadderState);
         Assert.Equal(3, grant.AuthorityRevision);
+        Assert.True(release.IsRelease);
+        Assert.Equal("owner", release.ControllerId);
         Assert.Equal(4, release.HostEpoch);
         Assert.Equal(2, release.AuthorityRevision);
     }

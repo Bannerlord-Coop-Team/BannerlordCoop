@@ -162,6 +162,24 @@ public sealed class SiegeLadderReplicationTests : IDisposable
     }
 
     [Fact]
+    public void MovingLadder_ResendsMotionAfterOneSecondOfMissionTicks()
+    {
+        AddLadder(LadderState.BeingRaised);
+        broker.Publish(this, new NetworkSiegeMachineAuthority(LadderId, "observer", HostEpoch, 1, Host));
+        DrainGameThread();
+
+        sut.Tick(0.25f);
+        var first = Assert.Single(sent.OfType<NetworkSiegeLadderAnimationState>());
+
+        sut.Tick(0.75f);
+        Assert.Same(first, Assert.Single(sent.OfType<NetworkSiegeLadderAnimationState>()));
+
+        sut.Tick(0.25f);
+        var resent = sent.OfType<NetworkSiegeLadderAnimationState>().Skip(1);
+        Assert.Equal(first.Motion, Assert.Single(resent).Motion);
+    }
+
+    [Fact]
     public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition()
     {
         BecomeHost();
@@ -238,7 +256,7 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         StubLadder();
         var ladder = AddLadder(LadderState.BeingRaised);
         localMotion = Motion(LadderAnimationState.PhysicallyDynamic);
-        broker.Publish(this, new NetworkSiegeMachineClaim(LadderId, Claimant, isRelease: false));
+        broker.Publish(this, new NetworkSiegeMachineClaim(LadderId, Claimant));
         DrainGameThread();
         var grant = Assert.Single(sent.OfType<NetworkSiegeMachineAuthority>());
         Assert.Equal(Host, grant.SenderControllerId);
