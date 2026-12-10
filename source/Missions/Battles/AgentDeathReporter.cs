@@ -68,7 +68,7 @@ public class AgentDeathReporter : IAgentDeathReporter
         if (BattleSpawnGate.IsReplicatedDeath(affectedAgent)) return;
         if (agentState != AgentState.Killed && agentState != AgentState.Unconscious) return;
 
-        // Keep the same kill-feed context that was indicated by a nonnegative action index.
+        // A valid blow with no death action leaves the puppet's native kill-feed blow in place.
         bool hasKillFeedContext = killingBlow.IsValid && killingBlow.DeathAction >= 0;
 
         messageBroker.Publish(affectedAgent,

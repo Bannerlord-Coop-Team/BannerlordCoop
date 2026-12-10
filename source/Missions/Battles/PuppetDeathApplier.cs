@@ -158,7 +158,7 @@ public class PuppetDeathApplier : IPuppetDeathApplier
             }
 
             var blow = CreateReplicatedBlow(death, affectorAgent?.Index ?? -1);
-            // The kill feed needs the original damage, before the replay blow is made lethal.
+            // The kill-feed blow keeps the original damage and carries no animation. The replay below drives death.
             var killingBlow = death.HasKillFeedContext
                 ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0)
                 : default;

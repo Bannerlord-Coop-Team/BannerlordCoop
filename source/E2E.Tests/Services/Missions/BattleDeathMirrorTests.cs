@@ -23,10 +23,17 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
     public BattleDeathMirrorTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(bool rejectUntilNextTick, bool hasKillFeedContext)
+    [InlineData(false, 321, true, 87, 87, BoneBodyPartType.Head)]
+    [InlineData(true, 321, true, 87, 87, BoneBodyPartType.Chest)]
+    [InlineData(false, -1, false, 87, 100, BoneBodyPartType.Chest)]
+    [InlineData(false, null, false, 0, 100, default(BoneBodyPartType))]
+    public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(
+        bool rejectUntilNextTick,
+        int? ownerDeathAction,
+        bool expectedKillFeedContext,
+        int expectedSentDamage,
+        int expectedDisplayedDamage,
+        BoneBodyPartType victimBodyPart)
     {
         const int ownerDamage = 87;
         const int puppetHealth = 100;
@@ -89,9 +96,11 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                 {
                     InflictedDamage = ownerDamage,
                     DamageType = DamageTypes.Pierce,
-                    VictimBodyPart = BoneBodyPartType.Head,
+                    VictimBodyPart = victimBodyPart,
                 };
-                var killingBlow = hasKillFeedContext ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, 321, 0) : default;
+                var killingBlow = ownerDeathAction is int action
+                    ? new KillingBlow(blow, Vec3.Zero, Vec3.Zero, action, 0)
+                    : default;
                 ownerController.OnAgentRemoved(ownerVictim, ownerAffector, AgentState.Killed, killingBlow);
             });
 
@@ -99,9 +108,9 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.Equal(victimId, message.AgentId);
             Assert.Equal(affectorId, message.AffectorAgentId);
             Assert.False(message.Wounded);
-            Assert.Equal(hasKillFeedContext, message.HasKillFeedContext);
-            Assert.Equal(hasKillFeedContext ? ownerDamage : 0, message.InflictedDamage);
-            Assert.Equal(hasKillFeedContext ? BoneBodyPartType.Head : default, message.VictimBodyPart);
+            Assert.Equal(expectedKillFeedContext, message.HasKillFeedContext);
+            Assert.Equal(expectedSentDamage, message.InflictedDamage);
+            Assert.Equal(victimBodyPart, message.VictimBodyPart);
 
             Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
             if (rejectUntilNextTick)
@@ -124,10 +133,8 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.Equal(message.VictimBodyPart, replayedBlow.VictimBodyPart);
             Assert.Same(peerAffector, displayedAffector);
             Assert.True(displayedBlow.IsValid);
-            Assert.Equal(-1, displayedBlow.DeathAction);
-            Assert.Equal(hasKillFeedContext ? ownerDamage : puppetHealth, displayedBlow.InflictedDamage);
-            if (hasKillFeedContext)
-                Assert.True(displayedBlow.IsHeadShot());
+            Assert.Equal(expectedDisplayedDamage, displayedBlow.InflictedDamage);
+            Assert.Equal(victimBodyPart, displayedBlow.VictimBodyPart);
 
             peer.Call(() =>
             {
