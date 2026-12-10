@@ -14,7 +14,7 @@ internal class AlternativeSolutionHeroOverride : IAlternativeSolutionHeroOverrid
     private IssueBase currentIssue;
     private Hero currentHero;
 
-    public IDisposable Begin(IssueBase issue, Hero hero)
+    public IDisposable Enter(IssueBase issue, Hero hero)
     {
         var scope = new OverrideScope(this, currentIssue, currentHero);
         currentIssue = issue;

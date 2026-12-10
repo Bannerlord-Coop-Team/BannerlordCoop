@@ -29,12 +29,13 @@ internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopVali
         var roster = rosterData.FromData(troops);
 
         // Vanilla scales the required troops by the companion in the sent troops, which arent applied yet
-        using (heroOverride.Begin(issue, GetCompanion(roster)))
+        using (heroOverride.Enter(issue, GetCompanion(roster)))
         {
             return issue.DoTroopsSatisfyAlternativeSolution(roster, out _);
         }
     }
 
+    // Matches vanilla IssueBase.AlternativeSolutionHero, which picks the first hero in the sent troops.
     private Hero GetCompanion(TroopRoster roster)
     {
         foreach (var element in roster.GetTroopRoster())

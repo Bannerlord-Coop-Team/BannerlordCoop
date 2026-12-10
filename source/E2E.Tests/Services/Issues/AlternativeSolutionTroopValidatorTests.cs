@@ -32,12 +32,16 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
         TestEnvironment.Dispose();
     }
 
-    [Theory]
-    [InlineData(SkilledLeadership, true, true)]
-    [InlineData(WeakLeadership, false, false)]
-    public void AreValid_RequiresTheCountScaledByTheSentCompanion(int leadership, bool sendScaledCount, bool expected)
+    [Fact]
+    public void AreValid_AcceptsTheCountLoweredByASkilledCompanion()
     {
-        Assert.Equal(expected, AreValidWithSentCount(leadership, sendScaledCount));
+        Assert.True(AreValidWithSentCount(SkilledLeadership, sendScaledCount: true));
+    }
+
+    [Fact]
+    public void AreValid_RejectsTheBaseCountWhenAWeakCompanionRaisesIt()
+    {
+        Assert.False(AreValidWithSentCount(WeakLeadership, sendScaledCount: false));
     }
 
     private bool AreValidWithSentCount(int companionLeadership, bool sendScaledCount)
@@ -53,10 +57,9 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(companionId, out var companion));
             Assert.True(Server.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
 
-            ScaledIssue issue;
             var sent = TroopRoster.CreateDummyTroopRoster();
-            int scaledCount;
-            int baseCount;
+
+            ScaledIssue issue;
             using (new AllowedThread())
             {
                 issue = new ScaledIssue(notable);
@@ -68,15 +71,16 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
 
                 using (new IssueDifficultyOverride(Difficulty))
                 {
-                    baseCount = issue.AlternativeSolutionBaseNeededMenCount;
-                    scaledCount = Campaign.Current.Models.IssueModel.GetTroopsRequiredForHero(companion, issue);
+                    var baseCount = issue.AlternativeSolutionBaseNeededMenCount;
+                    var scaledCount = Campaign.Current.Models.IssueModel.GetTroopsRequiredForHero(companion, issue);
+                    var companionLowersCount = scaledCount < baseCount;
+                    var companionRaisesCount = scaledCount > baseCount;
+                    Assert.True(sendScaledCount ? companionLowersCount : companionRaisesCount);
+
+                    sent.AddToCounts(companion.CharacterObject, 1);
+                    sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
                 }
-
-                sent.AddToCounts(companion.CharacterObject, 1);
-                sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
             }
-
-            Assert.NotEqual(baseCount, scaledCount);
 
             var validator = Server.Resolve<IAlternativeSolutionTroopValidator>();
             using (new IssueDifficultyOverride(Difficulty))
