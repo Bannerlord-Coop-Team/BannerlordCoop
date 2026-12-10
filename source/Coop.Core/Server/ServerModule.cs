@@ -19,6 +19,7 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Policies;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
+using Coop.Core.Server.Services.Instances.Relay;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
@@ -103,6 +104,7 @@ public class ServerModule : CommonModule
             .As<IMissionManager>()
             .As<IMissionMembershipRegistry>()
             .InstancePerLifetimeScope();
+        builder.RegisterType<RelayDropLog>().As<IRelayDropLog>().InstancePerLifetimeScope();
         builder.RegisterType<BattleCompletionTracker>().As<IBattleCompletionTracker>().InstancePerDependency();
         builder.RegisterType<NavalBattleMemberResolver>().As<INavalBattleMemberResolver>().InstancePerDependency();
         builder.RegisterType<SettlementEncounterDistanceValidator>()

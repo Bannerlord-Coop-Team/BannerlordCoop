@@ -1,6 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
-using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
@@ -14,10 +13,9 @@ internal class AlternativeSolutionJournalPatch
     [HarmonyPrefix]
     private static void Prefix(IssueBase issue, IssueBase.IssueUpdateDetails details)
     {
-        if (ModInformation.IsServer &&
-            (details == IssueBase.IssueUpdateDetails.SentTroopsFinishedQuest ||
-             details == IssueBase.IssueUpdateDetails.SentTroopsFailedQuest ||
-             details == IssueBase.IssueUpdateDetails.IssueCancel))
-            MessageBroker.Instance.Publish(issue, new AlternativeSolutionEndingObserved(issue, details));
+        if (ModInformation.IsClient) return;
+
+        if (ContainerProvider.TryResolve<IIssueEndingCoordinator>(out var endings))
+            endings.NoteSentEnding(issue, details);
     }
 }

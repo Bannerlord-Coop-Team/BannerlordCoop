@@ -593,7 +593,7 @@ public class MapEventResultsInterface : IMapEventResultsInterface
         }
     }
 
-    private void LootDefeatedPartyPrisoners(
+    internal void LootDefeatedPartyPrisoners(
         MBReadOnlyList<MapEventParty> winnerParties,
         MBReadOnlyList<MapEventParty> defeatedParties,
         Dictionary<MapEventParty, TroopRoster> playerLootMemberRosters)
@@ -638,12 +638,15 @@ public class MapEventResultsInterface : IMapEventResultsInterface
                             continue;
                         }
 
+                        bool playerReceivesLoot = playerLootMemberRosters.TryGetValue(winnerParty, out var playerLootRoster);
                         // Handle hero prisoners
                         if (prisonerCharacter.IsHero)
                         {
-                            bool shouldRelease = prisonerCharacter.HeroObject.IsPlayerHero();
+                            // A post-battle choice can be abandoned while the server keeps running.
+                            // Release now before the defeated party loses custody of the lord.
+                            bool shouldRelease = playerReceivesLoot || prisonerCharacter.HeroObject.IsPlayerHero();
 
-                            if (!shouldRelease && winnerParty.Party.MobileParty != null && !winnerParty.Party.MobileParty.IsPlayerParty())
+                            if (!shouldRelease && winnerParty.Party.MobileParty != null)
                             {
                                 shouldRelease = !winnerLootRoster.OwnerParty.MapFaction.IsAtWarWith(prisonerCharacter.HeroObject.MapFaction);
                             }
@@ -657,21 +660,13 @@ public class MapEventResultsInterface : IMapEventResultsInterface
 
                             // Remove hero from defeated prison roster
                             defeatedPrisonRoster.RemoveTroop(prisonerCharacter, prisonerCount, default(UniqueTroopDescriptor), 0);
-
-                            if (playerLootMemberRosters.ContainsKey(winnerParty))
-                            {
-                                playerLootMemberRosters[winnerParty].AddToCounts(prisonerCharacter, 1, false, 0, 0, true, -1);
-                            }
-                            else
-                            {
-                                winnerParty.RosterToReceiveLootPrisoners.AddToCounts(prisonerCharacter, 1, false, 0, 0, true, -1);
-                            }
+                            winnerParty.RosterToReceiveLootPrisoners.AddToCounts(prisonerCharacter, 1, false, 0, 0, true, -1);
                         }
 
                         // Add non-hero troops
-                        else if (playerLootMemberRosters.ContainsKey(winnerParty))
+                        else if (playerReceivesLoot)
                         {
-                            playerLootMemberRosters[winnerParty].AddToCounts(prisonerCharacter, 1, false, 0, 0, true, -1);
+                            playerLootRoster.AddToCounts(prisonerCharacter, 1, false, 0, 0, true, -1);
                         }
                         else
                         {

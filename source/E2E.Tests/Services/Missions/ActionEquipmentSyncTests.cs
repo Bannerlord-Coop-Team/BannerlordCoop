@@ -110,6 +110,8 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
                 serializer.Deserialize<IPacket>(serializer.Serialize(packet)));
             var data = Assert.Single(roundTrip.Actions);
             Assert.Equal((int)EquipmentIndex.Weapon0, data.Equipment.Value.MainHandIndex);
+            Assert.False(data.UsesNativeGuardPose);
+            Assert.True(data.HasActionSnapshot(0));
             Assert.Equal(ActionIndexCache.act_none.Index, data.Action1Index);
 
             // This snapshot can arrive while the puppet is preparing the gesture.

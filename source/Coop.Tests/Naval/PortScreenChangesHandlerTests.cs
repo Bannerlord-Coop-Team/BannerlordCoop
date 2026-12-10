@@ -7,6 +7,7 @@ using Coop.Naval.PortScreen.Data;
 using Coop.Naval.PortScreen.Handlers;
 using Coop.Naval.PortScreen.Interfaces;
 using Coop.Naval.PortScreen.Messages;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using Moq;
@@ -36,6 +37,7 @@ public class PortScreenChangesHandlerTests : IDisposable
     private readonly Mock<INetwork> network = new Mock<INetwork>();
     private readonly RecordingPortScreenHandlerInterface portScreenHandlerInterface = new RecordingPortScreenHandlerInterface();
     private readonly Mock<IPlayerManager> playerManager = new Mock<IPlayerManager>();
+    private readonly Mock<IMenuOptionsRefresher> menuOptionsRefresher = new Mock<IMenuOptionsRefresher>();
     private readonly PortScreenChangesHandler handler;
 
     private readonly PartyBase rightOwner;
@@ -58,7 +60,7 @@ public class PortScreenChangesHandlerTests : IDisposable
 
     public PortScreenChangesHandlerTests()
     {
-        handler = new PortScreenChangesHandler(messageBroker, objectManager, network.Object, portScreenHandlerInterface, playerManager.Object);
+        handler = new PortScreenChangesHandler(messageBroker, objectManager, network.Object, portScreenHandlerInterface, playerManager.Object, menuOptionsRefresher.Object);
         playerManager.Setup(manager => manager.IsSenderControllingHero(It.IsAny<object>(), It.IsAny<string>())).Returns(true);
         playerManager.Setup(manager => manager.IsSenderControllingParty(It.IsAny<object>(), It.IsAny<string>())).Returns(true);
 
