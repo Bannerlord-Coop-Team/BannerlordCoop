@@ -33,6 +33,10 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
+        // A dedicated server whose log setup failed has no log path, and the report would land in its working folder.
+        if (string.IsNullOrEmpty(logFile.Path))
+            return new CoopCommandResult(false, "No Coop log file is open, so there is no folder to write the report to.");
+
         var modules = ModuleHelper.GetActiveModules()
             .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath,
                 ModPatchInventory.GameBinFallbackPaths(

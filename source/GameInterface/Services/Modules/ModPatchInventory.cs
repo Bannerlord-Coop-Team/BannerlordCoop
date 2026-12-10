@@ -1,10 +1,13 @@
-﻿using GameInterface.AutoSync;
+﻿using Common.Logging;
+using GameInterface.AutoSync;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace GameInterface.Services.Modules;
 
@@ -20,6 +23,12 @@ public interface IModPatchInventory
 /// <inheritdoc cref="IModPatchInventory"/>
 public class ModPatchInventory : IModPatchInventory
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<ModPatchInventory>();
+
+    // Linux dedicated servers can sit on a case sensitive file system.
+    private static readonly StringComparison PathComparison =
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     public ModPatchReport Build(IReadOnlyList<LoadedModule> modules)
     {
         var folders = modules.Select(module => (module.Id, Folder: AsFolder(module.FolderPath))).ToList();
@@ -30,13 +39,13 @@ public class ModPatchInventory : IModPatchInventory
             var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
             if (source.IsDynamic || string.IsNullOrEmpty(source.Location)) return null;
             var location = Path.GetFullPath(source.Location);
-            var byFolder = folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
+            var byFolder = folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, PathComparison)).Id;
             if (byFolder != null) return byFolder;
 
             // The game loads a submodule DLL from its own bin folder when the module's bin lacks it, so fall back to the
             // one module whose declared fallback path is this file. Two modules declaring it leaves the assembly unattributed.
             var declaring = modules
-                .Where(module => module.GameBinDllPaths.Any(path => string.Equals(Path.GetFullPath(path), location, StringComparison.OrdinalIgnoreCase)))
+                .Where(module => module.GameBinDllPaths.Any(path => string.Equals(path, location, PathComparison)))
                 .Take(2)
                 .ToList();
             return declaring.Count == 1 ? declaring[0].Id : null;
@@ -102,12 +111,23 @@ public class ModPatchInventory : IModPatchInventory
     /// taken from the module's own bin folder when it is there, and from managedDllFolder + name otherwise.
     /// </summary>
     internal static List<string> GameBinFallbackPaths(
-        string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists) =>
-        declaredNames
-            // The game keeps loading past a blank declaration, so skip it rather than fail the whole report.
-            .Where(name => !string.IsNullOrWhiteSpace(name) && !fileExists(Path.Combine(moduleBinFolder, name)))
-            .Select(name => Path.GetFullPath(managedDllFolder + name))
-            .ToList();
+        string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists)
+    {
+        var paths = new List<string>();
+        // The game keeps loading past a blank or malformed declaration, so skip it rather than fail the whole report.
+        foreach (var name in declaredNames.Where(name => !string.IsNullOrWhiteSpace(name)))
+        {
+            try
+            {
+                if (!fileExists(Path.Combine(moduleBinFolder, name))) paths.Add(Path.GetFullPath(managedDllFolder + name));
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException)
+            {
+                Logger.Warning("Skipped the declared DLL {Name} in {Folder}: {Reason}", name, moduleBinFolder, e.Message);
+            }
+        }
+        return paths;
+    }
 
     // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
     internal static bool IsSharedWithCoop(string coop, IReadOnlyCollection<PatchEntry> patches) =>

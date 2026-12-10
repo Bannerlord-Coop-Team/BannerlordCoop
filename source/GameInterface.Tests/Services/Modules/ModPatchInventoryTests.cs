@@ -16,9 +16,9 @@ public class ModPatchInventoryTests
     {
         var harmony = new Harmony("coop.tests.mod_patch_inventory");
         var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(Target));
-        harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
         try
         {
+            harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
             var folder = Path.GetDirectoryName(typeof(ModPatchInventoryTests).Assembly.Location);
 
             var report = new ModPatchInventory().Build(new[] { new LoadedModule("TestMod", "v1.0.0", folder, Array.Empty<string>()) });
@@ -55,10 +55,10 @@ public class ModPatchInventoryTests
         // A static void method with no parameters from an assembly outside every module folder, standing in for a mod DLL
         // the game loaded from its own bin folder.
         var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
-        harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
-        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
         try
         {
+            harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
+            harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
             // GameInterface and these tests share the test bin folder, so that folder plays the Coop module.
             var testBin = Path.GetDirectoryName(typeof(ModPatchInventoryTests).Assembly.Location);
             var modules = new[]
@@ -85,9 +85,9 @@ public class ModPatchInventoryTests
         var harmony = new Harmony("coop.tests.mod_patch_inventory.ambiguous");
         var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(AmbiguousTarget));
         var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
-        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
         try
         {
+            harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
             var outsidePath = new[] { outsidePatch.Module.Assembly.Location };
             var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
             var modules = new[]
@@ -113,9 +113,9 @@ public class ModPatchInventoryTests
         var harmony = new Harmony("coop.tests.mod_patch_inventory.same_name");
         var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(SameNameTarget));
         var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
-        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
         try
         {
+            harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
             var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
             var sameNameElsewhere = Path.Combine(noFolder, Path.GetFileName(outsidePatch.Module.Assembly.Location));
             var modules = new[] { new LoadedModule("OtherMod", "v1.0.0", noFolder, new[] { sameNameElsewhere }) };
@@ -150,6 +150,17 @@ public class ModPatchInventoryTests
         var paths = ModPatchInventory.GameBinFallbackPaths(Path.GetTempPath(), new[] { " " }, "", _ => false);
 
         Assert.Empty(paths);
+    }
+
+    [Fact]
+    public void GameBinFallbackPaths_SkipsADeclarationThatIsNotAValidPath()
+    {
+        var gameBin = Path.Combine(Path.GetTempPath(), "GameBin") + Path.DirectorySeparatorChar;
+
+        var paths = ModPatchInventory.GameBinFallbackPaths(
+            Path.GetTempPath(), new[] { "Bad\0.dll", "Good.dll" }, gameBin, _ => false);
+
+        Assert.Equal(new[] { Path.Combine(gameBin, "Good.dll") }, paths);
     }
 
     [Theory]
