@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Interfaces;
@@ -39,6 +40,7 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot;
     private readonly IPartyNavigationRepair partyNavigationRepair;
+    private readonly IMenuOptionsRefresher menuOptionsRefresher;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -46,7 +48,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         IMobilePartyInterface mobilePartyInterface,
         IObjectManager objectManager,
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
-        IPartyNavigationRepair partyNavigationRepair)
+        IPartyNavigationRepair partyNavigationRepair,
+        IMenuOptionsRefresher menuOptionsRefresher)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -54,6 +57,7 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.mobilePartyInterface = mobilePartyInterface;
         this.objectManager = objectManager;
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
+        this.menuOptionsRefresher = menuOptionsRefresher;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -178,6 +182,10 @@ internal class MobilePartyBehaviorHandler : IHandler
                             data.PartyPosition))
                         party.Position = data.PartyPosition;
                 }
+
+                // Menu options read the sea state and the anchor, so refresh after every forced position, not only a sea state flip
+                if (ModInformation.IsClient && data.ForcePosition && party == MobileParty.MainParty)
+                    menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
             }
 
             if (ModInformation.IsServer)

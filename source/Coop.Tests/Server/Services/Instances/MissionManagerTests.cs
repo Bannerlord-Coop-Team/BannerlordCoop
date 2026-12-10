@@ -464,7 +464,7 @@ public class MissionManagerTests
         Assert.Equal(new[] { "survivor" }, oldControllers);
         Assert.True(manager.TryGetControllers("new", out var newControllers));
         Assert.Equal(new[] { "moving" }, newControllers);
-        Assert.False(manager.TryGetRelayTarget(movingPeer, "old", "survivor", out _));
+        Assert.False(manager.TryGetRelayTarget(movingPeer, "old", "survivor", out _, out _));
     }
 
     [Fact]
@@ -484,8 +484,8 @@ public class MissionManagerTests
         Assert.NotEqual(original.PeerCredential, replacement.PeerCredential);
         Assert.Empty(replacement.PreviousDepartures);
         Assert.Equal("observer", Assert.Single(replacement.ExistingMembers).controllerId);
-        Assert.False(manager.TryGetRelayTarget(oldPeer, "battle", "observer", out _));
-        Assert.True(manager.TryGetRelayTarget(observerPeer, "battle", "host", out var hostPeer));
+        Assert.False(manager.TryGetRelayTarget(oldPeer, "battle", "observer", out _, out _));
+        Assert.True(manager.TryGetRelayTarget(observerPeer, "battle", "host", out var hostPeer, out _));
         Assert.Same(replacementPeer, hostPeer);
         Assert.Empty(manager.HandleDisconnect(oldPeer));
     }
@@ -545,20 +545,21 @@ public class MissionManagerTests
         Assert.True(manager.TryEnterMission(target, "target", "battle", out _));
         Assert.True(manager.TryEnterMission(other, "other", "other-battle", out _));
 
-        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out var resolved));
+        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out var resolved, out var sourceControllerId));
         Assert.Same(target, resolved);
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "other", out _));
-        Assert.False(manager.TryGetRelayTarget(other, "battle", "target", out _));
+        Assert.Equal("source", sourceControllerId);
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "other", out _, out _));
+        Assert.False(manager.TryGetRelayTarget(other, "battle", "target", out _, out _));
 
         manager.RevokeRelay(target);
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
         Assert.True(manager.TryLeaveMission(target, "target", "battle", out _));
         Assert.True(manager.TryEnterMission(target, "target", "battle", out _));
 
         manager.RevokeRelay(source);
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
         Assert.True(manager.TryLeaveMission(source, "source", "battle", out _));
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
     }
 
     [Fact]
@@ -572,9 +573,9 @@ public class MissionManagerTests
         Assert.True(manager.TryEnterMission(target, "target", "battle", out _));
 
         manager.RevokeRelay(source);
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
         Assert.False(manager.TryLeaveMission(source, "source", string.Empty, out _));
-        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.True(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
     }
 
     [Fact]
@@ -591,7 +592,7 @@ public class MissionManagerTests
         manager.RevokeRelay(source);
         Assert.False(manager.TryLeaveMission(source, "source", "stale-battle", out _));
 
-        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _));
+        Assert.False(manager.TryGetRelayTarget(source, "battle", "target", out _, out _));
         Assert.True(manager.TryLeaveMission(source, "source", "battle", out _));
     }
 
@@ -610,7 +611,7 @@ public class MissionManagerTests
         Assert.True(manager.TryEnterMission(replacementPeer, "host", "battle", out _));
         Assert.Empty(manager.HandleDisconnect(oldPeer));
 
-        Assert.True(manager.TryGetRelayTarget(observerPeer, "battle", "host", out var resolved));
+        Assert.True(manager.TryGetRelayTarget(observerPeer, "battle", "host", out var resolved, out _));
         Assert.Same(replacementPeer, resolved);
     }
 
@@ -1060,12 +1061,12 @@ public class MissionManagerTests
 
         Assert.True(manager.TryEnterMission(first, "first", "battle", out _));
         Assert.True(manager.TryEnterMission(second, "second", "battle", out _));
-        Assert.True(manager.TryGetRelayTarget(first, "battle", "second", out _));
+        Assert.True(manager.TryGetRelayTarget(first, "battle", "second", out _, out _));
 
         manager.RevokeRelay(second);
         manager.PruneExpired(startedUtc + TimeSpan.FromHours(1));
 
-        Assert.False(manager.TryGetRelayTarget(first, "battle", "second", out _));
+        Assert.False(manager.TryGetRelayTarget(first, "battle", "second", out _, out _));
     }
 
     [Fact]
@@ -1159,7 +1160,7 @@ public class MissionManagerTests
                             manager.HandleDisconnect(peer);
                         break;
                     case 3:
-                        manager.TryGetRelayTarget(peer, instanceId, controllerId, out _);
+                        manager.TryGetRelayTarget(peer, instanceId, controllerId, out _, out _);
                         break;
                     case 4:
                         if (manager.TryAuthorizeIntroduction(peer, controllerId, instanceId, Guid.NewGuid(), out var token))
