@@ -42,11 +42,12 @@ internal class PartyCommitHandIn : IPartyCommitHandIn
             return;
         }
 
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out pendingIssueOwnerId))
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId))
         {
             return;
         }
 
+        pendingIssueOwnerId = issueOwnerId;
         pendingIssueId = issue.StringId;
     }
 

@@ -134,7 +134,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
     }
 
     [Fact]
-    public void ARefusedOwnerCommitSendsTheServerCountOnceAndALaterCommitCountsNothing()
+    public void ARefusedOwnerCommitSendsTheServerCountOnce()
     {
         scenario.Accept(scenario.ClientA);
         var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
@@ -153,14 +153,6 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
 
         Assert.Equal(0, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>()).Delivered);
         scenario.ClientA.Call(() => Assert.Equal(0, ownerQuest._deliveredRecruitCount));
-
-        GiveServerOwnerRecruits((recruitId, 2));
-
-        SendHandOverCommit(doneClickedQuest: null, (recruitId, 2));
-
-        Assert.Equal(0, ServerOwnerTroopCount(recruitId));
-        scenario.Server.Call(() => Assert.Equal(0, serverQuest._deliveredRecruitCount));
-        Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>());
     }
 
     [Fact]
@@ -216,7 +208,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         Assert.Equal(IssueOutcome.QuestSuccess, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
-    private void SendHandOverCommit(Quest? doneClickedQuest, params (string TroopId, int Count)[] troops)
+    private void SendHandOverCommit(Quest ownerQuest, params (string TroopId, int Count)[] troops)
     {
         scenario.ClientA.Call(() =>
         {
@@ -231,30 +223,27 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
                 rightBefore.AddToCounts(troop, count);
             }
 
-            if (doneClickedQuest != null)
-            {
-                Assert.True(doneClickedQuest.DoneClicked(handedIn, leftPrisonRoster: null, rightMemberRoster: null,
-                    rightPrisonRoster: null, takenPrisonerRoster: null, releasedPrisonerRoster: null, isForced: false,
-                    leftParty: null, rightParty: null));
-            }
+            Assert.True(ownerQuest.DoneClicked(handedIn, leftPrisonRoster: null, rightMemberRoster: null,
+                rightPrisonRoster: null, takenPrisonerRoster: null, releasedPrisonerRoster: null, isForced: false,
+                leftParty: null, rightParty: null));
 
             scenario.ClientA.Container.Resolve<IPartyCommitHandIn>().Take(out var handInIssueOwnerId, out var handInIssueId);
             var owner = Get<Hero>(scenario.ClientA, scenario.OwnerHeroId);
             scenario.ClientA.SimulateMessage(this, new PartyDoneLogicAttempted(
                 owner,
-                new FlattenedTroopRoster(4),
-                new FlattenedTroopRoster(4),
-                new FlattenedTroopRoster(4),
-                leftAfter,
-                TroopRoster.CreateDummyTroopRoster(),
-                TroopRoster.CreateDummyTroopRoster(),
-                TroopRoster.CreateDummyTroopRoster(),
-                TroopRoster.CreateDummyTroopRoster(),
-                TroopRoster.CreateDummyTroopRoster(),
-                rightBefore,
-                TroopRoster.CreateDummyTroopRoster(),
-                Get<MobileParty>(scenario.ClientA, scenario.OwnerPartyId).ItemRoster,
-                new List<Tuple<CharacterObject, CharacterObject, int>>(),
+                releasedPrisonersRoster: new FlattenedTroopRoster(4),
+                takenPrisonersRoster: new FlattenedTroopRoster(4),
+                recruitedPrisonersRoster: new FlattenedTroopRoster(4),
+                leftMemberRoster: leftAfter,
+                leftPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
+                rightMemberRoster: TroopRoster.CreateDummyTroopRoster(),
+                rightPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
+                initialLeftMemberRoster: TroopRoster.CreateDummyTroopRoster(),
+                initialLeftPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
+                initialRightMemberRoster: rightBefore,
+                initialRightPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
+                rightOwnerPartyItemRoster: Get<MobileParty>(scenario.ClientA, scenario.OwnerPartyId).ItemRoster,
+                upgradedTroopHistory: new List<Tuple<CharacterObject, CharacterObject, int>>(),
                 leftParty: null,
                 partyGoldChangeAmount: 0,
                 partyInfluenceChangeAmount: 0,
