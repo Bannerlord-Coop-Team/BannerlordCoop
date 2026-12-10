@@ -22,7 +22,7 @@ internal sealed class MissionAnimationEvidence
     private readonly string path;
     private readonly HashSet<Guid> agentIds;
     private readonly DateTime startUtc = DateTime.UtcNow;
-    private readonly long startedAt = Stopwatch.GetTimestamp();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly List<object> samples = new List<object>();
     private readonly List<object> reactions = new List<object>();
     private readonly List<object> sentActions = new List<object>();
@@ -281,8 +281,7 @@ internal sealed class MissionAnimationEvidence
     private static string ReadActionName(int index) =>
         index < 0 ? "act_none" : AgentActionData.GetActionNameWithCode(index);
 
-    private double ElapsedMilliseconds() =>
-        1000d * (Stopwatch.GetTimestamp() - startedAt) / Stopwatch.Frequency;
+    private double ElapsedMilliseconds() => clock.Elapsed.TotalMilliseconds;
 
     public string Write()
     {
