@@ -151,7 +151,8 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
 
         SendHandOverCommit(ownerQuest, (recruitId, 2));
 
-        Assert.Equal(0, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>()).Delivered);
+        var progress = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>());
+        Assert.Equal(0, progress.Delivered);
         scenario.ClientA.Call(() => Assert.Equal(0, ownerQuest._deliveredRecruitCount));
     }
 

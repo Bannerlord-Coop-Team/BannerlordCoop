@@ -3,7 +3,6 @@ using Common.Messaging;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.TroopRosters.Interfaces;
-using Helpers;
 using LiteNetLib;
 using Serilog;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsRecruitsIssueBehavior.GangLeaderNeedsRecruitsIssueQuest;
@@ -64,14 +63,6 @@ internal class GangRecruitsHandInHandler : IHandler
         {
             // An ended quest has no running count left to correct on the owner's client
             Logger.Warning("Skipped the recruit hand-in of {quest} because the quest is no longer running", quest.StringId);
-            return;
-        }
-
-        if (data.Mode != PartyScreenHelper.PartyScreenMode.TroopsManage)
-        {
-            Logger.Warning("Skipped the recruit hand-in of {quest} because the commit was in {mode} mode",
-                quest.StringId, data.Mode);
-            progress.Send(quest);
             return;
         }
 
