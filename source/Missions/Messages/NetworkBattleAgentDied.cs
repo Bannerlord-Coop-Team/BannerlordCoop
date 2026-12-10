@@ -23,7 +23,8 @@ public class NetworkBattleAgentDied : IEvent
     public readonly int InflictedDamage;
     [ProtoMember(5)]
     public readonly BoneBodyPartType VictimBodyPart;
-    // Field 6 previously carried the death action index.
+    // ProtoMember 6 carried the owner's death action index and is reserved.
+
     // True supplies the owner's damage and body part to the kill feed. False keeps the local blow.
     [ProtoMember(7)]
     public readonly bool HasKillFeedContext;

@@ -906,7 +906,7 @@ public sealed class MissionEngineFixture : IDisposable
             victim.WasKilled = removedState == AgentState.Killed;
             NativeAgentFields.SyncHealth(__instance, victim);
             NativeAgentFields.MarkRemoved(__instance, removedState);
-            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, -1, 0);
+            var removedBlow = new KillingBlow(blow, Vec3.Zero, Vec3.Zero, deathAction: -1, weaponItemKind: 0);
             if (victim.MountAgent != null && AgentMirror.TryGet(victim.MountAgent, out var horse) && horse.RiderAgent == __instance)
                 horse.RiderAgent = null;
             victim.MountAgent = null;
