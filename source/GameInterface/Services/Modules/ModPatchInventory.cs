@@ -70,20 +70,28 @@ public class ModPatchInventory : IModPatchInventory
                 .Concat(Entries("Postfix", info.Postfixes))
                 .Concat(Entries("Transpiler", info.Transpilers))
                 .Concat(Entries("Finalizer", info.Finalizers))
+                .Concat(Entries("InnerPrefix", info.InnerPrefixes))
+                .Concat(Entries("InnerPostfix", info.InnerPostfixes))
                 .ToList();
+            // Harmony keeps a method's entry after its last patch is removed.
+            if (patches.Count == 0) continue;
+
             report.PatchedMethods.Add(new PatchedMethodEntry
             {
                 Method = method.FullDescription(),
                 Patches = patches,
-                // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
-                SharedWithCoop = coop != null && patches.Any(patch => patch.Module == coop) &&
-                    patches.Any(patch => patch.Module != null && patch.Module != coop),
+                SharedWithCoop = IsSharedWithCoop(coop, patches),
             });
         }
 
         report.PatchedMethods.Sort((left, right) => string.CompareOrdinal(left.Method, right.Method));
         return report;
     }
+
+    // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
+    internal static bool IsSharedWithCoop(string coop, IReadOnlyCollection<PatchEntry> patches) =>
+        coop != null && patches.Any(patch => patch.Module == coop) &&
+        patches.Any(patch => patch.Module != null && patch.Module != coop);
 
     // The separator stops Modules\Coop from also matching Modules\CoopSomething.
     private static string AsFolder(string path) =>
