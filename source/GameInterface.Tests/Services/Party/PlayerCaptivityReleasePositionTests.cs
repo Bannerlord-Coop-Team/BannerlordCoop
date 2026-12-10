@@ -6,6 +6,7 @@ using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Party;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Handlers;
 using GameInterface.Services.Party.Messages;
@@ -59,7 +60,8 @@ public class PlayerCaptivityReleasePositionTests
             new Mock<IAlternativeSolutionCommitments>().Object,
             recruitmentSideEffects.Object,
             playerManager.Object,
-            new Mock<IStatisticsCampaignBehaviorInterface>().Object);
+            new Mock<IStatisticsCampaignBehaviorInterface>().Object,
+            new Mock<IPartyCommitHandIn>().Object);
     }
 
     [Fact]
@@ -271,7 +273,9 @@ public class PlayerCaptivityReleasePositionTests
             Helpers.PartyScreenHelper.PartyScreenMode.Normal,
             new TroopRosterOrderData(new()),
             applyReleasedAndTakenPrisonerActions: false,
-            donationSettlementId: "town_ES1");
+            donationSettlementId: "town_ES1",
+            handInIssueOwnerId: "gang-leader",
+            handInIssueId: "gang-issue");
 
         byte[] bytes;
         using (var ms = new MemoryStream())
@@ -288,6 +292,8 @@ public class PlayerCaptivityReleasePositionTests
 
         AssertPosition(releasePosition, result.ReleaserPartyPosition);
         Assert.Equal("town_ES1", result.DonationSettlementId);
+        Assert.Equal("gang-leader", result.HandInIssueOwnerId);
+        Assert.Equal("gang-issue", result.HandInIssueId);
     }
 
     private void SetupObject<T>(string id, T obj)

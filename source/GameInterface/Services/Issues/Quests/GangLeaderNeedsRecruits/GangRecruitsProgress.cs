@@ -1,26 +1,25 @@
-﻿using Common.Network;
+﻿using Common.Logging;
+using Common.Network;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using System.Collections.Generic;
+using Serilog;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.Roster;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsRecruitsIssueBehavior.GangLeaderNeedsRecruitsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
 
-/// <summary>
-/// Counts the recruits a hand-in took on the server, and sends the server's recruit count to the quest's owner.
-/// </summary>
+/// <summary>Sends the server's recruit count to the quest's owner.</summary>
 internal interface IGangRecruitsProgress
 {
-    void Count(Quest quest, IEnumerable<TroopRosterElement> left);
-
     void Send(Quest quest);
 }
 
+/// <summary>Sends the server's recruit count, reward and requested amount flag to the owner's client.</summary>
 internal class GangRecruitsProgress : IGangRecruitsProgress
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<GangRecruitsProgress>();
+
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
     private readonly IIssueOwnerResolver ownerResolver;
@@ -35,33 +34,34 @@ internal class GangRecruitsProgress : IGangRecruitsProgress
         this.players = players;
     }
 
-    public void Count(Quest quest, IEnumerable<TroopRosterElement> left)
-    {
-        foreach (var element in left)
-        {
-            if (element.Number <= 0)
-            {
-                continue;
-            }
-
-            quest._rewardGold += quest.RewardForEachRecruit(element.Character) * element.Number;
-            quest._deliveredRecruitCount += element.Number;
-        }
-
-        quest._playerReachedRequestedAmount = quest._deliveredRecruitCount >= quest._requestedRecruitCount;
-    }
-
     public void Send(Quest quest)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (issue == null || !ownerResolver.TryGetOwnerControllerId(issue, out var controllerId) ||
-            !players.TryGetPeer(controllerId, out var peer) ||
-            !objectManager.TryGetIdWithLogging(quest.QuestGiver, out var giverId))
+        if (issue == null)
+        {
+            Logger.Warning("Found no issue for {quest}, the recruit count was not sent", quest.StringId);
+            return;
+        }
+
+        if (!ownerResolver.TryGetOwnerControllerId(issue, out var controllerId))
+        {
+            Logger.Warning("Found no owner of {issue} for {quest}, the recruit count was not sent", issue.StringId,
+                quest.StringId);
+            return;
+        }
+
+        // The owner is offline, they get the count from the save when they join
+        if (!players.TryGetPeer(controllerId, out var peer))
         {
             return;
         }
 
-        network.Send(peer, new NetworkGangRecruitsProgress(giverId, issue.StringId, quest._deliveredRecruitCount,
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId))
+        {
+            return;
+        }
+
+        network.Send(peer, new NetworkGangRecruitsProgress(issueOwnerId, issue.StringId, quest._deliveredRecruitCount,
             quest._rewardGold, quest._playerReachedRequestedAmount));
     }
 }

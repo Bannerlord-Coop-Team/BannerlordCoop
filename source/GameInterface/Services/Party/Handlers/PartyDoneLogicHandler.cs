@@ -49,6 +49,7 @@ internal class PartyDoneLogicHandler : IHandler
     private readonly IRecruitmentSideEffects recruitmentSideEffects;
     private readonly IPlayerManager playerManager;
     private readonly IStatisticsCampaignBehaviorInterface statisticsInterface;
+    private readonly IPartyCommitHandIn handIn;
 
     public PartyDoneLogicHandler(
         IMessageBroker messageBroker,
@@ -60,7 +61,8 @@ internal class PartyDoneLogicHandler : IHandler
         IAlternativeSolutionCommitments commitments,
         IRecruitmentSideEffects recruitmentSideEffects,
         IPlayerManager playerManager,
-        IStatisticsCampaignBehaviorInterface statisticsInterface)
+        IStatisticsCampaignBehaviorInterface statisticsInterface,
+        IPartyCommitHandIn handIn)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -72,6 +74,7 @@ internal class PartyDoneLogicHandler : IHandler
         this.recruitmentSideEffects = recruitmentSideEffects;
         this.playerManager = playerManager;
         this.statisticsInterface = statisticsInterface;
+        this.handIn = handIn;
 
         messageBroker.Subscribe<PartyDoneLogicAttempted>(Handle_PartyDoneLogicAttempted);
         messageBroker.Subscribe<NetworkCompleteDoneLogic>(Handle_CompletePartyDoneLogic);
@@ -86,6 +89,9 @@ internal class PartyDoneLogicHandler : IHandler
     // Client
     private void Handle_PartyDoneLogicAttempted(MessagePayload<PartyDoneLogicAttempted> obj)
     {
+        // Taken first so a commit that is not sent does not leave the hand-in for the next one
+        handIn.TryTake(out var handInIssueOwnerId, out var handInIssueId);
+
         if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
 
         string leftPartyId = null;
@@ -154,7 +160,7 @@ internal class PartyDoneLogicHandler : IHandler
             obj.What.ApplyReleasedAndTakenPrisonerActions,
             donationSettlementId,
             donatedPrisonersRoster,
-            obj.What.ForceTransferId, issueOwnerId, issueId
+            obj.What.ForceTransferId, issueOwnerId, issueId, handInIssueOwnerId, handInIssueId
         );
 
         network.SendAll(message);
@@ -176,20 +182,29 @@ internal class PartyDoneLogicHandler : IHandler
     private void Handle_CompletePartyDoneLogic(MessagePayload<NetworkCompleteDoneLogic> obj)
     {
         var message = obj.What;
-        var requester = obj.Who as NetPeer;
 
         GameThread.RunSafe(() =>
         {
-            if (!TryCompletePartyDoneLogic(obj.Who, message, requester))
+            var applied = false;
+            try
             {
-                messageBroker.Publish(this, new PartyDoneLogicRejected(requester));
+                applied = TryCompletePartyDoneLogic(obj.Who, message);
+            }
+            finally
+            {
+                // A refusal or a throw still publishes one rejection, so hand-in listeners always hear back
+                if (!applied)
+                {
+                    messageBroker.Publish(this, new PartyDoneLogicRejected(obj.Who as NetPeer,
+                        message.HandInIssueOwnerId, message.HandInIssueId));
+                }
             }
         });
     }
 
-    // Every refusal returns false, so the caller publishes exactly one rejection for each refused commit
-    private bool TryCompletePartyDoneLogic(object sender, NetworkCompleteDoneLogic message, NetPeer requester)
+    private bool TryCompletePartyDoneLogic(object sender, NetworkCompleteDoneLogic message)
     {
+        var requester = sender as NetPeer;
         if (!playerManager.IsSenderControllingHero(sender, message.MainHeroId))
         {
             return false;
@@ -342,7 +357,7 @@ internal class PartyDoneLogicHandler : IHandler
             }
         }
         messageBroker.Publish(this, new PartyDoneLogicApplied(requester, message.PartyScreenMode, message.LeftMemberRosterData,
-            message.MainHeroId, message.IssueOwnerId, message.IssueId));
+            message.MainHeroId, message.IssueOwnerId, message.IssueId, message.HandInIssueOwnerId, message.HandInIssueId));
         PublishPlayerCaptivityReleaseEvents(releasedPlayerCaptivityEvents);
         ApplyRightOwnerPartyItemRoster(mainHero, message);
         if (message.ApplyReleasedAndTakenPrisonerActions)

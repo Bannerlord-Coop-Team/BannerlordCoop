@@ -10,9 +10,13 @@ namespace GameInterface.Services.Party.Messages;
 public readonly struct PartyDoneLogicRejected : IEvent
 {
     public NetPeer Requester { get; }
+    public string HandInIssueOwnerId { get; }
+    public string HandInIssueId { get; }
 
-    public PartyDoneLogicRejected(NetPeer requester)
+    public PartyDoneLogicRejected(NetPeer requester, string handInIssueOwnerId = null, string handInIssueId = null)
     {
         Requester = requester;
+        HandInIssueOwnerId = handInIssueOwnerId;
+        HandInIssueId = handInIssueId;
     }
 }

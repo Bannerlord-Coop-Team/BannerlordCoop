@@ -1,5 +1,7 @@
 ﻿using Common;
+using GameInterface.Services.Party;
 using HarmonyLib;
+using TaleWorlds.CampaignSystem.Issues;
 using Quest = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsRecruitsIssueBehavior.GangLeaderNeedsRecruitsIssueQuest;
 
 namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits.Patches;
@@ -12,14 +14,14 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits.Patches;
 [HarmonyPatch]
 internal class GangLeaderNeedsRecruitsAuthorityPatches
 {
-    // Sent before the party screen commit, so the server knows that commit is a hand-in
+    // Runs before the party screen commit is built, so that commit tells the server it is a hand-in
     [HarmonyPatch(typeof(Quest), nameof(Quest.DoneClicked))]
     [HarmonyPrefix]
     private static void HandInPrefix(Quest __instance)
     {
-        if (ContainerProvider.TryResolve<IGangRecruitsHandInRequester>(out var requester))
+        if (ContainerProvider.TryResolve<IPartyCommitHandIn>(out var handIn))
         {
-            requester.RequestHandIn(__instance);
+            handIn.Set(IssueManager.GetIssueOfQuest(__instance));
         }
     }
 

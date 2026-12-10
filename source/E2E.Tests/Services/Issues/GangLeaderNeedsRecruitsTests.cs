@@ -1,6 +1,4 @@
 ﻿using Autofac;
-using Common.Messaging;
-using Common.Network;
 using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
@@ -8,10 +6,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
-using GameInterface.Services.MapEventParties;
-using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Messages;
-using GameInterface.Services.TroopRosters.Data;
 using Helpers;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -29,7 +24,6 @@ namespace E2E.Tests.Services.Issues;
 
 public class GangLeaderNeedsRecruitsTests : IDisposable
 {
-    private const int StartingRewardGold = 2000;
     private const int RewardForTwoRecruitsAndAVeteran = 2350;
 
     private readonly E2ETestEnvironment testEnvironment;
@@ -101,6 +95,16 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         {
             serverQuest._questState = QuestBase.QuestStates.Ongoing;
             serverQuest._requestedRecruitCount = 3;
+            var recruit = Get<CharacterObject>(scenario.Server, recruitId);
+            var veteran = Get<CharacterObject>(scenario.Server, veteranId);
+            Assert.True(recruit.Tier <= 1);
+            Assert.InRange(veteran.Tier, 2, 3);
+            using (new AllowedThread())
+            {
+                var roster = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster;
+                roster.AddToCounts(recruit, 2);
+                roster.AddToCounts(veteran, 1);
+            }
         });
 
         scenario.ClientA.Call(() =>
@@ -108,30 +112,15 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             ownerQuest._questState = QuestBase.QuestStates.Ongoing;
             ownerQuest._requestedRecruitCount = 10;
             ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, 10);
-            var handedIn = TroopRoster.CreateDummyTroopRoster();
-            handedIn.AddToCounts(Get<CharacterObject>(scenario.ClientA, recruitId), 2);
-            handedIn.AddToCounts(Get<CharacterObject>(scenario.ClientA, veteranId), 1);
-            Assert.True(ownerQuest.DoneClicked(handedIn, null, null, null, null, null, false, null, null));
         });
 
-        Assert.Single(scenario.ClientA.NetworkSentMessages.GetMessages<RequestGangRecruitsHandIn>());
+        SendHandOverCommit(ownerQuest, (recruitId, 2), (veteranId, 1));
 
         scenario.Server.Call(() =>
         {
-            var recruit = Get<CharacterObject>(scenario.Server, recruitId);
-            var veteran = Get<CharacterObject>(scenario.Server, veteranId);
-            Assert.True(recruit.Tier <= 1);
-            Assert.InRange(veteran.Tier, 2, 3);
-            Assert.True(scenario.Server.ObjectManager.TryGetHandle(recruit, out var recruitHandle));
-            Assert.True(scenario.Server.ObjectManager.TryGetHandle(veteran, out var veteranHandle));
-            var delta = new TroopRosterData(new[]
-            {
-                new TroopRosterElementData(recruitHandle, 2, 0, 0),
-                new TroopRosterElementData(veteranHandle, 1, 0, 0),
-            });
-            scenario.Server.Resolve<IMessageBroker>().Publish(this, new PartyDoneLogicApplied(scenario.ClientA.NetPeer,
-                PartyScreenHelper.PartyScreenMode.TroopsManage, delta, scenario.OwnerHeroId));
-
+            var roster = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster;
+            Assert.Equal(0, roster.GetTroopCount(Get<CharacterObject>(scenario.Server, recruitId)));
+            Assert.Equal(0, roster.GetTroopCount(Get<CharacterObject>(scenario.Server, veteranId)));
             Assert.Equal(3, serverQuest._deliveredRecruitCount);
             Assert.Equal(RewardForTwoRecruitsAndAVeteran, serverQuest._rewardGold);
             Assert.True(serverQuest._playerReachedRequestedAmount);
@@ -149,27 +138,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
     }
 
     [Fact]
-    public void ACommitWithoutAHandInRequestCountsNothing()
-    {
-        scenario.Accept(scenario.ClientA);
-        var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
-        scenario.Server.Call(() =>
-        {
-            serverQuest._questState = QuestBase.QuestStates.Ongoing;
-            Assert.True(scenario.Server.ObjectManager.TryGetHandle(Get<CharacterObject>(scenario.Server, recruitId), out var handle));
-            scenario.Server.Resolve<IMessageBroker>().Publish(this, new PartyDoneLogicApplied(scenario.ClientA.NetPeer,
-                PartyScreenHelper.PartyScreenMode.TroopsManage,
-                new TroopRosterData(new[] { new TroopRosterElementData(handle, 2, 0, 0) }), scenario.OwnerHeroId));
-
-            Assert.Equal(0, serverQuest._deliveredRecruitCount);
-            Assert.Equal(StartingRewardGold, serverQuest._rewardGold);
-        });
-
-        Assert.Empty(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>());
-    }
-
-    [Fact]
-    public void ARefusedCommitSendsTheServerCountBackAndClearsTheHandIn()
+    public void ARefusedOwnerCommitSendsTheServerCountOnceAndALaterCommitCountsNothing()
     {
         scenario.Accept(scenario.ClientA);
         var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
@@ -177,43 +146,15 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         scenario.Server.Call(() => serverQuest._questState = QuestBase.QuestStates.Ongoing);
         scenario.ClientA.Call(() =>
         {
-            ownerQuest._deliveredRecruitCount = 2;
-            scenario.ClientA.Resolve<IGangRecruitsHandInRequester>().RequestHandIn(ownerQuest);
+            ownerQuest._questState = QuestBase.QuestStates.Ongoing;
+            ownerQuest._requestedRecruitCount = 10;
+            ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, 10);
         });
 
-        scenario.Server.Call(() =>
-        {
-            var broker = scenario.Server.Resolve<IMessageBroker>();
-            broker.Publish(this, new PartyDoneLogicRejected(scenario.ClientA.NetPeer));
-            Assert.True(scenario.Server.ObjectManager.TryGetHandle(Get<CharacterObject>(scenario.Server, recruitId), out var handle));
-            broker.Publish(this, new PartyDoneLogicApplied(scenario.ClientA.NetPeer,
-                PartyScreenHelper.PartyScreenMode.TroopsManage,
-                new TroopRosterData(new[] { new TroopRosterElementData(handle, 2, 0, 0) }), scenario.OwnerHeroId));
-
-            Assert.Equal(0, serverQuest._deliveredRecruitCount);
-        });
+        SendHandOverCommit(ownerQuest, (recruitId, 2));
 
         Assert.Equal(0, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>()).Delivered);
         scenario.ClientA.Call(() => Assert.Equal(0, ownerQuest._deliveredRecruitCount));
-    }
-
-    [Fact]
-    public void ARefusedOwnerCommitSendsTheServerCountOnceAndALaterCommitCountsNothing()
-    {
-        scenario.Accept(scenario.ClientA);
-        var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
-        var ownerQuest = (Quest)scenario.QuestOf(scenario.ClientA);
-        uint recruitHandle = 0;
-        scenario.Server.Call(() =>
-        {
-            serverQuest._questState = QuestBase.QuestStates.Ongoing;
-            Assert.True(scenario.Server.ObjectManager.TryGetHandle(Get<CharacterObject>(scenario.Server, recruitId), out recruitHandle));
-        });
-        scenario.ClientA.Call(() => scenario.ClientA.Resolve<IGangRecruitsHandInRequester>().RequestHandIn(ownerQuest));
-
-        SendHandOverCommit(recruitHandle, 2);
-
-        Assert.Equal(0, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>()).Delivered);
 
         scenario.Server.Call(() =>
         {
@@ -223,7 +164,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             }
         });
 
-        SendHandOverCommit(recruitHandle, 2);
+        SendHandOverCommit(null, (recruitId, 2));
 
         scenario.Server.Call(() =>
         {
@@ -301,30 +242,49 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         Assert.Equal(expected, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
-    private void SendHandOverCommit(uint troopHandle, int count)
+    private void SendHandOverCommit(Quest? doneClickedQuest, params (string TroopId, int Count)[] troops)
     {
-        var empty = new TroopRosterData(Array.Empty<TroopRosterElementData>());
-        var message = new NetworkCompleteDoneLogic(
-            scenario.OwnerHeroId,
-            Array.Empty<FlattenedTroop>(),
-            Array.Empty<FlattenedTroop>(),
-            Array.Empty<FlattenedTroop>(),
-            new TroopRosterData(new[] { new TroopRosterElementData(troopHandle, count, 0, 0) }),
-            empty,
-            new TroopRosterData(new[] { new TroopRosterElementData(troopHandle, -count, 0, 0) }),
-            empty,
-            Array.Empty<ItemRosterElement>(),
-            new UpgradedTroopHistoryData(new List<UpgradedTroopHistoryElementData>()),
-            leftPartyId: null,
-            leftPrisonerRosterId: null,
-            partyGoldChangeAmount: 0,
-            partyInfluenceChangeAmount: 0,
-            partyMoraleChangeAmount: 0,
-            doNotApplyGoldTransactions: true,
-            default,
-            PartyScreenHelper.PartyScreenMode.TroopsManage,
-            new TroopRosterOrderData(new()));
-        scenario.ClientA.Call(() => scenario.ClientA.Resolve<INetwork>().SendAll(message));
+        scenario.ClientA.Call(() =>
+        {
+            var handedIn = TroopRoster.CreateDummyTroopRoster();
+            var leftAfter = TroopRoster.CreateDummyTroopRoster();
+            var rightBefore = TroopRoster.CreateDummyTroopRoster();
+            foreach (var (troopId, count) in troops)
+            {
+                var troop = Get<CharacterObject>(scenario.ClientA, troopId);
+                handedIn.AddToCounts(troop, count);
+                leftAfter.AddToCounts(troop, count);
+                rightBefore.AddToCounts(troop, count);
+            }
+
+            if (doneClickedQuest != null)
+            {
+                Assert.True(doneClickedQuest.DoneClicked(handedIn, null, null, null, null, null, false, null, null));
+            }
+
+            var owner = Get<Hero>(scenario.ClientA, scenario.OwnerHeroId);
+            scenario.ClientA.SimulateMessage(this, new PartyDoneLogicAttempted(
+                owner,
+                new FlattenedTroopRoster(4),
+                new FlattenedTroopRoster(4),
+                new FlattenedTroopRoster(4),
+                leftAfter,
+                TroopRoster.CreateDummyTroopRoster(),
+                TroopRoster.CreateDummyTroopRoster(),
+                TroopRoster.CreateDummyTroopRoster(),
+                TroopRoster.CreateDummyTroopRoster(),
+                TroopRoster.CreateDummyTroopRoster(),
+                rightBefore,
+                TroopRoster.CreateDummyTroopRoster(),
+                Get<MobileParty>(scenario.ClientA, scenario.OwnerPartyId).ItemRoster,
+                new List<Tuple<CharacterObject, CharacterObject, int>>(),
+                leftParty: null,
+                partyGoldChangeAmount: 0,
+                partyInfluenceChangeAmount: 0,
+                partyMoraleChangeAmount: 0,
+                doNotApplyGoldTransactions: true,
+                PartyScreenHelper.PartyScreenMode.TroopsManage));
+        });
         testEnvironment.FlushCoalescer();
     }
 
