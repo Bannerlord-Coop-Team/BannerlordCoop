@@ -137,6 +137,21 @@ public class NetworkPlayerPartyInteractionSerializationTest
     }
 
     [Fact]
+    public void Ended_RoundTrip_PreservesTradeRefusedReason()
+    {
+        var original = new NetworkPlayerPartyInteractionEnded(
+            "session-1",
+            "initiator-party",
+            "responder-party",
+            PlayerPartyInteractionOutcomeType.TradeDeclined,
+            PlayerPartyTradeRefusedReason.BloodFeudEnded);
+
+        var result = RoundTrip(original);
+
+        Assert.Equal(PlayerPartyTradeRefusedReason.BloodFeudEnded, result.TradeRefusedReason);
+    }
+
+    [Fact]
     public void Denied_RoundTrip_PreservesReason()
     {
         var original = new NetworkPlayerPartyInteractionDenied(PlayerPartyInteractionDeniedReason.Hostile);

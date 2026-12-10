@@ -1744,6 +1744,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeDeclined, ended.OutcomeType);
+        Assert.Equal(PlayerPartyTradeRefusedReason.BloodFeudEnded, ended.TradeRefusedReason);
         Server.Call(() => Assert.Equal(initiatorGold, Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold));
     }
 

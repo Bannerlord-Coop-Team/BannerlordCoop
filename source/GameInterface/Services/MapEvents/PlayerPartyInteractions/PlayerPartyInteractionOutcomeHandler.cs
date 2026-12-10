@@ -129,12 +129,14 @@ internal class PlayerPartyInteractionOutcomeHandler
         this.anchorPointInterface = anchorPointInterface;
     }
 
-    public bool Handle(PlayerPartyInteractionOutcome outcome)
+    public bool Handle(PlayerPartyInteractionOutcome outcome, out PlayerPartyTradeRefusedReason tradeRefusedReason)
     {
+        tradeRefusedReason = PlayerPartyTradeRefusedReason.None;
         switch (outcome.OutcomeType)
         {
             case PlayerPartyInteractionOutcomeType.TradeAccepted:
-                return HandleTradeAccepted(outcome);
+                tradeRefusedReason = HandleTradeAccepted(outcome);
+                return tradeRefusedReason == PlayerPartyTradeRefusedReason.None;
             case PlayerPartyInteractionOutcomeType.ClanJoinAccepted:
                 return HandleClanJoinAccepted(outcome);
             case PlayerPartyInteractionOutcomeType.VassalAccepted:
@@ -398,13 +400,13 @@ internal class PlayerPartyInteractionOutcomeHandler
         }
     }
 
-    private bool HandleTradeAccepted(PlayerPartyInteractionOutcome outcome)
+    private PlayerPartyTradeRefusedReason HandleTradeAccepted(PlayerPartyInteractionOutcome outcome)
     {
         try
         {
-            bool result = false;
-            RunOnGameThread(() => result = ApplyAcceptedTrade(outcome), "Apply player-party trade");
-            return result;
+            var refusal = PlayerPartyTradeRefusedReason.Error;
+            RunOnGameThread(() => refusal = ApplyAcceptedTrade(outcome), "Apply player-party trade");
+            return refusal;
         }
         catch (Exception e)
         {
@@ -413,7 +415,7 @@ internal class PlayerPartyInteractionOutcomeHandler
                 outcome.SessionId,
                 outcome.InitiatorPartyId,
                 outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.Error;
         }
     }
 
@@ -525,18 +527,18 @@ internal class PlayerPartyInteractionOutcomeHandler
         GainKingdomInfluenceAction.ApplyForJoiningFaction(initiatorClan.Leader, 5f);
         return true;
     }
-    private bool ApplyAcceptedTrade(PlayerPartyInteractionOutcome outcome)
+    private PlayerPartyTradeRefusedReason ApplyAcceptedTrade(PlayerPartyInteractionOutcome outcome)
     {
         if (!objectManager.TryGetObject(outcome.InitiatorPartyId, out PartyBase initiatorParty))
         {
             Logger.Warning("Unable to apply player-party trade: initiator party not found. PartyId={PartyId}", outcome.InitiatorPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.PartyMissing;
         }
 
         if (!objectManager.TryGetObject(outcome.ResponderPartyId, out PartyBase responderParty))
         {
             Logger.Warning("Unable to apply player-party trade: responder party not found. PartyId={PartyId}", outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.PartyMissing;
         }
 
         var initiatorOffer = BuildAcceptedOffer(
@@ -559,10 +561,11 @@ internal class PlayerPartyInteractionOutcomeHandler
         // Check marriages before applying anything, otherwise a hero offered as a troop has already moved party and fails the check.
         var marriages = new List<(Hero Hero, Hero Spouse)>();
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
-            !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return false;
+            !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return PlayerPartyTradeRefusedReason.MarriageUnavailable;
 
         // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
-        if (!TryGetBloodFeudSettlement(outcome, initiatorParty, responderParty, out var feudClans)) return false;
+        var feudRefusal = GetBloodFeudSettlement(outcome, initiatorParty, responderParty, out var feudClans);
+        if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
@@ -585,29 +588,29 @@ internal class PlayerPartyInteractionOutcomeHandler
             else
                 MarriageAction.Apply(hero, spouse);
         }
-        return true;
+        return PlayerPartyTradeRefusedReason.None;
     }
 
-    private bool TryGetBloodFeudSettlement(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
+    private PlayerPartyTradeRefusedReason GetBloodFeudSettlement(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
     {
         feudClans = null;
-        if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return true;
+        if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return PlayerPartyTradeRefusedReason.None;
 
         if (!PlayerPartyBloodFeudBarterable.TryGetLeaderClans(initiatorParty, responderParty, out var initiatorClan, out var responderClan))
         {
             Logger.Warning("Unable to apply player-party trade: a party leader no longer leads their clan, so the blood feud can't be settled. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
                 outcome.InitiatorPartyId, outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged;
         }
         if (!executionInterface.CanSettleBloodFeudByAgreement(initiatorClan, responderClan))
         {
             Logger.Warning("Unable to apply player-party trade: the blood feud it settles ended before acceptance. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
                 outcome.InitiatorPartyId, outcome.ResponderPartyId);
-            return false;
+            return PlayerPartyTradeRefusedReason.BloodFeudEnded;
         }
 
         feudClans = (initiatorClan, responderClan);
-        return true;
+        return PlayerPartyTradeRefusedReason.None;
     }
 
     private bool TryAddMarriages(PartyBase sourceParty, PartyBase targetParty, PlayerPartyMarriageOfferData[] offeredMarriages, List<(Hero Hero, Hero Spouse)> marriages)

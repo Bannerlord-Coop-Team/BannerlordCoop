@@ -360,7 +360,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             endedInteractionSessionIds.Add(message.SessionId);
             PlayerPartyInteractionDialogState.Clear(message.SessionId);
             trade.End(message.SessionId);
-            ShowOutcomeMessage(message.OutcomeType);
+            ShowOutcomeMessage(message.OutcomeType, message.TradeRefusedReason);
             var conversationWasOpened = openedConversationSessionIds.Remove(message.SessionId);
 
             var conversationManager = Campaign.Current?.ConversationManager;
@@ -1031,14 +1031,15 @@ internal class PlayerPartyInteractionHandler : IHandler
         }
 
         var outcome = new PlayerPartyInteractionOutcome(session, outcomeType, actorPartyId);
-        var applied = outcomeHandler.Handle(outcome);
+        var applied = outcomeHandler.Handle(outcome, out var tradeRefusedReason);
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
 
         network.SendAll(new NetworkPlayerPartyInteractionEnded(
             session.SessionId,
             session.InitiatorPartyId,
             session.ResponderPartyId,
-            finalOutcomeType));
+            finalOutcomeType,
+            tradeRefusedReason));
 
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
             finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded)
@@ -1362,12 +1363,32 @@ internal class PlayerPartyInteractionHandler : IHandler
     }
 
     // Tells the local player how the interaction ended.
-    private static void ShowOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType)
+    private static void ShowOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType, PlayerPartyTradeRefusedReason tradeRefusedReason)
     {
-        var message = GetOutcomeMessage(outcomeType);
+        var message = GetTradeRefusalMessage(tradeRefusedReason) ?? GetOutcomeMessage(outcomeType);
         if (message == null) return;
 
         InformationManager.DisplayMessage(new InformationMessage(message));
+    }
+
+    // Why the server refused a trade both players accepted, or null when it didn't.
+    private static string GetTradeRefusalMessage(PlayerPartyTradeRefusedReason tradeRefusedReason)
+    {
+        switch (tradeRefusedReason)
+        {
+            case PlayerPartyTradeRefusedReason.PartyMissing:
+                return GameTexts.FindText("str_coop_player_trade_refused_party_missing").ToString();
+            case PlayerPartyTradeRefusedReason.MarriageUnavailable:
+                return GameTexts.FindText("str_coop_player_trade_refused_marriage_unavailable").ToString();
+            case PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged:
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_leader_changed").ToString();
+            case PlayerPartyTradeRefusedReason.BloodFeudEnded:
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_ended").ToString();
+            case PlayerPartyTradeRefusedReason.Error:
+                return GameTexts.FindText("str_coop_player_trade_refused_error").ToString();
+            default:
+                return null;
+        }
     }
 
     // The message an ended interaction shows, or null for outcomes that show none.

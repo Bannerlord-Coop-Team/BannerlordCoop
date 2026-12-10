@@ -59,6 +59,17 @@ public enum PlayerPartyInteractionVassalUnavailableReason
     KingdomFull
 }
 
+// Why the server refused a trade both players accepted.
+public enum PlayerPartyTradeRefusedReason
+{
+    None,
+    PartyMissing,
+    MarriageUnavailable,
+    BloodFeudLeaderChanged,
+    BloodFeudEnded,
+    Error
+}
+
 public enum PlayerPartyInteractionMercenaryUnavailableReason
 {
     None,
