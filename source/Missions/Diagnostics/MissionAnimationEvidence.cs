@@ -152,8 +152,10 @@ internal sealed class MissionAnimationEvidence
             if (action.IsMounted && !selected) continue;
 
             var (channel0Bytes, channel1Bytes) = channelBytes[row];
-            string name0 = ReadActionName(action.Action0Index);
-            string name1 = ReadActionName(action.Action1Index);
+            int index0 = action.GetActionSnapshot(0)?.Index ?? ActionIndexCache.act_none.Index;
+            int index1 = action.GetActionSnapshot(1)?.Index ?? ActionIndexCache.act_none.Index;
+            string name0 = ReadActionName(index0);
+            string name1 = ReadActionName(index1);
             // Locomotion totals cover every on-foot agent in the packet.
             if (!action.IsMounted)
             {
@@ -182,8 +184,8 @@ internal sealed class MissionAnimationEvidence
                 guardActionChannel = action.GuardActionChannel,
                 guardActionIsDefending = action.GuardActionIsDefending,
                 guardActionIsReaction = action.GuardActionIsReaction,
-                channel0 = new { index = action.Action0Index, name = name0, bytes = channel0Bytes },
-                channel1 = new { index = action.Action1Index, name = name1, bytes = channel1Bytes },
+                channel0 = new { index = index0, name = name0, bytes = channel0Bytes },
+                channel1 = new { index = index1, name = name1, bytes = channel1Bytes },
             });
         }
     }
