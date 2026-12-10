@@ -148,23 +148,27 @@ internal sealed class MissionAnimationEvidence
         {
             AgentActionData action = packet.Actions[row];
             Guid id = packet.AgentIds[row];
-            bool selected = agentIds.Contains(id);
-            if (action.IsMounted && !selected) continue;
-
             var (channel0Bytes, channel1Bytes) = channelBytes[row];
-            string name0 = ReadActionName(action.Action0Index);
-            string name1 = ReadActionName(action.Action1Index);
+            string name0 = null;
+            string name1 = null;
             // Locomotion totals cover every on-foot agent in the packet.
             if (!action.IsMounted)
             {
+                name0 = ReadActionName(action.Action0Index);
+                name1 = ReadActionName(action.Action1Index);
                 CountLocomotionChannel(0, name0, channel0Bytes);
                 CountLocomotionChannel(1, name1, channel1Bytes);
             }
-            if (!selected) continue;
+            if (!agentIds.Contains(id)) continue;
             if (sentActions.Count == MaximumSamples)
             {
                 truncated = true;
                 continue;
+            }
+            if (action.IsMounted)
+            {
+                name0 = ReadActionName(action.Action0Index);
+                name1 = ReadActionName(action.Action1Index);
             }
             sentActions.Add(new
             {
@@ -282,7 +286,7 @@ internal sealed class MissionAnimationEvidence
         index < 0 ? "act_none" : AgentActionData.GetActionNameWithCode(index);
 
     private double ElapsedMilliseconds() =>
-        1000d * (Stopwatch.GetTimestamp() - startedAt) / Stopwatch.Frequency;
+        MissionActionDiagnostics.ToMilliseconds(Stopwatch.GetTimestamp() - startedAt);
 
     public string Write()
     {
