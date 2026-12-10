@@ -1874,6 +1874,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         barterData.AddBarterGroup(new ItemBarterGroup());
         barterData.AddBarterGroup(new OtherBarterGroup());
         barterData.AddBarterGroup(new PlayerPartyMarriageBarterGroup());
+        barterData.AddBarterGroup(new PlayerPartyShipBarterGroup());
         barterData.AddBarterGroup(new GoldBarterGroup());
     }
 
@@ -1897,6 +1898,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         AddPartyPrisonerBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyItemBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyTroopBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
+        AddPartyShipBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyMarriageBarterables(barterData, ownerHero, ownerParty, otherParty);
     }
 
@@ -2025,6 +2027,23 @@ internal class PlayerPartyInteractionHandler : IHandler
 
             barterData.AddBarterable<OtherBarterGroup>(
                 new PlayerPartyTroopBarterable(ownerHero, otherHero, ownerParty, otherParty, troop),
+                false);
+        }
+    }
+
+    private static void AddPartyShipBarterables(
+        BarterData barterData,
+        Hero ownerHero,
+        Hero otherHero,
+        PartyBase ownerParty,
+        PartyBase otherParty)
+    {
+        foreach (var ship in ownerParty.Ships)
+        {
+            if (!PlayerPartyShipBarterable.CanOfferShip(ship)) continue;
+
+            barterData.AddBarterable<PlayerPartyShipBarterGroup>(
+                new PlayerPartyShipBarterable(ownerHero, otherHero, ownerParty, otherParty, ship),
                 false);
         }
     }
