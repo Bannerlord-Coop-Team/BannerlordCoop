@@ -29,17 +29,7 @@ internal class BettingFraudFinalizationProofStrategy : IFinalizationProofStrateg
         }
 
         var state = quest._afterTournamentConversationState;
-        var allowed = branch switch
-        {
-            BettingFraudBranch.Success => state == ConversationState.BigReward,
-            BettingFraudBranch.Fail => state == ConversationState.SecondMinorOffense,
-            BettingFraudBranch.NotFixed => state == ConversationState.MajorOffense && !quest._counterOfferAccepted,
-            BettingFraudBranch.CounterOffer => state == ConversationState.MajorOffense && quest._counterOfferAccepted &&
-                quest._counterOfferNotable != null,
-            _ => false,
-        };
-
-        if (!allowed)
+        if (!IsBranchAllowed(branch, state, quest._counterOfferAccepted, quest._counterOfferNotable != null))
         {
             Logger.Warning("Skipping betting fraud branch {branch} for {quest}: the server's state is {state}, counter offer accepted {accepted}",
                 branch, quest.StringId, state, quest._counterOfferAccepted);
@@ -63,5 +53,19 @@ internal class BettingFraudFinalizationProofStrategy : IFinalizationProofStrateg
         }
 
         return true;
+    }
+
+    // Whether the server's judged state leads to the ending the owner's thug dialog asked for
+    internal static bool IsBranchAllowed(BettingFraudBranch branch, ConversationState state, bool counterOfferAccepted,
+        bool hasCounterOfferNotable)
+    {
+        return branch switch
+        {
+            BettingFraudBranch.Success => state == ConversationState.BigReward,
+            BettingFraudBranch.Fail => state == ConversationState.SecondMinorOffense,
+            BettingFraudBranch.NotFixed => state == ConversationState.MajorOffense && !counterOfferAccepted,
+            BettingFraudBranch.CounterOffer => state == ConversationState.MajorOffense && counterOfferAccepted && hasCounterOfferNotable,
+            _ => false,
+        };
     }
 }

@@ -4,7 +4,7 @@ namespace GameInterface.Services.Tournaments.UI;
 
 /// <summary>
 /// Lets a feature open its own menu instead of the arena's tournament join, it finishes the join later with
-/// <see cref="CoopTournamentCampaignBehavior.RequestArenaJoin"/>.
+/// <see cref="CoopTournamentCampaignBehavior.FinishRedirectedJoin"/>.
 /// </summary>
 internal interface IArenaJoinRedirect
 {

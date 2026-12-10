@@ -107,9 +107,8 @@ public class TournamentDebugCommand
 
         private static bool TryGetSlotId(TournamentSessionSnapshot snapshot, string controllerId, out string slotId)
         {
-            slotId = snapshot.Contestants.FirstOrDefault(candidate =>
-                candidate.ControllerId == controllerId && candidate.IsHuman &&
-                !candidate.IsReplaced && !candidate.IsDisconnected)?.SlotId;
+            var contestant = snapshot.FindPlayerContestant(controllerId);
+            slotId = contestant != null && !contestant.IsDisconnected ? contestant.SlotId : null;
             return slotId != null;
         }
     }

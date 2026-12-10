@@ -2,7 +2,6 @@
 using GameInterface.Services.Tournaments.UI;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -41,9 +40,7 @@ internal class BettingFraudJoinPatches
             handler.SendBriefing(__instance);
         }
 
-        // Switching straight to preparation races the session update, which sends a player who isnt enrolled yet back to town
-        GameMenu.SwitchToMenu(CoopTournamentCampaignBehavior.TownArenaMenuId);
-        CoopTournamentCampaignBehavior.RequestArenaJoin();
+        CoopTournamentCampaignBehavior.FinishRedirectedJoin();
         return false;
     }
 }

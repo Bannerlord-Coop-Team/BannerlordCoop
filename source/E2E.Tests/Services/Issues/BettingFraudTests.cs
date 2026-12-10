@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
+using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
 using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
 using Directives = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.Directives;
@@ -140,13 +141,14 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, true, true)]
-    [InlineData(false, true, true, false)]
-    [InlineData(true, true, true, true)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, true, false, false)]
-    public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(bool counterOfferBranch, bool counterOfferAccepted,
-        bool hasCounterOfferNotable, bool runs)
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, false, true)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, false)]
+    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, false, true)]
+    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.MinorOffense, false, false, false)]
+    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, false, true)]
+    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, true)]
+    public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(byte branch, ConversationState state,
+        bool counterOfferAccepted, bool hasCounterOfferNotable, bool runs)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
         var serverQuest = ServerQuest();
@@ -154,7 +156,7 @@ public class BettingFraudTests : IDisposable
         {
             using (new AllowedThread())
             {
-                serverQuest._afterTournamentConversationState = ConversationState.MajorOffense;
+                serverQuest._afterTournamentConversationState = state;
                 serverQuest._counterOfferAccepted = counterOfferAccepted;
                 if (hasCounterOfferNotable)
                 {
@@ -166,13 +168,20 @@ public class BettingFraudTests : IDisposable
         scenario.ClientA.Call(() =>
         {
             ownerQuest._counterOfferNotable = scenario.ClientA.GetRegisteredObject<Hero>(counterOfferNotableId);
-            if (counterOfferBranch)
+            switch ((BettingFraudBranch)branch)
             {
-                ownerQuest.MainHeroAcceptsCounterOffer();
-            }
-            else
-            {
-                ownerQuest.MainHeroChooseNotToFixTournaments();
+                case BettingFraudBranch.Success:
+                    ownerQuest.MainHeroSuccessfullyFixedTournaments();
+                    break;
+                case BettingFraudBranch.Fail:
+                    ownerQuest.MainHeroFailToFixTournaments();
+                    break;
+                case BettingFraudBranch.NotFixed:
+                    ownerQuest.MainHeroChooseNotToFixTournaments();
+                    break;
+                case BettingFraudBranch.CounterOffer:
+                    ownerQuest.MainHeroAcceptsCounterOffer();
+                    break;
             }
         });
 
@@ -180,17 +189,77 @@ public class BettingFraudTests : IDisposable
         scenario.Server.Call(() => Assert.Equal(!runs, serverQuest.IsOngoing));
     }
 
-    private Quest AcceptAndBrief(Directives directive)
+    [Theory]
+    [InlineData(Quest.TournamentFixCount - 1, true)]
+    [InlineData(0, false)]
+    public void TheServerKeepsACounterOfferOnlyBeforeTheLastTournament(int fixedCount, bool kept)
     {
+        AcceptAndBrief(Directives.LoseAt3RdRound, fixedCount, counterOfferNotableId, counterOfferAccepted: true);
+
+        scenario.Server.Call(() =>
+        {
+            var expectedNotable = kept ? scenario.Server.GetRegisteredObject<Hero>(counterOfferNotableId) : null;
+            Assert.Same(expectedNotable, ServerQuest()._counterOfferNotable);
+            Assert.Equal(kept, ServerQuest()._counterOfferAccepted);
+        });
+    }
+
+    [Fact]
+    public void TheOwnerTakesTheThugTheServerPicked()
+    {
+        var thugIds = new[] { "betting_fraud_thug_male", "betting_fraud_thug_female" };
+        var thugObjectIds = thugIds.Select(_ => environment.CreateRegisteredObject<CharacterObject>()).ToArray();
+        foreach (var instance in environment.Clients.Prepend(environment.Server))
+        {
+            instance.Call(() =>
+            {
+                for (var index = 0; index < thugIds.Length; index++)
+                {
+                    var thug = instance.GetRegisteredObject<CharacterObject>(thugObjectIds[index]);
+                    using (new AllowedThread())
+                    {
+                        thug.StringId = thugIds[index];
+                    }
+
+                    MBObjectManager.Instance.RegisterObject(thug);
+                }
+            });
+        }
+
+        scenario.Accept(scenario.ClientA);
+
+        string? serverThugId = null;
+        scenario.Server.Call(() => serverThugId = ServerQuest()._thug.StringId);
+        scenario.ClientA.Call(() => Assert.Equal(serverThugId, ((Quest)scenario.QuestOf(scenario.ClientA))._thug.StringId));
+        Assert.NotNull(serverThugId);
+    }
+
+    private Quest AcceptAndBrief(Directives directive, int fixedTournamentCount = 0, string? notableId = null,
+        bool counterOfferAccepted = false)
+    {
+        scenario.Accept(scenario.ClientA);
+        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
+        scenario.Server.Call(() =>
+        {
+            using (new AllowedThread())
+            {
+                ServerQuest()._fixedTournamentCount = fixedTournamentCount;
+            }
+        });
+
         scenario.ClientA.Call(() =>
         {
-            scenario.Accept(scenario.ClientA);
             var quest = (Quest)scenario.QuestOf(scenario.ClientA);
             quest.OfferDialogFlowConsequence();
             quest._currentDirective = directive;
+            if (notableId != null)
+            {
+                quest._counterOfferNotable = scenario.ClientA.GetRegisteredObject<Hero>(notableId);
+                quest._counterOfferAccepted = counterOfferAccepted;
+            }
+
             scenario.ClientA.Resolve<IBettingFraudTournamentHandler>().SendBriefing(quest);
         });
-        Assert.Equal(QuestScenario.ControllerA, scenario.OwnerOnServer());
         scenario.Server.Call(() => Assert.Equal(directive, ServerQuest()._currentDirective));
         return (Quest)scenario.QuestOf(scenario.ClientA);
     }

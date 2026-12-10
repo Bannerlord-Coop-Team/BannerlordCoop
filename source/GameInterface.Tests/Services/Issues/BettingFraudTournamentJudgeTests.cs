@@ -1,5 +1,11 @@
-﻿using GameInterface.Services.Issues.Quests.BettingFraud;
+﻿using Common.Messaging;
+using Common.Network;
+using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.Issues.Quests.BettingFraud;
+using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
 using GameInterface.Services.Tournaments.Data;
+using Moq;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.TournamentGames;
@@ -66,6 +72,21 @@ public class BettingFraudTournamentJudgeTests
         Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.LoseAt3RdRound));
     }
 
+    [Fact]
+    public void ATournamentIsSettledOnceAndNeverWhenMarkedAtTheBriefing()
+    {
+        using var broker = new MessageBroker();
+        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
+            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+
+        judge.MarkSettled("issue", new[] { "joined-before" });
+
+        Assert.False(judge.TrySettle("issue", "joined-before"));
+        Assert.True(judge.TrySettle("issue", "session"));
+        Assert.False(judge.TrySettle("issue", "session"));
+        Assert.True(judge.TrySettle("other-issue", "session"));
+    }
+
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,
         bool ownerReplaced = false, int? otherLostRound = null)
     {
@@ -103,13 +124,15 @@ public class BettingFraudTournamentJudgeTests
 
     private static void AddPlayerStillIn(List<string> slots, List<string> winners, string slot, int? lostRound, int round)
     {
-        if (lostRound < round)
+        var stillIn = lostRound == null || lostRound >= round;
+        var won = lostRound == null || lostRound != round;
+        if (!stillIn)
         {
             return;
         }
 
         slots.Add(slot);
-        if (lostRound != round)
+        if (won)
         {
             winners.Add(slot);
         }

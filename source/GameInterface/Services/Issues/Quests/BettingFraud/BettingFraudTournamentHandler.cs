@@ -88,7 +88,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
 
         var controllerId = controllerIdProvider.ControllerId;
         var joinedSessionIds = sessions.GetAll()
-            .Where(snapshot => snapshot.Contestants.Any(contestant => BettingFraudTournamentJudge.IsOwnerContestant(contestant, controllerId)))
+            .Where(snapshot => snapshot.FindPlayerContestant(controllerId) != null)
             .Select(snapshot => snapshot.SessionId)
             .ToArray();
 

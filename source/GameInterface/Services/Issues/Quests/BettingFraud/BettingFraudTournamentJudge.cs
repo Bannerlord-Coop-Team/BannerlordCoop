@@ -14,7 +14,6 @@ using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
-using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Localization;
 using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
 using Directives = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.Directives;
@@ -68,23 +67,17 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         broker.Unsubscribe<IssueOutcomeObserved>(HandleIssueEnded);
     }
 
-    // Matches the slot the tournament session keeps for the player, an npc replacing a departed player is not them
-    internal static bool IsOwnerContestant(TournamentContestantData contestant, string controllerId)
-    {
-        return contestant.IsHuman && !contestant.IsReplaced && contestant.ControllerId == controllerId;
-    }
-
     // What the thug tells the owner after this tournament, None while the owner's result is still open.
     // Directive values are round indexes, so losing at that round fixes the tournament.
     internal static ConversationState Classify(TournamentSessionSnapshot snapshot, string controllerId, Directives directive)
     {
-        var slotId = snapshot.Contestants.FirstOrDefault(contestant => IsOwnerContestant(contestant, controllerId))?.SlotId;
+        var slotId = snapshot.FindPlayerContestant(controllerId)?.SlotId;
         if (slotId == null || directive == Directives.None)
         {
             return ConversationState.None;
         }
 
-        var lostRound = FindRoundLost(snapshot, slotId);
+        var lostRound = snapshot.FindRoundLost(slotId);
         if (lostRound != null)
         {
             if (lostRound.RoundIndex == (int)directive)
@@ -118,6 +111,12 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         GetSettledSessions(issueId).UnionWith(sessionIds);
     }
 
+    // False when the issue was already judged for this tournament
+    internal bool TrySettle(string issueId, string sessionId)
+    {
+        return GetSettledSessions(issueId).Add(sessionId);
+    }
+
     public void SendProgress(Quest quest, ConversationState state)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
@@ -132,14 +131,6 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
 
         network.Send(peer, new NetworkBettingFraudProgress(issueOwnerId, issue.StringId,
             quest._fixedTournamentCount, quest._minorOffensiveCount, (int)state));
-    }
-
-    private static TournamentRoundData FindRoundLost(TournamentSessionSnapshot snapshot, string slotId)
-    {
-        return snapshot.Rounds.FirstOrDefault(round => round.Matches.Any(match =>
-            match.State == (int)TournamentMatch.MatchState.Finished &&
-            match.Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
-            !match.WinnerSlotIds.Contains(slotId)));
     }
 
     private void HandleUpdated(MessagePayload<TournamentSessionUpdated> payload)
@@ -186,19 +177,12 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             return;
         }
 
-        var settled = GetSettledSessions(issue.StringId);
-        if (settled.Contains(snapshot.SessionId))
-        {
-            return;
-        }
-
         var result = Classify(snapshot, controllerId, quest._currentDirective);
-        if (result == ConversationState.None)
+        if (result == ConversationState.None || !TrySettle(issue.StringId, snapshot.SessionId))
         {
             return;
         }
 
-        settled.Add(snapshot.SessionId);
         var state = Apply(quest, result);
         Logger.Information("Betting fraud {issue} judged {state} for {controller}: fixed {fixedCount}, minor {minorCount}",
             issue.StringId, state, controllerId, quest._fixedTournamentCount, quest._minorOffensiveCount);
@@ -211,9 +195,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         switch (result)
         {
             case ConversationState.SmallReward:
-                // The progress log is the owner's, so bind vanilla's field to its mirrored row
-                quest._startLog ??= quest.JournalEntries.FirstOrDefault(log => log.Range == Quest.TournamentFixCount) ??
-                    new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, quest._fixedTournamentCount, Quest.TournamentFixCount);
+                BindProgressLog(quest);
                 quest.IncreaseFixedTournamentCount();
                 // Vanilla pays this in the thug's dialog condition, which runs on the owner's client.
                 // The last fix's BigReward is paid by the success branch instead.
@@ -232,6 +214,24 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         }
 
         return quest._afterTournamentConversationState;
+    }
+
+    // The progress log is the owner's, so bind vanilla's field to its mirrored row
+    private static void BindProgressLog(Quest quest)
+    {
+        if (quest._startLog != null)
+        {
+            return;
+        }
+
+        quest._startLog = quest.JournalEntries.FirstOrDefault(log => log.Range == Quest.TournamentFixCount);
+        if (quest._startLog != null)
+        {
+            return;
+        }
+
+        Logger.Warning("Found no mirrored progress log for betting fraud {quest}, counting on a detached one", quest.StringId);
+        quest._startLog = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, quest._fixedTournamentCount, Quest.TournamentFixCount);
     }
 
     private HashSet<string> GetSettledSessions(string issueId)

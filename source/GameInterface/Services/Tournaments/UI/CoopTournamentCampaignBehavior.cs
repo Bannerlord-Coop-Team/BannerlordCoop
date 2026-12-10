@@ -203,26 +203,40 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return;
         }
 
-        RequestArenaJoin();
+        RequestArenaJoin(townId, controller, snapshot);
     }
 
-    // Joins without asking IArenaJoinRedirect, so a redirect can finish the join after its own menu.
-    // The session update that enrolls the local player moves town_arena on to the preparation menu.
-    internal static void RequestArenaJoin()
+    // Finishes a join IArenaJoinRedirect sent to its own menu, without asking the redirect again.
+    // TournamentUIController only moves an enrolled player on to the preparation menu from town_arena.
+    internal static void FinishRedirectedJoin()
     {
+        GameMenu.SwitchToMenu(TownArenaMenuId);
         if (!TryGetTownContext(out var townId, out var controller))
+        {
             return;
+        }
 
-        if (!controller.TryGetTownSession(townId, out var snapshot) || snapshot.IsCompleted)
+        controller.TryGetTownSession(townId, out var snapshot);
+        RequestArenaJoin(townId, controller, snapshot);
+    }
+
+    // snapshot is null when the town has no tournament session yet
+    private static void RequestArenaJoin(string townId, ITournamentUIController controller, TournamentSessionSnapshot snapshot)
+    {
+        if (snapshot == null || snapshot.IsCompleted)
         {
             controller.RequestJoin(townId, null, 0);
             return;
         }
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
+        {
             controller.RequestJoin(townId, snapshot.SessionId, snapshot.Revision);
+        }
         else
+        {
             GameMenu.SwitchToMenu(ActiveMenuId);
+        }
     }
 
     private static bool LeaderboardCondition(MenuCallbackArgs args)

@@ -23,9 +23,9 @@ internal class BettingFraudArenaJoinRedirect : IArenaJoinRedirect
     public bool TryGetRedirectMenu(TournamentSessionSnapshot townSession, out string menuId)
     {
         menuId = null;
+        var hasOngoingQuest = Campaign.Current.QuestManager.Quests.OfType<Quest>().Any(quest => quest.IsOngoing);
         // Quests are off in builds without TESTER, where the vanilla menu's quest patches are not applied
-        if (!questFeatureFlag.IsEnabled || !CanFixTournament(townSession) ||
-            !Campaign.Current.QuestManager.Quests.OfType<Quest>().Any(quest => quest.IsOngoing))
+        if (!questFeatureFlag.IsEnabled || !CanFixTournament(townSession) || !hasOngoingQuest)
         {
             return false;
         }

@@ -3,7 +3,6 @@ using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using Serilog;
 using System;
-using System.IO;
 using System.Reflection;
 using System.Text;
 using TaleWorlds.CampaignSystem;
@@ -28,12 +27,7 @@ internal class BettingFraudQuestSolutionAcceptStrategy : IQuestSolutionAcceptStr
             return Array.Empty<byte>();
         }
 
-        using (var stream = new MemoryStream())
-        using (var writer = new BinaryWriter(stream, Encoding.UTF8))
-        {
-            writer.Write(quest._thug.StringId);
-            return stream.ToArray();
-        }
+        return Encoding.UTF8.GetBytes(quest._thug.StringId);
     }
 
     public void Apply(IssueBase issue, byte[] captured)
@@ -43,17 +37,14 @@ internal class BettingFraudQuestSolutionAcceptStrategy : IQuestSolutionAcceptStr
             return;
         }
 
-        using (var reader = new BinaryReader(new MemoryStream(captured), Encoding.UTF8))
+        var thugId = Encoding.UTF8.GetString(captured);
+        var thug = MBObjectManager.Instance.GetObject<CharacterObject>(thugId);
+        if (thug == null)
         {
-            var thugId = reader.ReadString();
-            var thug = MBObjectManager.Instance.GetObject<CharacterObject>(thugId);
-            if (thug == null)
-            {
-                Logger.Warning("Found no thug {thugId} for {quest}, keeping the one this machine rolled", thugId, quest.StringId);
-                return;
-            }
-
-            ThugField.SetValue(quest, thug);
+            Logger.Warning("Found no thug {thugId} for {quest}, keeping the one this machine rolled", thugId, quest.StringId);
+            return;
         }
+
+        ThugField.SetValue(quest, thug);
     }
 }
