@@ -93,7 +93,9 @@ public class ModPatchInventory : IModPatchInventory
         return report;
     }
 
-    /// <summary>The module an assembly file belongs to, or null when no single module can be found.</summary>
+    /// <summary>
+    /// The first module whose folder holds the file, otherwise the one module declaring it as a game bin DLL, or null.
+    /// </summary>
     internal static string ModuleOf(string location, IReadOnlyList<LoadedModule> modules)
     {
         var path = Path.GetFullPath(location);
