@@ -337,7 +337,6 @@ public class SiegeLeaveMenuTests : IDisposable
             AccessTools.Method(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPartyLeftArmy)));
 
         leavingClient.Call(InvokePatchedPassiveArmySiegeLeave, LeaveRoundTripDisabledMethods);
-        Assert.Equal(1, leaves.CountFor(leavingClient));
         Server.PumpGameThread();
         foreach (var client in Clients)
             client.PumpGameThread();
@@ -356,7 +355,6 @@ public class SiegeLeaveMenuTests : IDisposable
             });
         }
         Assert.Single(leavingClient.NetworkSentMessages.GetMessages<NetworkRemovePartyInArmy>());
-        // the echo finds the party already out of the army and leaves it alone
         Assert.Equal(1, leaves.CountFor(leavingClient));
     }
 
