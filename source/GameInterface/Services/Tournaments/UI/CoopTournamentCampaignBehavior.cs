@@ -188,9 +188,26 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         return true;
     }
 
-    internal static void ArenaJoinConsequence(MenuCallbackArgs args) => RequestArenaJoin();
+    private static void ArenaJoinConsequence(MenuCallbackArgs args)
+    {
+        if (!TryGetTownContext(out var townId, out var controller))
+        {
+            return;
+        }
 
-    // The session update that enrolls the local player moves town_arena on to the preparation menu
+        controller.TryGetTownSession(townId, out var snapshot);
+        if (ContainerProvider.TryResolve<IArenaJoinRedirect>(out var redirect) &&
+            redirect.TryGetRedirectMenu(snapshot, out var menuId))
+        {
+            GameMenu.SwitchToMenu(menuId);
+            return;
+        }
+
+        RequestArenaJoin();
+    }
+
+    // Joins without asking IArenaJoinRedirect, so a redirect can finish the join after its own menu.
+    // The session update that enrolls the local player moves town_arena on to the preparation menu.
     internal static void RequestArenaJoin()
     {
         if (!TryGetTownContext(out var townId, out var controller))
@@ -339,7 +356,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         GameMenu.SwitchToMenu(TownCenterMenuId);
     }
 
-    internal static bool TryGetTownContext(out string townId, out ITournamentUIController controller)
+    private static bool TryGetTownContext(out string townId, out ITournamentUIController controller)
     {
         townId = null;
         controller = null;
