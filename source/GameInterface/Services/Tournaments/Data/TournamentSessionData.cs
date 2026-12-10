@@ -309,12 +309,16 @@ public sealed class TournamentSessionSnapshot
             contestant.IsHuman && !contestant.IsReplaced && contestant.ControllerId == controllerId);
     }
 
-    // The round where this slot lost a finished match, null while it is still in or after it won
+    // The round where this slot lost a finished match, null while the slot has not lost a finished match
     public TournamentRoundData FindRoundLost(string slotId)
     {
-        return Rounds.FirstOrDefault(round => round.Matches.Any(match =>
-            match.State == (int)TournamentMatch.MatchState.Finished &&
+        return Rounds.FirstOrDefault(round => round.Matches.Any(match => LostMatch(match, slotId)));
+    }
+
+    private static bool LostMatch(TournamentMatchData match, string slotId)
+    {
+        return match.State == (int)TournamentMatch.MatchState.Finished &&
             match.Teams.Any(team => team.ParticipantSlotIds.Contains(slotId)) &&
-            !match.WinnerSlotIds.Contains(slotId)));
+            !match.WinnerSlotIds.Contains(slotId);
     }
 }

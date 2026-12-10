@@ -23,20 +23,25 @@ internal class BettingFraudArenaJoinRedirect : IArenaJoinRedirect
     public bool TryGetRedirectMenu(TournamentSessionSnapshot townSession, out string menuId)
     {
         menuId = null;
-        var hasOngoingQuest = Campaign.Current.QuestManager.Quests.OfType<Quest>().Any(quest => quest.IsOngoing);
         // Quests are off in builds without TESTER, where the vanilla menu's quest patches are not applied
-        if (!questFeatureFlag.IsEnabled || !CanFixTournament(townSession) || !hasOngoingQuest)
+        if (!questFeatureFlag.IsEnabled)
+        {
+            return false;
+        }
+
+        // A tournament the owner can only watch has nothing to fix
+        if (!CoopTournamentCampaignBehavior.CanJoin(townSession))
+        {
+            return false;
+        }
+
+        var hasOngoingQuest = Campaign.Current.QuestManager.Quests.OfType<Quest>().Any(quest => quest.IsOngoing);
+        if (!hasOngoingQuest)
         {
             return false;
         }
 
         menuId = BettingFraudIssueBehavior.JoinTournamentForBettingFraudQuestMenuId;
         return true;
-    }
-
-    // A tournament already past preparation can only be watched, so there is nothing to fix
-    internal static bool CanFixTournament(TournamentSessionSnapshot townSession)
-    {
-        return townSession == null || townSession.IsCompleted || townSession.Phase == TournamentSessionPhase.Preparation;
     }
 }

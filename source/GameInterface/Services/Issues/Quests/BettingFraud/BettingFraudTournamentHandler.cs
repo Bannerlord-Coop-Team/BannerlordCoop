@@ -80,10 +80,11 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
             return;
         }
 
+        // A notable without an id only loses the counter offer, the directive still goes out
         string notableId = null;
-        if (quest._counterOfferNotable != null && !objectManager.TryGetIdWithLogging(quest._counterOfferNotable, out notableId))
+        if (quest._counterOfferNotable != null)
         {
-            return;
+            objectManager.TryGetIdWithLogging(quest._counterOfferNotable, out notableId);
         }
 
         var controllerId = controllerIdProvider.ControllerId;
@@ -131,7 +132,8 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
 
             quest._currentDirective = directive;
             quest._counterOfferAccepted = false;
-            var isLastTournament = quest._fixedTournamentCount == Quest.TournamentFixCount - 1;
+            // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
+            var isLastTournament =quest._fixedTournamentCount == Quest.TournamentFixCount - 1;
             if (isLastTournament && data.CounterOfferNotableId != null &&
                 objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
             {

@@ -1,13 +1,17 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using E2E.Tests.Environment;
+using E2E.Tests.Environment.Instance;
 using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.BettingFraud;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encyclopedia;
+using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.ObjectSystem;
@@ -109,7 +113,7 @@ public class BettingFraudTests : IDisposable
 
     [Theory]
     [InlineData(0, 250, ConversationState.SmallReward)]
-    [InlineData(4, 0, ConversationState.BigReward)]
+    [InlineData(Quest.TournamentFixCount - 1, 0, ConversationState.BigReward)]
     public void AFixedTournamentPaysTheOwnerOnlyBeforeTheFinalFix(int fixedCount, int goldChange, ConversationState expected)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
@@ -137,6 +141,43 @@ public class BettingFraudTests : IDisposable
         {
             Assert.Equal(fixedCount + 1, ownerQuest._fixedTournamentCount);
             Assert.Equal(expected, ownerQuest._afterTournamentConversationState);
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 2, ConversationState.SecondMinorOffense, 2)]
+    [InlineData(3, 1, ConversationState.MajorOffense, 0)]
+    public void AnOffenseIsJudgedOnTheServerAndMirroredToTheOwner(int lostRound, int tournaments,
+        ConversationState expected, int minorOffenses)
+    {
+        var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
+        for (var tournament = 0; tournament < tournaments; tournament++)
+        {
+            if (tournament > 0)
+            {
+                Brief(Directives.LoseAt3RdRound);
+            }
+
+            var sessionId = $"session-{tournament}";
+            scenario.Server.Call(() => scenario.Server.Resolve<IMessageBroker>().Publish(this,
+                new TournamentSessionUpdated(Snapshot(sessionId, lostRound))));
+            environment.FlushCoalescer();
+        }
+
+        scenario.Server.Call(() =>
+        {
+            Assert.Equal(expected, ServerQuest()._afterTournamentConversationState);
+            Assert.Equal(minorOffenses, ServerQuest()._minorOffensiveCount);
+            Assert.Equal(0, ServerQuest()._fixedTournamentCount);
+            Assert.Equal(Directives.None, ServerQuest()._currentDirective);
+        });
+        scenario.ClientA.Call(() =>
+        {
+            Assert.Equal(expected, ownerQuest._afterTournamentConversationState);
+            Assert.Equal(minorOffenses, ownerQuest._minorOffensiveCount);
+            Assert.Equal(0, ownerQuest._fixedTournamentCount);
+            Assert.Equal(Directives.None, ownerQuest._currentDirective);
+            Assert.True(ownerQuest._startTournamentEndConversation);
         });
     }
 
@@ -192,7 +233,7 @@ public class BettingFraudTests : IDisposable
     [Theory]
     [InlineData(Quest.TournamentFixCount - 1, true)]
     [InlineData(0, false)]
-    public void TheServerKeepsACounterOfferOnlyBeforeTheLastTournament(int fixedCount, bool kept)
+    public void TheServerKeepsACounterOfferOnlyForTheLastTournament(int fixedCount, bool kept)
     {
         AcceptAndBrief(Directives.LoseAt3RdRound, fixedCount, counterOfferNotableId, counterOfferAccepted: true);
 
@@ -229,9 +270,23 @@ public class BettingFraudTests : IDisposable
         scenario.Accept(scenario.ClientA);
 
         string? serverThugId = null;
-        scenario.Server.Call(() => serverThugId = ServerQuest()._thug.StringId);
-        scenario.ClientA.Call(() => Assert.Equal(serverThugId, ((Quest)scenario.QuestOf(scenario.ClientA))._thug.StringId));
+        byte[] captured = null!;
+        scenario.Server.Call(() =>
+        {
+            serverThugId = ServerQuest()._thug.StringId;
+            captured = Descriptor(scenario.Server).QuestSolutionAcceptStrategy.Capture(IssueOf(scenario.Server));
+        });
         Assert.NotNull(serverThugId);
+
+        var otherThugId = thugIds.Single(thugId => thugId != serverThugId);
+        scenario.ClientA.Call(() =>
+        {
+            var quest = (Quest)scenario.QuestOf(scenario.ClientA);
+            AccessTools.Field(typeof(Quest), nameof(Quest._thug))
+                .SetValue(quest, MBObjectManager.Instance.GetObject<CharacterObject>(otherThugId));
+            Descriptor(scenario.ClientA).QuestSolutionAcceptStrategy.Apply(IssueOf(scenario.ClientA), captured);
+            Assert.Equal(serverThugId, quest._thug.StringId);
+        });
     }
 
     private Quest AcceptAndBrief(Directives directive, int fixedTournamentCount = 0, string? notableId = null,
@@ -247,10 +302,16 @@ public class BettingFraudTests : IDisposable
             }
         });
 
+        scenario.ClientA.Call(() => ((Quest)scenario.QuestOf(scenario.ClientA)).OfferDialogFlowConsequence());
+        Brief(directive, notableId, counterOfferAccepted);
+        return (Quest)scenario.QuestOf(scenario.ClientA);
+    }
+
+    private void Brief(Directives directive, string? notableId = null, bool counterOfferAccepted = false)
+    {
         scenario.ClientA.Call(() =>
         {
             var quest = (Quest)scenario.QuestOf(scenario.ClientA);
-            quest.OfferDialogFlowConsequence();
             quest._currentDirective = directive;
             if (notableId != null)
             {
@@ -261,10 +322,17 @@ public class BettingFraudTests : IDisposable
             scenario.ClientA.Resolve<IBettingFraudTournamentHandler>().SendBriefing(quest);
         });
         scenario.Server.Call(() => Assert.Equal(directive, ServerQuest()._currentDirective));
-        return (Quest)scenario.QuestOf(scenario.ClientA);
     }
 
     private Quest ServerQuest() => (Quest)scenario.QuestOf(scenario.Server);
+
+    private IssueBase IssueOf(EnvironmentInstance instance) => instance.GetRegisteredObject<Hero>(scenario.NotableId).Issue;
+
+    private static IQuestTypeDescriptor Descriptor(EnvironmentInstance instance)
+    {
+        Assert.True(instance.Resolve<IQuestTypeRegistry>().TryGet(typeof(Issue), out var descriptor));
+        return descriptor;
+    }
 
     private Hero OwnerOnServer() => scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
 
