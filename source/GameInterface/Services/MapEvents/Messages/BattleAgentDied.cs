@@ -15,7 +15,7 @@ public record BattleAgentDied : IEvent
     public bool Wounded { get; }
     public int InflictedDamage { get; }
     public BoneBodyPartType VictimBodyPart { get; }
-    public int DeathAction { get; }
+    public bool HasKillFeedContext { get; }
 
     public BattleAgentDied(
         Agent agent,
@@ -23,13 +23,13 @@ public record BattleAgentDied : IEvent
         bool wounded,
         int inflictedDamage = 0,
         BoneBodyPartType victimBodyPart = default,
-        int deathAction = -1)
+        bool hasKillFeedContext = false)
     {
         Agent = agent;
         AffectorAgent = affectorAgent;
         Wounded = wounded;
         InflictedDamage = inflictedDamage;
         VictimBodyPart = victimBodyPart;
-        DeathAction = deathAction;
+        HasKillFeedContext = hasKillFeedContext;
     }
 }

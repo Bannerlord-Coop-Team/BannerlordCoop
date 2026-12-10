@@ -13,13 +13,15 @@ namespace Missions.Agents.Packets
     [ProtoContract]
     public readonly struct AgentActionPacket : IPacket
     {
+        internal const int ActionsField = 2;
+
         public DeliveryMethod DeliveryMethod => DeliveryMethod.ReliableOrdered;
 
         public PacketType PacketType => PacketType.AgentAction;
 
         [ProtoMember(1)]
         public Guid[] AgentIds { get; }
-        [ProtoMember(2)]
+        [ProtoMember(ActionsField)]
         public AgentActionData[] Actions { get; }
         [ProtoMember(3)]
         public string ControllerId { get; }

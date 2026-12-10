@@ -685,7 +685,7 @@
     coop_location="lordshall"
     coop_spawn_tag="npc_common"
     coop_dialogue="God has given to man no sharper spur to victory than contempt of death, so you should think to yourself that every day is your last. That way, you&apos;re always motivated."
-    coop_enabled="true">
+    coop_enabled="false">
     <face>
       <face_key_template value="BodyProperty.townsman_aserai" />
     </face>

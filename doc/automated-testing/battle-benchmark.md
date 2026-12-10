@@ -52,6 +52,40 @@ turned off again, so it stays on until the game exits; both sides of an A/B run 
 | `MissionStart`, `MissionEnd` | In mission, battle host, active agents, agents this process owns, scene. |
 | `Process`, `Window` | Role, controller id, build configuration, version (with commit), runtime, window start, end and length. |
 
+## Recording animation evidence (Debug)
+
+Create `C:\bench\run01` before recording. Get up to eight network IDs from the fixture reply or the lookup
+below. Replace the example IDs with the same comma-separated IDs on both clients.
+
+On the owner, run the lookup if needed and start the trace.
+
+```text
+coop.debug.movement.controller_agents testclient
+coop.debug.battle.animation_trace start C:\bench\run01\owner.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
+```
+
+On the observer, start the trace.
+
+```text
+coop.debug.battle.animation_trace start C:\bench\run01\observer.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
+```
+
+After the scenario, run `coop.debug.battle.animation_trace stop` on both clients.
+
+| Field | Contents |
+| --- | --- |
+| `samples` | Post-native action names and progress for both channels, plus crouch, walk, speed, position and health. |
+| `reactions` | Native collision and removal callbacks involving the selected agents. |
+| `sentActions` | Selected agents' transmitted bytes per channel, guard state, equipment revision and sequence. |
+| `sentActionPackets`, `sentActionPacketBytes` | Number of action packets serialized by this process and their total payload bytes. |
+| `locomotionChannelCounts`, `locomotionChannelBytes` | Per-channel snapshot counts and serialized field bytes for named on-foot locomotion. These totals exclude packet framing and empty actions. |
+| `truncated` | A trace reached its row limit. Discard the trace when this is true. |
+| `packetReadError` | The byte reader rejected a packet. Discard the trace when this field is set. |
+
+Align the two timelines using `startUtc` and their elapsed milliseconds. A sampled hit or stagger can appear
+in `samples` even if the peer misses the native hit callback. Use `MessageTraffic` from a benchmark window over
+the same exercise for message counts and rates, including movement and received packets.
+
 ## Comparing runs
 
 `tools/BattleBenchmark` reads run sets: a folder with one subfolder per run, each holding that run's reports.
