@@ -23,7 +23,6 @@ public sealed class MirrorAgent
     public int OnFleeingCalls { get; set; }
     public bool IsAiPaused { get; set; }
     public bool IsAlarmed { get; set; }
-    public int DeathAction { get; set; } = -1;
     public Vec3 Position { get; set; }
     public int TeleportToPositionCalls { get; set; }
     public int SetTargetPositionCalls { get; set; }
