@@ -159,7 +159,8 @@ public class NetworkPlayerPartyInteractionSerializationTest
             offeredPrisoners: new[] { new TroopRosterElementData(2, 1, 0, 0) },
             offeredPeace: true,
             offeredMarriages: new[] { new PlayerPartyMarriageOfferData("hero-1", "spouse-1") },
-            offeredBloodFeudSettlement: true);
+            offeredBloodFeudSettlement: true,
+            offeredShips: new[] { "ship-1" });
 
         var result = RoundTrip(original);
 
@@ -179,6 +180,7 @@ public class NetworkPlayerPartyInteractionSerializationTest
         Assert.Equal("hero-1", result.OfferedMarriages[0].HeroId);
         Assert.Equal("spouse-1", result.OfferedMarriages[0].SpouseId);
         Assert.True(result.OfferedBloodFeudSettlement);
+        Assert.Equal("ship-1", Assert.Single(result.OfferedShips));
     }
 
     [Fact]
