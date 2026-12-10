@@ -49,7 +49,6 @@ internal class PartyDoneLogicHandler : IHandler
     private readonly IRecruitmentSideEffects recruitmentSideEffects;
     private readonly IPlayerManager playerManager;
     private readonly IStatisticsCampaignBehaviorInterface statisticsInterface;
-    private readonly IPartyCommitHandIn handIn;
 
     public PartyDoneLogicHandler(
         IMessageBroker messageBroker,
@@ -61,8 +60,7 @@ internal class PartyDoneLogicHandler : IHandler
         IAlternativeSolutionCommitments commitments,
         IRecruitmentSideEffects recruitmentSideEffects,
         IPlayerManager playerManager,
-        IStatisticsCampaignBehaviorInterface statisticsInterface,
-        IPartyCommitHandIn handIn)
+        IStatisticsCampaignBehaviorInterface statisticsInterface)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -74,7 +72,6 @@ internal class PartyDoneLogicHandler : IHandler
         this.recruitmentSideEffects = recruitmentSideEffects;
         this.playerManager = playerManager;
         this.statisticsInterface = statisticsInterface;
-        this.handIn = handIn;
 
         messageBroker.Subscribe<PartyDoneLogicAttempted>(Handle_PartyDoneLogicAttempted);
         messageBroker.Subscribe<NetworkCompleteDoneLogic>(Handle_CompletePartyDoneLogic);
@@ -89,9 +86,6 @@ internal class PartyDoneLogicHandler : IHandler
     // Client
     private void Handle_PartyDoneLogicAttempted(MessagePayload<PartyDoneLogicAttempted> obj)
     {
-        // Taken first so a commit that is not sent does not leave the hand-in for the next one
-        handIn.Take(out var handInIssueOwnerId, out var handInIssueId);
-
         if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
 
         string leftPartyId = null;
@@ -160,7 +154,7 @@ internal class PartyDoneLogicHandler : IHandler
             obj.What.ApplyReleasedAndTakenPrisonerActions,
             donationSettlementId,
             donatedPrisonersRoster,
-            obj.What.ForceTransferId, issueOwnerId, issueId, handInIssueOwnerId, handInIssueId
+            obj.What.ForceTransferId, issueOwnerId, issueId, obj.What.HandInIssueOwnerId, obj.What.HandInIssueId
         );
 
         network.SendAll(message);
@@ -182,38 +176,48 @@ internal class PartyDoneLogicHandler : IHandler
     private void Handle_CompletePartyDoneLogic(MessagePayload<NetworkCompleteDoneLogic> obj)
     {
         var message = obj.What;
+        var requester = obj.Who as NetPeer;
 
         GameThread.RunSafe(() =>
         {
-            var applied = false;
+            var rejected = new PartyDoneLogicRejected(requester, message.HandInIssueOwnerId, message.HandInIssueId);
+            bool applied;
+            Action applyFollowUps;
             try
             {
-                CompletePartyDoneLogic(obj.Who, message, out applied);
+                applied = TryApplyPartyDoneLogic(obj.Who, message, out applyFollowUps);
             }
-            finally
+            catch
             {
-                // A refusal or a throw before the Applied publish still rejects, so hand-in listeners always hear back once
-                if (!applied)
-                {
-                    messageBroker.Publish(this, new PartyDoneLogicRejected(obj.Who as NetPeer,
-                        message.HandInIssueOwnerId, message.HandInIssueId));
-                }
+                // A throw still rejects so hand-in listeners always hear back once, RunSafe logs the rethrow
+                messageBroker.Publish(this, rejected);
+                throw;
             }
+
+            if (!applied)
+            {
+                messageBroker.Publish(this, rejected);
+                return;
+            }
+
+            messageBroker.Publish(this, new PartyDoneLogicApplied(requester, message.PartyScreenMode, message.LeftMemberRosterData,
+                message.MainHeroId, message.IssueOwnerId, message.IssueId, message.HandInIssueOwnerId, message.HandInIssueId));
+            applyFollowUps();
         });
     }
 
-    private void CompletePartyDoneLogic(object sender, NetworkCompleteDoneLogic message, out bool applied)
+    private bool TryApplyPartyDoneLogic(object sender, NetworkCompleteDoneLogic message, out Action applyFollowUps)
     {
-        applied = false;
+        applyFollowUps = null;
         var requester = sender as NetPeer;
         if (!playerManager.IsSenderControllingHero(sender, message.MainHeroId))
         {
-            return;
+            return false;
         }
 
         if (!objectManager.TryGetObjectWithLogging<Hero>(message.MainHeroId, out var mainHero))
         {
-            return;
+            return false;
         }
 
         if (!TryResolveCompleteDoneLogic(
@@ -223,7 +227,7 @@ internal class PartyDoneLogicHandler : IHandler
             out var donationSettlement,
             out var upgradedTroopHistory))
         {
-            return;
+            return false;
         }
 
         var releasedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.ReleasedPrisonersRoster, objectManager);
@@ -237,7 +241,7 @@ internal class PartyDoneLogicHandler : IHandler
             {
                 if (!TryValidateForceTransfer(message, mainHero, requester))
                 {
-                    return;
+                    return false;
                 }
             }
             else if (mainHero.PartyBelongedTo != null &&
@@ -288,7 +292,7 @@ internal class PartyDoneLogicHandler : IHandler
         if (!actionRostersAreValid)
         {
             logger.Error("Rejected Party screen prisoner actions because transfer history did not match the signed right-prisoner delta");
-            return;
+            return false;
         }
 
         if (donationSettlement != null &&
@@ -298,7 +302,7 @@ internal class PartyDoneLogicHandler : IHandler
                 "Rejected Party screen prisoner donation because {MainHeroId} is no longer at {SettlementId}",
                 message.MainHeroId,
                 message.DonationSettlementId);
-            return;
+            return false;
         }
 
         if (donationSettlement != null &&
@@ -308,7 +312,7 @@ internal class PartyDoneLogicHandler : IHandler
                 signedRightPrisonerRosterData))
         {
             logger.Error("Rejected Party screen prisoner donation because the donated roster did not match both signed prisoner deltas");
-            return;
+            return false;
         }
 
         if (donationSettlement != null &&
@@ -319,7 +323,7 @@ internal class PartyDoneLogicHandler : IHandler
             logger.Warning(
                 "Rejected Party screen prisoner donation because {SettlementId} no longer has enough prisoner capacity",
                 message.DonationSettlementId);
-            return;
+            return false;
         }
 
         var applicableTakenPrisonersRoster = FilterIneligibleTakenHeroes(takenPrisonersRoster);
@@ -354,25 +358,31 @@ internal class PartyDoneLogicHandler : IHandler
                 {
                     network.Send(requester, new SendInformationMessage(PartyChangedMessage));
                 }
-                return;
+                return false;
             }
         }
 
-        applied = true;
-        messageBroker.Publish(this, new PartyDoneLogicApplied(requester, message.PartyScreenMode, message.LeftMemberRosterData,
-            message.MainHeroId, message.IssueOwnerId, message.IssueId, message.HandInIssueOwnerId, message.HandInIssueId));
-        PublishPlayerCaptivityReleaseEvents(releasedPlayerCaptivityEvents);
-        ApplyRightOwnerPartyItemRoster(mainHero, message);
-        if (message.ApplyReleasedAndTakenPrisonerActions)
-            ApplyReleasedAndTakenPrisonerActions(mainHero, releasedPrisonersRoster, applicableTakenPrisonersRoster);
-        if (donationSettlement != null)
-            ApplyPrisonerDonationEffects(mainHero, donationSettlement, donatedPrisonersRoster);
-        NotifyTakenPrisonersChanged(applicableTakenPrisonersRoster);
-        ApplyPartyRewardChanges(mainHero, message);
-        ApplyUpgradedTroopHistory(mainHero, upgradedTroopHistory);
-        ApplyPrisonerRecruitmentEffects(mainHero, message, recruitedPrisonersRoster);
+        // Run by the caller after it publishes PartyDoneLogicApplied, so a throw here cannot also reject
+        applyFollowUps = () =>
+        {
+            PublishPlayerCaptivityReleaseEvents(releasedPlayerCaptivityEvents);
+            ApplyRightOwnerPartyItemRoster(mainHero, message);
+            if (message.ApplyReleasedAndTakenPrisonerActions)
+            {
+                ApplyReleasedAndTakenPrisonerActions(mainHero, releasedPrisonersRoster, applicableTakenPrisonersRoster);
+            }
+            if (donationSettlement != null)
+            {
+                ApplyPrisonerDonationEffects(mainHero, donationSettlement, donatedPrisonersRoster);
+            }
+            NotifyTakenPrisonersChanged(applicableTakenPrisonersRoster);
+            ApplyPartyRewardChanges(mainHero, message);
+            ApplyUpgradedTroopHistory(mainHero, upgradedTroopHistory);
+            ApplyPrisonerRecruitmentEffects(mainHero, message, recruitedPrisonersRoster);
 
-        ApplyRosterOrder(mainHero.PartyBelongedTo.MemberRoster, message.RightMemberOrderData);
+            ApplyRosterOrder(mainHero.PartyBelongedTo.MemberRoster, message.RightMemberOrderData);
+        };
+        return true;
     }
 
     private bool TryValidateForceTransfer(NetworkCompleteDoneLogic message, Hero mainHero, NetPeer requester)

@@ -14,7 +14,7 @@ public readonly struct PartyDoneLogicRejected : IEvent
     public string HandInIssueOwnerId { get; }
     public string HandInIssueId { get; }
 
-    public PartyDoneLogicRejected(NetPeer requester, string handInIssueOwnerId = null, string handInIssueId = null)
+    public PartyDoneLogicRejected(NetPeer requester, string handInIssueOwnerId, string handInIssueId)
     {
         Requester = requester;
         HandInIssueOwnerId = handInIssueOwnerId;

@@ -60,8 +60,7 @@ public class PlayerCaptivityReleasePositionTests
             new Mock<IAlternativeSolutionCommitments>().Object,
             recruitmentSideEffects.Object,
             playerManager.Object,
-            new Mock<IStatisticsCampaignBehaviorInterface>().Object,
-            new Mock<IPartyCommitHandIn>().Object);
+            new Mock<IStatisticsCampaignBehaviorInterface>().Object);
     }
 
     [Fact]

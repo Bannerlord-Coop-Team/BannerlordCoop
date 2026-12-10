@@ -14,10 +14,10 @@ namespace GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits.Patches;
 [HarmonyPatch]
 internal class GangLeaderNeedsRecruitsAuthorityPatches
 {
-    // Runs before the party screen commit is built, so that commit tells the server it is a hand-in
+    // Set only once vanilla returns, so the party screen commit built right after tells the server it is a hand-in
     [HarmonyPatch(typeof(Quest), nameof(Quest.DoneClicked))]
-    [HarmonyPrefix]
-    private static void HandInPrefix(Quest __instance)
+    [HarmonyPostfix]
+    private static void HandInPostfix(Quest __instance)
     {
         if (ContainerProvider.TryResolve<IPartyCommitHandIn>(out var handIn))
         {

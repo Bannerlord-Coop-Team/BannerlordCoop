@@ -89,16 +89,31 @@ internal class GangRecruitsHandInHandler : IHandler
         }
     }
 
-    // A hand-in for another quest type is not this handler's
     private bool TryGetHandInQuest(NetPeer requester, string issueOwnerId, string issueId, out Quest quest)
     {
         quest = null;
-        if (issueId == null || !issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _))
+        if (issueId == null)
         {
             return false;
         }
 
-        quest = issue.IssueQuest as Quest;
-        return quest != null && ownerResolver.TryResolveRequestingOwner(issue, requester, out _, out _, out _);
+        if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _))
+        {
+            return false;
+        }
+
+        // A hand-in for another quest type is not this handler's
+        if (!(issue.IssueQuest is Quest handInQuest))
+        {
+            return false;
+        }
+
+        if (!ownerResolver.TryResolveRequestingOwner(issue, requester, out _, out _, out _))
+        {
+            return false;
+        }
+
+        quest = handInQuest;
+        return true;
     }
 }
