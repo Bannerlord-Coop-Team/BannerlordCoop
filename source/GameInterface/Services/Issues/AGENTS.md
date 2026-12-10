@@ -105,17 +105,19 @@ Open framework gaps are tracked as `[QUESTS]` issues (#3981 to #3988).
    `GiveGoldAction.ApplyInternal` is already blocked on clients.
 7. `<QuestName>Descriptor` (`IQuestTypeDescriptor`) names the issue type and takes the strategies, `null` for ones
    the quest does not have. Nothing else needs registering.
+   For custom troop returns, implement `ITroopReturnDescriptor` with an `ITroopReturnStrategy`. For daily or
+   return-time sync, subscribe to `IssueManagerDailyTicked` or `AlternativeTroopsReturned` instead of patching `IssueManager`.
 
 Keep patches thin. Owner lookups, issue scans and main hero swaps belong in a DI'd framework service like
 `IOutcomeDispatcher`, so they can be tested without Harmony.
 
 `IssueCancellationCoordinator` handles registered giver deaths and issue cancellation as the owner. When the
 owner has no party or the sent troops cannot return, it retains the issue and retries hourly. Its pending set
-belongs to the session's DI scope and is never saved. A missing owner uses `ActiveIssueDismisser` to release
-the issue and any disabled companion. Clients cancel through `NetworkIssueFinalized` or when an ownership join
-snapshot drops a remembered issue; the snapshot path captures local ownership before replacing the mirror and
-queues the same replay. Clients do not run the alternative troop return again. An ongoing quest announces its own cancellation, so the enclosing
-issue cancellation does not announce it a second time.
+belongs to the session's DI scope and is never saved. For a missing owner, the cancellation coordinator calls
+`IssueEndingCoordinator` to release the issue and free sent companions whose death has not run. Clients cancel
+through `NetworkIssueFinalized` or when an ownership join snapshot drops a remembered issue. The snapshot path
+captures local ownership before replacing the mirror and queues the same replay. Clients do not run the
+alternative troop return again. An ongoing quest announces its own cancellation.
 
 ## Verification
 

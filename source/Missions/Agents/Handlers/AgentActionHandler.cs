@@ -114,10 +114,14 @@ public class AgentActionHandler : IAgentActionHandler
         public Agent.MovementControlFlag DefendFlags;
         public Agent.GuardMode GuardMode;
         public Agent.GuardMode ActionGuardMode;
-        public bool Action0WasDiscrete;
-        public bool Action1WasDiscrete;
+        public bool Action0WasExplicitlyDiscrete;
+        public bool Action1WasExplicitlyDiscrete;
         public bool Action0WasDefending;
         public bool Action1WasDefending;
+        // An emitted reaction keeps the next guard snapshot explicit so the receiver can resume replay.
+        public bool SentGuardReaction;
+        // After a mounted direction change, the receiver's rearm needs one matching pose snapshot.
+        public bool AwaitingMountedGuardPose;
         public bool IsMounted;
         public bool IsPlayerControlled;
         public bool CrouchMode;
@@ -285,13 +289,13 @@ public class AgentActionHandler : IAgentActionHandler
             agent.Controller == AgentControllerType.Player;
         bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
         bool crouchChanged = hadState ? state.CrouchMode != crouchMode : crouchMode;
+        bool isMounted = agent.HasMount;
         bool retainInputBoundary =
             afterNativeTick
             && isPlayerControlled
             && agent == Mission.Current.MainAgent
             && state.HasInputBoundaryObservation;
-        Agent.GuardMode actionGuardMode =
-            AgentActionData.GetGuardModeFromDefendingAction(agent, actionChannels);
+        var observedGuard = AgentActionData.ObserveDefendingAction(agent, actionChannels);
         Agent.MovementControlFlag defendFlags;
         Agent.GuardMode guardMode;
         if (!afterNativeTick && isPlayerControlled)
@@ -301,7 +305,7 @@ public class AgentActionHandler : IAgentActionHandler
             guardMode = GetPlayerInputGuardMode(
                 agent,
                 defendFlags,
-                actionGuardMode,
+                observedGuard.Mode,
                 hadState
                     ? state.GuardMode
                     : Agent.GuardMode.None);
@@ -319,7 +323,7 @@ public class AgentActionHandler : IAgentActionHandler
                 info.AgentId,
                 agent,
                 defendFlags,
-                actionGuardMode);
+                observedGuard.Mode);
         }
         if (!afterNativeTick && isPlayerControlled)
         {
@@ -338,7 +342,7 @@ public class AgentActionHandler : IAgentActionHandler
         bool defendChanged;
         if (hadState)
         {
-            defendChanged = agent.HasMount
+            defendChanged = isMounted
                 ? HasDefendStateChanged(
                     state.DefendFlags,
                     defendFlags,
@@ -361,21 +365,11 @@ public class AgentActionHandler : IAgentActionHandler
             guardChanged = AgentActionData.IsGuardMode(guardMode);
         }
 
-        bool guardedMountStateChanged =
-            hadState
-            && state.IsMounted != agent.HasMount
-            && (defendFlags != Agent.MovementControlFlag.None
-                || AgentActionData.IsGuardMode(guardMode)
-                || state.DefendFlags != Agent.MovementControlFlag.None
-                || AgentActionData.IsGuardMode(state.GuardMode));
-        bool guardedControllerRoleChanged =
-            hadState
-            && state.IsPlayerControlled
-                != (agent.Controller == AgentControllerType.Player)
-            && (defendFlags != Agent.MovementControlFlag.None
-                || AgentActionData.IsGuardMode(guardMode)
-                || state.DefendFlags != Agent.MovementControlFlag.None
-                || AgentActionData.IsGuardMode(state.GuardMode));
+        bool hasHeldGuardInput = AgentActionData.IsGuardInputHeld(defendFlags, guardMode);
+        bool guardWasOrIsHeld = hadState && (hasHeldGuardInput
+            || AgentActionData.IsGuardInputHeld(state.DefendFlags, state.GuardMode));
+        bool guardedMountStateChanged = guardWasOrIsHeld && state.IsMounted != isMounted;
+        bool guardedControllerRoleChanged = guardWasOrIsHeld && state.IsPlayerControlled != isPlayerControlled;
         bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
         bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
         bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
@@ -393,13 +387,26 @@ public class AgentActionHandler : IAgentActionHandler
             locationAuthorityState.IsCoopLocationMissionActive
             && !isPlayerControlled
             && agent.CurrentlyUsedGameObject == null;
+        bool heldGuardUnchanged = hadState && !defendChanged && !guardChanged && hasHeldGuardInput;
+        bool guardContextChanged = guardedMountStateChanged || guardedControllerRoleChanged || equipmentChanged;
+        int guardReactionChannel = GetGuardReactionChannel(agent, actionChannels, hadState, state);
+        bool hasGuardReaction = guardReactionChannel >= 0;
+        bool mountedGuardActive = isPlayerControlled && isMounted && AgentActionData.IsGuardMode(guardMode);
+        bool matchingMountedPose = mountedGuardActive && !hasGuardReaction && observedGuard.Mode == guardMode
+            && observedGuard.Channel == AgentActionData.SelectGuardChannels(actionChannels, isMounted).Action;
+        int heldGuardChannel = isPlayerControlled && heldGuardUnchanged
+            ? GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard)
+            : -1;
+        var (nativeGuardChannel, publishMountedGuardPose, awaitingMountedGuardPose) = GetGuardPublication(
+            heldGuardChannel, state, mountedGuardActive: mountedGuardActive, matchingMountedPose: matchingMountedPose,
+            guardChanged: guardChanged, guardContextChanged: guardContextChanged, hasGuardReaction: hasGuardReaction);
         bool publishAction0Speed =
-            CanPublishActionSpeed(
+            nativeGuardChannel != 0 && CanPublishActionSpeed(
                 actionChannels.Channel0.Index,
                 action0Discrete,
                 locationAmbientAgent);
         bool publishAction1Speed =
-            CanPublishActionSpeed(
+            nativeGuardChannel != 1 && CanPublishActionSpeed(
                 actionChannels.Channel1.Index,
                 action1Discrete,
                 locationAmbientAgent);
@@ -426,7 +433,7 @@ public class AgentActionHandler : IAgentActionHandler
             state.Action1Speed,
             out bool action1SpeedChanged);
         bool shouldPublishState = defendChanged || guardChanged || guardedMountStateChanged
-            || guardedControllerRoleChanged || crouchChanged || equipmentChanged || pilotSeatChanged;
+            || guardedControllerRoleChanged || publishMountedGuardPose || crouchChanged || equipmentChanged || pilotSeatChanged;
         if (!action0Changed && !action1Changed
             && !action0SpeedChanged && !action1SpeedChanged && !shouldPublishState)
         {
@@ -435,7 +442,7 @@ public class AgentActionHandler : IAgentActionHandler
                 state.DefendFlags = defendFlags;
                 state.HasAction0PublishedSpeed &= publishAction0Speed;
                 state.HasAction1PublishedSpeed &= publishAction1Speed;
-                state.ActionGuardMode = actionGuardMode;
+                state.ActionGuardMode = observedGuard.Mode;
                 _localAgentStates[info.AgentId] = state;
             }
             return;
@@ -445,19 +452,7 @@ public class AgentActionHandler : IAgentActionHandler
             AgentActionData.IsDefendingAction(actionChannels.Channel0.Type);
         bool action1Defending =
             AgentActionData.IsDefendingAction(actionChannels.Channel1.Type);
-        int guardReactionChannel = GetGuardReactionChannel(
-            agent,
-            actionChannels,
-            hadState,
-            state);
-
-        bool heldMountedGuardUnchanged =
-            agent.HasMount
-            && hadState
-            && !defendChanged
-            && !guardChanged
-            && (defendFlags != Agent.MovementControlFlag.None
-                || AgentActionData.IsGuardMode(guardMode));
+        bool heldMountedGuardUnchanged = isMounted && heldGuardUnchanged;
         bool action0GuardLocomotionChurn =
             IsMountedGuardLocomotionChurn(
                 heldMountedGuardUnchanged,
@@ -483,17 +478,17 @@ public class AgentActionHandler : IAgentActionHandler
         bool discreteActionChanged =
             HasPublishableActionChanged(
                 action0Changed,
-                action0GuardLocomotionChurn,
+                nativeGuardChannel == 0 || action0GuardLocomotionChurn,
                 action0Discrete,
                 locationAmbientAgent,
-                hadState && state.Action0WasDiscrete,
+                hadState && state.Action0WasExplicitlyDiscrete,
                 action0SpeedChanged)
             || HasPublishableActionChanged(
                 action1Changed,
-                action1GuardLocomotionChurn,
+                nativeGuardChannel == 1 || action1GuardLocomotionChurn,
                 action1Discrete,
                 locationAmbientAgent,
-                hadState && state.Action1WasDiscrete,
+                hadState && state.Action1WasExplicitlyDiscrete,
                 action1SpeedChanged);
         bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
@@ -515,12 +510,12 @@ public class AgentActionHandler : IAgentActionHandler
             action1Speed);
         state.DefendFlags = defendFlags;
         state.GuardMode = guardMode;
-        state.ActionGuardMode = actionGuardMode;
-        state.Action0WasDiscrete = action0Discrete;
-        state.Action1WasDiscrete = action1Discrete;
+        state.ActionGuardMode = observedGuard.Mode;
+        state.Action0WasExplicitlyDiscrete = nativeGuardChannel != 0 && action0Discrete;
+        state.Action1WasExplicitlyDiscrete = nativeGuardChannel != 1 && action1Discrete;
         state.Action0WasDefending = action0Defending;
         state.Action1WasDefending = action1Defending;
-        state.IsMounted = agent.HasMount;
+        state.IsMounted = isMounted;
         state.IsPlayerControlled = isPlayerControlled;
         state.CrouchMode = crouchMode;
         UpdateDefendingAction(
@@ -531,20 +526,17 @@ public class AgentActionHandler : IAgentActionHandler
             actionChannels.Channel1,
             ref state.HasAction1DefendingAction,
             ref state.Action1DefendingAction);
-        if (defendFlags == Agent.MovementControlFlag.None
-            && !AgentActionData.IsGuardMode(guardMode))
+        if (!hasHeldGuardInput)
         {
             state.HasAction0DefendingAction = false;
             state.HasAction1DefendingAction = false;
         }
-        _localAgentStates[info.AgentId] = state;
         if (!broadcast)
+        {
+            _localAgentStates[info.AgentId] = state;
             return;
+        }
 
-#if DEBUG
-        MissionActionDiagnostics.RecordActionUpdate();
-#endif
-        long sequence = NextActionSequence(info.AgentId);
         var actionData = new AgentActionData(
             agent,
             actionChannels,
@@ -554,7 +546,15 @@ public class AgentActionHandler : IAgentActionHandler
             publishAction0Speed ? action0Speed : (float?)null,
             publishAction1Speed ? action1Speed : (float?)null,
             equipment,
+            nativeGuardChannel,
             crouchMode);
+        state.SentGuardReaction = hasGuardReaction;
+        state.AwaitingMountedGuardPose = awaitingMountedGuardPose;
+        _localAgentStates[info.AgentId] = state;
+#if DEBUG
+        MissionActionDiagnostics.RecordActionUpdate();
+#endif
+        long sequence = NextActionSequence(info.AgentId);
         actionData = PrepareEquipmentSnapshot(info, actionData.WithPilotSeat(pilotSeat), catchUp: false);
 #if DEBUG
         MissionActionDiagnostics.RecordOutboundAction();
@@ -588,6 +588,7 @@ public class AgentActionHandler : IAgentActionHandler
                     agent.Controller == AgentControllerType.Player
                     && state.HasInputBoundaryObservation;
                 var actionChannels = new AgentActionData.ActionChannels(agent);
+                var observedGuard = AgentActionData.ObserveDefendingAction(agent, actionChannels);
                 Agent.MovementControlFlag defendFlags;
                 Agent.GuardMode guardMode;
                 if (useInputBoundary)
@@ -599,13 +600,11 @@ public class AgentActionHandler : IAgentActionHandler
                 {
                     defendFlags =
                         AgentActionData.GetEffectiveDefendMovementFlags(agent, actionChannels);
-                    Agent.GuardMode actionGuardMode =
-                        AgentActionData.GetGuardModeFromDefendingAction(agent, actionChannels);
                     guardMode = GetEffectiveGuardMode(
                         info.AgentId,
                         agent,
                         defendFlags,
-                        actionGuardMode);
+                        observedGuard.Mode);
                 }
                 // Settlement NPCs hold persistent non-point ambient loops a joiner never saw start —
                 // its puppet would idle until the NEXT transition. Send their current action too,
@@ -618,20 +617,29 @@ public class AgentActionHandler : IAgentActionHandler
                     && (actionChannels.Channel0.Index != ActionIndexCache.act_none.Index
                         || actionChannels.Channel1.Index != ActionIndexCache.act_none.Index);
                 bool crouchMode = AgentActionData.CaptureCrouchMode(agent);
-                if (defendFlags == Agent.MovementControlFlag.None
-                    && !AgentActionData.IsGuardMode(guardMode)
+                bool hasEquipment = AgentEquipmentData.TryCapture(agent, out var equipment);
+                if (!AgentActionData.IsGuardInputHeld(defendFlags, guardMode)
                     && !locationAmbient
                     && !crouchMode
                     && !pilotSeat.HasValue
-                    && !AgentEquipmentData.TryCapture(agent, out _))
+                    && !hasEquipment)
                     continue;
 
                 (ids ??= new List<Guid>()).Add(info.AgentId);
+                int nativeGuardChannel = agent.Controller == AgentControllerType.Player
+                    ? GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard)
+                    : -1;
+                var action = new AgentActionData(agent, actionChannels, defendFlags, guardMode,
+                    guardReactionChannel: -1,
+                    action0Speed: nativeGuardChannel == 0 ? null : AgentActionData.GetCurrentActionSpeed(agent, 0),
+                    action1Speed: nativeGuardChannel == 1 ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
+                    capturedEquipment: hasEquipment ? equipment : null,
+                    nativeGuardChannel: nativeGuardChannel,
+                    crouchMode: crouchMode);
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,
-                        new AgentActionData(agent, actionChannels, defendFlags, guardMode, crouchMode: crouchMode)
-                            .WithPilotSeat(pilotSeat),
+                        action.WithPilotSeat(pilotSeat),
                         catchUp: true));
                 (sequences ??= new List<long>()).Add(NextActionSequence(info.AgentId));
             }
@@ -865,18 +873,73 @@ public class AgentActionHandler : IAgentActionHandler
 
     private static bool HasPublishableActionChanged(
         bool actionChanged,
-        bool guardLocomotionChurn,
+        bool suppressActionTransition,
         bool actionDiscrete,
         bool locationAmbientAgent,
-        bool actionWasDiscrete,
+        bool actionWasExplicitlyDiscrete,
         bool actionSpeedChanged)
     {
         return actionSpeedChanged
             || (actionChanged
-                && !guardLocomotionChurn
+                && !suppressActionTransition
                 && (actionDiscrete
                     || locationAmbientAgent
-                    || actionWasDiscrete));
+                    || actionWasExplicitlyDiscrete));
+    }
+
+    private static (int NativeChannel, bool PublishMountedPose, bool AwaitingMountedPose) GetGuardPublication(
+        int heldGuardChannel,
+        in LocalAgentActionState previous,
+        bool mountedGuardActive,
+        bool matchingMountedPose,
+        bool guardChanged,
+        bool guardContextChanged,
+        bool hasGuardReaction)
+    {
+        // The receiver can still be waiting for the realized pose when the action index has not changed.
+        bool publishMountedPose = previous.AwaitingMountedGuardPose && matchingMountedPose;
+        int nativeChannel = -1;
+        if (!guardContextChanged && !publishMountedPose && !hasGuardReaction)
+            nativeChannel = GetGuardChannelToOmit(heldGuardChannel, previous);
+
+        bool sentMountedPose = matchingMountedPose && nativeChannel < 0;
+        bool awaitingMountedPose = mountedGuardActive && (guardChanged || previous.AwaitingMountedGuardPose) && !sentMountedPose;
+        return (nativeChannel, publishMountedPose, awaitingMountedPose);
+    }
+
+    private static int GetGuardChannelToOmit(
+        int channel, in LocalAgentActionState previous)
+    {
+        // Send the recovery snapshot after an explicit reaction so the receiver can resume held-guard replay.
+        if (previous.SentGuardReaction) return -1;
+
+        // An explicitly replicated attack or use still needs its outgoing transition.
+        if ((channel == 0 && previous.Action0WasExplicitlyDiscrete && !previous.Action0WasDefending)
+            || (channel == 1 && previous.Action1WasExplicitlyDiscrete && !previous.Action1WasDefending))
+        {
+            return -1;
+        }
+
+        return channel;
+    }
+
+    private static int GetNativeHeldGuardChannel(
+        Agent agent,
+        AgentActionData.ActionChannels channels,
+        Agent.MovementControlFlag defendFlags,
+        Agent.GuardMode guardMode,
+        (Agent.GuardMode Mode, int Channel) observedGuard)
+    {
+        if (defendFlags == Agent.MovementControlFlag.None
+            || !AgentActionData.IsSettledGuard(agent, observedGuard, guardMode))
+            return -1;
+
+        int channel = observedGuard.Channel;
+        if (channels.ForChannel(channel).Index < 0) return -1;
+
+        int otherChannel = 1 - channel;
+        if (AgentActionData.IsGuardPresentationAction(channels.ForChannel(otherChannel).Type)) return -1;
+        return channel;
     }
 
     private static void UpdateActionSpeedObservation(
@@ -977,9 +1040,7 @@ public class AgentActionHandler : IAgentActionHandler
             && previousActionWasDefending
             && action.Index >= 0
             && action.Index != previousAction
-            && AgentActionData.IsDefendingAction(action.Type)
-            && agent.GetCurrentActionStage(channel)
-                == Agent.ActionStage.DefendParry;
+            && AgentActionData.IsDefendingParry(agent, channel, action.Type);
     }
 
     private static bool HasDefendStateChanged(

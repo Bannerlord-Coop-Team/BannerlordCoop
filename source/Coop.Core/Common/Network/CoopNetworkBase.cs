@@ -23,6 +23,10 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
     public INetworkConfig Config { get; }
     public abstract int Priority { get; }
 
+    // Whether a sent RelayPacket's controller is this side's mission route: a client's relay names its target, while a
+    // server forward names its source.
+    protected virtual bool RecordsRelayRoutes => false;
+
     protected readonly ICommonSerializer serializer;
 
     private readonly Poller poller;
@@ -59,11 +63,11 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         netManager = new NetManager(this)
         {
             DisconnectTimeout = (int)configuration.DisconnectTimeout.TotalMilliseconds,
-            // Two reliable lanes: 0 for the world-change stream, BulkChannel for large transfers.
-            // Each channel has its own (small, fixed) reliable window, so a multi-MB transfer
-            // saturating its own lane cannot head-of-line block world sync or be counted against
-            // the channel-0 queue depth that triggers the catch-up pause.
-            ChannelsCount = 2,
+            // Reliable lanes: 0 for the world-change stream, BulkChannel for large transfers and
+            // RelayChannel for relayed battle traffic. Each channel has its own (small, fixed) reliable
+            // window, so a backlog on one lane cannot head-of-line block world sync or be counted
+            // against the channel-0 queue depth that triggers the catch-up pause. RelayChannel is the last lane.
+            ChannelsCount = RelayChannel + 1,
             // LiteNetLib's internal logic-thread cycle: resends, merges and window advances happen at
             // this cadence, so it directly bounds how fast a backed-up reliable channel drains.
             UpdateTime = (int)configuration.UpdateTime.TotalMilliseconds
@@ -164,6 +168,7 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         SendInternal(netPeer, MessagePacket.Create(message, serializer), immediate: true);
     }
 
+    // Describes each connected peer's reliable backlog per channel for the packet profiler's stats line.
     private string DescribePeerQueues()
     {
         var peers = new List<NetPeer>();
@@ -172,11 +177,12 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
         return "peer queues: " + string.Join(", ", peers.Select(peer =>
         {
-            var worldQueued = peer.GetPacketsCountInReliableQueue(0, true) +
-                              peer.GetPacketsCountInReliableQueue(0, false);
-            var bulkQueued = peer.GetPacketsCountInReliableQueue(BulkChannel, true) +
-                             peer.GetPacketsCountInReliableQueue(BulkChannel, false);
-            return $"{peer.Id}@{peer.Address} worldQueue={worldQueued} bulkQueue={bulkQueued} ping={peer.Ping}ms";
+            // Counts the peer's ordered and unordered reliable packets still queued on one channel.
+            int Queued(byte channel) =>
+                peer.GetPacketsCountInReliableQueue(channel, true) + peer.GetPacketsCountInReliableQueue(channel, false);
+
+            return $"{peer.Id}@{peer.Address} worldQueue={Queued(0)} bulkQueue={Queued(BulkChannel)} " +
+                   $"relayQueue={Queued(RelayChannel)} ping={peer.Ping}ms";
         }));
     }
 
@@ -213,26 +219,27 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
         byte[] data = serializer.Serialize(packet);
         packetProfiler.Record(packet, data.Length);
         battleBenchmark?.RecordTypeSent(packet.GetType(), data.Length);
-        // A mission send relayed through the server counts on its mission route, measured from the buffer sent here.
-        if (packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
-            battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod != DeliveryMethod.Unreliable, data.Length,
+        // Records a relayed mission send on its route, measured from the buffer sent here.
+        if (RecordsRelayRoutes && packet is RelayPacket relay && battleBenchmark?.IsRecording == true)
+            battleBenchmark.RecordSent(relay.ControllerId, relay.DeliveryMethod.IsReliable(), data.Length,
                 netPeer.GetMaxSinglePacketSize(relay.DeliveryMethod), relayed: true);
 
         // Buffered messages were logically sent before this packet; when it rides the reliable
         // stream, flush them first so that stream preserves the order (the transfer save relies on
-        // it). Unreliable/sequenced packets travel on other channels with no ordering relationship,
-        // so flushing for them would only fragment batches (e.g. 4x/sec for the time heartbeat).
-        if (packet.DeliveryMethod == DeliveryMethod.ReliableOrdered ||
-            packet.DeliveryMethod == DeliveryMethod.ReliableUnordered)
+        // it). Unreliable/sequenced packets and relayed battle traffic have no ordering relationship
+        // to the message stream, so flushing for them would only fragment batches.
+        byte channel = GetChannel(packet);
+        bool ordersWithMessageStream = channel != RelayChannel && packet.DeliveryMethod.IsReliableStream();
+        if (ordersWithMessageStream)
         {
             reliableMessageBatcher.FlushThen(
                 netPeer,
                 SendReliableMessagePayload,
-                () => netPeer.Send(data, GetChannel(packet), packet.DeliveryMethod));
+                () => netPeer.Send(data, channel, packet.DeliveryMethod));
             return;
         }
 
-        netPeer.Send(data, GetChannel(packet), packet.DeliveryMethod);
+        netPeer.Send(data, channel, packet.DeliveryMethod);
     }
 
     /// <summary>
@@ -244,8 +251,20 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
     /// </summary>
     public const byte BulkChannel = 1;
 
-    internal static byte GetChannel(IPacket packet) =>
-        packet is GameSaveDataChunkPacket ? BulkChannel : (byte)0;
+    /// <summary>
+    /// Channel for relayed battle traffic: a client's <see cref="RelayPacket"/> and the payload the server
+    /// forwards. A relayed backlog drains here without delaying campaign messages or inflating the channel-0
+    /// queue depth <c>OverloadedPeerManager</c> pauses campaign time on. Relay order stays intact per sender
+    /// and target, but no longer against channel-0 messages, so mission state must not depend on that order.
+    /// </summary>
+    public const byte RelayChannel = 2;
+
+    internal static byte GetChannel(IPacket packet) => packet switch
+    {
+        GameSaveDataChunkPacket => BulkChannel,
+        RelayPacket => RelayChannel,
+        _ => 0,
+    };
 
     /// <summary>
     /// Sends every peer's buffered messages and prunes buffers of disconnected peers. Normally called

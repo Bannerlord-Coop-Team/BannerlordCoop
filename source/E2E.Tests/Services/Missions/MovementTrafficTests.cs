@@ -786,6 +786,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 serializer,
                 "MapEvent_Created_0000",
                 "76561198000000042",
+                "76561198000000042",
                 LiteNetP2PClient.SafeSinglePacketBytes);
 
             for (int i = 0; i < 125; i++)
@@ -902,6 +903,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 serializer,
                 "MapEvent_Created_0000",
                 "76561198000000042",
+                "76561198000000042",
                 LiteNetP2PClient.SafeSinglePacketBytes);
             var movementIds = new List<ushort>();
 
@@ -955,6 +957,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             network.MaxUnreliablePayloadBytes = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
                 serializer,
                 "MapEvent_Created_0000",
+                "76561198000000042",
                 "76561198000000042",
                 LiteNetP2PClient.SafeSinglePacketBytes);
             component.AgentMovementHandler.Dispose();
@@ -1033,6 +1036,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
             network.MaxUnreliablePayloadBytes = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
                 serializer,
                 "MapEvent_Created_0000",
+                "76561198000000042",
                 "76561198000000042",
                 LiteNetP2PClient.SafeSinglePacketBytes);
             Guid agentId = Guid.NewGuid();

@@ -74,7 +74,7 @@ public class NavalNpcFleetAttemptScenarioTests : NavalBattleTestEnvironment
                 BattleSideEnum.Attacker, out _), "the emptied instance's attempt is still held"));
         }
 
-        Server.SimulateMessage(a.Instance.NetPeer, new NetworkMissionEntered(a.Id, battle.MapEventId));
+        Server.SimulateMessage(a.Instance.NetPeer, new NetworkMissionEntered(a.Id, battle.MapEventId, 0));
         Server.NetworkSentMessages.Clear();
 
         Report(a, battle, aiHulls: 2);

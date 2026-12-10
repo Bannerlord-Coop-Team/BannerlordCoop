@@ -20,6 +20,8 @@ public sealed class MockTeam
 {
     private static readonly ConditionalWeakTable<Team, MockTeam> ByShell = new();
     private static readonly ConditionalWeakTable<TeamQuerySystem, MockTeam> ByQuerySystem = new();
+    private static readonly AccessTools.FieldRef<Team, BattleSideEnum> TeamSide =
+        AccessTools.FieldRefAccess<Team, BattleSideEnum>("<Side>k__BackingField");
 
     public Team Shell { get; }
     public BattleSideEnum Side { get; }
@@ -33,6 +35,8 @@ public sealed class MockTeam
     {
         Side = side;
         Shell = ObjectHelper.SkipConstructor<Team>();
+        // A skip-constructor shell would otherwise report side 0, which is Defender.
+        TeamSide(Shell) = side;
         ByShell.AddOrUpdate(Shell, this);
         ByQuerySystem.AddOrUpdate(QuerySystem, this);
     }
