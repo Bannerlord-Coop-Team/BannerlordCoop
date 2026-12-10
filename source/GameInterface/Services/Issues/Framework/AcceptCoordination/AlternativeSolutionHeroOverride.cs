@@ -24,7 +24,7 @@ internal class AlternativeSolutionHeroOverride : IAlternativeSolutionHeroOverrid
 
     public bool TryGet(IssueBase issue, out Hero hero)
     {
-        if (currentIssue == null || currentIssue != issue)
+        if (currentIssue != issue)
         {
             hero = null;
             return false;

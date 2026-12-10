@@ -35,11 +35,11 @@ internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopVali
         }
     }
 
-    public Hero GetCompanion(TroopRoster roster)
+    private Hero GetCompanion(TroopRoster roster)
     {
         foreach (var element in roster.GetTroopRoster())
         {
-            if (element.Character != null && element.Character.IsHero)
+            if (element.Character.IsHero)
             {
                 return element.Character.HeroObject;
             }
