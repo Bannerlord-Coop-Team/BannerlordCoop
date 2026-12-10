@@ -1,6 +1,6 @@
 ﻿using Common;
-using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
@@ -34,12 +34,7 @@ internal class ArtisanOverpricedGoodsAuthorityPatches
     private static bool AlternativeEligibilityPrefix(Issue __instance, TroopRoster troopRoster, ref bool __result, ref TextObject explanation)
     {
         if (ModInformation.IsClient) return true;
-        if (!ContainerProvider.TryResolve<IAlternativeSolutionTroopValidator>(out var validator))
-        {
-            return true;
-        }
-
-        var companion = validator.GetCompanion(troopRoster);
+        var companion = troopRoster.GetTroopRoster().FirstOrDefault(element => element.Character.IsHero).Character?.HeroObject;
         if (Hero.MainHero.Gold >= __instance.RequiredGoldForAlternativeSolution && companion != null) return true;
 
         __result = false;

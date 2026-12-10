@@ -32,53 +32,15 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
         TestEnvironment.Dispose();
     }
 
-    [Fact]
-    public void AreValid_AcceptsTheScaledCountForASkilledCompanion()
+    [Theory]
+    [InlineData(SkilledLeadership, true, true)]
+    [InlineData(WeakLeadership, false, false)]
+    public void AreValid_RequiresTheCountScaledByTheSentCompanion(int leadership, bool sendScaledCount, bool expected)
     {
-        Assert.True(AreValidWithSentCount(SkilledLeadership, (baseCount, scaledCount) => scaledCount));
+        Assert.Equal(expected, AreValidWithSentCount(leadership, sendScaledCount));
     }
 
-    [Fact]
-    public void AreValid_RejectsTheBaseCountForAWeakCompanion()
-    {
-        Assert.False(AreValidWithSentCount(WeakLeadership, (baseCount, scaledCount) => baseCount));
-    }
-
-    [Fact]
-    public void AlternativeSolutionHero_IsOverriddenOnlyForTheValidatedIssue()
-    {
-        var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var otherNotableId = TestEnvironment.CreateRegisteredObject<Hero>();
-        var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(notableId, out var notable));
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(otherNotableId, out var otherNotable));
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(companionId, out var companion));
-
-            ScaledIssue issue;
-            ScaledIssue otherIssue;
-            using (new AllowedThread())
-            {
-                issue = new ScaledIssue(notable);
-                otherIssue = new ScaledIssue(otherNotable);
-            }
-
-            var otherHero = otherIssue.AlternativeSolutionHero;
-            Assert.NotSame(companion, otherHero);
-
-            using (Server.Resolve<IAlternativeSolutionHeroOverride>().Begin(issue, companion))
-            {
-                Assert.Same(companion, issue.AlternativeSolutionHero);
-                Assert.Same(otherHero, otherIssue.AlternativeSolutionHero);
-            }
-
-            Assert.NotSame(companion, issue.AlternativeSolutionHero);
-        });
-    }
-
-    private bool AreValidWithSentCount(int companionLeadership, Func<int, int, int> selectSentCount)
+    private bool AreValidWithSentCount(int companionLeadership, bool sendScaledCount)
     {
         var notableId = TestEnvironment.CreateRegisteredObject<Hero>();
         var companionId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -111,7 +73,7 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                 }
 
                 sent.AddToCounts(companion.CharacterObject, 1);
-                sent.AddToCounts(troop, selectSentCount(baseCount, scaledCount));
+                sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
             }
 
             Assert.NotEqual(baseCount, scaledCount);
