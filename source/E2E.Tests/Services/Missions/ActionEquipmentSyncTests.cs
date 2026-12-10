@@ -76,7 +76,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
 
             AgentActionData data = Assert.Single(Assert.Single(
                 context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(1001, data.Action0Index);
+            Assert.Equal(1001, data.GetActionSnapshot(0)?.Index);
             Assert.Equal((int)EquipmentIndex.Weapon1, data.Equipment.Value.MainHandIndex);
             Assert.Equal("new_weapon", data.Equipment.Value.MainHandItemId);
             context.Component.AgentActionHandler.PollActionsAfterNativeTick();

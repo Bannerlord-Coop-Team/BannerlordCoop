@@ -54,22 +54,37 @@ turned off again, so it stays on until the game exits; both sides of an A/B run 
 
 ## Recording animation evidence (Debug)
 
-Select up to eight agents by network ID. Get the IDs from the fixture reply or
-`coop.debug.movement.controller_agents testclient` and pass the same comma-separated IDs on both clients. For one
-selected agent, the owner runs `coop.debug.battle.animation_trace start C:\bench\run01\owner.json` followed by its
-ID, and the observer uses `C:\bench\run01\observer.json`. Create the parent folder before starting. Start both
-traces before the scenario and run `coop.debug.battle.animation_trace stop` on both clients after it.
+Create `C:\bench\run01` before recording. Get up to eight network IDs from the fixture reply or the lookup
+below. Replace the example IDs with the same comma-separated IDs on both clients.
 
-The files record post-native samples for both channels, including names and progress, as well as crouch, walk,
-speed, position and health. The reaction rows record native collision and removal callbacks involving the selected
-agents. A sampled hit or stagger is visible in the channel data even when a peer does not receive the native hit
-callback. Align the two timelines using `startUtc` and their elapsed milliseconds.
+On the owner, run the lookup if needed and start the trace.
 
-The trace also stores action packet totals and the actual protobuf field bytes for the named on-foot locomotion
-snapshots sent by that process. `sentActions` shows each selected agent's transmitted channel bytes, guard state,
-equipment revision and sequence at its send time. The channel totals omit packet framing and empty actions. For counts and rates
-by message type, including movement and received packets, start a benchmark window over the same exercise and
-read `MessageTraffic`. Reject a trace with `truncated` or a nonempty `packetReadError`.
+```text
+coop.debug.movement.controller_agents testclient
+coop.debug.battle.animation_trace start C:\bench\run01\owner.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
+```
+
+On the observer, start the trace.
+
+```text
+coop.debug.battle.animation_trace start C:\bench\run01\observer.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
+```
+
+After the scenario, run `coop.debug.battle.animation_trace stop` on both clients.
+
+| Field | Contents |
+| --- | --- |
+| `samples` | Post-native action names and progress for both channels, plus crouch, walk, speed, position and health. |
+| `reactions` | Native collision and removal callbacks involving the selected agents. |
+| `sentActions` | Selected agents' transmitted bytes per channel, guard state, equipment revision and sequence. |
+| `sentActionPackets`, `sentActionPacketBytes` | Number of action packets serialized by this process and their total payload bytes. |
+| `locomotionChannelCounts`, `locomotionChannelBytes` | Per-channel snapshot counts and serialized field bytes for named on-foot locomotion. These totals exclude packet framing and empty actions. |
+| `truncated` | A trace reached its row limit. Discard the trace when this is true. |
+| `packetReadError` | The byte reader rejected a packet. Discard the trace when this field is set. |
+
+Align the two timelines using `startUtc` and their elapsed milliseconds. A sampled hit or stagger can appear
+in `samples` even if the peer misses the native hit callback. Use `MessageTraffic` from a benchmark window over
+the same exercise for message counts and rates, including movement and received packets.
 
 ## Comparing runs
 

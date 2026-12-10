@@ -22,6 +22,13 @@ namespace E2E.Tests.Services.Missions;
 
 public class MissionAnimationEvidenceTests
 {
+    private const int RunForwardCode = 1401;
+    private const int ReadySlashCode = 1402;
+    private const int WalkForwardCode = 1403;
+    private const string RunForwardName = "act_run_forward_unarmed";
+    private const string ReadySlashName = "act_ready_slashright_onehanded";
+    private const string WalkForwardName = "act_walk_forward";
+
     [Fact]
     public void MeasureChannelBytes_CountsBothChannelsInWireOrder()
     {
@@ -39,16 +46,16 @@ public class MissionAnimationEvidenceTests
     {
         using var fixture = new MissionEngineFixture();
         Agent selected = CreateAgent(out MirrorAgent selectedMirror);
-        selectedMirror.Action0Index = 1401;
+        selectedMirror.Action0Index = RunForwardCode;
         selectedMirror.Action0Progress = 0.25f;
         selectedMirror.Action0Flags = (AnimFlags)1;
-        selectedMirror.Action1Index = 1402;
+        selectedMirror.Action1Index = ReadySlashCode;
         selectedMirror.Action1Progress = 0.1f;
         Agent otherFoot = CreateAgent(out MirrorAgent footMirror);
-        footMirror.Action1Index = 1403;
+        footMirror.Action1Index = WalkForwardCode;
         Agent mounted = CreateAgent(out MirrorAgent mountedMirror);
-        mountedMirror.Action0Index = 1401;
-        mountedMirror.Action1Index = 1403;
+        mountedMirror.Action0Index = RunForwardCode;
+        mountedMirror.Action1Index = WalkForwardCode;
         mountedMirror.MountAgent = CreateAgent(out _);
 
         AgentActionPacket packet = Packet(new AgentActionData(selected),
@@ -73,9 +80,9 @@ public class MissionAnimationEvidenceTests
             Assert.Equal(new[] { 15, 8 }, result["locomotionChannelBytes"]!.Values<int>());
             JToken action = Assert.Single(Assert.IsType<JArray>(result["sentActions"]));
             Assert.Equal(packet.AgentIds[0].ToString("D"), action.Value<string>("agentId"));
-            Assert.Equal("act_run_forward_unarmed", action["channel0"]!.Value<string>("name"));
+            Assert.Equal(RunForwardName, action["channel0"]!.Value<string>("name"));
             Assert.Equal(15, action["channel0"]!.Value<int>("bytes"));
-            Assert.Equal("act_ready_slashright_onehanded", action["channel1"]!.Value<string>("name"));
+            Assert.Equal(ReadySlashName, action["channel1"]!.Value<string>("name"));
             Assert.Equal(13, action["channel1"]!.Value<int>("bytes"));
         }
         finally
@@ -152,12 +159,12 @@ public class MissionAnimationEvidenceTests
 
     private static void ReadAnimationEvidenceActionName(int actionCode, ref string __result)
     {
-        if (actionCode == 1401)
-            __result = "act_run_forward_unarmed";
-        else if (actionCode == 1402)
-            __result = "act_ready_slashright_onehanded";
-        else if (actionCode == 1403)
-            __result = "act_walk_forward";
+        if (actionCode == RunForwardCode)
+            __result = RunForwardName;
+        else if (actionCode == ReadySlashCode)
+            __result = ReadySlashName;
+        else if (actionCode == WalkForwardCode)
+            __result = WalkForwardName;
     }
 }
 #endif
