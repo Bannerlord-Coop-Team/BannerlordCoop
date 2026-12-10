@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using GameInterface.Services.Issues.Framework.Interface;
 using Serilog;
+using System;
 using TaleWorlds.CampaignSystem;
 using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
 using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest;
@@ -22,6 +23,11 @@ internal class BettingFraudFinalizationProofStrategy : IFinalizationProofStrateg
         }
 
         var branch = (BettingFraudBranch)proof;
+        if (!Enum.IsDefined(typeof(BettingFraudBranch), branch))
+        {
+            return false;
+        }
+
         var state = quest._afterTournamentConversationState;
         var allowed = branch switch
         {
@@ -37,7 +43,7 @@ internal class BettingFraudFinalizationProofStrategy : IFinalizationProofStrateg
         {
             Logger.Warning("Skipping betting fraud branch {branch} for {quest}: the server's state is {state}, counter offer accepted {accepted}",
                 branch, quest.StringId, state, quest._counterOfferAccepted);
-            return branch <= BettingFraudBranch.CounterOffer;
+            return true;
         }
 
         switch (branch)

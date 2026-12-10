@@ -9,12 +9,12 @@ namespace GameInterface.Services.Issues.Quests.BettingFraud.Commands;
 internal sealed class BettingFraudProgressCoopCommand : ICoopCommand
 {
     private readonly ICommandObjectResolver resolver;
-    private readonly IBettingFraudTournamentHandler handler;
+    private readonly IBettingFraudTournamentJudge judge;
 
-    public BettingFraudProgressCoopCommand(ICommandObjectResolver resolver, IBettingFraudTournamentHandler handler)
+    public BettingFraudProgressCoopCommand(ICommandObjectResolver resolver, IBettingFraudTournamentJudge judge)
     {
         this.resolver = resolver;
-        this.handler = handler;
+        this.judge = judge;
     }
 
     public string Prefix => "coop.debug.issues.betting_fraud";
@@ -60,7 +60,7 @@ internal sealed class BettingFraudProgressCoopCommand : ICoopCommand
             quest._currentDirective = Quest.Directives.None;
         }
 
-        handler.SendProgress(quest, state);
+        judge.SendProgress(quest, state);
         return new CoopCommandResult(true, $"BETTING_FRAUD fixed={fixedCount} minor={minorCount} state={state}");
     }
 }

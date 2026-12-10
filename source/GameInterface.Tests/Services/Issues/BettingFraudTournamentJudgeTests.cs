@@ -1,0 +1,134 @@
+﻿using GameInterface.Services.Issues.Quests.BettingFraud;
+using GameInterface.Services.Tournaments.Data;
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem.TournamentGames;
+using Xunit;
+using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
+using Directives = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.Directives;
+
+namespace GameInterface.Tests.Services.Issues;
+
+public class BettingFraudTournamentJudgeTests
+{
+    private const string OwnerSlot = "owner-slot";
+    private const string OtherSlot = "other-slot";
+    private const string NpcSlot = "npc-slot";
+
+    [Theory]
+    [InlineData(2, Directives.LoseAt3RdRound, ConversationState.SmallReward)]
+    [InlineData(3, Directives.LoseAt4ThRound, ConversationState.SmallReward)]
+    [InlineData(1, Directives.LoseAt3RdRound, ConversationState.MinorOffense)]
+    [InlineData(3, Directives.WinTheTournament, ConversationState.MinorOffense)]
+    [InlineData(3, Directives.LoseAt3RdRound, ConversationState.MajorOffense)]
+    public void AnEliminationIsJudgedAgainstTheDirectiveRound(int lostRound, Directives directive, ConversationState expected)
+    {
+        var snapshot = Snapshot(roundsPlayed: lostRound + 1, ownerLostRound: lostRound);
+
+        Assert.Equal(expected, BettingFraudTournamentJudge.Classify(snapshot, "owner", directive));
+    }
+
+    [Theory]
+    [InlineData(Directives.WinTheTournament, ConversationState.SmallReward)]
+    [InlineData(Directives.LoseAt3RdRound, ConversationState.MajorOffense)]
+    [InlineData(Directives.LoseAt4ThRound, ConversationState.MajorOffense)]
+    public void WinningTheTournamentIsJudgedAgainstTheDirective(Directives directive, ConversationState expected)
+    {
+        var snapshot = Snapshot(roundsPlayed: 4, ownerLostRound: null, isCompleted: true);
+
+        Assert.Equal(expected, BettingFraudTournamentJudge.Classify(snapshot, "owner", directive));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void TheOwnerIsNotJudgedWhileStillInTheTournament(int roundsPlayed)
+    {
+        var snapshot = Snapshot(roundsPlayed, ownerLostRound: null);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.WinTheTournament));
+    }
+
+    [Fact]
+    public void AnotherPlayersEliminationDoesNotJudgeTheOwner()
+    {
+        var snapshot = Snapshot(roundsPlayed: 2, ownerLostRound: null, otherLostRound: 1);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.LoseAt3RdRound));
+        Assert.Equal(ConversationState.MinorOffense, BettingFraudTournamentJudge.Classify(snapshot, "other", Directives.LoseAt3RdRound));
+    }
+
+    [Fact]
+    public void TheNpcReplacingADepartedOwnerIsNotJudged()
+    {
+        var snapshot = Snapshot(roundsPlayed: 3, ownerLostRound: 2, ownerReplaced: true);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.LoseAt3RdRound));
+    }
+
+    private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,
+        bool ownerReplaced = false, int? otherLostRound = null)
+    {
+        var contestants = new[]
+        {
+            Contestant(OwnerSlot, controllerId: "owner", isHuman: true, isReplaced: ownerReplaced),
+            Contestant(OtherSlot, controllerId: "other", isHuman: true, isReplaced: false),
+            Contestant(NpcSlot, controllerId: null, isHuman: false, isReplaced: false),
+        };
+
+        var rounds = new List<TournamentRoundData>();
+        for (var index = 0; index < roundsPlayed; index++)
+        {
+            var slots = new List<string> { NpcSlot };
+            var winners = new List<string>();
+            AddPlayerStillIn(slots, winners, OwnerSlot, ownerLostRound, index);
+            AddPlayerStillIn(slots, winners, OtherSlot, otherLostRound, index);
+            rounds.Add(FinishedRound(index, slots, winners));
+        }
+
+        string winnerSlotId = null;
+        if (isCompleted)
+        {
+            winnerSlotId = ownerLostRound == null ? OwnerSlot : OtherSlot;
+        }
+
+        var phase = isCompleted ? TournamentSessionPhase.Completed : TournamentSessionPhase.AwaitingChoices;
+        return new TournamentSessionSnapshot(sessionId: "session", missionInstanceId: "mission", townId: "town",
+            sceneName: "arena", prizeItemId: "prize", phase: phase, revision: 1, bracketRevision: 1,
+            currentMatchId: null, hostControllerId: "owner", successorControllerIds: Array.Empty<string>(),
+            contestants: contestants, spectatorControllerIds: Array.Empty<string>(),
+            choices: Array.Empty<TournamentPlayerChoiceData>(), rounds: rounds.ToArray(), readyCount: 1, skipCount: 0,
+            voterCount: 1, skipAllowed: false, isCompleted: isCompleted, winnerSlotId: winnerSlotId);
+    }
+
+    private static void AddPlayerStillIn(List<string> slots, List<string> winners, string slot, int? lostRound, int round)
+    {
+        if (lostRound < round)
+        {
+            return;
+        }
+
+        slots.Add(slot);
+        if (lostRound != round)
+        {
+            winners.Add(slot);
+        }
+    }
+
+    private static TournamentContestantData Contestant(string slotId, string controllerId, bool isHuman, bool isReplaced)
+    {
+        return new TournamentContestantData(slotId: slotId, characterId: slotId + "-hero", descriptorSeed: 1,
+            controllerId: controllerId, displayName: slotId, isHuman: isHuman, isReplaced: isReplaced, isLord: false,
+            displacedCharacterId: null);
+    }
+
+    private static TournamentRoundData FinishedRound(int index, List<string> slots, List<string> winners)
+    {
+        var teams = slots.ConvertAll(slot => new TournamentTeamData(teamId: "team-" + slot, participantSlotIds: new[] { slot },
+            score: 0, isWinner: winners.Contains(slot), teamColor: 0, bannerCode: null));
+        var match = new TournamentMatchData(matchId: "match-" + index, roundId: "round-" + index,
+            state: (int)TournamentMatch.MatchState.Finished, teamSize: 1, numberOfWinnerParticipants: winners.Count,
+            teams: teams.ToArray(), winnerSlotIds: winners.ToArray());
+        return new TournamentRoundData(roundId: "round-" + index, roundIndex: index, currentMatchIndex: 0, matches: new[] { match });
+    }
+}

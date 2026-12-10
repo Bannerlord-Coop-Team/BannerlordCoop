@@ -1,5 +1,7 @@
-﻿using GameInterface.Services.Issues.Framework.Interface;
+﻿using Common.Logging;
+using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
+using Serilog;
 using System;
 using System.IO;
 using System.Reflection;
@@ -14,6 +16,8 @@ namespace GameInterface.Services.Issues.Quests.BettingFraud;
 /// <summary>Carries the thug the server's quest constructor picked with <c>MBRandom</c>.</summary>
 internal class BettingFraudQuestSolutionAcceptStrategy : IQuestSolutionAcceptStrategy
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<BettingFraudQuestSolutionAcceptStrategy>();
+
     // Publicizer exposes this field but preserves its readonly modifier.
     private static readonly FieldInfo ThugField = AccessTools.Field(typeof(Quest), nameof(Quest._thug));
 
@@ -41,11 +45,15 @@ internal class BettingFraudQuestSolutionAcceptStrategy : IQuestSolutionAcceptStr
 
         using (var reader = new BinaryReader(new MemoryStream(captured), Encoding.UTF8))
         {
-            var thug = MBObjectManager.Instance.GetObject<CharacterObject>(reader.ReadString());
-            if (thug != null)
+            var thugId = reader.ReadString();
+            var thug = MBObjectManager.Instance.GetObject<CharacterObject>(thugId);
+            if (thug == null)
             {
-                ThugField.SetValue(quest, thug);
+                Logger.Warning("Found no thug {thugId} for {quest}, keeping the one this machine rolled", thugId, quest.StringId);
+                return;
             }
+
+            ThugField.SetValue(quest, thug);
         }
     }
 }

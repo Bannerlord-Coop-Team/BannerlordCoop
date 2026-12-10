@@ -77,6 +77,7 @@ internal class IssuesModule : Module
         builder.Register(context => context.Resolve<GangLeaderDealHandler>()).As<IGangLeaderDealHandler>();
         builder.Register(context => context.Resolve<GangLeaderHideoutBattleService>()).As<IGangLeaderHideoutBattleService>();
         builder.Register(context => context.Resolve<BettingFraudTournamentHandler>()).As<IBettingFraudTournamentHandler>();
+        builder.Register(context => context.Resolve<BettingFraudTournamentJudge>()).As<IBettingFraudTournamentJudge>();
         builder.RegisterType<TheConquestOfSettlementService>()
             .As<ITheConquestOfSettlementService>()
             .SingleInstance();
