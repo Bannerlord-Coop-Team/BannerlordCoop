@@ -24,14 +24,15 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
 
     public string Prefix => "coop.debug.modules";
     public string Name => "patch_inventory";
-    public string Description => "Writes the loaded modules and every Harmony patch, with the module that ships it, to a JSON file next to the Coop log.";
+    public string Description => "Writes the loaded modules and every patch in Harmony's patch registry, with the module that ships it, to a JSON file next to the Coop log. Reverse patches are not listed.";
     public CoopCommandSide Side => CoopCommandSide.Both;
     public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
         var modules = ModuleHelper.GetActiveModules()
-            .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath))
+            .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath,
+                module.SubModules.SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName)).ToList()))
             .ToList();
         var report = inventory.Build(modules);
 

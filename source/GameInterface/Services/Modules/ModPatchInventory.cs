@@ -9,8 +9,8 @@ using System.Reflection;
 namespace GameInterface.Services.Modules;
 
 /// <summary>
-/// Lists the loaded modules with the assemblies loaded from each, and every Harmony patch in the process with the module
-/// that ships it, so a mod that patches a method Coop also patches can be found from the running game.
+/// Lists the loaded modules with the assemblies loaded from each, and every patch in Harmony's patch registry with the module
+/// that ships it (reverse patches are not in the registry), so a mod that patches a method Coop also patches can be found from the running game.
 /// </summary>
 public interface IModPatchInventory
 {
@@ -30,7 +30,14 @@ public class ModPatchInventory : IModPatchInventory
             var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
             if (source.IsDynamic || string.IsNullOrEmpty(source.Location)) return null;
             var location = Path.GetFullPath(source.Location);
-            return folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
+            var byFolder = folders.FirstOrDefault(folder => location.StartsWith(folder.Folder, StringComparison.OrdinalIgnoreCase)).Id;
+            if (byFolder != null) return byFolder;
+
+            // The game loads a submodule DLL from its own bin folder when the module's bin lacks it, so fall back to the
+            // one module that declares that file. Two modules declaring it leaves the assembly unattributed.
+            var file = Path.GetFileName(location);
+            var declaring = modules.Where(module => module.DllNames.Contains(file, StringComparer.OrdinalIgnoreCase)).Take(2).ToList();
+            return declaring.Count == 1 ? declaring[0].Id : null;
         }
 
         IEnumerable<PatchEntry> Entries(string kind, IEnumerable<Patch> patches) => patches.Select(patch =>
@@ -101,16 +108,20 @@ public class ModPatchInventory : IModPatchInventory
 /// <summary>A loaded module as the game lists it.</summary>
 public class LoadedModule
 {
-    public LoadedModule(string id, string version, string folderPath)
+    public LoadedModule(string id, string version, string folderPath, IReadOnlyCollection<string> dllNames)
     {
         Id = id;
         Version = version;
         FolderPath = folderPath;
+        DllNames = dllNames;
     }
 
     public string Id { get; }
     public string Version { get; }
     public string FolderPath { get; }
+
+    /// <summary>The DLL and assembly file names the module's SubModule.xml declares.</summary>
+    public IReadOnlyCollection<string> DllNames { get; }
 }
 
 /// <summary>What <see cref="IModPatchInventory"/> found: the loaded modules and every patched method.</summary>

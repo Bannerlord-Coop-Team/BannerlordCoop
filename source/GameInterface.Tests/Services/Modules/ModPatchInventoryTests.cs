@@ -1,8 +1,10 @@
 ﻿using GameInterface.Services.Modules;
 using HarmonyLib;
+using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Xunit;
 
 namespace GameInterface.Tests.Services.Modules;
@@ -19,7 +21,7 @@ public class ModPatchInventoryTests
         {
             var folder = Path.GetDirectoryName(typeof(ModPatchInventoryTests).Assembly.Location);
 
-            var report = new ModPatchInventory().Build(new[] { new LoadedModule("TestMod", "v1.0.0", folder) });
+            var report = new ModPatchInventory().Build(new[] { new LoadedModule("TestMod", "v1.0.0", folder, Array.Empty<string>()) });
 
             var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
             var patch = Assert.Single(method.Patches);
@@ -40,9 +42,70 @@ public class ModPatchInventoryTests
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
         harmony.UnpatchAll(harmony.Id);
 
-        var report = new ModPatchInventory().Build(new LoadedModule[0]);
+        var report = new ModPatchInventory().Build(Array.Empty<LoadedModule>());
 
         Assert.DoesNotContain(report.PatchedMethods, entry => entry.Method == target.FullDescription());
+    }
+
+    [Fact]
+    public void Build_FlagsMethodPatchedByCoopAndAModuleLoadedFromTheGameBinFolder()
+    {
+        var harmony = new Harmony("coop.tests.mod_patch_inventory.shared");
+        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(SharedTarget));
+        // A static void method with no parameters from an assembly outside every module folder, standing in for a mod DLL
+        // the game loaded from its own bin folder.
+        var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
+        harmony.Patch(target, prefix: new HarmonyMethod(typeof(ModPatchInventoryTests), nameof(Prefix)));
+        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
+        try
+        {
+            // GameInterface and these tests share the test bin folder, so that folder plays the Coop module.
+            var testBin = Path.GetDirectoryName(typeof(ModPatchInventoryTests).Assembly.Location);
+            var outsideFile = Path.GetFileName(outsidePatch.Module.Assembly.Location);
+            var modules = new[]
+            {
+                new LoadedModule("Coop", "v1.0.0", testBin, Array.Empty<string>()),
+                new LoadedModule("OtherMod", "v1.0.0", Path.Combine(Path.GetTempPath(), "NoSuchModule"), new[] { outsideFile }),
+            };
+
+            var report = new ModPatchInventory().Build(modules);
+
+            var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
+            Assert.Equal(new[] { "Coop", "OtherMod" }, method.Patches.Select(patch => patch.Module).OrderBy(id => id));
+            Assert.True(method.SharedWithCoop);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    [Fact]
+    public void Build_LeavesAGameBinAssemblyDeclaredByTwoModulesUnattributed()
+    {
+        var harmony = new Harmony("coop.tests.mod_patch_inventory.ambiguous");
+        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(AmbiguousTarget));
+        var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
+        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
+        try
+        {
+            var outsideFile = new[] { Path.GetFileName(outsidePatch.Module.Assembly.Location) };
+            var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
+            var modules = new[]
+            {
+                new LoadedModule("FirstMod", "v1.0.0", noFolder + "1", outsideFile),
+                new LoadedModule("SecondMod", "v1.0.0", noFolder + "2", outsideFile),
+            };
+
+            var report = new ModPatchInventory().Build(modules);
+
+            var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
+            Assert.Null(Assert.Single(method.Patches).Module);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
     }
 
     [Theory]
@@ -70,6 +133,12 @@ public class ModPatchInventoryTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int RemovedTarget() => 2;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SharedTarget() => 3;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int AmbiguousTarget() => 4;
 
     private static void Prefix()
     {
