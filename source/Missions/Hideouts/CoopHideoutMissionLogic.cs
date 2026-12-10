@@ -181,7 +181,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         else
         {
             ApplyLatest();
-            bossScene.Tick(Native.Phase, Mission.MainAgent, Speaker(), Native.Boss);
+            bossScene.Tick(Native.Phase, Mission.MainAgent, Speaker(), Native.Boss, Mission.Agents);
         }
         ApplySpectators();
         ApplyVerdict();

@@ -49,7 +49,7 @@ internal sealed class HideoutDebugBehavior : MissionLogic
         var boss = hideout.Native.Boss;
         var hero = Mission.MainAgent;
         if (boss?.IsActive() == true && hero?.IsActive() == true)
-            hero.TeleportToPosition(HideoutBossSceneJoin.BesideBoss(boss));
+            hero.TeleportToPosition(HideoutBossSceneJoin.BesideBoss(boss, HideoutBossSceneJoin.SlotOf(hero, Mission.Agents)));
     }
 
     private void HandleTeleportToBoss(MessagePayload<NetworkHideoutTeleportToBoss> payload)
