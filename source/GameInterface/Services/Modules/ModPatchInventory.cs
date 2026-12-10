@@ -104,7 +104,8 @@ public class ModPatchInventory : IModPatchInventory
     internal static List<string> GameBinFallbackPaths(
         string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists) =>
         declaredNames
-            .Where(name => !string.IsNullOrEmpty(name) && !fileExists(Path.Combine(moduleBinFolder, name)))
+            // The game keeps loading past a blank declaration, so skip it rather than fail the whole report.
+            .Where(name => !string.IsNullOrWhiteSpace(name) && !fileExists(Path.Combine(moduleBinFolder, name)))
             .Select(name => Path.GetFullPath(managedDllFolder + name))
             .ToList();
 

@@ -144,6 +144,14 @@ public class ModPatchInventoryTests
         Assert.Equal(new[] { Path.Combine(gameBin, "Shared.dll") }, paths);
     }
 
+    [Fact]
+    public void GameBinFallbackPaths_SkipsABlankDeclarationWithTheDefaultEmptyManagedFolder()
+    {
+        var paths = ModPatchInventory.GameBinFallbackPaths(Path.GetTempPath(), new[] { " " }, "", _ => false);
+
+        Assert.Empty(paths);
+    }
+
     [Theory]
     [InlineData(new[] { "Coop", "OtherMod" }, true)]
     [InlineData(new[] { "Coop", "Coop" }, false)]
