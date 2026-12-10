@@ -6,8 +6,6 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Quests.GangLeaderNeedsRecruits;
-using GameInterface.Services.Party;
-using GameInterface.Services.Party.Messages;
 using Helpers;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
@@ -101,7 +99,8 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             Assert.True(recruit.Tier <= 1);
             Assert.InRange(veteran.Tier, 2, 3);
         });
-        GiveServerOwnerRecruits((recruitId, 2), (veteranId, 1));
+        GiveOwnerRecruits(scenario.Server, (recruitId, 2), (veteranId, 1));
+        GiveOwnerRecruits(scenario.ClientA, (recruitId, 2), (veteranId, 1));
 
         scenario.ClientA.Call(() =>
         {
@@ -147,6 +146,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, 10);
         });
 
+        GiveOwnerRecruits(scenario.ClientA, (recruitId, 2));
         Assert.Equal(0, ServerOwnerTroopCount(recruitId));
 
         SendHandOverCommit(ownerQuest, (recruitId, 2));
@@ -213,60 +213,44 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
     {
         scenario.ClientA.Call(() =>
         {
-            var handedIn = TroopRoster.CreateDummyTroopRoster();
-            var leftAfter = TroopRoster.CreateDummyTroopRoster();
-            var rightBefore = TroopRoster.CreateDummyTroopRoster();
-            foreach (var (troopId, count) in troops)
-            {
-                var troop = Get<CharacterObject>(scenario.ClientA, troopId);
-                handedIn.AddToCounts(troop, count);
-                leftAfter.AddToCounts(troop, count);
-                rightBefore.AddToCounts(troop, count);
-            }
-
-            Assert.True(ownerQuest.DoneClicked(handedIn, leftPrisonRoster: null, rightMemberRoster: null,
-                rightPrisonRoster: null, takenPrisonerRoster: null, releasedPrisonerRoster: null, isForced: false,
-                leftParty: null, rightParty: null));
-
-            scenario.ClientA.Container.Resolve<IPartyCommitHandIn>().Take(out var handInIssueOwnerId, out var handInIssueId);
             var owner = Get<Hero>(scenario.ClientA, scenario.OwnerHeroId);
-            scenario.ClientA.SimulateMessage(this, new PartyDoneLogicAttempted(
-                owner,
-                releasedPrisonersRoster: new FlattenedTroopRoster(4),
-                takenPrisonersRoster: new FlattenedTroopRoster(4),
-                recruitedPrisonersRoster: new FlattenedTroopRoster(4),
-                leftMemberRoster: leftAfter,
-                leftPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
-                rightMemberRoster: TroopRoster.CreateDummyTroopRoster(),
-                rightPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
-                initialLeftMemberRoster: TroopRoster.CreateDummyTroopRoster(),
-                initialLeftPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
-                initialRightMemberRoster: rightBefore,
-                initialRightPrisonerRoster: TroopRoster.CreateDummyTroopRoster(),
-                rightOwnerPartyItemRoster: Get<MobileParty>(scenario.ClientA, scenario.OwnerPartyId).ItemRoster,
-                upgradedTroopHistory: new List<Tuple<CharacterObject, CharacterObject, int>>(),
-                leftParty: null,
-                partyGoldChangeAmount: 0,
-                partyInfluenceChangeAmount: 0,
-                partyMoraleChangeAmount: 0,
-                doNotApplyGoldTransactions: true,
-                PartyScreenHelper.PartyScreenMode.TroopsManage,
-                handInIssueOwnerId: handInIssueOwnerId,
-                handInIssueId: handInIssueId));
+            var party = Get<MobileParty>(scenario.ClientA, scenario.OwnerPartyId);
+            using (new MainHeroSubstitutionScope(owner, party))
+            {
+                var logic = new PartyScreenLogic();
+                logic.Initialize(PartyScreenLogicInitializationData.CreateBasicInitDataWithMainParty(
+                    TroopRoster.CreateDummyTroopRoster(), TroopRoster.CreateDummyTroopRoster(),
+                    PartyScreenLogic.TransferState.Transferable, PartyScreenLogic.TransferState.NotTransferable,
+                    PartyScreenLogic.TransferState.NotTransferable, null, PartyScreenHelper.PartyScreenMode.TroopsManage,
+                    partyPresentationDoneButtonDelegate: ownerQuest.DoneClicked));
+                logic._partyScreenMode = PartyScreenHelper.PartyScreenMode.TroopsManage;
+                foreach (var (troopId, count) in troops)
+                {
+                    var transfer = new PartyScreenLogic.PartyCommand();
+                    transfer.FillForTransferTroop(PartyScreenLogic.PartyRosterSide.Right,
+                        PartyScreenLogic.TroopType.Member, Get<CharacterObject>(scenario.ClientA, troopId), count, 0, -1);
+                    using (new AllowedThread())
+                    {
+                        logic.TransferTroop(transfer, false);
+                    }
+                }
+
+                Assert.True(logic.DoneLogic(false));
+            }
         });
         testEnvironment.FlushCoalescer();
     }
 
-    private void GiveServerOwnerRecruits(params (string TroopId, int Count)[] troops)
+    private void GiveOwnerRecruits(EnvironmentInstance instance, params (string TroopId, int Count)[] troops)
     {
-        scenario.Server.Call(() =>
+        instance.Call(() =>
         {
             using (new AllowedThread())
             {
-                var roster = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster;
+                var roster = Get<MobileParty>(instance, scenario.OwnerPartyId).MemberRoster;
                 foreach (var (troopId, count) in troops)
                 {
-                    roster.AddToCounts(Get<CharacterObject>(scenario.Server, troopId), count);
+                    roster.AddToCounts(Get<CharacterObject>(instance, troopId), count);
                 }
             }
         });
