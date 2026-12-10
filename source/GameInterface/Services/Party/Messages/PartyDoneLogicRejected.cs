@@ -10,6 +10,7 @@ namespace GameInterface.Services.Party.Messages;
 public readonly struct PartyDoneLogicRejected : IEvent
 {
     public NetPeer Requester { get; }
+    // Filled by IPartyCommitHandIn when the commit hands troops in for a quest
     public string HandInIssueOwnerId { get; }
     public string HandInIssueId { get; }
 

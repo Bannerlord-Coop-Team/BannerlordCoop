@@ -11,8 +11,10 @@ public readonly struct PartyDoneLogicApplied : IEvent
     public PartyScreenHelper.PartyScreenMode Mode { get; }
     public TroopRosterData MemberDelta { get; }
     public string MainHeroId { get; }
+    // Filled by IAlternativeSolutionPicker when the commit sends troops for an issue
     public string IssueOwnerId { get; }
     public string IssueId { get; }
+    // Filled by IPartyCommitHandIn when the commit hands troops in for a quest
     public string HandInIssueOwnerId { get; }
     public string HandInIssueId { get; }
 

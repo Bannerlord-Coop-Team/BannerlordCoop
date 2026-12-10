@@ -164,7 +164,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             }
         });
 
-        SendHandOverCommit(null, (recruitId, 2));
+        SendHandOverCommit(doneClickedQuest: null, (recruitId, 2));
 
         scenario.Server.Call(() =>
         {
@@ -259,7 +259,9 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
 
             if (doneClickedQuest != null)
             {
-                Assert.True(doneClickedQuest.DoneClicked(handedIn, null, null, null, null, null, false, null, null));
+                Assert.True(doneClickedQuest.DoneClicked(handedIn, leftPrisonRoster: null, rightMemberRoster: null,
+                    rightPrisonRoster: null, takenPrisonerRoster: null, releasedPrisonerRoster: null, isForced: false,
+                    leftParty: null, rightParty: null));
             }
 
             var owner = Get<Hero>(scenario.ClientA, scenario.OwnerHeroId);

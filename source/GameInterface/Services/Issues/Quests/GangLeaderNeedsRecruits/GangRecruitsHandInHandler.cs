@@ -62,6 +62,7 @@ internal class GangRecruitsHandInHandler : IHandler
 
         if (!quest.IsOngoing)
         {
+            // An ended quest has no running count left to correct on the owner's client
             Logger.Warning("Skipped the recruit hand-in of {quest} because the quest is no longer running", quest.StringId);
             return;
         }
@@ -75,8 +76,6 @@ internal class GangRecruitsHandInHandler : IHandler
         }
 
         counter.Count(quest, rosters.UnpackTroopRosterData(data.MemberDelta));
-
-        // The owner's client already counted the hand-in, so it gets the server's count back
         progress.Send(quest);
     }
 

@@ -13,7 +13,7 @@ public interface IPartyCommitHandIn
 {
     void Set(IssueBase issue);
 
-    bool TryTake(out string issueOwnerId, out string issueId);
+    void Take(out string issueOwnerId, out string issueId);
 }
 
 /// <summary>
@@ -24,8 +24,8 @@ internal class PartyCommitHandIn : IPartyCommitHandIn
     private static readonly ILogger Logger = LogManager.GetLogger<PartyCommitHandIn>();
 
     private readonly IObjectManager objectManager;
-    private string issueOwnerId;
-    private string issueId;
+    private string pendingIssueOwnerId;
+    private string pendingIssueId;
 
     public PartyCommitHandIn(IObjectManager objectManager)
     {
@@ -34,28 +34,27 @@ internal class PartyCommitHandIn : IPartyCommitHandIn
 
     public void Set(IssueBase issue)
     {
-        issueOwnerId = null;
-        issueId = null;
+        pendingIssueOwnerId = null;
+        pendingIssueId = null;
         if (issue == null)
         {
             Logger.Warning("Found no issue for the hand-in, the party screen commit will not carry one");
             return;
         }
 
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out issueOwnerId))
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out pendingIssueOwnerId))
         {
             return;
         }
 
-        issueId = issue.StringId;
+        pendingIssueId = issue.StringId;
     }
 
-    public bool TryTake(out string issueOwnerId, out string issueId)
+    public void Take(out string issueOwnerId, out string issueId)
     {
-        issueOwnerId = this.issueOwnerId;
-        issueId = this.issueId;
-        this.issueOwnerId = null;
-        this.issueId = null;
-        return issueId != null;
+        issueOwnerId = pendingIssueOwnerId;
+        issueId = pendingIssueId;
+        pendingIssueOwnerId = null;
+        pendingIssueId = null;
     }
 }

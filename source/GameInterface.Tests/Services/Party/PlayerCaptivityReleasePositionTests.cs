@@ -273,9 +273,7 @@ public class PlayerCaptivityReleasePositionTests
             Helpers.PartyScreenHelper.PartyScreenMode.Normal,
             new TroopRosterOrderData(new()),
             applyReleasedAndTakenPrisonerActions: false,
-            donationSettlementId: "town_ES1",
-            handInIssueOwnerId: "gang-leader",
-            handInIssueId: "gang-issue");
+            donationSettlementId: "town_ES1");
 
         byte[] bytes;
         using (var ms = new MemoryStream())
@@ -292,8 +290,6 @@ public class PlayerCaptivityReleasePositionTests
 
         AssertPosition(releasePosition, result.ReleaserPartyPosition);
         Assert.Equal("town_ES1", result.DonationSettlementId);
-        Assert.Equal("gang-leader", result.HandInIssueOwnerId);
-        Assert.Equal("gang-issue", result.HandInIssueId);
     }
 
     private void SetupObject<T>(string id, T obj)

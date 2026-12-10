@@ -80,8 +80,10 @@ internal readonly struct NetworkCompleteDoneLogic : ICommand
 
     [ProtoMember(23)]
     public readonly string ForceTransferId;
+    // Filled by IAlternativeSolutionPicker when the commit sends troops for an issue
     [ProtoMember(24)] public readonly string IssueOwnerId;
     [ProtoMember(25)] public readonly string IssueId;
+    // Filled by IPartyCommitHandIn when the commit hands troops in for a quest
     [ProtoMember(26)] public readonly string HandInIssueOwnerId;
     [ProtoMember(27)] public readonly string HandInIssueId;
 
