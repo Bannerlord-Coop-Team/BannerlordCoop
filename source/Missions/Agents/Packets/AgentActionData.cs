@@ -832,20 +832,29 @@ namespace Missions.Agents.Packets
             return IsDefendingParry(agent, channel, actionType);
         }
 
-        [ProtoMember(1)]
+        internal const int Action0ProgressField = 1;
+        internal const int Action0FlagField = 2;
+        internal const int Action0IndexField = 3;
+        internal const int Action1ProgressField = 4;
+        internal const int Action1FlagField = 5;
+        internal const int Action1IndexField = 6;
+        internal const int Action0SpeedField = 13;
+        internal const int Action1SpeedField = 14;
+
+        [ProtoMember(Action0ProgressField)]
         public float Action0Progress { get; }
-        [ProtoMember(2)]
+        [ProtoMember(Action0FlagField)]
         public ulong Action0Flag { get; }
-        [ProtoMember(3)]
+        [ProtoMember(Action0IndexField)]
         private int Action0IndexWire { get; set; }
         // Channel 0 keeps its unshifted wire index. Zero is a valid action index when a snapshot is present.
         public int Action0Index => HasActionSnapshot(0) ? Action0IndexWire : ActionIndexCache.act_none.Index;
-        [ProtoMember(4)]
+        [ProtoMember(Action1ProgressField)]
         public float Action1Progress { get; }
-        [ProtoMember(5)]
+        [ProtoMember(Action1FlagField)]
         public ulong Action1Flag { get; }
         // Shifted by one so protobuf omits act_none (-1) instead of writing a 10-byte varint.
-        [ProtoMember(6)]
+        [ProtoMember(Action1IndexField)]
         private int Action1IndexWire { get; set; }
         public int Action1Index => Action1IndexWire - 1;
         [ProtoMember(7)]
@@ -864,9 +873,9 @@ namespace Missions.Agents.Packets
         private int GuardActionChannelWire { get; set; }
         public int GuardActionChannel => GuardActionChannelWire - 1;
         // Nullable keeps packets from older peers (where these fields are absent) at the native 1x default.
-        [ProtoMember(13)]
+        [ProtoMember(Action0SpeedField)]
         public float? Action0Speed { get; }
-        [ProtoMember(14)]
+        [ProtoMember(Action1SpeedField)]
         public float? Action1Speed { get; }
         [ProtoMember(15)]
         public AgentEquipmentData? Equipment { get; private set; }
