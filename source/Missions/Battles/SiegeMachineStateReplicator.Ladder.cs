@@ -17,17 +17,16 @@ public partial class SiegeMachineStateReplicator
     private readonly Dictionary<int, (SiegeLadderMotion Motion, float Time)> lastSentLadderMotions = new();
     // Ladder transitions and anchors awaiting registration or a matching grant, in arrival order.
     private readonly Dictionary<int, Queue<PendingLadderUpdate>> pendingLadderUpdates = new();
-    // Ladders whose local simulation is stopped until the host acknowledges their release.
-    private readonly HashSet<int> releasingLadders = new();
     private float ladderMotionTime;
 
     private void ResetLadderReplication()
     {
         lastSentLadderMotions.Clear();
         pendingLadderUpdates.Clear();
-        releasingLadders.Clear();
         ladderMotionTime = 0f;
     }
+
+    private void AdvanceLadderMotionClock(float dt) => ladderMotionTime += dt;
 
     private void Handle_LadderStateEntered(MessagePayload<SiegeLadderStateEntered> payload)
     {
@@ -127,7 +126,7 @@ public partial class SiegeMachineStateReplicator
                 continue;
             }
 
-            ApplyReplicatedUpdate(ladder, () => ApplyLadderUpdate(ladder, update));
+            ApplyWithCaptureSuppressedOrLog(ladder, () => ApplyLadderUpdate(ladder, update));
         }
         if (queue.Count == 0) pendingLadderUpdates.Remove(id);
     }

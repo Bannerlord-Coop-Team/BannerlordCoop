@@ -86,6 +86,8 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private readonly Dictionary<int, NetworkSiegeMachineState> pendingByMachineId = new Dictionary<int, NetworkSiegeMachineState>();
     // Baseline poses and ammo to install before enabling a new simulator.
     private readonly Dictionary<int, NetworkSiegeMachineAuthority> pendingMachineHandoffs = new();
+    // Ladders whose local simulation is stopped until the host acknowledges their release.
+    private readonly HashSet<int> releasingLadders = new();
     // Peer-side: last RangedSiegeWeapon.WeaponState applied per machine, so the wind-up/reload animation fires
     // only on a state transition (the state message re-sends whenever any field, e.g. HitPoints, changes).
     private readonly Dictionary<int, int> peerWeaponState = new Dictionary<int, int>();
@@ -170,7 +172,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         var mission = Mission.Current;
         if (mission == null || !mission.IsSiegeBattle) return;
 
-        if (trackedMission == mission) ladderMotionTime += dt;
+        AdvanceLadderMotionClock(dt);
         ObserveMangonelLoadActions();
         pollTimer += dt;
         if (pollTimer < PollInterval) return;
@@ -215,6 +217,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             deactivated.Clear();
             pendingByMachineId.Clear();
             pendingMachineHandoffs.Clear();
+            releasingLadders.Clear();
             ResetLadderReplication();
             peerWeaponState.Clear();
             claimedMachines.Clear();
@@ -1102,7 +1105,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (!TryResolveMachine(machineId, out var releasedMachine))
                 pendingMachineHandoffs[machineId] = decision;
             else if (releasedMachine is SiegeLadder ladder)
-                ApplyReplicatedUpdate(ladder, () => ladderPresentation.InstallPose(ladder, releasedPose));
+                ApplyWithCaptureSuppressedOrLog(ladder, () => ladderPresentation.InstallPose(ladder, releasedPose));
         }
         PushClaimsToGate();
         // Every authority revision needs a freshly stamped host-owned snapshot, including a
@@ -1300,9 +1303,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             // A failed native apply must leave the new simulator able to take over.
             pendingMachineHandoffs.Remove(entry.Key);
             if (machine is SiegeLadder ladder && handoff.LadderPose is { } pose)
-                ApplyReplicatedUpdate(ladder, () => ladderPresentation.InstallPose(ladder, pose));
+                ApplyWithCaptureSuppressedOrLog(ladder, () => ladderPresentation.InstallPose(ladder, pose));
             else if (machine is StonePile pile)
-                ApplyReplicatedUpdate(pile, () => pile.SetAmmo(handoff.StoneAmmo));
+                ApplyWithCaptureSuppressedOrLog(pile, () => pile.SetAmmo(handoff.StoneAmmo));
         }
         beforeGatePush?.Invoke();
         PushClaimsToGate();
@@ -1574,7 +1577,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
     }
 
-    private static void ApplyReplicatedUpdate(UsableMachine machine, Action apply)
+    private static void ApplyWithCaptureSuppressedOrLog(UsableMachine machine, Action apply)
     {
         // A failed native write must let the authority decision and the rest of the drain continue.
         try

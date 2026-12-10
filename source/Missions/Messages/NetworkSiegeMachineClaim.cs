@@ -25,7 +25,7 @@ public class NetworkSiegeMachineClaim : IEvent
     public readonly int AuthorityRevision;
 
     public NetworkSiegeMachineClaim(int machineId, string controllerId)
-        : this(machineId, controllerId, false, 0, 0, null)
+        : this(machineId, controllerId, isRelease: false, hostEpoch: 0, authorityRevision: 0, ladderPose: null)
     {
     }
 
