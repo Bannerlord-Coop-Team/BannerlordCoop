@@ -44,7 +44,7 @@ public class TaleWorldsLoadedModuleProvider : ILoadedModuleProvider
         string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists)
     {
         var paths = new List<string>();
-        // The game keeps loading past a blank or malformed declaration, so skip it rather than fail the whole report.
+        // Skip a blank or invalid declaration so the report can still attribute the remaining DLLs.
         foreach (var name in declaredNames.Where(name => !string.IsNullOrWhiteSpace(name)))
         {
             try
