@@ -70,6 +70,10 @@ public class NetworkSiegeMachineState : IEvent
     private readonly int mangonelAmmoWire;
     [ProtoMember(17)]
     public readonly bool HasMangonelAmmo;
+    /// <summary>The current simulator's full ladder state and motion for a peer joining the mission.</summary>
+    [ProtoMember(18)]
+    public readonly SiegeLadderPose LadderPose;
+
     public NetworkSiegeMachineState(
         int machineId,
         float hitPoints,
@@ -85,7 +89,8 @@ public class NetworkSiegeMachineState : IEvent
         int stoneAmmo = -1,
         string senderControllerId = null,
         int authorityRevision = 0,
-        int mangonelAmmo = -1)
+        int mangonelAmmo = -1,
+        SiegeLadderPose ladderPose = null)
     {
         MachineId = machineId;
         HitPoints = hitPoints;
@@ -104,5 +109,6 @@ public class NetworkSiegeMachineState : IEvent
         AuthorityRevision = authorityRevision;
         mangonelAmmoWire = mangonelAmmo + 1;
         HasMangonelAmmo = mangonelAmmo >= 0;
+        LadderPose = ladderPose;
     }
 }
