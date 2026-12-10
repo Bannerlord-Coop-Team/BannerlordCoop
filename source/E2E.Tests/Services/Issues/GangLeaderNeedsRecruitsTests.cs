@@ -90,10 +90,12 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         scenario.Accept(scenario.ClientA);
         var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
         var ownerQuest = (Quest)scenario.QuestOf(scenario.ClientA);
+        var serverRequestedCount = 3;
+        var staleClientRequestedCount = 10;
         scenario.Server.Call(() =>
         {
             serverQuest._questState = QuestBase.QuestStates.Ongoing;
-            serverQuest._requestedRecruitCount = 3;
+            serverQuest._requestedRecruitCount = serverRequestedCount;
             var recruit = Get<CharacterObject>(scenario.Server, recruitId);
             var veteran = Get<CharacterObject>(scenario.Server, veteranId);
             Assert.True(recruit.Tier <= 1);
@@ -105,8 +107,8 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         scenario.ClientA.Call(() =>
         {
             ownerQuest._questState = QuestBase.QuestStates.Ongoing;
-            ownerQuest._requestedRecruitCount = 10;
-            ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, 10);
+            ownerQuest._requestedRecruitCount = staleClientRequestedCount;
+            ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, staleClientRequestedCount);
         });
 
         SendHandOverCommit(ownerQuest, (recruitId, 2), (veteranId, 1));
@@ -259,7 +261,11 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
     private int ServerOwnerTroopCount(string troopId)
     {
         var count = 0;
-        scenario.Server.Call(() => count = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster.GetTroopCount(Get<CharacterObject>(scenario.Server, troopId)));
+        scenario.Server.Call(() =>
+        {
+            var roster = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster;
+            count = roster.GetTroopCount(Get<CharacterObject>(scenario.Server, troopId));
+        });
         return count;
     }
 
