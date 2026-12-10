@@ -25,6 +25,9 @@ public class MissionAnimationEvidenceTests
     private const int RunForwardCode = 1401;
     private const int ReadySlashCode = 1402;
     private const int WalkForwardCode = 1403;
+    private const string RunForwardName = "act_run_forward_unarmed";
+    private const string ReadySlashName = "act_ready_slashright_onehanded";
+    private const string WalkForwardName = "act_walk_forward";
 
     [Fact]
     public void MeasureChannelBytes_CountsBothChannelsInWireOrder()
@@ -77,9 +80,9 @@ public class MissionAnimationEvidenceTests
             Assert.Equal(new[] { 15, 8 }, result["locomotionChannelBytes"]!.Values<int>());
             JToken action = Assert.Single(Assert.IsType<JArray>(result["sentActions"]));
             Assert.Equal(packet.AgentIds[0].ToString("D"), action.Value<string>("agentId"));
-            Assert.Equal("act_run_forward_unarmed", action["channel0"]!.Value<string>("name"));
+            Assert.Equal(RunForwardName, action["channel0"]!.Value<string>("name"));
             Assert.Equal(15, action["channel0"]!.Value<int>("bytes"));
-            Assert.Equal("act_ready_slashright_onehanded", action["channel1"]!.Value<string>("name"));
+            Assert.Equal(ReadySlashName, action["channel1"]!.Value<string>("name"));
             Assert.Equal(13, action["channel1"]!.Value<int>("bytes"));
         }
         finally
@@ -157,11 +160,11 @@ public class MissionAnimationEvidenceTests
     private static void ReadAnimationEvidenceActionName(int actionCode, ref string __result)
     {
         if (actionCode == RunForwardCode)
-            __result = "act_run_forward_unarmed";
+            __result = RunForwardName;
         else if (actionCode == ReadySlashCode)
-            __result = "act_ready_slashright_onehanded";
+            __result = ReadySlashName;
         else if (actionCode == WalkForwardCode)
-            __result = "act_walk_forward";
+            __result = WalkForwardName;
     }
 }
 #endif

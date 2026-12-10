@@ -54,17 +54,23 @@ turned off again, so it stays on until the game exits; both sides of an A/B run 
 
 ## Recording animation evidence (Debug)
 
-Create `C:\bench\run01` before recording. Get up to eight network IDs from the fixture reply or run the lookup
-on the owner. Replace the example IDs with the same comma-separated IDs on both clients. Run the `owner.json`
-command on the owner and the `observer.json` command on the observer before the scenario. Afterward, run `stop`
-on both clients.
+Create `C:\bench\run01` before recording. Get up to eight network IDs from the fixture reply or the lookup
+below. Replace the example IDs with the same comma-separated IDs on both clients.
+
+On the owner, run the lookup if needed and start the trace.
 
 ```text
 coop.debug.movement.controller_agents testclient
 coop.debug.battle.animation_trace start C:\bench\run01\owner.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
-coop.debug.battle.animation_trace start C:\bench\run01\observer.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
-coop.debug.battle.animation_trace stop
 ```
+
+On the observer, start the trace.
+
+```text
+coop.debug.battle.animation_trace start C:\bench\run01\observer.json 07787bc3-6b23-4f44-9f5f-0e6938178e0f,36692dd7-ce35-468b-b0f7-4c039578d4ce
+```
+
+After the scenario, run `coop.debug.battle.animation_trace stop` on both clients.
 
 | Field | Contents |
 | --- | --- |

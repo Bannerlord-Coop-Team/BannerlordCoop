@@ -986,7 +986,7 @@ internal static class MissionActionDiagnostics
         });
     }
 
-    internal static double ToMilliseconds(long ticks) =>
+    private static double ToMilliseconds(long ticks) =>
         1000d * ticks / Stopwatch.Frequency;
 }
 #endif

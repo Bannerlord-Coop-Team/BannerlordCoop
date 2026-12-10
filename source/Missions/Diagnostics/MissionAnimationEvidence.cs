@@ -22,7 +22,7 @@ internal sealed class MissionAnimationEvidence
     private readonly string path;
     private readonly HashSet<Guid> agentIds;
     private readonly DateTime startUtc = DateTime.UtcNow;
-    private readonly long startedAt = Stopwatch.GetTimestamp();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly List<object> samples = new List<object>();
     private readonly List<object> reactions = new List<object>();
     private readonly List<object> sentActions = new List<object>();
@@ -148,27 +148,23 @@ internal sealed class MissionAnimationEvidence
         {
             AgentActionData action = packet.Actions[row];
             Guid id = packet.AgentIds[row];
+            bool selected = agentIds.Contains(id);
+            if (action.IsMounted && !selected) continue;
+
             var (channel0Bytes, channel1Bytes) = channelBytes[row];
-            string name0 = null;
-            string name1 = null;
+            string name0 = ReadActionName(action.Action0Index);
+            string name1 = ReadActionName(action.Action1Index);
             // Locomotion totals cover every on-foot agent in the packet.
             if (!action.IsMounted)
             {
-                name0 = ReadActionName(action.Action0Index);
-                name1 = ReadActionName(action.Action1Index);
                 CountLocomotionChannel(0, name0, channel0Bytes);
                 CountLocomotionChannel(1, name1, channel1Bytes);
             }
-            if (!agentIds.Contains(id)) continue;
+            if (!selected) continue;
             if (sentActions.Count == MaximumSamples)
             {
                 truncated = true;
                 continue;
-            }
-            if (action.IsMounted)
-            {
-                name0 = ReadActionName(action.Action0Index);
-                name1 = ReadActionName(action.Action1Index);
             }
             sentActions.Add(new
             {
@@ -285,8 +281,7 @@ internal sealed class MissionAnimationEvidence
     private static string ReadActionName(int index) =>
         index < 0 ? "act_none" : AgentActionData.GetActionNameWithCode(index);
 
-    private double ElapsedMilliseconds() =>
-        MissionActionDiagnostics.ToMilliseconds(Stopwatch.GetTimestamp() - startedAt);
+    private double ElapsedMilliseconds() => clock.Elapsed.TotalMilliseconds;
 
     public string Write()
     {
