@@ -106,13 +106,13 @@ public sealed partial class MangonelLoadReplicationTests
         var host = SupplyReplica("host");
         var joiner = SupplyReplica("loader");
         var capture = AccessTools.Method(typeof(SiegeMachineStateReplicator), "CaptureState");
-        var before = (NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, true, false });
+        var before = (NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, true, false, null });
         Assert.True(before.HasMangonelAmmo);
-        var pilot = (NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, false, true });
+        var pilot = (NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, false, true, null });
         Assert.False(pilot.HasMangonelAmmo);
         host.Sut.ApplyMangonelPickup(new NetworkMangonelAmmoPickup("battle", Guid.NewGuid(), agentId,
             "loader", 7, host.Info.SiegeEquipmentGrantRevision, 1496, 1400, "host", 3));
-        var after = Serializer.DeepClone((NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, true, false }));
+        var after = Serializer.DeepClone((NetworkSiegeMachineState)capture.Invoke(null, new object[] { host.Machine, true, false, null }));
         Assert.True(after.HasMangonelAmmo);
         Assert.Equal(0, after.MangonelAmmo);
         var apply = AccessTools.Method(typeof(SiegeMachineStateReplicator), "Apply");
