@@ -92,6 +92,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         var ownerQuest = (Quest)scenario.QuestOf(scenario.ClientA);
         var serverRequestedCount = 3;
         var staleClientRequestedCount = 10;
+        var handedInCount = 3;
         scenario.Server.Call(() =>
         {
             serverQuest._questState = QuestBase.QuestStates.Ongoing;
@@ -118,19 +119,19 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
             var roster = Get<MobileParty>(scenario.Server, scenario.OwnerPartyId).MemberRoster;
             Assert.Equal(0, roster.GetTroopCount(Get<CharacterObject>(scenario.Server, recruitId)));
             Assert.Equal(0, roster.GetTroopCount(Get<CharacterObject>(scenario.Server, veteranId)));
-            Assert.Equal(3, serverQuest._deliveredRecruitCount);
+            Assert.Equal(handedInCount, serverQuest._deliveredRecruitCount);
             Assert.Equal(RewardForTwoRecruitsAndAVeteran, serverQuest._rewardGold);
             Assert.True(serverQuest._playerReachedRequestedAmount);
         });
 
         var progress = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkGangRecruitsProgress>());
-        Assert.Equal(3, progress.Delivered);
+        Assert.Equal(handedInCount, progress.Delivered);
         scenario.ClientA.Call(() =>
         {
-            Assert.Equal(3, ownerQuest._deliveredRecruitCount);
+            Assert.Equal(handedInCount, ownerQuest._deliveredRecruitCount);
             Assert.Equal(RewardForTwoRecruitsAndAVeteran, ownerQuest._rewardGold);
             Assert.True(ownerQuest._playerReachedRequestedAmount);
-            Assert.Equal(3, ownerQuest._questProgressLogTest.CurrentProgress);
+            Assert.Equal(handedInCount, ownerQuest._questProgressLogTest.CurrentProgress);
         });
     }
 
