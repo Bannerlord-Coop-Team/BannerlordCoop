@@ -108,6 +108,13 @@ internal class PartyScreenLogicPatches
         PartyScreenHelperPatches.ConsumePrisonerDonationRequest(
             out var donationSettlement,
             out var donatedPrisonersRoster);
+        // Taken whatever the delegate returned, so a refused hand-in does not ride the player's next commit
+        string handInIssueOwnerId = null;
+        string handInIssueId = null;
+        if (ContainerProvider.TryResolve<IPartyCommitHandIn>(out var handIn))
+        {
+            handIn.Take(out handInIssueOwnerId, out handInIssueId);
+        }
         if (flag)
         {
             FlattenedTroopRoster recruitedPrisonersRoster = new FlattenedTroopRoster(4);
@@ -141,7 +148,9 @@ internal class PartyScreenLogicPatches
                 applyReleasedAndTakenPrisonerActions,
                 donationSettlement,
                 donatedPrisonersRoster,
-                forceTransferId
+                forceTransferId,
+                handInIssueOwnerId,
+                handInIssueId
             );
 
             MessageBroker.Instance.Publish(__instance, message);

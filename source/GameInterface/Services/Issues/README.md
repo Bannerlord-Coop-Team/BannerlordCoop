@@ -32,6 +32,9 @@ Extortion by Deserters supports the owner's village ambush, battle, reward branc
 
 Lord Needs a Tutor gives the owner the pupil, the training progress and the gift when the pupil leaves. See [the verification recipe](../../../../doc/automated-testing/quests/lord-needs-tutor.md).
 
+Gang Needs Recruits lets the owner hand bandits to the gang leader over several visits. The server counts the troops
+that left the owner's party and pays from its own count, on the pay line or at timeout. Sending a companion works too.
+
 ## Trying it in game
 
 Use a server and a client. All commands are `coop.debug.issues.*`.
@@ -65,6 +68,8 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
 - `lords_needs_tutor.setup <controller_id>` (server) raises the player's clan to tier 2 and gives Lord Needs a Tutor
   to the first lord at peace with them whose clan has a pupil, then prints both ids. `lords_needs_tutor.state <giver id>
   <pupil id>` (both sides) prints the issue, the quest's progress and where the pupil is on that machine.
+- `gang_leader_needs_recruits.state <hero id>` (both sides) prints that machine's copy of Gang Needs Recruits:
+  requested, delivered, reward, whether the pay line is unlocked and the journal progress.
 
 Example on Danustica (`town_ES1`): stand in the town on a client and run
 `coop.debug.settlements.list_notables`. It prints each notable's id and what they offer. On the server run

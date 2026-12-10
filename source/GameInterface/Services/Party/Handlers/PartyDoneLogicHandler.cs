@@ -154,7 +154,7 @@ internal class PartyDoneLogicHandler : IHandler
             obj.What.ApplyReleasedAndTakenPrisonerActions,
             donationSettlementId,
             donatedPrisonersRoster,
-            obj.What.ForceTransferId, issueOwnerId, issueId
+            obj.What.ForceTransferId, issueOwnerId, issueId, obj.What.HandInIssueOwnerId, obj.What.HandInIssueId
         );
 
         network.SendAll(message);
@@ -177,163 +177,212 @@ internal class PartyDoneLogicHandler : IHandler
     {
         var message = obj.What;
         var requester = obj.Who as NetPeer;
-        
+
         GameThread.RunSafe(() =>
         {
-            if (!playerManager.IsSenderControllingHero(obj.Who, message.MainHeroId)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(message.MainHeroId, out var mainHero)) return;
-
-            if (!TryResolveCompleteDoneLogic(
-                message,
-                out var leftParty,
-                out var leftPrisonerRoster,
-                out var donationSettlement,
-                out var upgradedTroopHistory)) return;
-
-            var releasedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.ReleasedPrisonersRoster, objectManager);
-            var takenPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.TakenPrisonersRoster, objectManager);
-            var recruitedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.RecruitedPrisonersRoster, objectManager);
-            var donatedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.DonatedPrisonersRoster, objectManager);
-
-            if (ModInformation.IsServer && message.PartyScreenMode == Helpers.PartyScreenHelper.PartyScreenMode.Loot)
+            var rejected = new PartyDoneLogicRejected(requester, message.HandInIssueOwnerId, message.HandInIssueId);
+            bool applied;
+            Action applyFollowUps;
+            try
             {
-                if (message.ForceTransferId != null)
-                {
-                    if (!TryValidateForceTransfer(message, mainHero, requester))
-                        return;
-                }
-                else if (mainHero.PartyBelongedTo != null &&
-                    objectManager.TryGetId(mainHero.PartyBelongedTo, out var committerPartyId) &&
-                    villageHostileActionInterface.HasPendingForceTransferForParty(committerPartyId))
-                {
-                    // Attribution missed (see ForceTransferScreenTracker): the cap cannot
-                    // be enforced on this commit. Logged so live runs prove attribution
-                    // works; still applied under the trusted-client model.
-                    logger.Warning(
-                        "ForceTransfer loot commit without attribution while a pool is pending (Hero={HeroId})",
-                        message.MainHeroId);
-                }
+                applied = TryApplyPartyDoneLogic(obj.Who, requester, message, out applyFollowUps);
+            }
+            catch
+            {
+                // A throw still rejects so hand-in listeners always hear back once, RunSafe logs the rethrow
+                messageBroker.Publish(this, rejected);
+                throw;
             }
 
-            var releasedPlayerCaptivityEvents = new List<PlayerCaptivityEndedByServer>();
-            var leftPrisonerRosterData = message.LeftPrisonerRosterData;
-            var rightPrisonerRosterData = message.RightPrisonerRosterData;
-            // Validate the client-reported release/take history against the signed delta before
-            // removing player-prisoner releases from the apply delta. Player releases are handled
-            // by PlayerCaptivityServerHandler rather than by a roster mutation, so validating the
-            // filtered delta would always reject a legitimate dismissal (the -1 entry is gone).
-            var signedRightPrisonerRosterData = rightPrisonerRosterData;
-            // SellPrisonersHandler owns ransom releases so the same player is not released twice.
-            if (message.PartyScreenMode != Helpers.PartyScreenHelper.PartyScreenMode.Ransom)
+            if (!applied)
             {
-                releasedPlayerCaptivityEvents = CreatePlayerCaptivityReleaseEvents(
-                    message.LeftPrisonerRosterData,
-                    message.RightPrisonerRosterData,
-                    HasLeftPrisonerTransferDestination(
-                        message.ApplyReleasedAndTakenPrisonerActions,
-                        leftParty != null,
-                        leftPrisonerRoster != null,
-                        donationSettlement != null),
-                    message.ReleaserPartyPosition,
-                    out leftPrisonerRosterData,
-                    out rightPrisonerRosterData);
-            }
-            var takenHeroCharacterIds = new HashSet<uint>();
-            var actionRostersAreValid =
-                !message.ApplyReleasedAndTakenPrisonerActions ||
-                TryValidatePrisonerActionRosters(
-                    releasedPrisonersRoster,
-                    takenPrisonersRoster,
-                    recruitedPrisonersRoster,
-                    signedRightPrisonerRosterData,
-                    out takenHeroCharacterIds);
-            if (!actionRostersAreValid)
-            {
-                logger.Error("Rejected Party screen prisoner actions because transfer history did not match the signed right-prisoner delta");
+                messageBroker.Publish(this, rejected);
                 return;
             }
 
-            if (donationSettlement != null &&
-                mainHero.PartyBelongedTo.CurrentSettlement != donationSettlement)
-            {
-                logger.Warning(
-                    "Rejected Party screen prisoner donation because {MainHeroId} is no longer at {SettlementId}",
-                    message.MainHeroId,
-                    message.DonationSettlementId);
-                return;
-            }
-
-            if (donationSettlement != null &&
-                !TryValidatePrisonerDonationRosters(
-                    donatedPrisonersRoster,
-                    message.LeftPrisonerRosterData,
-                    signedRightPrisonerRosterData))
-            {
-                logger.Error("Rejected Party screen prisoner donation because the donated roster did not match both signed prisoner deltas");
-                return;
-            }
-
-            if (donationSettlement != null &&
-                !HasPrisonerDonationCapacity(
-                    donationSettlement,
-                    message.LeftPrisonerRosterData))
-            {
-                logger.Warning(
-                    "Rejected Party screen prisoner donation because {SettlementId} no longer has enough prisoner capacity",
-                    message.DonationSettlementId);
-                return;
-            }
-
-            var applicableTakenPrisonersRoster = FilterIneligibleTakenHeroes(takenPrisonersRoster);
-            if (message.ApplyReleasedAndTakenPrisonerActions)
-            {
-                rightPrisonerRosterData = FilterTakenHeroAdditions(
-                    rightPrisonerRosterData,
-                    takenHeroCharacterIds);
-            }
-
-            var rosterDeltas = CreateRosterDeltas(
-                mainHero,
-                leftParty,
-                leftPrisonerRoster,
-                donationSettlement,
-                message,
-                leftPrisonerRosterData,
-                rightPrisonerRosterData);
-
-            // Only apply deltas if not ransoming. SellPrisonersAction already changes troop rosters
-            if (message.PartyScreenMode != Helpers.PartyScreenHelper.PartyScreenMode.Ransom)
-            {
-                if ((!string.IsNullOrEmpty(message.IssueId) &&
-                    !commitments.CanApply(requester, message.IssueOwnerId, message.IssueId, message.LeftMemberRosterData)) ||
-                    !troopRosterInterface.TryApplyTroopRosterDeltas(rosterDeltas))
-                {
-                    logger.Warning(
-                        "Rejected party changes for {MainHeroId}: {Reason}",
-                        message.MainHeroId,
-                        PartyChangedMessage);
-                    if (requester != null)
-                    {
-                        network.Send(requester, new SendInformationMessage(PartyChangedMessage));
-                    }
-                    return;
-                }
-            }
             messageBroker.Publish(this, new PartyDoneLogicApplied(requester, message.PartyScreenMode, message.LeftMemberRosterData,
-                message.MainHeroId, message.IssueOwnerId, message.IssueId));
+                message.MainHeroId, message.IssueOwnerId, message.IssueId, message.HandInIssueOwnerId, message.HandInIssueId));
+            applyFollowUps();
+        });
+    }
+
+    private bool TryApplyPartyDoneLogic(object sender, NetPeer requester, NetworkCompleteDoneLogic message,
+        out Action applyFollowUps)
+    {
+        applyFollowUps = null;
+        if (!playerManager.IsSenderControllingHero(sender, message.MainHeroId))
+        {
+            return false;
+        }
+
+        if (!objectManager.TryGetObjectWithLogging<Hero>(message.MainHeroId, out var mainHero))
+        {
+            return false;
+        }
+
+        if (!TryResolveCompleteDoneLogic(
+            message,
+            out var leftParty,
+            out var leftPrisonerRoster,
+            out var donationSettlement,
+            out var upgradedTroopHistory))
+        {
+            return false;
+        }
+
+        var releasedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.ReleasedPrisonersRoster, objectManager);
+        var takenPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.TakenPrisonersRoster, objectManager);
+        var recruitedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.RecruitedPrisonersRoster, objectManager);
+        var donatedPrisonersRoster = FlattenedTroopSerializer.Deserialize(message.DonatedPrisonersRoster, objectManager);
+
+        if (ModInformation.IsServer && message.PartyScreenMode == Helpers.PartyScreenHelper.PartyScreenMode.Loot)
+        {
+            if (message.ForceTransferId != null)
+            {
+                if (!TryValidateForceTransfer(message, mainHero, requester))
+                {
+                    return false;
+                }
+            }
+            else if (mainHero.PartyBelongedTo != null &&
+                objectManager.TryGetId(mainHero.PartyBelongedTo, out var committerPartyId) &&
+                villageHostileActionInterface.HasPendingForceTransferForParty(committerPartyId))
+            {
+                // Attribution missed (see ForceTransferScreenTracker): the cap cannot
+                // be enforced on this commit. Logged so live runs prove attribution
+                // works; still applied under the trusted-client model.
+                logger.Warning(
+                    "ForceTransfer loot commit without attribution while a pool is pending (Hero={HeroId})",
+                    message.MainHeroId);
+            }
+        }
+
+        var releasedPlayerCaptivityEvents = new List<PlayerCaptivityEndedByServer>();
+        var leftPrisonerRosterData = message.LeftPrisonerRosterData;
+        var rightPrisonerRosterData = message.RightPrisonerRosterData;
+        // Validate the client-reported release/take history against the signed delta before
+        // removing player-prisoner releases from the apply delta. Player releases are handled
+        // by PlayerCaptivityServerHandler rather than by a roster mutation, so validating the
+        // filtered delta would always reject a legitimate dismissal (the -1 entry is gone).
+        var signedRightPrisonerRosterData = rightPrisonerRosterData;
+        // SellPrisonersHandler owns ransom releases so the same player is not released twice.
+        if (message.PartyScreenMode != Helpers.PartyScreenHelper.PartyScreenMode.Ransom)
+        {
+            releasedPlayerCaptivityEvents = CreatePlayerCaptivityReleaseEvents(
+                message.LeftPrisonerRosterData,
+                message.RightPrisonerRosterData,
+                HasLeftPrisonerTransferDestination(
+                    message.ApplyReleasedAndTakenPrisonerActions,
+                    leftParty != null,
+                    leftPrisonerRoster != null,
+                    donationSettlement != null),
+                message.ReleaserPartyPosition,
+                out leftPrisonerRosterData,
+                out rightPrisonerRosterData);
+        }
+        var takenHeroCharacterIds = new HashSet<uint>();
+        var actionRostersAreValid =
+            !message.ApplyReleasedAndTakenPrisonerActions ||
+            TryValidatePrisonerActionRosters(
+                releasedPrisonersRoster,
+                takenPrisonersRoster,
+                recruitedPrisonersRoster,
+                signedRightPrisonerRosterData,
+                out takenHeroCharacterIds);
+        if (!actionRostersAreValid)
+        {
+            logger.Error("Rejected Party screen prisoner actions because transfer history did not match the signed right-prisoner delta");
+            return false;
+        }
+
+        if (donationSettlement != null &&
+            mainHero.PartyBelongedTo.CurrentSettlement != donationSettlement)
+        {
+            logger.Warning(
+                "Rejected Party screen prisoner donation because {MainHeroId} is no longer at {SettlementId}",
+                message.MainHeroId,
+                message.DonationSettlementId);
+            return false;
+        }
+
+        if (donationSettlement != null &&
+            !TryValidatePrisonerDonationRosters(
+                donatedPrisonersRoster,
+                message.LeftPrisonerRosterData,
+                signedRightPrisonerRosterData))
+        {
+            logger.Error("Rejected Party screen prisoner donation because the donated roster did not match both signed prisoner deltas");
+            return false;
+        }
+
+        if (donationSettlement != null &&
+            !HasPrisonerDonationCapacity(
+                donationSettlement,
+                message.LeftPrisonerRosterData))
+        {
+            logger.Warning(
+                "Rejected Party screen prisoner donation because {SettlementId} no longer has enough prisoner capacity",
+                message.DonationSettlementId);
+            return false;
+        }
+
+        var applicableTakenPrisonersRoster = FilterIneligibleTakenHeroes(takenPrisonersRoster);
+        if (message.ApplyReleasedAndTakenPrisonerActions)
+        {
+            rightPrisonerRosterData = FilterTakenHeroAdditions(
+                rightPrisonerRosterData,
+                takenHeroCharacterIds);
+        }
+
+        var rosterDeltas = CreateRosterDeltas(
+            mainHero,
+            leftParty,
+            leftPrisonerRoster,
+            donationSettlement,
+            message,
+            leftPrisonerRosterData,
+            rightPrisonerRosterData);
+
+        // Only apply deltas if not ransoming. SellPrisonersAction already changes troop rosters
+        if (message.PartyScreenMode != Helpers.PartyScreenHelper.PartyScreenMode.Ransom)
+        {
+            if ((!string.IsNullOrEmpty(message.IssueId) &&
+                !commitments.CanApply(requester, message.IssueOwnerId, message.IssueId, message.LeftMemberRosterData)) ||
+                !troopRosterInterface.TryApplyTroopRosterDeltas(rosterDeltas))
+            {
+                logger.Warning(
+                    "Rejected party changes for {MainHeroId}: {Reason}",
+                    message.MainHeroId,
+                    PartyChangedMessage);
+                if (requester != null)
+                {
+                    network.Send(requester, new SendInformationMessage(PartyChangedMessage));
+                }
+                return false;
+            }
+        }
+
+        // Run by the caller after it publishes PartyDoneLogicApplied, so a throw here cannot also reject
+        applyFollowUps = () =>
+        {
             PublishPlayerCaptivityReleaseEvents(releasedPlayerCaptivityEvents);
             ApplyRightOwnerPartyItemRoster(mainHero, message);
             if (message.ApplyReleasedAndTakenPrisonerActions)
+            {
                 ApplyReleasedAndTakenPrisonerActions(mainHero, releasedPrisonersRoster, applicableTakenPrisonersRoster);
+            }
             if (donationSettlement != null)
+            {
                 ApplyPrisonerDonationEffects(mainHero, donationSettlement, donatedPrisonersRoster);
+            }
             NotifyTakenPrisonersChanged(applicableTakenPrisonersRoster);
             ApplyPartyRewardChanges(mainHero, message);
             ApplyUpgradedTroopHistory(mainHero, upgradedTroopHistory);
             ApplyPrisonerRecruitmentEffects(mainHero, message, recruitedPrisonersRoster);
 
             ApplyRosterOrder(mainHero.PartyBelongedTo.MemberRoster, message.RightMemberOrderData);
-        });
+        };
+        return true;
     }
 
     private bool TryValidateForceTransfer(NetworkCompleteDoneLogic message, Hero mainHero, NetPeer requester)
