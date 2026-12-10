@@ -73,7 +73,9 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                 {
                     var baseCount = issue.AlternativeSolutionBaseNeededMenCount;
                     var scaledCount = Campaign.Current.Models.IssueModel.GetTroopsRequiredForHero(companion, issue);
-                    Assert.Equal(sendScaledCount, scaledCount < baseCount);
+                    var companionLowersCount = scaledCount < baseCount;
+                    var companionRaisesCount = scaledCount > baseCount;
+                    Assert.True(sendScaledCount ? companionLowersCount : companionRaisesCount);
 
                     sent.AddToCounts(companion.CharacterObject, 1);
                     sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
