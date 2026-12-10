@@ -96,10 +96,10 @@ public class SettlementAgentReplicationTests : SettlementTestEnvironment
                 .Where(packet =>
                 {
                     int offset = Array.IndexOf(packet.AgentIds, ownedInfo.AgentId);
-                    return offset >= 0 && packet.Actions[offset].Action0Index == actionIndex;
+                    return offset >= 0 && packet.Actions[offset].GetActionSnapshot(0)?.Index == actionIndex;
                 }));
         int actionOffset = Array.IndexOf(outboundAction.AgentIds, ownedInfo.AgentId);
-        Assert.Equal(actionIndex, outboundAction.Actions[actionOffset].Action0Index);
+        Assert.Equal(actionIndex, outboundAction.Actions[actionOffset].GetActionSnapshot(0)?.Index);
         Assert.Equal(actionProgress, outboundAction.Actions[actionOffset].Action0Progress);
         Assert.Equal(actionSpeed, outboundAction.Actions[actionOffset].Action0Speed);
         Assert.NotEqual(actionIndex, receivedState.Action0Index);
@@ -125,7 +125,7 @@ public class SettlementAgentReplicationTests : SettlementTestEnvironment
             {
                 int offset = Array.IndexOf(packet.AgentIds, ownedInfo.AgentId);
                 return offset >= 0
-                    && packet.Actions[offset].Action0Index == actionIndex
+                    && packet.Actions[offset].GetActionSnapshot(0)?.Index == actionIndex
                     && packet.Actions[offset].Action0Speed == updatedActionSpeed;
             });
 
@@ -138,7 +138,7 @@ public class SettlementAgentReplicationTests : SettlementTestEnvironment
             {
                 int offset = Array.IndexOf(packet.AgentIds, ownedInfo.AgentId);
                 return offset >= 0
-                    && packet.Actions[offset].Action0Index == actionIndex
+                    && packet.Actions[offset].GetActionSnapshot(0)?.Index == actionIndex
                     && packet.Actions[offset].Action0Speed == updatedActionSpeed;
             });
         Assert.Equal(actionSpeed, receivedState.Action0Speed);

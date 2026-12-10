@@ -321,10 +321,11 @@ namespace Missions.Agents.Packets
         internal static (int Action, int Presentation) SelectGuardChannels(
             ActionChannels channels, bool isMounted, int selectedChannel = -1)
         {
+            // The selected channel is an explicit reaction or the guard channel left to native input.
+            if (selectedChannel >= 0) return (selectedChannel, isMounted ? selectedChannel : -1);
             if (!isMounted)
-                return (selectedChannel >= 0 ? selectedChannel : GetDefendingActionChannel(channels), -1);
+                return (GetDefendingActionChannel(channels), -1);
 
-            if (selectedChannel >= 0) return (selectedChannel, selectedChannel);
             if (IsGuardReactionAction(channels.Channel1.Type)) return (1, 1);
             if (IsGuardReactionAction(channels.Channel0.Type)) return (0, 0);
 
@@ -472,7 +473,7 @@ namespace Missions.Agents.Packets
             float? action0Speed,
             float? action1Speed,
             AgentEquipmentData? capturedEquipment,
-            int nativeGuardChannel = -1,
+            int omittedGuardChannel = -1,
             bool omitOrderGesture = false)
         {
             Equipment = capturedEquipment;
@@ -501,10 +502,10 @@ namespace Missions.Agents.Packets
             GuardState = ToWireGuardState(guardMode);
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
-            UsesNativeGuardPose = !hasGuardReaction && nativeGuardChannel >= 0;
+            UsesNativeGuardPose = !hasGuardReaction && omittedGuardChannel >= 0;
             OrderGestureOmitted = omitOrderGesture;
             var (guardActionChannel, guardPresentationChannel) = SelectGuardChannels(
-                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : nativeGuardChannel);
+                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : omittedGuardChannel);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
             GuardActionChannelWire = guardActionChannel + 1;
             Agent.ActionCodeType guardActionType = actionChannels.ForChannel(guardActionChannel).Type;
@@ -827,7 +828,7 @@ namespace Missions.Agents.Packets
         [ProtoMember(Action0IndexField)]
         private int Action0IndexWire { get; set; }
         // Channel 0 keeps its unshifted wire index. Zero is a real index unless the native guard flag marks it omitted.
-        public int Action0Index => HasActionSnapshot(0) ? Action0IndexWire : ActionIndexCache.act_none.Index;
+        private int Action0Index => HasActionSnapshot(0) ? Action0IndexWire : ActionIndexCache.act_none.Index;
         [ProtoMember(Action1ProgressField)]
         public float Action1Progress { get; }
         [ProtoMember(Action1FlagField)]
@@ -835,7 +836,7 @@ namespace Missions.Agents.Packets
         // Shifted by one so protobuf omits act_none (-1) instead of writing a 10-byte varint.
         [ProtoMember(Action1IndexField)]
         private int Action1IndexWire { get; set; }
-        public int Action1Index => Action1IndexWire - 1;
+        private int Action1Index => Action1IndexWire - 1;
         [ProtoMember(7)]
         public uint MovementFlag { get; }
         [ProtoMember(8)]
@@ -915,7 +916,8 @@ namespace Missions.Agents.Packets
             private set => SetFlag(16, value);
         }
 
-        // This flag keeps the omitted guard channel under native control when the index reads as act_none.
+        // The omitted guard channel follows native input. Keep the recovery pose after a reaction and the
+        // first matching mounted pose after a direction change explicit so the receiver can resume replay.
         [ProtoIgnore]
         internal bool UsesNativeGuardPose
         {
@@ -939,7 +941,7 @@ namespace Missions.Agents.Packets
         internal ActionIndexCache? GetActionSnapshot(int channel)
         {
             if (!HasActionSnapshot(channel)) return null;
-            return new ActionIndexCache(channel == 0 ? Action0IndexWire : Action1Index);
+            return new ActionIndexCache(channel == 0 ? Action0Index : Action1Index);
         }
 
         private bool HasFlag(byte flag) =>
@@ -958,5 +960,7 @@ namespace Missions.Agents.Packets
             GetDefendMovementFlags((Agent.MovementControlFlag)MovementFlag);
         internal Agent.GuardMode GuardMode => FromWireGuardState(GuardState);
         internal bool HasHeldGuardInput => IsGuardInputHeld(DefendFlags, GuardMode);
+        internal bool DrivesMountedReaction => IsPlayerControlled && GuardActionIsReaction && IsMounted
+            && GuardPresentationChannel is 0 or 1;
     }
 }

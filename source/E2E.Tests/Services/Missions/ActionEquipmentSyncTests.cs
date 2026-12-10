@@ -76,7 +76,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
 
             AgentActionData data = Assert.Single(Assert.Single(
                 context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(1001, data.Action0Index);
+            Assert.Equal(1001, data.GetActionSnapshot(0)?.Index);
             Assert.Equal((int)EquipmentIndex.Weapon1, data.Equipment.Value.MainHandIndex);
             Assert.Equal("new_weapon", data.Equipment.Value.MainHandItemId);
             Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentEquipmentPacket>());
@@ -112,7 +112,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             Assert.Equal((int)EquipmentIndex.Weapon0, data.Equipment.Value.MainHandIndex);
             Assert.False(data.UsesNativeGuardPose);
             Assert.True(data.HasActionSnapshot(0));
-            Assert.Equal(ActionIndexCache.act_none.Index, data.Action1Index);
+            Assert.Null(data.GetActionSnapshot(1));
 
             // This snapshot can arrive while the puppet is preparing the gesture.
             Agent puppet = context.Spawn("remote", out var puppetMirror, out _);
