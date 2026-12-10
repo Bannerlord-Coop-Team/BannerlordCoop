@@ -148,6 +148,7 @@ internal sealed class CoopHideoutAssaultController : HideoutMissionController, I
 internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionController, ICoopHideoutNativeController, IMissionAgentSpawnLogic
 {
     internal const float StealthFailCounterSeconds = 15f;
+    internal const float FailCounterNotRunning = -1f;
     // These base fields are readonly (set by the constructor); co-op fills them once it knows the battle.
     private static readonly AccessTools.FieldRef<HideoutAmbushMissionController, int> InitialHideoutPopulation =
         AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_initialHideoutPopulation));
@@ -155,6 +156,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         AccessTools.FieldRefAccess<HideoutAmbushMissionController, int>(nameof(_playerTroopCount));
     private readonly CoopHideoutMissionLogic coop;
     private bool locationListenerRegistered;
+    private NetworkHideoutState appliedFailCounter;
 
     public CoopHideoutAmbushController(CoopHideoutMissionLogic coop, IMissionTroopSupplier[] suppliers)
         : base(suppliers, BattleSideEnum.Attacker, 0) => this.coop = coop;
@@ -174,6 +176,11 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
     };
 
     internal int ActiveSentryCount => _stealthAreaData.Sum(CountActiveSentries);
+
+    internal bool ClearedAsGhost => _isClearedAsGhost;
+
+    // A lost ghost bonus carries over to the next battle host.
+    internal void MergeClearedAsGhost(bool reported) => _isClearedAsGhost &= reported;
 
     private static int CountActiveSentries(StealthAreaMissionLogic.StealthAreaData area)
         => area.StealthAreaMarkers.Values.Sum(sentries => sentries.Count(sentry => sentry.IsActive()));
@@ -201,7 +208,7 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
 
     public void Initialize(bool authority, bool migration)
     {
-        var counter = Mission.GetMissionBehavior<StealthFailCounterMissionLogic>();
+        var counter = FailCounter;
         counter.FailCounterSeconds = StealthFailCounterSeconds;
         if (counter._failCounter != null)
             counter._failCounter.Duration = StealthFailCounterSeconds;
@@ -323,6 +330,43 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
         Mission.GetMissionBehavior<MissionAgentAlarmStateView>()?.ResumeView();
     }
 
+    private StealthFailCounterMissionLogic FailCounter => Mission.GetMissionBehavior<StealthFailCounterMissionLogic>();
+
+    internal float FailCounterElapsed => FailCounter.FailCounterElapsedTime;
+
+    internal void ApplyFailCounter(NetworkHideoutState state)
+    {
+        // Peers re-apply the latest snapshot every tick; restarting the timer from a stale one would freeze the bar.
+        if (ReferenceEquals(state, appliedFailCounter)) return;
+        appliedFailCounter = state;
+        ApplyFailCounter(FailCounter, state, Mission.Agents, Mission.CurrentTime);
+    }
+
+    // Sentry AI only runs on the host, so its alarms and countdown reach a peer's fail bar through the snapshot.
+    // Native exposes no way to drive the counter, so this is the one place that writes its state.
+    internal static void ApplyFailCounter(StealthFailCounterMissionLogic counter, NetworkHideoutState state,
+        IEnumerable<Agent> agents, float missionTime)
+    {
+        var alarmed = new HashSet<int>();
+        if (state.Defenders != null)
+            foreach (var defender in state.Defenders)
+                if (defender.Alarmed) alarmed.Add(defender.Seed);
+        counter._alarmedAgents.Clear();
+        counter._alarmedAgents.AddRange(agents.Where(agent => agent.IsActive() && agent.Origin != null &&
+            alarmed.Contains(agent.Origin.UniqueSeed)));
+
+        bool running = state.Phase == HideoutPhase.Stealth && state.FailCounterElapsed >= 0f && counter._alarmedAgents.Count > 0;
+        counter.IsActive = running;
+        if (!running)
+        {
+            counter._failCounter = null;
+            return;
+        }
+        counter._failCounter = new Timer(missionTime - state.FailCounterElapsed, counter.FailCounterSeconds, autoReset: false);
+        // A new timer reads zero elapsed until its first check, which would blink the bar empty on every snapshot.
+        counter._failCounter.Check(missionTime);
+    }
+
     internal void RestoreDefender(Agent agent)
     {
         var component = agent.GetComponent<CampaignAgentComponent>();
@@ -349,6 +393,14 @@ internal sealed class CoopHideoutAmbushController : HideoutAmbushMissionControll
                 if (marker.Value.Contains(affectedAgent))
                     area.RemoveAgentFromStealthAreaMarker(marker.Key, affectedAgent);
         _remainingSentryCount = _stealthAreaData.Sum(area => area.StealthAreaMarkers.Values.Sum(agents => agents.Count));
+    }
+
+    // Natively only the bandits can be alarmed while sneaking. CallTroops spawns the called troops alarmed
+    // before native OnObjectUsed leaves stealth, which otherwise costs the raid its ghost bonus.
+    public override void OnAgentAlarmedStateChanged(Agent agent, Agent.AIStateFlag flag)
+    {
+        if (agent.Team?.Side == BattleSideEnum.Defender)
+            base.OnAgentAlarmedStateChanged(agent, flag);
     }
 
     public override void OnEndMission()

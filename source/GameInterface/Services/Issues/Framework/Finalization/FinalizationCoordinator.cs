@@ -38,12 +38,9 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private readonly IPlayerManager playerManager;
     private readonly IControllerIdProvider controller;
     private readonly IAlternativeSolutionCommitments commitments;
-    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
-    private readonly object announcedIssuesLock = new();
     private readonly ConditionalWeakTable<IssueBase, OwnerIdentity> ownerIdentities = new();
     private readonly object ownerIdentitiesLock = new();
-    private readonly ConditionalWeakTable<IssueBase, NetPeer> ownerPeers = new();
-    private readonly object ownerPeersLock = new();
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IQuestSolutionAcceptCoordinator acceptCoordinator;
     private readonly ITextObjectComparer textComparer;
@@ -55,6 +52,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         IIssueResolver issueResolver,
         IIssueOwnershipRegistry ownership,
         IPlayerManager playerManager,
+        IIssueJournalPeerCache journalPeers,
         IControllerIdProvider controller,
         IAlternativeSolutionCommitments commitments,
         IIssueConversationGuard conversationGuard,
@@ -67,6 +65,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         this.issueResolver = issueResolver;
         this.ownership = ownership;
         this.playerManager = playerManager;
+        this.journalPeers = journalPeers;
         this.controller = controller;
         this.commitments = commitments;
         this.conversationGuard = conversationGuard;
@@ -234,15 +233,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         if (issue.IsSolvingWithAlternative) return;
         var giverId = TryGetRememberedOwnerId(issue);
         if (string.IsNullOrEmpty(giverId) && !objectManager.TryGetIdWithLogging(issue.IssueOwner, out giverId)) return;
-        NetPeer peer;
-        if (ownership.TryGetOwner(giverId, issue.StringId, out var owner) && playerManager.TryGetPeer(owner, out peer))
-        {
-        }
-        else
-        {
-            lock (ownerPeersLock)
-                if (!ownerPeers.TryGetValue(issue, out peer) || peer.ConnectionState != ConnectionState.Connected) return;
-        }
+        if (!journalPeers.TryGetRecipient(issue, giverId, out var peer)) return;
         if (issue.IssueQuest != null && issueResolver.TryResolve(giverId, issue.StringId,
             out _, out _, out var descriptor) && descriptor is ISuppressEndingJournalSnapshotDescriptor)
             return;
@@ -352,14 +343,8 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             return;
         }
 
-        lock (announcedIssuesLock)
-        {
-            if (announcedIssues.TryGetValue(issue, out _)) return;
-            announcedIssues.Add(issue, new object());
-        }
-
         commitments.ReturnForIssue(issueOwnerId, issue.StringId);
-        ownership.Remove(issueOwnerId);
+        ownership.Remove(issueOwnerId, issue.StringId);
 
         network.SendAll(new NetworkIssueFinalized(issueOwnerId, issue.StringId, payload.What.Outcome));
     }
@@ -367,13 +352,13 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
     private void RememberOwnerIdentity(MessagePayload<QuestSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void RememberOwnerIdentity(MessagePayload<AlternativeSolutionAcceptedOnServer> payload)
     {
         if (ModInformation.IsClient) return;
-        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId, payload.What.ControllerId);
+        RememberOwnerIdentity(payload.What.IssueOwnerId, payload.What.IssueId);
     }
 
     private void Handle_IssueOwnerChanged(MessagePayload<IssueOwnerChanged> payload)
@@ -388,7 +373,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
         }
     }
 
-    private void RememberOwnerIdentity(string issueOwnerId, string issueId, string controllerId)
+    private void RememberOwnerIdentity(string issueOwnerId, string issueId)
     {
         if (!issueResolver.TryResolve(issueOwnerId, issueId, out _, out var issue, out _))
         {
@@ -400,12 +385,6 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
             ownerIdentities.Remove(issue);
             ownerIdentities.Add(issue, new OwnerIdentity(issueOwnerId));
         }
-        if (playerManager.TryGetPeer(controllerId, out var peer))
-            lock (ownerPeersLock)
-            {
-                ownerPeers.Remove(issue);
-                ownerPeers.Add(issue, peer);
-            }
     }
 
     private string TryGetRememberedOwnerId(IssueBase issue)

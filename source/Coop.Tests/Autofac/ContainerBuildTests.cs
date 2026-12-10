@@ -47,7 +47,7 @@ namespace Coop.Tests.Autofac
             var client = container.Resolve<INetwork>();
             Assert.NotNull(client);
             Assert.NotNull(container.Resolve<IIssueCancellationCoordinator>());
-            Assert.NotNull(container.Resolve<IActiveIssueDismisser>());
+            Assert.NotNull(container.Resolve<IIssueEndingCoordinator>());
             Assert.NotNull(container.Resolve<IVoiceClient>());
             Assert.NotNull(container.Resolve<global::GameInterface.Services.UI.CoopOptions.ICoopOptionsKeybinding>());
             Assert.NotNull(container.Resolve<global::GameInterface.Services.UI.CoopOptions.ICoopKeybindingPopupFactory>());
@@ -82,7 +82,7 @@ namespace Coop.Tests.Autofac
             Assert.Same(container.Resolve<IVoiceClient>(), container.Resolve<IVoiceSyntheticTest>());
             Assert.Equal(CoopCommandSide.Client, Assert.Single(registeredCommands,
                 command => $"{command.Prefix}.{command.Name}" == "coop.debug.voice.synthetic").Side);
-            Assert.Equal(59, missionCommands.Length);
+            Assert.Equal(60, missionCommands.Length);
             Assert.Contains(missionCommands, command => command.Name == "peer_state");
             Assert.Contains(missionCommands, command => command.Name == "controller_agents");
             Assert.Contains(missionCommands, command => command.Name == "drive_owned_agents");
@@ -159,7 +159,7 @@ namespace Coop.Tests.Autofac
             var server = container.Resolve<INetwork>();
             Assert.NotNull(server);
             Assert.Same(container.Resolve<IIssueCancellationCoordinator>(), container.Resolve<IIssueCancellationCoordinator>());
-            Assert.NotNull(container.Resolve<IActiveIssueDismisser>());
+            Assert.NotNull(container.Resolve<IIssueEndingCoordinator>());
             using (var session = container.BeginLifetimeScope())
             {
                 Assert.NotSame(container.Resolve<IIssueCancellationCoordinator>(), session.Resolve<IIssueCancellationCoordinator>());

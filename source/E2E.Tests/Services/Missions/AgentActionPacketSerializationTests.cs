@@ -120,6 +120,68 @@ public class AgentActionPacketSerializationTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AgentActionData_NativeGuardOmitsTheChannelIndex(int channel)
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Controller = AgentControllerType.Player;
+        if (channel == 0)
+        {
+            mirror.Action0Index = 8;
+            mirror.Action0CodeType = Agent.ActionCodeType.Guard;
+        }
+        else
+        {
+            mirror.Action1Index = 8;
+            mirror.Action1CodeType = Agent.ActionCodeType.Guard;
+        }
+
+        var channels = new AgentActionData.ActionChannels(owner);
+        var flags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
+        var snapshot = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null);
+        var native = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null, nativeGuardChannel: channel);
+        int snapshotBytes = serializer.Serialize(Packet(snapshot)).Length;
+        int nativeBytes = serializer.Serialize(Packet(native)).Length;
+        Assert.Equal(snapshotBytes - 2, nativeBytes);
+
+        AgentActionData result = RoundTrip(native);
+        Assert.True(result.UsesNativeGuardPose);
+        Assert.Equal(channel, result.GuardActionChannel);
+        Assert.Null(result.GetActionSnapshot(channel));
+        Assert.Equal(ActionIndexCache.act_none, result.GetActionSnapshot(1 - channel));
+        Assert.Equal(ActionIndexCache.act_none.Index, channel == 0 ? result.Action0Index : result.Action1Index);
+    }
+
+    [Fact]
+    public void AgentActionData_RoundTripsFootLocomotionAndNativeGuardOmissionsTogether()
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Action0Index = 1001;
+        mirror.Action1Index = 8;
+        mirror.Action1CodeType = Agent.ActionCodeType.Guard;
+        var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
+            Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null,
+            nativeGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0, crouchMode: true);
+
+        AgentActionData result = RoundTrip(action);
+
+        Assert.True(result.UsesNativeGuardPose);
+        Assert.Equal(1, result.GuardActionChannel);
+        Assert.True(result.UsesFootLocomotion(0));
+        Assert.False(result.UsesFootLocomotion(1));
+        Assert.True(result.HasFootStance);
+        Assert.True(result.CrouchMode);
+        Assert.Null(result.GetActionSnapshot(0));
+        Assert.Null(result.GetActionSnapshot(1));
+    }
+
+    [Theory]
     [InlineData(EquipmentIndex.None, EquipmentIndex.None)]
     [InlineData(EquipmentIndex.Weapon0, EquipmentIndex.None)]
     [InlineData(EquipmentIndex.ExtraWeaponSlot, EquipmentIndex.Weapon1)]
