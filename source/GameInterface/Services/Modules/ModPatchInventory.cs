@@ -97,6 +97,17 @@ public class ModPatchInventory : IModPatchInventory
         return report;
     }
 
+    /// <summary>
+    /// The game bin paths a module's declared DLLs load from, built the way the game's Module.LoadSubModules does: a DLL is
+    /// taken from the module's own bin folder when it is there, and from managedDllFolder + name otherwise.
+    /// </summary>
+    internal static List<string> GameBinFallbackPaths(
+        string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists) =>
+        declaredNames
+            .Where(name => !string.IsNullOrEmpty(name) && !fileExists(Path.Combine(moduleBinFolder, name)))
+            .Select(name => Path.GetFullPath(managedDllFolder + name))
+            .ToList();
+
     // A patch from outside every module folder, such as a byte loaded assembly, names no second module.
     internal static bool IsSharedWithCoop(string coop, IReadOnlyCollection<PatchEntry> patches) =>
         coop != null && patches.Any(patch => patch.Module == coop) &&

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using TaleWorlds.Library;
 using TaleWorlds.ModuleManager;
+using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Modules.Commands;
 
@@ -34,12 +35,14 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
     {
         var modules = ModuleHelper.GetActiveModules()
             .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath,
-                module.SubModules
-                    .SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName))
-                    .Where(name => !string.IsNullOrEmpty(name))
-                    // The same fallback path the game's Module.LoadSubModules builds.
-                    .Select(name => Path.GetFullPath(ManagedDllFolder.Name + name))
-                    .ToList()))
+                ModPatchInventory.GameBinFallbackPaths(
+                    Path.Combine(module.FolderPath, "bin", TaleWorlds.Library.Common.ConfigName),
+                    // The game's Module.LoadSubModules skips submodules this process can't load, such as server only ones.
+                    module.SubModules
+                        .Where(subModule => Module.CurrentModule.CheckIfSubmoduleCanBeLoadable(subModule))
+                        .SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName)),
+                    ManagedDllFolder.Name,
+                    File.Exists)))
             .ToList();
         var report = inventory.Build(modules);
 

@@ -131,6 +131,19 @@ public class ModPatchInventoryTests
         }
     }
 
+    [Fact]
+    public void GameBinFallbackPaths_ListsOnlyDeclaredDllsMissingFromTheModuleBin()
+    {
+        var moduleBin = Path.Combine(Path.GetTempPath(), "SomeMod", "bin");
+        var gameBin = Path.Combine(Path.GetTempPath(), "GameBin") + Path.DirectorySeparatorChar;
+        var localCopy = Path.Combine(moduleBin, "Local.dll");
+
+        var paths = ModPatchInventory.GameBinFallbackPaths(
+            moduleBin, new[] { "Local.dll", "Shared.dll", "" }, gameBin, path => path == localCopy);
+
+        Assert.Equal(new[] { Path.Combine(gameBin, "Shared.dll") }, paths);
+    }
+
     [Theory]
     [InlineData(new[] { "Coop", "OtherMod" }, true)]
     [InlineData(new[] { "Coop", "Coop" }, false)]
