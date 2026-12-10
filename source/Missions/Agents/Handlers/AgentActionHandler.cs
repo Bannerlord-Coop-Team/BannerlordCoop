@@ -712,6 +712,7 @@ public class AgentActionHandler : IAgentActionHandler
             }
 #if DEBUG
             MissionActionDiagnostics.RecordActionPacketSent(packet, data.Length);
+            MissionActionDiagnostics.RecordAnimationEvidenceSent(packet, data);
 #endif
             send(packet, data);
             start += count;
