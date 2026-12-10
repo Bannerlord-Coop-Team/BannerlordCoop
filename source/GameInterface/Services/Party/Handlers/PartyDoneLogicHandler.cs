@@ -185,7 +185,7 @@ internal class PartyDoneLogicHandler : IHandler
             Action applyFollowUps;
             try
             {
-                applied = TryApplyPartyDoneLogic(obj.Who, message, out applyFollowUps);
+                applied = TryApplyPartyDoneLogic(obj.Who, requester, message, out applyFollowUps);
             }
             catch
             {
@@ -206,10 +206,10 @@ internal class PartyDoneLogicHandler : IHandler
         });
     }
 
-    private bool TryApplyPartyDoneLogic(object sender, NetworkCompleteDoneLogic message, out Action applyFollowUps)
+    private bool TryApplyPartyDoneLogic(object sender, NetPeer requester, NetworkCompleteDoneLogic message,
+        out Action applyFollowUps)
     {
         applyFollowUps = null;
-        var requester = sender as NetPeer;
         if (!playerManager.IsSenderControllingHero(sender, message.MainHeroId))
         {
             return false;

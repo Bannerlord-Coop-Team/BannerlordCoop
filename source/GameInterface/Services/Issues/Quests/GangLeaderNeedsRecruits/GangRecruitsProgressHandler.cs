@@ -32,26 +32,29 @@ internal class GangRecruitsProgressHandler : IHandler
     private void Handle_Progress(MessagePayload<NetworkGangRecruitsProgress> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
+        GameThread.RunSafe(() => conversationGuard.RunInOrder(() => Apply(data), data.IssueOwnerId),
+            context: nameof(GangRecruitsProgressHandler));
+    }
+
+    private void Apply(NetworkGangRecruitsProgress data)
+    {
+        if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
         {
-            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
-            {
-                return;
-            }
+            return;
+        }
 
-            if (!(issue.IssueQuest is Quest quest))
-            {
-                Logger.Warning("Skipped the recruit count of {issue} because its quest is not Gang Needs Recruits",
-                    data.IssueId);
-                return;
-            }
+        if (!(issue.IssueQuest is Quest quest))
+        {
+            Logger.Warning("Skipped the recruit count of {issue} because its quest is not Gang Needs Recruits",
+                data.IssueId);
+            return;
+        }
 
-            using var replay = new AllowedThread();
-            using var journalReplay = new QuestJournalReplay();
-            quest._deliveredRecruitCount = data.Delivered;
-            quest._rewardGold = data.RewardGold;
-            quest._playerReachedRequestedAmount = data.ReachedRequestedAmount;
-            quest._questProgressLogTest?.UpdateCurrentProgress(data.Delivered);
-        }, data.IssueOwnerId), context: nameof(GangRecruitsProgressHandler));
+        using var replay = new AllowedThread();
+        using var journalReplay = new QuestJournalReplay();
+        quest._deliveredRecruitCount = data.Delivered;
+        quest._rewardGold = data.RewardGold;
+        quest._playerReachedRequestedAmount = data.ReachedRequestedAmount;
+        quest._questProgressLogTest?.UpdateCurrentProgress(data.Delivered);
     }
 }

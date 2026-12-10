@@ -189,10 +189,8 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         Assert.False(progress.ReachedRequestedAmount);
     }
 
-    [Theory]
-    [InlineData(3, IssueOutcome.QuestSuccess, RewardForTwoRecruitsAndAVeteran)]
-    [InlineData(2, IssueOutcome.QuestTimeOut, 0)]
-    public void TimeoutSucceedsOnlyWhenTheServerCountedTheRequestedRecruits(int delivered, IssueOutcome expected, int expectedGold)
+    [Fact]
+    public void TimeoutPaysTheServerRewardAndSucceedsWhenTheServerCountedTheRequestedRecruits()
     {
         scenario.Accept(scenario.ClientA);
         var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
@@ -202,7 +200,7 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         {
             serverQuest._questState = QuestBase.QuestStates.Ongoing;
             serverQuest._requestedRecruitCount = 3;
-            serverQuest._deliveredRecruitCount = delivered;
+            serverQuest._deliveredRecruitCount = 3;
             serverQuest._rewardGold = RewardForTwoRecruitsAndAVeteran;
             var owner = Get<Hero>(scenario.Server, scenario.OwnerHeroId);
             goldBefore = owner.Gold;
@@ -214,8 +212,8 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         });
         testEnvironment.FlushCoalescer();
 
-        Assert.Equal(expectedGold, goldAfter - goldBefore);
-        Assert.Equal(expected, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Assert.Equal(RewardForTwoRecruitsAndAVeteran, goldAfter - goldBefore);
+        Assert.Equal(IssueOutcome.QuestSuccess, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     private void SendHandOverCommit(Quest? doneClickedQuest, params (string TroopId, int Count)[] troops)

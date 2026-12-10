@@ -6,7 +6,6 @@ using GameInterface.Services.CampaignService.Statistics.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Party;
 using GameInterface.Services.Party.Data;
 using GameInterface.Services.Party.Handlers;
 using GameInterface.Services.Party.Messages;

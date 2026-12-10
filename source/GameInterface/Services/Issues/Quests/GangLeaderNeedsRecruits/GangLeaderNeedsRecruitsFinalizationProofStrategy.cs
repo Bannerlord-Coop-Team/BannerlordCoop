@@ -23,7 +23,12 @@ internal class GangLeaderNeedsRecruitsFinalizationProofStrategy : IFinalizationP
 
     public bool TryRunBranch(QuestBase quest, byte proof)
     {
-        if (!(quest is Quest recruitsQuest) || (GangLeaderNeedsRecruitsBranch)proof != GangLeaderNeedsRecruitsBranch.Paid)
+        if (!(quest is Quest recruitsQuest))
+        {
+            return false;
+        }
+
+        if ((GangLeaderNeedsRecruitsBranch)proof != GangLeaderNeedsRecruitsBranch.Paid)
         {
             return false;
         }
