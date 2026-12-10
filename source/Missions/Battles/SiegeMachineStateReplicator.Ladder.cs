@@ -160,6 +160,18 @@ public partial class SiegeMachineStateReplicator
         }
     }
 
+    private static void ApplyLadderState(SiegeLadder ladder, SiegeLadder.LadderState targetState)
+    {
+        if (ladder.State == targetState) return;
+
+        // Poll snapshots can skip vanilla's synchronous transition states that start or finish animations.
+        foreach (var transitionState in GetLadderTransitionStates(ladder.State, targetState))
+        {
+            ladder.State = transitionState;
+        }
+        ladder.State = targetState;
+    }
+
     internal static IEnumerable<SiegeLadder.LadderState> GetLadderTransitionStates(
         SiegeLadder.LadderState currentState,
         SiegeLadder.LadderState targetState)

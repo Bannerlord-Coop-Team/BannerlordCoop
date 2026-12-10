@@ -31,7 +31,8 @@ public class NetworkSiegeMachineClaim : IEvent
 
     public static NetworkSiegeMachineClaim Release(int machineId, string controllerId, int hostEpoch,
         int authorityRevision, SiegeLadderPose ladderPose = null)
-        => new(machineId, controllerId, true, hostEpoch, authorityRevision, ladderPose);
+        => new(machineId, controllerId, isRelease: true, hostEpoch: hostEpoch,
+            authorityRevision: authorityRevision, ladderPose: ladderPose);
 
     private NetworkSiegeMachineClaim(int machineId, string controllerId, bool isRelease, int hostEpoch,
         int authorityRevision, SiegeLadderPose ladderPose)

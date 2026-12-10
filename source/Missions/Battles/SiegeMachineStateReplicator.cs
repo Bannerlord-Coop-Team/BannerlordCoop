@@ -1648,18 +1648,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         }
 
         if (state.LadderState >= 0 && !isMachineSimulatedLocally && machine is SiegeLadder ladder)
-        {
-            var targetState = (SiegeLadder.LadderState)state.LadderState;
-            if (ladder.State != targetState)
-            {
-                // Poll snapshots can skip vanilla's synchronous transition states that start or finish animations.
-                foreach (var transitionState in GetLadderTransitionStates(ladder.State, targetState))
-                {
-                    ladder.State = transitionState;
-                }
-                ladder.State = targetState;
-            }
-        }
+            ApplyLadderState(ladder, (SiegeLadder.LadderState)state.LadderState);
 
         if (state.HasStoneAmmo && !isMachineSimulatedLocally
             && machine is StonePile stonePile && stonePile.AmmoCount != state.StoneAmmo)
