@@ -35,6 +35,7 @@ internal class AlternativeSolutionTroopValidator : IAlternativeSolutionTroopVali
         }
     }
 
+    // Matches vanilla IssueBase.AlternativeSolutionHero, which picks the first hero in the sent troops.
     private Hero GetCompanion(TroopRoster roster)
     {
         foreach (var element in roster.GetTroopRoster())

@@ -32,12 +32,16 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
         TestEnvironment.Dispose();
     }
 
-    [Theory]
-    [InlineData(SkilledLeadership, true, true)]
-    [InlineData(WeakLeadership, false, false)]
-    public void AreValid_RequiresTheCountScaledByTheSentCompanion(int leadership, bool sendScaledCount, bool expected)
+    [Fact]
+    public void AreValid_AcceptsTheCountLoweredByASkilledCompanion()
     {
-        Assert.Equal(expected, AreValidWithSentCount(leadership, sendScaledCount));
+        Assert.True(AreValidWithSentCount(SkilledLeadership, sendScaledCount: true));
+    }
+
+    [Fact]
+    public void AreValid_RejectsTheBaseCountWhenAWeakCompanionRaisesIt()
+    {
+        Assert.False(AreValidWithSentCount(WeakLeadership, sendScaledCount: false));
     }
 
     private bool AreValidWithSentCount(int companionLeadership, bool sendScaledCount)
