@@ -84,8 +84,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                     Assert.Equal(agentId, Assert.Single(packet.AgentIds));
                     Assert.Equal(++sequence, Assert.Single(packet.Sequences));
                     AgentActionData data = Assert.Single(packet.Actions);
-                    Assert.Equal(action, channel == 0 ? data.Action0Index : data.Action1Index);
-                    Assert.Equal(-1, channel == 0 ? data.Action1Index : data.Action0Index);
+                    Assert.Equal(action, data.GetActionSnapshot(channel)?.Index);
+                    Assert.Equal(-1, data.GetActionSnapshot(1 - channel)?.Index);
 
                     context.Network.NetworkSentPackets.Packets.Clear();
                     context.Component.AgentActionHandler.PollActionsAfterNativeTick();
@@ -153,8 +153,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
             Assert.Equal(agentId, Assert.Single(packet.AgentIds));
             AgentActionData data = Assert.Single(packet.Actions);
-            Assert.Equal(action0, data.Action0Index);
-            Assert.Equal(action1, data.Action1Index);
+            Assert.Equal(action0, data.GetActionSnapshot(0)?.Index);
+            Assert.Equal(action1, data.GetActionSnapshot(1)?.Index);
             Assert.Equal(
                 Agent.MovementControlFlag.DefendBlock
                     | Agent.MovementControlFlag.DefendLeft,
@@ -338,7 +338,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                     .GetPackets<AgentActionPacket>());
             Assert.Equal(aiId, Assert.Single(packet.AgentIds));
             AgentActionData action = Assert.Single(packet.Actions);
-            Assert.Equal(1001, channel == 0 ? action.Action0Index : action.Action1Index);
+            Assert.Equal(1001, action.GetActionSnapshot(channel)?.Index);
             Assert.Equal(1L, Assert.Single(packet.Sequences));
 
             context.Network.NetworkSentPackets.Packets.Clear();
@@ -1161,8 +1161,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             mirror.Action0CodeType = otherAction;
             handler.PollActionsAfterNativeTick();
             AgentActionData broadcast = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(208, broadcast.Action0Index);
-            Assert.False(broadcast.HasActionSnapshot(1));
+            Assert.Equal(208, broadcast.GetActionSnapshot(0)?.Index);
+            Assert.Null(broadcast.GetActionSnapshot(1));
             Assert.Equal(mirror.MovementFlags, broadcast.DefendFlags);
         });
     }
@@ -1185,8 +1185,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             Assert.Equal(mirror.MovementFlags, guard.DefendFlags);
             Assert.Equal(Agent.GuardMode.Left, guard.GuardMode);
             Assert.Equal(1, guard.GuardActionChannel);
-            Assert.False(guard.HasActionSnapshot(1));
-            Assert.Equal(ActionIndexCache.act_none.Index, guard.Action1Index);
+            Assert.Null(guard.GetActionSnapshot(1));
             Assert.Equal(0f, guard.Action1Progress);
             Assert.Equal(0UL, guard.Action1Flag);
             Assert.Null(guard.Action1Speed);
@@ -1221,7 +1220,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             }
             handler.PollActionsAfterNativeTick();
             AgentActionData previous = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(mirror.Action1Index, previous.Action1Index);
+            Assert.Equal(mirror.Action1Index, previous.GetActionSnapshot(1)?.Index);
             Assert.Equal(parry, previous.GuardActionIsReaction);
             sent.Packets.Clear();
 
@@ -1229,7 +1228,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             handler.PollActionsAfterNativeTick();
 
             AgentActionData recovered = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
-            Assert.Equal(202, recovered.Action1Index);
+            Assert.Equal(202, recovered.GetActionSnapshot(1)?.Index);
             Assert.False(recovered.UsesNativeGuardPose);
         });
     }
@@ -1257,7 +1256,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             SetLeftGuardPose(puppet, leftGuardIndex);
             var refresh = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), mirror.MovementFlags,
                 Agent.GuardMode.Left, guardReactionChannel: -1, action0Speed: null, action1Speed: null,
-                capturedEquipment: null, nativeGuardChannel: 1);
+                capturedEquipment: null, omittedGuardChannel: 1);
             handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { refresh }, new[] { 2L }));
             DrainGameThread();
             int guardWrites = puppet.SetWeaponGuardCalls;
@@ -1276,9 +1275,10 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RemoteSettledGuard_RecoveryAndReleaseFollowNativePose(bool nativeRecovery)
+    [InlineData(false, -1, 1)]
+    [InlineData(true, 202, 0)]
+    public void RemoteSettledGuard_RecoveryAndReleaseFollowNativePose(
+        bool nativeRecovery, int expectedIndexAfterRelease, int expectedChannelWrites)
     {
         RunScenario("joiner", context =>
         {
@@ -1293,7 +1293,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
 
             var nativeGuard = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,
                 Agent.GuardMode.Left, guardReactionChannel: -1, action0Speed: null, action1Speed: null,
-                capturedEquipment: null, nativeGuardChannel: 1);
+                capturedEquipment: null, omittedGuardChannel: 1);
             var recovery = new AgentActionData(owner);
             mirror.Action1Index = 203;
             var parry = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,
@@ -1347,7 +1347,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             Assert.Equal(202, puppet.Action1Index);
             Assert.Equal(heldLeft, puppet.MovementFlags);
             Assert.Equal(Agent.GuardMode.Left, puppet.GuardMode);
-            Assert.Equal(actionWritesBeforeRecovery + (nativeRecovery ? 0 : 1), puppet.SetActionChannelCalls);
+            Assert.Equal(actionWritesBeforeRecovery + expectedChannelWrites, puppet.SetActionChannelCalls);
 
             SetLeftGuardPose(puppet, 202);
             Receive(nativeGuard);
@@ -1359,8 +1359,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             Assert.Equal(Agent.MovementControlFlag.None, puppet.MovementFlags);
             Assert.Equal(Agent.GuardMode.None, puppet.GuardMode);
             Assert.Equal(1, puppet.ResetGuardCalls);
-            Assert.Equal(nativeRecovery ? 202 : ActionIndexCache.act_none.Index, puppet.Action1Index);
-            Assert.Equal(actionWritesBeforeRelease + (nativeRecovery ? 0 : 1), puppet.SetActionChannelCalls);
+            Assert.Equal(expectedIndexAfterRelease, puppet.Action1Index);
+            Assert.Equal(actionWritesBeforeRelease + expectedChannelWrites, puppet.SetActionChannelCalls);
         });
     }
 
