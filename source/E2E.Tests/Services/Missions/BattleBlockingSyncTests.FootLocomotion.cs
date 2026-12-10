@@ -280,7 +280,7 @@ public partial class BattleBlockingSyncTests
 
                 Assert.NotEmpty(packets);
                 AgentActionData attack = Assert.Single(packets[0].Actions);
-                Assert.Equal(-1, nativeChannel == 0 ? attack.Action0Index : attack.Action1Index);
+                Assert.Null(attack.GetActionSnapshot(nativeChannel));
                 Assert.Equal(0f, nativeChannel == 0 ? attack.Action0Progress : attack.Action1Progress);
                 Assert.Equal((uint)attack.DefendFlags, attack.MovementFlag);
                 checkObserver(context, agent, mirror, packets);

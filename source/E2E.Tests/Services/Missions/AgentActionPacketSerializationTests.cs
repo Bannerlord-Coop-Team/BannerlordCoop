@@ -53,7 +53,7 @@ public class AgentActionPacketSerializationTests
 
         AgentActionData result = RoundTrip(new AgentActionData(owner));
 
-        Assert.Equal(action1Index, result.Action1Index);
+        Assert.Equal(action1Index, result.GetActionSnapshot(1)?.Index);
     }
 
     [Theory]
@@ -143,7 +143,7 @@ public class AgentActionPacketSerializationTests
         var snapshot = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
             guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null);
         var native = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
-            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null, nativeGuardChannel: channel);
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null, omittedGuardChannel: channel);
         int snapshotBytes = serializer.Serialize(Packet(snapshot)).Length;
         int nativeBytes = serializer.Serialize(Packet(native)).Length;
         Assert.Equal(snapshotBytes - 2, nativeBytes);
@@ -153,7 +153,6 @@ public class AgentActionPacketSerializationTests
         Assert.Equal(channel, result.GuardActionChannel);
         Assert.Null(result.GetActionSnapshot(channel));
         Assert.Equal(ActionIndexCache.act_none, result.GetActionSnapshot(1 - channel));
-        Assert.Equal(ActionIndexCache.act_none.Index, channel == 0 ? result.Action0Index : result.Action1Index);
     }
 
     [Fact]
@@ -167,7 +166,7 @@ public class AgentActionPacketSerializationTests
         var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
             Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft, Agent.GuardMode.Left,
             guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null,
-            nativeGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0, crouchMode: true);
+            omittedGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0, crouchMode: true);
 
         AgentActionData result = RoundTrip(action);
 
