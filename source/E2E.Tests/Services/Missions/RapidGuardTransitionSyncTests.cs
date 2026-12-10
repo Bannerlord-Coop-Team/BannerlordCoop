@@ -124,14 +124,15 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(Agent.UsageDirection.DefendLeft, 1)]
-    [InlineData(Agent.UsageDirection.None, -1)]
+    [InlineData(Agent.UsageDirection.DefendLeft, 202, Agent.ActionCodeType.DefendLeft1h, 1)]
+    [InlineData(Agent.UsageDirection.None, -1, Agent.ActionCodeType.Idle, -1)]
     public void PollActions_MountedGuardDirectionChange_SendsTheRealizedPoseOnceWhenItLagsTheInput(
-        Agent.UsageDirection poseWhenInputChanges, int expectedInputChannel)
+        Agent.UsageDirection poseWhenInputChanges, int poseIndex, Agent.ActionCodeType poseType, int expectedInputChannel)
     {
         RunScenario("owner", context =>
         {
-            MirrorAgent mirror = SendMountedRightGuardInput(context, poseWhenInputChanges, expectedInputChannel);
+            MirrorAgent mirror = SendMountedRightGuardInput(
+                context, poseWhenInputChanges, poseIndex, poseType, expectedInputChannel);
             var handler = context.Component.AgentActionHandler;
             var sent = context.Network.NetworkSentPackets;
             handler.PollActions();
@@ -165,7 +166,8 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     {
         RunScenario("owner", context =>
         {
-            SendMountedRightGuardInput(context, Agent.UsageDirection.DefendRight, expectedInputChannel: 1);
+            SendMountedRightGuardInput(context, Agent.UsageDirection.DefendRight, poseIndex: 202,
+                poseType: Agent.ActionCodeType.DefendRight1h, expectedInputChannel: 1);
 
             context.Component.AgentActionHandler.PollActions();
 
@@ -174,7 +176,8 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     private static MirrorAgent SendMountedRightGuardInput(
-        BlockingSyncContext context, Agent.UsageDirection poseWhenInputChanges, int expectedInputChannel)
+        BlockingSyncContext context, Agent.UsageDirection poseWhenInputChanges,
+        int poseIndex, Agent.ActionCodeType poseType, int expectedInputChannel)
     {
         Agent agent = SpawnRegisteredAgent(context, "owner", Guid.NewGuid(), AgentControllerType.Player, out MirrorAgent mirror);
         context.Mock.SpawnMount(agent);
@@ -195,15 +198,8 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
         var rightBlock = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendRight;
         mirror.MovementFlags = rightBlock;
         mirror.Action1Direction = poseWhenInputChanges;
-        if (poseWhenInputChanges == Agent.UsageDirection.None)
-        {
-            mirror.Action1Index = ActionIndexCache.act_none.Index;
-            mirror.Action1CodeType = Agent.ActionCodeType.Idle;
-        }
-        else if (poseWhenInputChanges == Agent.UsageDirection.DefendRight)
-        {
-            mirror.Action1CodeType = Agent.ActionCodeType.DefendRight1h;
-        }
+        mirror.Action1Index = poseIndex;
+        mirror.Action1CodeType = poseType;
         handler.PollActions();
 
         AgentActionPacket changed = Assert.Single(sent.GetPackets<AgentActionPacket>());

@@ -96,7 +96,7 @@ public class AgentActionHandler : IAgentActionHandler
     private float ambientActionSpeedSampleElapsed;
     private bool _disposed;
 
-    private struct LocalAgentActionState
+    internal struct LocalAgentActionState
     {
         public bool HasObservation;
         public AgentEquipmentData? Equipment;
@@ -118,9 +118,11 @@ public class AgentActionHandler : IAgentActionHandler
         public bool Action1WasExplicitlyDiscrete;
         public bool Action0WasDefending;
         public bool Action1WasDefending;
-        // Keep recovery explicit after a reaction per AgentActionData.UsesNativeGuardPose.
+        // A sent reaction makes the next guard snapshot explicit so the receiver can resume replay.
+        // See AgentActionData.UsesNativeGuardPose.
         public bool SentGuardReaction;
-        // Send the first matching mounted pose per AgentActionData.UsesNativeGuardPose.
+        // The receiver needs the first matching pose after a mounted direction change to rearm.
+        // See AgentActionData.UsesNativeGuardPose.
         public bool AwaitingMountedGuardPose;
         public bool IsMounted;
         public bool IsPlayerControlled;
@@ -394,16 +396,10 @@ public class AgentActionHandler : IAgentActionHandler
         int heldGuardChannel = heldGuardUnchanged
             ? GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard)
             : -1;
-        bool heldChannelHadNonDefendingSnapshot = heldGuardChannel switch
-        {
-            0 => state.Action0WasExplicitlyDiscrete && !state.Action0WasDefending,
-            1 => state.Action1WasExplicitlyDiscrete && !state.Action1WasDefending,
-            _ => false,
-        };
         var (omittedGuardChannel, publishMountedGuardPose, awaitingMountedGuardPose) = GetGuardPublication(
             heldGuardChannel,
-            (state.SentGuardReaction, state.AwaitingMountedGuardPose, heldChannelHadNonDefendingSnapshot),
-            (mountedGuardActive, matchingMountedPose, guardChanged),
+            in state,
+            mountedGuard: (Active: mountedGuardActive, MatchingPose: matchingMountedPose, DirectionChanged: guardChanged),
             requiresExplicitSnapshot: guardContextChanged || hasGuardReaction);
         bool publishAction0Speed =
             omittedGuardChannel != 0 && CanPublishActionSpeed(
@@ -900,18 +896,25 @@ public class AgentActionHandler : IAgentActionHandler
 
     internal static (int OmittedGuardChannel, bool PublishMountedPose, bool AwaitingMountedPose) GetGuardPublication(
         int heldGuardChannel,
-        (bool SentReaction, bool AwaitingMountedPose, bool HeldChannelHadNonDefendingSnapshot) previous,
+        in LocalAgentActionState previous,
         (bool Active, bool MatchingPose, bool DirectionChanged) mountedGuard,
         bool requiresExplicitSnapshot)
     {
         // The receiver can still be waiting for the realized pose when the action index has not changed.
-        bool publishMountedPose = previous.AwaitingMountedPose && mountedGuard.MatchingPose;
-        // An explicitly replicated attack or use still needs its outgoing transition.
+        bool publishMountedPose = previous.AwaitingMountedGuardPose && mountedGuard.MatchingPose;
+
+        // An explicitly replicated attack or use still needs its outgoing transition on that channel.
+        bool heldChannelHadNonDefendingSnapshot = heldGuardChannel switch
+        {
+            0 => previous.Action0WasExplicitlyDiscrete && !previous.Action0WasDefending,
+            1 => previous.Action1WasExplicitlyDiscrete && !previous.Action1WasDefending,
+            _ => false,
+        };
         bool sendGuardSnapshot = requiresExplicitSnapshot || publishMountedPose
-            || previous.SentReaction || previous.HeldChannelHadNonDefendingSnapshot;
+            || previous.SentGuardReaction || heldChannelHadNonDefendingSnapshot;
         int omittedGuardChannel = sendGuardSnapshot ? -1 : heldGuardChannel;
         bool sentMountedPose = mountedGuard.MatchingPose && omittedGuardChannel < 0;
-        bool awaitingMountedPose = mountedGuard.Active && (mountedGuard.DirectionChanged || previous.AwaitingMountedPose)
+        bool awaitingMountedPose = mountedGuard.Active && (mountedGuard.DirectionChanged || previous.AwaitingMountedGuardPose)
             && !sentMountedPose;
         return (omittedGuardChannel, publishMountedPose, awaitingMountedPose);
     }
