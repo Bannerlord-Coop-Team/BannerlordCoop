@@ -140,12 +140,13 @@ public class GangLeaderNeedsRecruitsTests : IDisposable
         scenario.Accept(scenario.ClientA);
         var serverQuest = (Quest)scenario.QuestOf(scenario.Server);
         var ownerQuest = (Quest)scenario.QuestOf(scenario.ClientA);
+        var staleClientRequestedCount = 10;
         scenario.Server.Call(() => serverQuest._questState = QuestBase.QuestStates.Ongoing);
         scenario.ClientA.Call(() =>
         {
             ownerQuest._questState = QuestBase.QuestStates.Ongoing;
-            ownerQuest._requestedRecruitCount = 10;
-            ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, 10);
+            ownerQuest._requestedRecruitCount = staleClientRequestedCount;
+            ownerQuest._questProgressLogTest = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), new TextObject("Delivered Recruits"), 0, staleClientRequestedCount);
         });
 
         GiveOwnerRecruits(scenario.ClientA, (recruitId, 2));
