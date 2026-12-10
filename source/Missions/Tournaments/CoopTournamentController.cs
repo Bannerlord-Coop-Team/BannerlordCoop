@@ -210,7 +210,8 @@ public class CoopTournamentController : CoopMissionController
         network.Start();
         network.ConnectToInstance(initialSnapshot.MissionInstanceId);
         coopMissionComponent.AgentRegistry.Clear();
-        relayNetwork.SendAll(new NetworkMissionEntered(session.OwnControllerId, initialSnapshot.MissionInstanceId));
+        relayNetwork.SendAll(new NetworkMissionEntered(
+            session.OwnControllerId, initialSnapshot.MissionInstanceId, missionContext.Generation));
         relayNetwork.SendAll(new NetworkTournamentMissionEntered(initialSnapshot.SessionId, initialSnapshot.Revision));
         DrainPendingTournamentPackets();
     }
@@ -270,6 +271,13 @@ public class CoopTournamentController : CoopMissionController
         TournamentSessionSnapshot previous,
         TournamentSessionSnapshot updated)
     {
+        if (TournamentMatchTransitionRules.CompletedByDisconnect(previous, updated))
+        {
+            // A final resolved on disconnect never ran the local fight's end-of-match cleanup.
+            matchLifecycle.Dispose();
+            return;
+        }
+
         if (string.IsNullOrEmpty(updated.CurrentMatchId) ||
             TournamentMatchTransitionRules.PreservesRunningMatch(previous, updated))
             return;
@@ -2171,9 +2179,6 @@ public class CoopTournamentController : CoopMissionController
     protected override void OnLeaving()
     {
         ProcessPendingLocalDamage(force: true);
-
-        if (snapshot != null && !snapshot.IsCompleted && HasLocalMissionMember(snapshot) && !leaveRequested)
-            relayNetwork.SendAll(new NetworkRequestLeaveActiveTournament(snapshot.SessionId, snapshot.Revision));
 
         if (session.HasInstance)
             relayNetwork.SendAll(new NetworkMissionLeft(session.OwnControllerId, session.InstanceId));

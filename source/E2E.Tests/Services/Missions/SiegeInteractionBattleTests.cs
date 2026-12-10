@@ -421,9 +421,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));
@@ -456,9 +456,9 @@ public class SiegeInteractionBattleTests : MissionTestEnvironment
         EnterBattle(participants[0], battle.MapEventId);
         EnterBattle(participants[1], battle.MapEventId);
         Server.SimulateMessage(participants[0].NetPeer,
-            new NetworkMissionEntered("attacker", battle.MapEventId));
+            new NetworkMissionEntered("attacker", battle.MapEventId, 0));
         Server.SimulateMessage(participants[1].NetPeer,
-            new NetworkMissionEntered("defender", battle.MapEventId));
+            new NetworkMissionEntered("defender", battle.MapEventId, 0));
         BattleState? finalizedState = null;
         Server.Call(() => Server.Resolve<IMessageBroker>().Subscribe<MapEventFinalized>(
             payload => finalizedState = payload.What.MapEvent.BattleState));

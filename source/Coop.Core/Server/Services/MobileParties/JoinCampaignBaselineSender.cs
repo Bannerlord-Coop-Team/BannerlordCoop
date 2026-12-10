@@ -9,6 +9,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -67,6 +68,7 @@ internal sealed class JoinCampaignBaselineSender : IJoinCampaignBaselineSender
 
         var liveParties = new HashSet<MobileParty>(activeParties);
         var liveSettlements = new HashSet<Settlement>(settlements);
+        var liveWreckages = new HashSet<BattleWreckage>(campaignObjectManager.Wreckages);
         var partyStates = new NetworkMobilePartyJoinState[activeParties.Count];
         TroopRosterXpBaseline[] troopXpBaselines = Array.Empty<TroopRosterXpBaseline>();
         bool isComplete = true;
@@ -77,6 +79,7 @@ internal sealed class JoinCampaignBaselineSender : IJoinCampaignBaselineSender
                 party,
                 liveParties,
                 liveSettlements,
+                liveWreckages,
                 out MobilePartyJoinState state,
                 out string failure))
             {

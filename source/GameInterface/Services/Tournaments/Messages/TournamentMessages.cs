@@ -19,6 +19,19 @@ public readonly struct NetworkTournamentRequestRejected : ICommand
     }
 }
 
+/// <summary>Tells a player that their reserved entrant was eliminated while they were away.</summary>
+[ProtoContract(SkipConstructor = true)]
+public readonly struct NetworkTournamentDisconnectLoss : ICommand
+{
+    [ProtoMember(1)]
+    public readonly string TownId;
+
+    public NetworkTournamentDisconnectLoss(string townId)
+    {
+        TownId = townId;
+    }
+}
+
 [ProtoContract(SkipConstructor = true)]
 public readonly struct NetworkRequestJoinTournament : ICommand
 {
@@ -270,6 +283,16 @@ public sealed class TournamentSessionUpdated : IEvent
     public TournamentSessionUpdated(TournamentSessionSnapshot snapshot)
     {
         Snapshot = snapshot;
+    }
+}
+
+public sealed class TournamentDisconnectLossRecorded : IEvent
+{
+    public string ControllerId { get; }
+
+    public TournamentDisconnectLossRecorded(string controllerId)
+    {
+        ControllerId = controllerId;
     }
 }
 
