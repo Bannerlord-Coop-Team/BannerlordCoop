@@ -59,18 +59,18 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
 
             var sent = TroopRoster.CreateDummyTroopRoster();
 
-            ScaledIssue issue;
-            using (new AllowedThread())
+            using (new IssueDifficultyOverride(Difficulty))
             {
-                issue = new ScaledIssue(notable);
-                companion.SetSkillValue(DefaultSkills.Leadership, companionLeadership);
-                companion.SetSkillValue(DefaultSkills.Roguery, 0);
-                troop.Level = TroopLevel;
-                troop.UpgradeTargets = Array.Empty<CharacterObject>();
-                Assert.True(troop.Tier >= RequiredTroopTier);
-
-                using (new IssueDifficultyOverride(Difficulty))
+                ScaledIssue issue;
+                using (new AllowedThread())
                 {
+                    issue = new ScaledIssue(notable);
+                    companion.SetSkillValue(DefaultSkills.Leadership, companionLeadership);
+                    companion.SetSkillValue(DefaultSkills.Roguery, 0);
+                    troop.Level = TroopLevel;
+                    troop.UpgradeTargets = Array.Empty<CharacterObject>();
+                    Assert.True(troop.Tier >= RequiredTroopTier);
+
                     var baseCount = issue.AlternativeSolutionBaseNeededMenCount;
                     var scaledCount = Campaign.Current.Models.IssueModel.GetTroopsRequiredForHero(companion, issue);
                     var companionLowersCount = scaledCount < baseCount;
@@ -80,11 +80,8 @@ public class AlternativeSolutionTroopValidatorTests : IDisposable
                     sent.AddToCounts(companion.CharacterObject, 1);
                     sent.AddToCounts(troop, sendScaledCount ? scaledCount : baseCount);
                 }
-            }
 
-            var validator = Server.Resolve<IAlternativeSolutionTroopValidator>();
-            using (new IssueDifficultyOverride(Difficulty))
-            {
+                var validator = Server.Resolve<IAlternativeSolutionTroopValidator>();
                 result = validator.AreValid(issue, validator.ToData(sent));
             }
         });
