@@ -30,11 +30,12 @@ public class ModPatchInventory : IModPatchInventory
         var moduleByAssembly = new Dictionary<Assembly, string>();
         string ModuleOfAssembly(Assembly assembly)
         {
-            if (moduleByAssembly.TryGetValue(assembly, out var cached)) return cached;
-            // AutoSync compiles Coop's sync patches at runtime into an assembly with no file.
+            // AutoSync compiles Coop's sync patches at runtime into an assembly with no file. Remap before the cache, since
+            // AutoSyncPatcher.Assembly can be set partway through a report.
             var source = assembly == AutoSyncPatcher.Assembly ? typeof(ModPatchInventory).Assembly : assembly;
+            if (moduleByAssembly.TryGetValue(source, out var cached)) return cached;
             var module = source.IsDynamic || string.IsNullOrEmpty(source.Location) ? null : ModuleOf(source.Location, modules);
-            moduleByAssembly[assembly] = module;
+            moduleByAssembly[source] = module;
             return module;
         }
 

@@ -4,6 +4,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Modules;
 
+/// <summary>Tests where <see cref="TaleWorldsLoadedModuleProvider"/> expects the game to load each declared DLL from.</summary>
 public class TaleWorldsLoadedModuleProviderTests
 {
     [Fact]
