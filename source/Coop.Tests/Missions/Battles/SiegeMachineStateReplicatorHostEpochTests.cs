@@ -137,14 +137,14 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[11] = MachineState(machineId: 11, hostEpoch: 0);
-        LastSentLadderAnimations()[11] = (LadderAnimationState(ladderId: 11, hostEpoch: 0).Motion, 0f);
+        LastSentLadderMotions()[11] = (LadderAnimationState(ladderId: 11, hostEpoch: 0).Motion, 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             11, "us", hostEpoch: LocalEpoch, authorityRevision: 2));
         DrainGameThread();
 
         Assert.DoesNotContain(11, LastSentStates());
-        Assert.DoesNotContain(11, LastSentLadderAnimations());
+        Assert.DoesNotContain(11, LastSentLadderMotions());
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         LastSentStates()[17] = MachineState(machineId: 17, hostEpoch: LocalEpoch);
-        LastSentLadderAnimations()[17] = (LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch).Motion, 0f);
+        LastSentLadderMotions()[17] = (LadderAnimationState(ladderId: 17, hostEpoch: LocalEpoch).Motion, 0f);
 
         broker.Publish(this, new NetworkSiegeMachineAuthority(
             17, "us", hostEpoch: LocalEpoch + 1, authorityRevision: 0,
@@ -164,7 +164,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         DrainGameThread();
 
         Assert.DoesNotContain(17, LastSentStates());
-        Assert.DoesNotContain(17, LastSentLadderAnimations());
+        Assert.DoesNotContain(17, LastSentLadderMotions());
     }
 
     [Fact]
@@ -255,20 +255,19 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         if (proximityGrant) ProximityGrants().Add(machineId);
         sentToAll.Clear();
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-b", isRelease: true,
-            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision));
+        broker.Publish(this, NetworkSiegeMachineClaim.Release(machineId, "remote-b", granted.HostEpoch,
+            granted.AuthorityRevision));
         DrainGameThread();
         AssertSingleClaim(machineId, "remote-a");
         Assert.Empty(sentToAll);
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true,
-            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision - 1));
+        broker.Publish(this, NetworkSiegeMachineClaim.Release(machineId, "remote-a", granted.HostEpoch,
+            granted.AuthorityRevision - 1));
         DrainGameThread();
         AssertSingleClaim(machineId, "remote-a");
         Assert.Empty(sentToAll);
 
-        var release = new NetworkSiegeMachineClaim(machineId, "remote-a", isRelease: true,
-            hostEpoch: granted.HostEpoch, authorityRevision: granted.AuthorityRevision);
+        var release = NetworkSiegeMachineClaim.Release(machineId, "remote-a", granted.HostEpoch, granted.AuthorityRevision);
         broker.Publish(this, release);
         DrainGameThread();
         Assert.Empty(ClaimedMachines());
@@ -305,7 +304,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         sentToAll.Clear();
 
         ProximityGrants().Add(machineId);
-        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-b", isRelease: false));
+        broker.Publish(this, new NetworkSiegeMachineClaim(machineId, "remote-b"));
         DrainGameThread();
 
         var authorityB = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(sentToAll));
@@ -742,7 +741,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         // announcement must carry the arbitrating generation so late deliveries can be judged.
         session.SetupGet(s => s.IsLocalHost).Returns(true);
 
-        broker.Publish(this, new NetworkSiegeMachineClaim(3, "peer", isRelease: false));
+        broker.Publish(this, new NetworkSiegeMachineClaim(3, "peer"));
         DrainGameThread();
 
         var authority = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(sentToAll));
@@ -762,7 +761,7 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
         // the epoch the claim was minted under.
         missionScope.AsSiegeBattle();
         session.SetupGet(s => s.IsLocalHost).Returns(true);
-        broker.Publish(this, new NetworkSiegeMachineClaim(3, "peer", isRelease: false));
+        broker.Publish(this, new NetworkSiegeMachineClaim(3, "peer"));
         DrainGameThread();
 
         session.SetupGet(s => s.HostEpoch).Returns(LocalEpoch + 1);
@@ -909,8 +908,8 @@ public class SiegeMachineStateReplicatorHostEpochTests : IDisposable
     private Dictionary<int, NetworkSiegeMachineState> LastSentStates()
         => GetField<Dictionary<int, NetworkSiegeMachineState>>("lastSent");
 
-    private Dictionary<int, (SiegeLadderMotion Motion, float Time)> LastSentLadderAnimations()
-        => GetField<Dictionary<int, (SiegeLadderMotion Motion, float Time)>>("lastSentLadderAnimations");
+    private Dictionary<int, (SiegeLadderMotion Motion, float Time)> LastSentLadderMotions()
+        => GetField<Dictionary<int, (SiegeLadderMotion Motion, float Time)>>("lastSentLadderMotions");
 
     private void InvokePrivate(string methodName)
     {
