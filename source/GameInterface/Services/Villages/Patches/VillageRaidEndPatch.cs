@@ -1,7 +1,7 @@
 using Common;
 using Common.Messaging;
 using GameInterface.Policies;
-using GameInterface.Services.Armies.Messages;
+using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
@@ -32,12 +32,12 @@ internal class VillageRaidEndPatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
         var party = MobileParty.MainParty;
-        var army = party.Army;
 
         EndRaid();
-        MessageBroker.Instance.Publish(party, new MobilePartyInArmyRemoved(army, party, party));
+        armyLeaver.Leave(party);
         return false;
     }
 
@@ -47,12 +47,12 @@ internal class VillageRaidEndPatch
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
         var party = MobileParty.MainParty;
-        var army = party.Army;
 
         EndRaid();
-        MessageBroker.Instance.Publish(party, new AbandonArmy(army, party, party));
+        armyLeaver.Abandon(party);
         return false;
     }
 

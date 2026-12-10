@@ -3,7 +3,6 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Policies;
-using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
@@ -209,9 +208,10 @@ internal class SiegeEntryFlowPatches
     [HarmonyPrefix]
     private static bool PassiveWaitLeavePrefix()
     {
-        var mainParty = MobileParty.MainParty;
         if (ModInformation.IsServer) return true;
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
+
+        var mainParty = MobileParty.MainParty;
 
         GameMenu.ExitToLast();
         if (PlayerSiege.PlayerSiegeEvent != null)

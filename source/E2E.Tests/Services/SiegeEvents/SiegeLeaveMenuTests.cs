@@ -6,7 +6,6 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
@@ -366,7 +365,7 @@ public class SiegeLeaveMenuTests : IDisposable
     {
         var leavingClient = Clients.First();
         var (partyId, _) = SetupBesiegingPlayerParty(leavingClient);
-        var (armyId, _) = SetupArmyWithMember(partyId);
+        var armyId = FollowAiArmy(partyId);
         var disabledMethods = LeaveRoundTripDisabledMethods
             .Append(AccessTools.Method(typeof(MapEvent), nameof(MapEvent.BeginWait)))
             .Append(AccessTools.Method(typeof(MobileParty), nameof(MobileParty.SetMoveModeHold)))
@@ -851,46 +850,6 @@ public class SiegeLeaveMenuTests : IDisposable
         SetMainParty(leavingInstance, partyId);
 
         return (partyId, siegeEventId);
-    }
-
-    private (string armyId, string leaderPartyId) SetupArmyWithMember(string partyId)
-    {
-        var leaderPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var armyId = TestEnvironment.CreateRegisteredObject<Army>();
-
-        foreach (var instance in AllEnvironmentInstances)
-        {
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty));
-                Assert.True(instance.ObjectManager.TryGetObject<Army>(armyId, out var army));
-
-                using (new AllowedThread())
-                {
-                    var camp = party._besiegerCamp;
-
-                    army.LeaderParty = leaderParty;
-
-                    var partiesField = AccessTools.Field(typeof(Army), "_parties");
-                    if (army._parties == null)
-                        partiesField.SetValue(army, new MBList<MobileParty>());
-
-                    army._parties.Add(leaderParty);
-                    army._parties.Add(party);
-                    leaderParty._army = army;
-                    party._army = army;
-                    party.AttachedTo = leaderParty; // calls SetAttachedInternal, which clears the besiegercamp
-
-                    party._besiegerCamp = camp; // assign the besiegercamp again since it got cleared
-                }
-
-                Assert.Same(leaderParty, army.LeaderParty);
-                Assert.NotSame(party, army.LeaderParty);
-            });
-        }
-
-        return (armyId, leaderPartyId);
     }
 
     /// <summary>

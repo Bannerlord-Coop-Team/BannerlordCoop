@@ -46,6 +46,7 @@ internal class ArmyDialogPatches
         MessageBroker.Instance.Publish(__instance, message);
         if (PlayerEncounter.InsideSettlement)
         {
+            // army_wait_at_settlement reads MainParty.Army on init, which only the server's echo sets
             if (!GameThread.WaitWhilePumping(() => MobileParty.MainParty.Army == army, DateTime.UtcNow.AddSeconds(5)))
             {
                 InformationManager.DisplayMessage(new InformationMessage($"Failed to join {army.LeaderParty.Name}'s army"));
@@ -81,11 +82,14 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefixgame_menu_encounter_abandon_on_consequence(EncounterGameMenuBehavior __instance)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         var mainParty = MobileParty.MainParty;
+
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
-        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+
+        armyLeaver.Leave(mainParty);
+
         PlayerEncounter.Finish(true);
         if (mainParty.BesiegerCamp != null)
         {
@@ -100,6 +104,7 @@ internal class ArmyDialogPatches
     [HarmonyPrefix]
     private static bool Prefixleave_army_after_attack_on_consequence(EncounterGameMenuBehavior __instance)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         var mainParty = MobileParty.MainParty;
         if (PlayerEncounter.Current != null)
         {
@@ -114,8 +119,9 @@ internal class ArmyDialogPatches
             MessageBroker.Instance.Publish(mainParty, new EndSettlementEncounterAttempted(mainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+
+        armyLeaver.Leave(mainParty);
+
         return false;
     }
 }

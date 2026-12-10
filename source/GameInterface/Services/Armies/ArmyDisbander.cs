@@ -1,7 +1,5 @@
 ﻿using Common.Messaging;
 using GameInterface.Registry.Auto;
-using GameInterface.Services.Armies.Messages;
-using GameInterface.Services.Armies.Patches;
 using GameInterface.Services.ObjectManager;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -27,6 +25,7 @@ internal sealed class ArmyDisbander : IArmyDisbander
 
     public void Disband(Army army, Army.ArmyDispersionReason reason)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return;
         if (army._armyIsDispersing)
             return;
 
@@ -42,8 +41,7 @@ internal sealed class ArmyDisbander : IArmyDisbander
         {
             foreach (var party in parties)
             {
-                messageBroker.Publish(party, new MobilePartyInArmyRemoved(army, party, null));
-                ArmyPatches.RemoveMobilePartyInArmyImmediate(party, army, null);
+                armyLeaver.Remove(party, army);
             }
 
             army._parties.Clear();

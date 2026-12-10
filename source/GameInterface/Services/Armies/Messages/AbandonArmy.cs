@@ -11,12 +11,10 @@ public readonly struct AbandonArmy : IEvent
 {
     public readonly Army Army;
     public readonly MobileParty MobileParty;
-    public readonly MobileParty ClientMobileParty;
 
-    public AbandonArmy(Army army, MobileParty mobileParty, MobileParty clientMobileParty)
+    public AbandonArmy(Army army, MobileParty mobileParty)
     {
         Army = army;
         MobileParty = mobileParty;
-        ClientMobileParty = clientMobileParty;
     }
 }

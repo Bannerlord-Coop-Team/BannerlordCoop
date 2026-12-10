@@ -525,7 +525,7 @@ public class PlayerManager : IPlayerManager
 
     public bool IsSenderControllingHero(object sender, string heroId)
     {
-        if (sender is NetPeer peer && TryGetPlayer(peer, out var player) && player.HeroId == heroId) return true;
+        if (sender is NetPeer peer && TryGetCurrentPlayer(peer, out var player) && player.HeroId == heroId) return true;
 
         logger.Warning("Ignoring a request for hero {HeroId} from a peer that does not control it", heroId);
         return false;

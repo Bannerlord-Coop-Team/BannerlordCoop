@@ -1,7 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
 using Common.Util;
-using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -181,6 +180,7 @@ internal class PlayerArmyWaitBehaviorPatches
     [HarmonyPrefix]
     private static bool WaitMenuLeavePrefix(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
         {
             PlayerEncounter.Finish(true);
@@ -195,8 +195,7 @@ internal class PlayerArmyWaitBehaviorPatches
             PartyBase.MainParty.SetVisualAsDirty();
         }
 
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+        armyLeaver.Leave(MobileParty.MainParty);
         return false;
     }
 
@@ -204,6 +203,7 @@ internal class PlayerArmyWaitBehaviorPatches
     [HarmonyPrefix]
     private static bool Prefixwait_menu_army_abandon_on_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
         {
             PlayerEncounter.Finish(true);
@@ -213,9 +213,8 @@ internal class PlayerArmyWaitBehaviorPatches
             GameMenu.ExitToLast();
         }
 
-        var message = new AbandonArmy(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        
-        MessageBroker.Instance.Publish(__instance, message);
+        armyLeaver.Abandon(MobileParty.MainParty);
+
         return false;
     }
 
@@ -223,9 +222,9 @@ internal class PlayerArmyWaitBehaviorPatches
     [HarmonyPrefix]
     private static bool Prefixplayer_kicked_out_from_army_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
+        armyLeaver.Leave(MobileParty.MainParty);
 
-        MessageBroker.Instance.Publish(__instance, message);
         PlayerArmyWaitBehavior.army_dispersed_continue_on_consequence(args);
         return false;
     }

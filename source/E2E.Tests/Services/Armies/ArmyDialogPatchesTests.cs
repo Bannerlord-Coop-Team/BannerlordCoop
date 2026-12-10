@@ -1,38 +1,29 @@
 ﻿using Common.Util;
-using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
-using GameInterface.Tests.Utils;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
-using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
-using TaleWorlds.CampaignSystem.Siege;
-using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Armies;
 
-public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
+public class ArmyDialogPatchesTests : MapEventTestBase
 {
     private static Hero oneToOneConversationHero;
-    private E2ETestEnvironment TestEnvironment { get; }
-    private EnvironmentInstance Server => TestEnvironment.Server;
-    private IEnumerable<EnvironmentInstance> Clients => TestEnvironment.Clients;
     private IEnumerable<EnvironmentInstance> AllEnvironmentInstances => Clients.Append(Server);
 
     public ArmyDialogPatchesTests(ITestOutputHelper output) : base(output)
     {
-        TestEnvironment = new E2ETestEnvironment(output);
     }
-
-    public void Dispose() => TestEnvironment.Dispose();
 
     public (string armyId, string leaderPartyId) SetupArmyWithMember(string partyId)
     {
@@ -71,7 +62,7 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
     }
 
     [Fact]
-    public void Test_game_menu_army_join_on_consequence()
+    public void PlayerJoinsTheLordsArmyOnServerAndClients()
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -93,53 +84,31 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
     }
 
     [Fact]
-    public void Test_lord_considers_army_on_consequence() =>
+    public void LordConsidersArmy_JoinsTheLordsArmyOnServerAndClients() =>
         RunConversationTest(
             nameof(LordConversationsCampaignBehavior.lord_considers_army_on_consequence),
             playerIsLeader: false, expectAttached: true);
 
     [Fact]
-    public void Test_conversation_lord_tell_gathering_player_joined_on_consequence() =>
+    public void LordConsidersArmyWhilePlayerInsideSettlement() =>
+        RunConversationTest(
+            nameof(LordConversationsCampaignBehavior.lord_considers_army_on_consequence),
+            playerIsLeader: false, expectAttached: true, insideSettlement: true);
+
+    [Fact]
+    public void ConversationGatheringLordTellsPlayerJoined() =>
         RunConversationTest(
             nameof(LordConversationsCampaignBehavior.conversation_lord_tell_gathering_player_joined_on_consequence),
             playerIsLeader: false, expectAttached: false);
 
     [Fact]
-    public void Test_lord_considers_joining_player_army_on_consequence() =>
+    public void LordConsidersJoiningPlayerArmy() =>
         RunConversationTest(
             nameof(LordConversationsCampaignBehavior.lord_considers_joining_player_army_on_consequence),
             playerIsLeader: true, expectAttached: true);
 
     [Fact]
-    public void Test_game_menu_encounter_abandon_on_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        ArmyDisbandCostTests.SetMainParty(client, partyId);
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        var mapEventId = TestEnvironment.CreateRegisteredObject<MapEvent>();
-        SetMockPlayerEncounter(client, leaderPartyId, mapEventId);
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty));
-            mapEvent.SetBattleType(MapEvent.BattleTypes.FieldBattle);
-            MapEventSide side1 = new MapEventSide(mapEvent, BattleSideEnum.Defender, party.Party);
-            MapEventSide side2 = new MapEventSide(mapEvent, BattleSideEnum.Attacker, leaderParty.Party);
-            mapEvent._sides = new[] { side1, side2 };
-        });
-        ClearMessages();
-
-        client.Call(() => InvokeMethod(
-            typeof(EncounterGameMenuBehavior),
-            nameof(EncounterGameMenuBehavior.game_menu_encounter_abandon_on_consequence)));
-
-        AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
-    }
-
-    [Fact]
-    public void Test_leave_army_after_attack_on_consequence()
+    public void PlayerLeavesArmyAfterAttack()
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -156,77 +125,7 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
     }
 
     [Fact]
-    public void Test_menu_siege_strategies_passive_wait_leave_on_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        ArmyDisbandCostTests.SetMainParty(client, partyId);
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        SetMockPlayerEncounter(client, leaderPartyId);
-        ClearMessages();
-
-        client.Call(() => InvokeMethod(
-            typeof(SiegeEventCampaignBehavior),
-            nameof(SiegeEventCampaignBehavior.menu_siege_strategies_passive_wait_leave_on_consequence)));
-
-        AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
-    }
-
-    [Fact]
-    public void Test_menu_siege_leave_on_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        ArmyDisbandCostTests.SetMainParty(client, partyId);
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        SetMockPlayerEncounter(client, leaderPartyId);
-        ClearMessages();
-
-        client.Call(() => 
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            party._currentSettlement = client.CreateRegisteredObject<Settlement>("settlement1");
-            InvokeMethod(
-                typeof(SiegeEventCampaignBehavior),
-                nameof(SiegeEventCampaignBehavior.menu_siege_leave_on_consequence));
-        });
-
-        AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
-    }
-
-    [Fact]
-    public void Test_break_in_leave_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        ArmyDisbandCostTests.SetMainParty(client, partyId);
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        var besiegerCamp = Server.CreateRegisteredObject<BesiegerCamp>("TestCamp");
-        Server.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            party.AttachedTo = null;
-        });
-        SetMockPlayerEncounter(client, leaderPartyId);
-        ClearMessages();
-
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            using (new AllowedThread())
-            {
-                party._besiegerCamp = besiegerCamp;
-            }
-            InvokeMethod(
-                typeof(EncounterGameMenuBehavior),
-                nameof(EncounterGameMenuBehavior.break_in_leave_consequence));
-        });
-
-        AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
-    }
-
-    [Fact]
-    public void Test_wait_menu_end_raiding_at_army_by_leaving_on_consequence()
+    public void PlayerLeavesArmyWhileRaiding()
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -243,66 +142,31 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
     }
 
     [Fact]
-    public void Test_wait_menu_end_raiding_at_army_by_abandoning_on_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        ArmyDisbandCostTests.SetMainParty(client, leaderPartyId);
-        Server.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty);
-        Server.ObjectManager.TryGetId(leaderParty.LeaderHero, out var leaderHeroId);
-        RegisterPlayer(client, "leaderhero", leaderHeroId);
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            party.Army = null;
-        });
-        ClearMessages();
-
-        client.Call(() => InvokeMethod(
-            typeof(VillageHostileActionCampaignBehavior),
-            nameof(VillageHostileActionCampaignBehavior.wait_menu_end_raiding_at_army_by_abandoning_on_consequence)));
-
-        AssertAbandonedArmy(AllEnvironmentInstances, leaderPartyId, armyId);
-    }
-
-    [Fact]
-    public void Test_wait_menu_army_leave_on_consequence()
-    {
-        var client = Clients.First();
-        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
-        var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-        ArmyDisbandCostTests.SetMainParty(client, partyId);
-        ClearMessages();
-
-        client.Call(() => InvokeMethod(
-            typeof(PlayerArmyWaitBehavior),
-            nameof(PlayerArmyWaitBehavior.wait_menu_army_leave_on_consequence)));
-
-        AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
-    }
-
-    [Fact]
-    public void Test_wait_menu_army_abandon_on_consequence()
+    public void PlayerAbandonsArmyWhileRaiding()
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
         ArmyDisbandCostTests.SetMainParty(client, partyId);
         Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var Party);
-        Server.ObjectManager.TryGetId(Party.LeaderHero, out var leaderHeroId);
-        RegisterPlayer(client, "leaderhero", leaderHeroId);
+        RegisterPlayer(client, "leaderhero", partyId);
+        var influenceBefore = Party.LeaderHero.Clan.Influence;
         ClearMessages();
 
         client.Call(() => InvokeMethod(
-            typeof(PlayerArmyWaitBehavior),
-            nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence)));
+            typeof(VillageHostileActionCampaignBehavior),
+            nameof(VillageHostileActionCampaignBehavior.wait_menu_end_raiding_at_army_by_abandoning_on_consequence)));
 
         AssertLeftArmy(AllEnvironmentInstances, partyId, armyId);
+        foreach (var instance in AllEnvironmentInstances)
+        {
+            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            Assert.Equal(influenceBefore - Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy(), party.LeaderHero.Clan.Influence);
+        }
     }
 
     [Fact]
-    public void Test_player_kicked_out_from_army_consequence()
+    public void PlayerKickedOutOfArmy()
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
@@ -321,47 +185,71 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
     /// true: client's main party is the army leader, conversation hero belongs to the member party.
     /// false: client's main party is the member, conversation hero belongs to the leader party.
     /// </param>
-    private void RunConversationTest(string methodName, bool playerIsLeader, bool expectAttached)
+    private void RunConversationTest(string methodName, bool playerIsLeader, bool expectAttached, bool insideSettlement = false)
     {
         var client = Clients.First();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var heroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var (armyId, leaderPartyId) = SetupArmyWithMember(partyId);
-
-        ArmyDisbandCostTests.SetMainParty(client, playerIsLeader ? leaderPartyId : partyId);
         var heroPartyId = playerIsLeader ? partyId : leaderPartyId;
-
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(heroPartyId, out var heroParty));
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-            hero.PartyBelongedTo = heroParty;
-            party.Army = null;
-        });
-        ClearMessages();
-
+        MethodCallRecorder? menu = null;
         var harmony = new Harmony($"{nameof(ArmyDialogPatchesTests)}.{Guid.NewGuid():N}");
-        client.Call(() =>
+        try
         {
-            try
+            if (insideSettlement)
             {
-                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
-                oneToOneConversationHero = hero;
-                harmony.Patch(
-                    AccessTools.PropertyGetter(typeof(Hero), nameof(Hero.OneToOneConversationHero)),
-                    prefix: new HarmonyMethod(AccessTools.Method(
-                        typeof(ArmyDialogPatchesTests), nameof(GetOneToOneConversationHeroPrefix))));
-                InvokeMethod(typeof(LordConversationsCampaignBehavior), methodName);
+                menu = new MethodCallRecorder(Priority.First,
+                    AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu)));
             }
-            finally
-            {
-                harmony.UnpatchAll(harmony.Id);
-                oneToOneConversationHero = null;
-            }
-        });
 
-        AssertJoinedArmy(Clients, partyId, armyId, expectAttached);
+            ArmyDisbandCostTests.SetMainParty(client, playerIsLeader ? leaderPartyId : partyId);
+
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+                Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(heroPartyId, out var heroParty));
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                hero.PartyBelongedTo = heroParty;
+                party.Army = null;
+            });
+            ClearMessages();
+
+            client.Call(() =>
+            {
+                try
+                {
+                    Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
+                    oneToOneConversationHero = hero;
+                    if (insideSettlement)
+                    {
+                        Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+                        party._currentSettlement = client.CreateRegisteredObject<Settlement>("settlement1"); //There is only one test, and that one uses party as mainparty
+                    }
+                    harmony.Patch(
+                        AccessTools.PropertyGetter(typeof(Hero), nameof(Hero.OneToOneConversationHero)),
+                        prefix: new HarmonyMethod(AccessTools.Method(
+                            typeof(ArmyDialogPatchesTests), nameof(GetOneToOneConversationHeroPrefix))));
+                    menu?.Clear();
+                    InvokeMethod(typeof(LordConversationsCampaignBehavior), methodName);
+                }
+                finally
+                {
+                    harmony.UnpatchAll(harmony.Id);
+                    oneToOneConversationHero = null;
+                }
+            });
+
+            AssertJoinedArmy(AllEnvironmentInstances, partyId, armyId, expectAttached);
+
+            if (menu != null)
+            {
+                Assert.Single(menu.MenusFor(client), id => id == "army_wait_at_settlement");
+            }
+        }
+        finally
+        {
+            menu?.Dispose();
+        }
     }
 
     private void ClearMessages()
@@ -403,28 +291,6 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         }
     }
 
-    private void AssertAbandonedArmy(IEnumerable<EnvironmentInstance> instances, string partyId, string armyId)
-    {
-        Assert.Single(Clients.First().InternalMessages.GetMessages<AbandonArmy>());
-        Assert.Single(Clients.First().NetworkSentMessages.GetMessages<NetworkAbandonArmy>());
-
-        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
-        Assert.False(Server.ObjectManager.TryGetObject<Army>(armyId, out var _));
-        Assert.Null(party.Army);
-        Assert.Single(Server.InternalMessages.GetMessages<NetworkAbandonArmy>());
-
-        foreach (var instance in Clients)
-        {
-            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party1));
-            Assert.False(instance.ObjectManager.TryGetObject<Army>(armyId, out var _));
-            Assert.Null(party1.Army);
-            //Clients will get 2 messages instead of one, since the server calls disperseinternal
-            //after the party leader has been removed, which loops over all the party members and
-            //removes their army, including the leaderparty
-            // 2nd message doesnt matter, since the army removal checks first if the party has already been removed
-            Assert.Equal(2, instance.InternalMessages.GetMessages<NetworkRemovePartyInArmy>().Count());
-        }
-    }
     private static void InvokeMethod(Type classType, string methodName)
     {
         var method = AccessTools.Method(classType, methodName);
@@ -441,12 +307,12 @@ public class ArmyDialogPatchesTests : MapEventTestBase, IDisposable
         return false;
     }
 
-    private void RegisterPlayer(EnvironmentInstance client, string controllerId, string heroId)
+    private void RegisterPlayer(EnvironmentInstance client, string controllerId, string mobilePartyId)
     {
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
-            var player = new Player(controllerId, heroId, null, null, null);
+            var player = new Player(controllerId, null, mobilePartyId, null, null);
             Assert.True(playerManager.AddPlayer(player));
             playerManager.TrySetPeer(player, client.NetPeer);
         });

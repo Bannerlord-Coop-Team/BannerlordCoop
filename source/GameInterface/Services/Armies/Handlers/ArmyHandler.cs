@@ -136,39 +136,15 @@ public class ArmyHandler : IHandler
     private void HandleChangeRemoveMobilePartyInArmy(MessagePayload<NetworkRemovePartyInArmy> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() =>
-        {
-            if (objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty) == false) return;
-            if (objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army) == false) return;
-            MobileParty clientMobileParty = null;
-            if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
-            {
-                objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
-            }
-            
-            // Keep the receive allowance on the thread that performs the mutation.
-            using (ModInformation.IsClient ? new AllowedThread() : null)
-            {
-                ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
-            }
-            if (ModInformation.IsServer)
-            {
-                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
-            }
-        });
+        GameThread.RunSafe(() => ApplyRemovePartyInArmy(data));
     }
 
     private void HandleAbandonArmy(MessagePayload<AbandonArmy> obj)
     {
         if (!objectManager.TryGetIdWithLogging(obj.What.Army, out var armyId)) return;
         if (!objectManager.TryGetIdWithLogging(obj.What.MobileParty, out var mobilePartyId)) return;
-        var clientMobilePartyId = string.Empty;
-        if (obj.What.ClientMobileParty != null)
-        {
-            if (!objectManager.TryGetIdWithLogging(obj.What.ClientMobileParty, out clientMobilePartyId)) return;
-        }
 
-        var message = new NetworkAbandonArmy(armyId, mobilePartyId, clientMobilePartyId);
+        var message = new NetworkAbandonArmy(armyId, mobilePartyId);
         // Broadcast to the server
         network.SendAll(message);
     }
@@ -178,33 +154,36 @@ public class ArmyHandler : IHandler
         var data = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty) == false) return;
-            if (objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army) == false) return;
-            MobileParty clientMobileParty = null;
-            if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
-            {
-                objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
-            }
-            //The only publishers that set abandonArmy: true are client menu prefixes,
-            // so there is no need for ChargeAbandonCost in HandleRemoveMobilePartyInArmy
-            var hero = mobileParty.LeaderHero;
-            if (hero != null
-                && objectManager.TryGetIdWithLogging(hero, out var heroId)
-                && playerManager.IsSenderControllingHero(payload.Who, heroId))
-            {
-                ChargeAbandonCost(mobileParty, army);
-            }
-            else
-            {
-                Logger.Warning("Abandon charge skipped for {PartyId}, sender does not control its leader", data.MobilePartyId);
-            }
-            ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
+            if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
+            if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
+            if (!playerManager.IsSenderControllingParty(payload.Who, data.MobilePartyId)) return;
 
-            if (ModInformation.IsServer)
-            {
-                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
-            }
+            ChargeAbandonCost(mobileParty, army);
+
+            ApplyRemovePartyInArmy(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.MobilePartyId));
         });
+    }
+
+    private void ApplyRemovePartyInArmy(NetworkRemovePartyInArmy data)
+    {
+        if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
+        if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
+
+        MobileParty clientMobileParty = null;
+        if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
+        {
+            objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
+        }
+
+        using (ModInformation.IsClient ? new AllowedThread() : null)
+        {
+            ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
+        }
+
+        if (ModInformation.IsServer)
+        {
+            network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
+        }
     }
 
     private static void ChargeAbandonCost(MobileParty party, Army army)

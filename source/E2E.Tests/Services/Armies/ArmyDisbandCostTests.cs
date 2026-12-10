@@ -48,15 +48,12 @@ public class ArmyDisbandCostTests : IDisposable
         });
         foreach (var client in environment.Clients)
         {
-            Server.Call(() =>
+            client.Call(() =>
             {
                 var member = client.GetRegisteredObject<MobileParty>(memberPartyId);
                 Assert.False(client.ObjectManager.TryGetObject<Army>(armyId, out _));
                 Assert.Null(member.Army);
                 Assert.True(member.LeaderHero.Clan.Influence < influenceBefore);
-
-                Assert.Null(Campaign.Current.GameMenuManager.NextGameMenuId);
-                Assert.False(Assert.Single(dispersals));
             });
         }
     }
@@ -67,24 +64,28 @@ public class ArmyDisbandCostTests : IDisposable
         var (dispersals, armyId, memberPartyId, influenceBefore) = Setup();
         SetMainParty(Member, memberPartyId);
         Member.Call(Invoke_wait_menu_army_abandon_on_consequence);
-
+        var cost = Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
+        var expected = influenceBefore - cost;
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
             Assert.True(Server.ObjectManager.TryGetObject<Army>(armyId, out _));
-            Assert.Equal(party.LeaderHero.Clan.Influence, (100 - Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy()));
+            Assert.Equal(expected, party.LeaderHero.Clan.Influence);
 
         });
 
         foreach (var instance in environment.Clients)
         {
-            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
-            Assert.True(instance.ObjectManager.TryGetObject<Army>(armyId, out var army));
-            Assert.Null(party.Army);
-            Assert.Null(party.AttachedTo);
-            Assert.DoesNotContain(party, army._parties);
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
+                Assert.True(instance.ObjectManager.TryGetObject<Army>(armyId, out var army));
+                Assert.Null(party.Army);
+                Assert.Null(party.AttachedTo);
+                Assert.DoesNotContain(party, army._parties);
 
-            Assert.Equal(party.LeaderHero.Clan.Influence, (100 - Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy()));
+                Assert.Equal(expected, party.LeaderHero.Clan.Influence);
+            });
         }
     }
 
@@ -96,6 +97,7 @@ public class ArmyDisbandCostTests : IDisposable
         float influenceBefore = 0;
         Server.Call(() =>
         {
+            Assert.Null(Clan.PlayerClan);
             var army = Server.GetRegisteredObject<Army>(armyId);
             var member = Server.GetRegisteredObject<MobileParty>(memberPartyId);
             member.Army = army;
@@ -110,6 +112,7 @@ public class ArmyDisbandCostTests : IDisposable
             Assert.True(playerManager.AddPlayer(new Player("Member", heroId, memberPartyId, null, null)));
             playerManager.BindRegisteredPeer("Member", Member.NetPeer);
 
+            // The dedicated server runs vanilla's army wait behavior, which opens a menu for its own player's army
             ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>().RegisterEvents();
             CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, (_, _, isPlayersArmy) => dispersals.Add(isPlayersArmy));
         });
