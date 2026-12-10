@@ -64,6 +64,7 @@ public enum PlayerPartyTradeRefusedReason
 {
     None,
     PartyMissing,
+    LastShipAtSea,
     MarriageUnavailable,
     BloodFeudLeaderChanged,
     BloodFeudEnded,

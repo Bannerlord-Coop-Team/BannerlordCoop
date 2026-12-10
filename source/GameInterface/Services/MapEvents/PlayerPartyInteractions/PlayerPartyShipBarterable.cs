@@ -54,4 +54,13 @@ internal class PlayerPartyShipBarterable : Barterable
 
     public static bool CanOfferShip(Ship ship)
         => ship.IsTradeable && !ship.IsUsedByQuest;
+
+    // A party at sea sails on its own ships, so it has to end the trade with at least one, which may be a ship it receives.
+    public static bool KeepsShipAtSea(PartyBase party, int givenShipCount, int receivedShipCount)
+    {
+        var isAtSea = party.MobileParty?.IsCurrentlyAtSea == true;
+        if (givenShipCount == 0 || !isAtSea) return true;
+
+        return party.Ships.Count - givenShipCount + receivedShipCount > 0;
+    }
 }

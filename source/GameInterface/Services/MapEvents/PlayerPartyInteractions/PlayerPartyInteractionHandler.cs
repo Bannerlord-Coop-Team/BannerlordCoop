@@ -1378,6 +1378,8 @@ internal class PlayerPartyInteractionHandler : IHandler
         {
             case PlayerPartyTradeRefusedReason.PartyMissing:
                 return GameTexts.FindText("str_coop_player_trade_refused_party_missing").ToString();
+            case PlayerPartyTradeRefusedReason.LastShipAtSea:
+                return GameTexts.FindText("str_coop_player_trade_refused_last_ship_at_sea").ToString();
             case PlayerPartyTradeRefusedReason.MarriageUnavailable:
                 return GameTexts.FindText("str_coop_player_trade_refused_marriage_unavailable").ToString();
             case PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged:

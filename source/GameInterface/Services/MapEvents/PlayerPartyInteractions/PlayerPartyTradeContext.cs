@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.ViewModelCollection.Barter;
+using TaleWorlds.Core;
 using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.Library;
 
@@ -53,6 +54,9 @@ internal interface IPlayerPartyTradeContext
 
     // Whether the local player may move this barterable on or off the offer.
     bool CanOffer(Barterable barterable);
+
+    // Why the offered ships would leave a party at sea without a ship, or null when every party keeps one.
+    string GetLastShipMessage();
 
     // Whether a barter item's offered amount may change, which a server offer always may.
     bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount);
@@ -229,6 +233,32 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             return IsOwnedByLocalParty(fiefBarterable);
 
         return barterable.OriginalParty == localParty;
+    }
+
+    public string GetLastShipMessage()
+    {
+        if (activeBarterVM == null) return null;
+
+        var offeredShips = activeBarterVM.LeftOfferList
+            .Concat(activeBarterVM.RightOfferList)
+            .Select(item => item.Barterable)
+            .OfType<PlayerPartyShipBarterable>()
+            .ToArray();
+
+        // A trade has two parties, so the ships one party doesn't give are the ships it receives.
+        foreach (var party in offeredShips.Select(ship => ship.OriginalParty).Distinct())
+        {
+            var givenShipCount = offeredShips.Count(ship => ship.OriginalParty == party);
+            if (PlayerPartyShipBarterable.KeepsShipAtSea(party, givenShipCount, offeredShips.Length - givenShipCount)) continue;
+
+            if (party == localParty) return GameTexts.FindText("str_coop_player_trade_last_ship_self").ToString();
+
+            return GameTexts.FindText("str_coop_player_trade_last_ship_other")
+                .SetTextVariable("NAME", party.LeaderHero?.Name ?? party.Name)
+                .ToString();
+        }
+
+        return null;
     }
 
     public bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount)

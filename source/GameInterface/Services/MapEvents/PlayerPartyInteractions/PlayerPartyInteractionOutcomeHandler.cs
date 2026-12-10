@@ -558,6 +558,15 @@ internal class PlayerPartyInteractionOutcomeHandler
             outcome.ResponderOfferedPrisoners,
             outcome.ResponderOfferedShips);
 
+        // Either party can have gone to sea, or lost ships in a battle, while the trade was open.
+        if (!PlayerPartyShipBarterable.KeepsShipAtSea(initiatorParty, initiatorOffer.Ships.Count, responderOffer.Ships.Count) ||
+            !PlayerPartyShipBarterable.KeepsShipAtSea(responderParty, responderOffer.Ships.Count, initiatorOffer.Ships.Count))
+        {
+            Logger.Warning("Unable to apply player-party trade: a party at sea would be left without a ship. InitiatorPartyId={InitiatorPartyId}, ResponderPartyId={ResponderPartyId}",
+                outcome.InitiatorPartyId, outcome.ResponderPartyId);
+            return PlayerPartyTradeRefusedReason.LastShipAtSea;
+        }
+
         // Check marriages before applying anything, otherwise a hero offered as a troop has already moved party and fails the check.
         var marriages = new List<(Hero Hero, Hero Spouse)>();
         if (!TryAddMarriages(initiatorParty, responderParty, outcome.InitiatorOfferedMarriages, marriages) ||
