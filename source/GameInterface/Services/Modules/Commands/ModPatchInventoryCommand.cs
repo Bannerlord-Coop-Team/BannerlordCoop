@@ -10,10 +10,7 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Modules.Commands;
 
-/// <summary>
-/// Writes the loaded modules and every patch in Harmony's patch registry (reverse patches are not in it), with the module that
-/// ships it, to a JSON file next to this process's Coop log.
-/// </summary>
+/// <summary>Writes the <see cref="IModPatchInventory"/> report to a JSON file next to this process's Coop log.</summary>
 public sealed class ModPatchInventoryCommand : ICoopCommand
 {
     private readonly IModPatchInventory inventory;

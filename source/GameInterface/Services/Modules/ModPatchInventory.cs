@@ -12,8 +12,7 @@ using System.Runtime.InteropServices;
 namespace GameInterface.Services.Modules;
 
 /// <summary>
-/// Lists the loaded modules with the assemblies loaded from each, and every patch in Harmony's patch registry with the module
-/// that ships it (reverse patches are not in the registry), so a mod that patches a method Coop also patches can be found from the running game.
+/// Lists the loaded modules and every patch in Harmony's registry (no reverse patches) with the module that ships it.
 /// </summary>
 public interface IModPatchInventory
 {
@@ -106,10 +105,7 @@ public class ModPatchInventory : IModPatchInventory
         return report;
     }
 
-    /// <summary>
-    /// The game bin paths a module's declared DLLs load from, built the way the game's Module.LoadSubModules does: a DLL is
-    /// taken from the module's own bin folder when it is there, and from managedDllFolder + name otherwise.
-    /// </summary>
+    /// <summary>Where Module.LoadSubModules takes each declared DLL the module's own bin folder lacks.</summary>
     internal static List<string> GameBinFallbackPaths(
         string moduleBinFolder, IEnumerable<string> declaredNames, string managedDllFolder, Func<string, bool> fileExists)
     {

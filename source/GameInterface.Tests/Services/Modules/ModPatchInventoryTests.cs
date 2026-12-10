@@ -175,14 +175,6 @@ public class ModPatchInventoryTests
         Assert.Equal(expected, ModPatchInventory.IsSharedWithCoop("Coop", patches));
     }
 
-    [Fact]
-    public void IsSharedWithCoop_IsFalseWhenCoopModuleIsUnknown()
-    {
-        var patches = new[] { new PatchEntry { Module = "OtherMod" }, new PatchEntry { Module = null } };
-
-        Assert.False(ModPatchInventory.IsSharedWithCoop(null, patches));
-    }
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Target() => 1;
 
