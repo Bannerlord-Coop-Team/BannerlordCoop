@@ -4,12 +4,14 @@ using Newtonsoft.Json;
 using System;
 using System.IO;
 using System.Linq;
+using TaleWorlds.Library;
 using TaleWorlds.ModuleManager;
 
 namespace GameInterface.Services.Modules.Commands;
 
 /// <summary>
-/// Writes the loaded modules and every Harmony patch, with the module that ships it, to a JSON file next to this process's Coop log.
+/// Writes the loaded modules and every patch in Harmony's patch registry (reverse patches are not in it), with the module that
+/// ships it, to a JSON file next to this process's Coop log.
 /// </summary>
 public sealed class ModPatchInventoryCommand : ICoopCommand
 {
@@ -32,7 +34,12 @@ public sealed class ModPatchInventoryCommand : ICoopCommand
     {
         var modules = ModuleHelper.GetActiveModules()
             .Select(module => new LoadedModule(module.Id, module.Version.ToString(), module.FolderPath,
-                module.SubModules.SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName)).ToList()))
+                module.SubModules
+                    .SelectMany(subModule => subModule.Assemblies.Append(subModule.DLLName))
+                    .Where(name => !string.IsNullOrEmpty(name))
+                    // The same fallback path the game's Module.LoadSubModules builds.
+                    .Select(name => Path.GetFullPath(ManagedDllFolder.Name + name))
+                    .ToList()))
             .ToList();
         var report = inventory.Build(modules);
 

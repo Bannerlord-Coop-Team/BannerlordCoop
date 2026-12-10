@@ -61,11 +61,10 @@ public class ModPatchInventoryTests
         {
             // GameInterface and these tests share the test bin folder, so that folder plays the Coop module.
             var testBin = Path.GetDirectoryName(typeof(ModPatchInventoryTests).Assembly.Location);
-            var outsideFile = Path.GetFileName(outsidePatch.Module.Assembly.Location);
             var modules = new[]
             {
                 new LoadedModule("Coop", "v1.0.0", testBin, Array.Empty<string>()),
-                new LoadedModule("OtherMod", "v1.0.0", Path.Combine(Path.GetTempPath(), "NoSuchModule"), new[] { outsideFile }),
+                new LoadedModule("OtherMod", "v1.0.0", Path.Combine(Path.GetTempPath(), "NoSuchModule"), new[] { outsidePatch.Module.Assembly.Location }),
             };
 
             var report = new ModPatchInventory().Build(modules);
@@ -89,13 +88,37 @@ public class ModPatchInventoryTests
         harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
         try
         {
-            var outsideFile = new[] { Path.GetFileName(outsidePatch.Module.Assembly.Location) };
+            var outsidePath = new[] { outsidePatch.Module.Assembly.Location };
             var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
             var modules = new[]
             {
-                new LoadedModule("FirstMod", "v1.0.0", noFolder + "1", outsideFile),
-                new LoadedModule("SecondMod", "v1.0.0", noFolder + "2", outsideFile),
+                new LoadedModule("FirstMod", "v1.0.0", noFolder + "1", outsidePath),
+                new LoadedModule("SecondMod", "v1.0.0", noFolder + "2", outsidePath),
             };
+
+            var report = new ModPatchInventory().Build(modules);
+
+            var method = Assert.Single(report.PatchedMethods, entry => entry.Method == target.FullDescription());
+            Assert.Null(Assert.Single(method.Patches).Module);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    [Fact]
+    public void Build_DoesNotAttributeASameNamedDllOutsideTheDeclaredGameBinPath()
+    {
+        var harmony = new Harmony("coop.tests.mod_patch_inventory.same_name");
+        var target = AccessTools.Method(typeof(ModPatchInventoryTests), nameof(SameNameTarget));
+        var outsidePatch = AccessTools.Method(typeof(Thread), nameof(Thread.MemoryBarrier));
+        harmony.Patch(target, postfix: new HarmonyMethod(outsidePatch));
+        try
+        {
+            var noFolder = Path.Combine(Path.GetTempPath(), "NoSuchModule");
+            var sameNameElsewhere = Path.Combine(noFolder, Path.GetFileName(outsidePatch.Module.Assembly.Location));
+            var modules = new[] { new LoadedModule("OtherMod", "v1.0.0", noFolder, new[] { sameNameElsewhere }) };
 
             var report = new ModPatchInventory().Build(modules);
 
@@ -139,6 +162,9 @@ public class ModPatchInventoryTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int AmbiguousTarget() => 4;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SameNameTarget() => 5;
 
     private static void Prefix()
     {

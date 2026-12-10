@@ -34,9 +34,11 @@ public class ModPatchInventory : IModPatchInventory
             if (byFolder != null) return byFolder;
 
             // The game loads a submodule DLL from its own bin folder when the module's bin lacks it, so fall back to the
-            // one module that declares that file. Two modules declaring it leaves the assembly unattributed.
-            var file = Path.GetFileName(location);
-            var declaring = modules.Where(module => module.DllNames.Contains(file, StringComparer.OrdinalIgnoreCase)).Take(2).ToList();
+            // one module whose declared fallback path is this file. Two modules declaring it leaves the assembly unattributed.
+            var declaring = modules
+                .Where(module => module.GameBinDllPaths.Any(path => string.Equals(Path.GetFullPath(path), location, StringComparison.OrdinalIgnoreCase)))
+                .Take(2)
+                .ToList();
             return declaring.Count == 1 ? declaring[0].Id : null;
         }
 
@@ -108,20 +110,23 @@ public class ModPatchInventory : IModPatchInventory
 /// <summary>A loaded module as the game lists it.</summary>
 public class LoadedModule
 {
-    public LoadedModule(string id, string version, string folderPath, IReadOnlyCollection<string> dllNames)
+    public LoadedModule(string id, string version, string folderPath, IReadOnlyCollection<string> gameBinDllPaths)
     {
         Id = id;
         Version = version;
         FolderPath = folderPath;
-        DllNames = dllNames;
+        GameBinDllPaths = gameBinDllPaths;
     }
 
     public string Id { get; }
     public string Version { get; }
     public string FolderPath { get; }
 
-    /// <summary>The DLL and assembly file names the module's SubModule.xml declares.</summary>
-    public IReadOnlyCollection<string> DllNames { get; }
+    /// <summary>
+    /// Where the game looks in its own bin folder for each DLL and assembly the module's SubModule.xml declares, used when the
+    /// module's bin folder lacks the file.
+    /// </summary>
+    public IReadOnlyCollection<string> GameBinDllPaths { get; }
 }
 
 /// <summary>What <see cref="IModPatchInventory"/> found: the loaded modules and every patched method.</summary>
@@ -131,7 +136,7 @@ public class ModPatchReport
     public List<PatchedMethodEntry> PatchedMethods { get; } = new List<PatchedMethodEntry>();
 }
 
-/// <summary>A loaded module and the assemblies loaded from its folder, as "name version".</summary>
+/// <summary>A loaded module and the assemblies attributed to it, as "name version".</summary>
 public class ModuleEntry
 {
     public string Id { get; set; }
@@ -147,7 +152,7 @@ public class PatchedMethodEntry
     public List<PatchEntry> Patches { get; set; }
 }
 
-/// <summary>One Harmony patch; Module is null when the patch comes from outside every module folder.</summary>
+/// <summary>One Harmony patch; Module is null when no single module can be found as its owner.</summary>
 public class PatchEntry
 {
     public string Kind { get; set; }
