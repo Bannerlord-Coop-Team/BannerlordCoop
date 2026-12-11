@@ -87,12 +87,18 @@ public class TournamentDebugCommand
             }
 
             string slotId = null;
-            if (args.Count > 1 && !TryGetSlotId(snapshot, args[1], out slotId))
+            if (args.Count > 1)
             {
-                return Failed($"No connected contestant for {args[1]}.");
+                var contestant = snapshot.FindPlayerContestant(args[1]);
+                if (contestant == null || contestant.IsDisconnected)
+                {
+                    return Failed($"No connected contestant for {args[1]}.");
+                }
+
+                slotId = contestant.SlotId;
             }
 
-            // Put the preferred entrant's eligible team first and the loser's last, then fill the remaining winner slots in bracket order.
+            // Put the entrant's team first for win and last for lose, then fill the remaining winner slots in bracket order.
             IEnumerable<TournamentTeamData> orderedTeams;
             if (loses)
             {
@@ -112,19 +118,6 @@ public class TournamentDebugCommand
                 return Failed($"The authoritative simulation did not advance the bracket ({status}).");
 
             return Succeeded($"Resolved {snapshot.CurrentMatchId}. Next match: {advanced.CurrentMatchId ?? "none"}.");
-        }
-
-        private static bool TryGetSlotId(TournamentSessionSnapshot snapshot, string controllerId, out string slotId)
-        {
-            slotId = null;
-            var contestant = snapshot.FindPlayerContestant(controllerId);
-            if (contestant == null || contestant.IsDisconnected)
-            {
-                return false;
-            }
-
-            slotId = contestant.SlotId;
-            return true;
         }
     }
 

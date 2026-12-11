@@ -44,11 +44,10 @@ public class BettingFraudTournamentJudgeTests
         Assert.Equal(expected, BettingFraudTournamentJudge.Classify(snapshot, "owner", directive));
     }
 
-    [Theory]
-    [InlineData(3)]
-    public void TheOwnerIsNotJudgedWhileStillInTheTournament(int roundsPlayed)
+    [Fact]
+    public void TheOwnerIsNotJudgedWhileStillInTheTournament()
     {
-        var snapshot = Snapshot(roundsPlayed, ownerLostRound: null);
+        var snapshot = Snapshot(roundsPlayed: 3, ownerLostRound: null);
 
         Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.WinTheTournament));
     }

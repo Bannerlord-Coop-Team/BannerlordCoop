@@ -27,10 +27,12 @@ public class BettingFraudTests : IDisposable
 {
     private const string OwnerSlot = "owner-slot";
     private const int LoseAt3RdRoundIndex = 2;
+    private const float StartingSecurity = 40f;
 
     private readonly E2ETestEnvironment environment;
     private readonly QuestScenario scenario;
     private readonly string counterOfferNotableId;
+    private readonly string townId;
     private readonly StubIssuePreconditions preconditions = new(typeof(Issue));
 
     public BettingFraudTests(ITestOutputHelper output)
@@ -39,7 +41,7 @@ public class BettingFraudTests : IDisposable
         scenario = new QuestScenario(environment, (_, hero) => new Issue(hero));
         counterOfferNotableId = environment.CreateRegisteredObject<Hero>();
         var settlementId = environment.CreateRegisteredObject<Settlement>();
-        var townId = environment.CreateRegisteredObject<Town>();
+        townId = environment.CreateRegisteredObject<Town>();
         foreach (var instance in environment.Clients.Prepend(environment.Server))
         {
             instance.Call(() =>
@@ -53,7 +55,7 @@ public class BettingFraudTests : IDisposable
                 {
                     settlement.SetSettlementComponent(town);
                     town.OwnerClan = giver.Clan;
-                    town.Security = 40;
+                    town.Security = StartingSecurity;
                     giver.StayingInSettlement = settlement;
                 }
             });
@@ -151,10 +153,10 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 2, ConversationState.SecondMinorOffense, 2)]
-    [InlineData(3, 1, ConversationState.MajorOffense, 0)]
-    public void AnOffenseIsJudgedOnTheServerAndMirroredToTheOwner(int lostRound, int tournaments,
-        ConversationState expected, int minorOffenses)
+    [InlineData(1, 2, 2, ConversationState.SecondMinorOffense)]
+    [InlineData(3, 1, 0, ConversationState.MajorOffense)]
+    public void AnOffenseIsJudgedOnTheServerAndMirroredToTheOwner(int lostRound, int tournaments, int minorOffenses,
+        ConversationState expected)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
         for (var tournament = 0; tournament < tournaments; tournament++)
@@ -188,13 +190,13 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, true)]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false)]
-    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, true)]
-    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, true)]
-    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, true, StartingSecurity - 20f)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, StartingSecurity)]
+    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, true, StartingSecurity + 10f)]
+    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, true, StartingSecurity + 15f)]
+    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, StartingSecurity + 15f)]
     public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(byte branch, ConversationState state,
-        bool counterOffer, bool runs)
+        bool counterOffer, bool runs, float expectedSecurity)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
         var serverQuest = ServerQuest();
@@ -232,7 +234,12 @@ public class BettingFraudTests : IDisposable
         });
 
         Assert.Equal(runs ? 1 : 0, scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>().Count());
-        scenario.Server.Call(() => Assert.Equal(!runs, serverQuest.IsOngoing));
+        scenario.Server.Call(() =>
+        {
+            Assert.Equal(!runs, serverQuest.IsOngoing);
+            Assert.Equal(expectedSecurity, scenario.Server.GetRegisteredObject<Town>(townId).Security);
+        });
+        scenario.ClientA.Call(() => Assert.Equal(expectedSecurity, scenario.ClientA.GetRegisteredObject<Town>(townId).Security));
     }
 
     [Fact]
