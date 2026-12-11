@@ -1,0 +1,51 @@
+{
+  "head": "77b86591d85d345d6409a7e9e7810195901586b5",
+  "tree": "61e25bf284a07a221a50e4582b77d914bcc96328",
+  "status": "passed",
+  "release": {
+    "compile": "passed",
+    "unitTests": {
+      "passed": 6120,
+      "skipped": 2,
+      "failed": 0
+    },
+    "battleDeathE2E": {
+      "passed": 17,
+      "failed": 0
+    }
+  },
+  "sendingClient": {
+    "status": "passed",
+    "dedicatedServerClients": 1,
+    "completedUtc": "2026-12-10T20:39:06Z",
+    "battle": "Deserters near Danustica",
+    "playerKillSeconds": 1.383,
+    "aiKillSeconds": 70.058,
+    "screenshots": [
+      {
+        "file": "player-kill-feed.png",
+        "sha256": "7289db4194907c708cf86f50416ac2c15c33cd6271a85a88ec1791819b109daa"
+      },
+      {
+        "file": "ai-kill-feed.png",
+        "sha256": "bf59a87d1e2f77f1f40fb5dafab397530b0ed3f3062df1f0685a807d03eb930e"
+      }
+    ]
+  },
+  "receivingClient": {
+    "status": "passed",
+    "dedicatedServerClients": 2,
+    "completedUtc": "2026-12-11T10:32:27Z",
+    "battle": "Field battle against Looters",
+    "victim": "Imperial Legionary",
+    "victimAgentId": "81aef34c-08f9-4a57-b243-1be934a4691a",
+    "attackerAgentId": "7fce1f76-ca96-49c8-83f7-4a2fe383a8fa",
+    "hasKillFeedContext": true,
+    "observerLog": "observer-death.log",
+    "screenshot": {
+      "file": "observer-kill-feed.png",
+      "sha256": "1e526c5184aea103ac8095529174367239794e2d9a48522a72d51a77991d5918"
+    },
+    "benchRestored": true
+  }
+}
