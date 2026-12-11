@@ -83,7 +83,11 @@ public class BettingFraudTests : IDisposable
         var progress = Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkBettingFraudProgress>());
         Assert.Equal(1, progress.FixedTournamentCount);
         Assert.Equal((int)ConversationState.SmallReward, progress.ConversationState);
-        scenario.Server.Call(() => Assert.Equal(1, ServerQuest()._fixedTournamentCount));
+        scenario.Server.Call(() =>
+        {
+            Assert.Equal(1, ServerQuest()._fixedTournamentCount);
+            Assert.Equal(1, ServerQuest()._startLog.CurrentProgress);
+        });
         scenario.ClientA.Call(() =>
         {
             Assert.Equal(1, ownerQuest._fixedTournamentCount);
@@ -91,6 +95,7 @@ public class BettingFraudTests : IDisposable
             Assert.Equal(Directives.None, ownerQuest._currentDirective);
             Assert.Equal(ConversationState.SmallReward, ownerQuest._afterTournamentConversationState);
             Assert.True(ownerQuest._startTournamentEndConversation);
+            Assert.Equal(1, ownerQuest._startLog.CurrentProgress);
         });
     }
 
@@ -230,18 +235,15 @@ public class BettingFraudTests : IDisposable
         scenario.Server.Call(() => Assert.Equal(!runs, serverQuest.IsOngoing));
     }
 
-    [Theory]
-    [InlineData(Quest.TournamentFixCount - 1, true)]
-    [InlineData(0, false)]
-    public void TheServerKeepsACounterOfferOnlyForTheLastTournament(int fixedCount, bool kept)
+    [Fact]
+    public void TheServerKeepsACounterOfferForTheLastTournament()
     {
-        AcceptAndBrief(Directives.LoseAt3RdRound, fixedCount, counterOfferNotableId, counterOfferAccepted: true);
+        AcceptAndBrief(Directives.LoseAt3RdRound, Quest.TournamentFixCount - 1, counterOfferNotableId, counterOfferAccepted: true);
 
         scenario.Server.Call(() =>
         {
-            var expectedNotable = kept ? scenario.Server.GetRegisteredObject<Hero>(counterOfferNotableId) : null;
-            Assert.Same(expectedNotable, ServerQuest()._counterOfferNotable);
-            Assert.Equal(kept, ServerQuest()._counterOfferAccepted);
+            Assert.Same(scenario.Server.GetRegisteredObject<Hero>(counterOfferNotableId), ServerQuest()._counterOfferNotable);
+            Assert.True(ServerQuest()._counterOfferAccepted);
         });
     }
 

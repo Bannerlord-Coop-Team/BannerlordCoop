@@ -190,7 +190,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
     private void Judge(Quest quest, TournamentSessionSnapshot snapshot)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
-        if (quest._currentDirective == Directives.None || !owners.TryGetOwnerControllerId(issue, out var controllerId))
+        if (!owners.TryGetOwnerControllerId(issue, out var controllerId))
         {
             return;
         }

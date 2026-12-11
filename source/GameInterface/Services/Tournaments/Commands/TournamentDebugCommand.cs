@@ -81,16 +81,18 @@ public class TournamentDebugCommand
             if (!input.HasEnoughEligibleTeams)
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
+            string winnerController = args.Count > 1 && args[1] != NoController ? args[1] : null;
             string preferredSlotId = null;
-            if (args.Count > 1 && args[1] != NoController && !TryGetSlotId(snapshot, args[1], out preferredSlotId))
+            if (winnerController != null && !TryGetSlotId(snapshot, winnerController, out preferredSlotId))
             {
-                return Failed($"No connected contestant for {args[1]}.");
+                return Failed($"No connected contestant for {winnerController}.");
             }
 
+            string loserController = args.Count > 2 ? args[2] : null;
             string loserSlotId = null;
-            if (args.Count > 2 && !TryGetSlotId(snapshot, args[2], out loserSlotId))
+            if (loserController != null && !TryGetSlotId(snapshot, loserController, out loserSlotId))
             {
-                return Failed($"No connected contestant for {args[2]}.");
+                return Failed($"No connected contestant for {loserController}.");
             }
 
             // Put the preferred entrant's eligible team first and the loser's last, then fill the remaining winner slots in bracket order.
