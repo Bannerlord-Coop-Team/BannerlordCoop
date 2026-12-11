@@ -20,13 +20,16 @@ namespace E2E.Tests.Services.Missions;
 /// <summary>Regression coverage for replicated death presentation and kill-feed attribution.</summary>
 public class BattleDeathMirrorTests : MissionTestEnvironment
 {
+    private const int OwnerDamage = 87;
+    private const int PuppetHealth = 100;
+
     public BattleDeathMirrorTests(ITestOutputHelper output) : base(output) { }
 
     [Theory]
-    [InlineData(false, 321, true, 87, 87, BoneBodyPartType.Head)]
-    [InlineData(true, 321, true, 87, 87, BoneBodyPartType.Chest)]
-    [InlineData(false, -1, false, 87, 100, BoneBodyPartType.Chest)]
-    [InlineData(false, null, false, 0, 100, default(BoneBodyPartType))]
+    [InlineData(false, 321, true, OwnerDamage, OwnerDamage, BoneBodyPartType.Head)]
+    [InlineData(true, 321, true, OwnerDamage, OwnerDamage, BoneBodyPartType.Chest)]
+    [InlineData(false, -1, false, OwnerDamage, PuppetHealth, BoneBodyPartType.Chest)]
+    [InlineData(false, null, false, 0, PuppetHealth, BoneBodyPartType.Head)]
     public void OwnedDeath_ReplaysNativeBlowAndPreservesKillFeedContext(
         bool rejectUntilNextTick,
         int? ownerDeathAction,
@@ -35,8 +38,6 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
         int expectedDisplayedDamage,
         BoneBodyPartType victimBodyPart)
     {
-        const int ownerDamage = 87;
-        const int puppetHealth = 100;
         using var fixture = new MissionEngineFixture();
         var owner = Clients.First();
         var peer = Clients.Skip(1).First();
@@ -64,7 +65,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
                 var registry = peer.Resolve<INetworkAgentRegistry>();
                 BasicCharacterObject character = Game.Current.PlayerTroop;
                 peerVictim = peerMission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
-                peerVictim.Health = puppetHealth;
+                peerVictim.Health = PuppetHealth;
                 peerAffector = peerMission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.AI));
                 Assert.True(registry.TryRegisterAgent("owner", victimId, peerVictim));
                 Assert.True(registry.TryRegisterAgent("peer", affectorId, peerAffector));
@@ -94,7 +95,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
 
                 var blow = new Blow(ownerAffector.Index)
                 {
-                    InflictedDamage = ownerDamage,
+                    InflictedDamage = OwnerDamage,
                     DamageType = DamageTypes.Pierce,
                     VictimBodyPart = victimBodyPart,
                 };
@@ -116,7 +117,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             if (rejectUntilNextTick)
             {
                 Assert.True(victimMirror.IsActive);
-                Assert.Equal((float)puppetHealth, victimMirror.Health);
+                Assert.Equal((float)PuppetHealth, victimMirror.Health);
                 peer.Call(() =>
                 {
                     Assert.True(peer.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(victimId, out _));
@@ -129,7 +130,7 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
             Assert.Equal(1, replayedBlows);
             var replayedBlow = peerMission.LastRegisteredBlow;
             Assert.Equal(peerAffector.Index, replayedBlow.OwnerId);
-            Assert.Equal(puppetHealth, replayedBlow.InflictedDamage);
+            Assert.Equal(PuppetHealth, replayedBlow.InflictedDamage);
             Assert.Equal(message.VictimBodyPart, replayedBlow.VictimBodyPart);
             Assert.Same(peerAffector, displayedAffector);
             Assert.True(displayedBlow.IsValid);
