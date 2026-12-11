@@ -19,7 +19,7 @@ internal sealed class HideoutBossSceneJoin
     private bool sawCutscene;
     private bool joined;
 
-    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss, IEnumerable<Agent> agents)
+    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss, IEnumerable<Agent> playerHeroes)
     {
         // A player who arrives after the cutscene spawns beside an ally and is left there.
         sawCutscene |= phase == HideoutPhase.Cinematic;
@@ -30,23 +30,22 @@ internal sealed class HideoutBossSceneJoin
         joined = true;
         if (leader != hero && leader?.IsActive() == true)
         {
-            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, SlotOf(hero, agents, leader)));
+            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, SlotOf(hero, playerHeroes, leader)));
             return;
         }
-        hero.TeleportToPosition(BesideBoss(boss, SlotOf(hero, agents)));
+        // With no leader to follow, nobody heads the row, so every other player hero counts toward the slot.
+        hero.TeleportToPosition(BesideBoss(boss.Position, boss.GetMovementDirection(), SlotOf(hero, playerHeroes, leader: null)));
     }
 
     /// <summary>
-    /// The hero's place among the active player heroes ordered by seed, which every client sees alike,
-    /// so no two players are given the same slot.
+    /// The hero's rank by seed among the other player heroes, leaving out the leader who heads the row,
+    /// so players who see the same heroes are given different slots.
     /// </summary>
-    internal static int SlotOf(Agent hero, IEnumerable<Agent> agents, Agent leader = null)
+    internal static int SlotOf(Agent hero, IEnumerable<Agent> playerHeroes, Agent leader)
     {
-        int seed = hero.Origin?.UniqueSeed ?? 0;
-        return agents
-            .Where(agent => agent != leader && agent != hero && agent.IsActive() && agent.Origin != null &&
-                CoopHideoutMissionLogic.IsPlayerHero(agent))
-            .Count(agent => agent.Origin.UniqueSeed < seed);
+        int heroSeed = hero.Origin?.UniqueSeed ?? 0;
+        return playerHeroes.Count(other => other != leader && other != hero && other.Origin != null &&
+            other.Origin.UniqueSeed < heroSeed);
     }
 
     internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int slot)
@@ -58,16 +57,14 @@ internal sealed class HideoutBossSceneJoin
         return leader + (back + Sideways(toBoss, slot)).ToVec3();
     }
 
-    internal static Vec3 BesideBoss(Agent boss, int slot)
-    {
-        var facing = boss.GetMovementDirection();
-        return boss.Position + (facing * DistanceFromBoss + Sideways(facing, slot)).ToVec3();
-    }
+    internal static Vec3 BesideBoss(Vec3 boss, Vec2 facing, int slot)
+        => boss + (facing * DistanceFromBoss + Sideways(facing, slot)).ToVec3();
 
     // Slots fill outward from the centre of the row: 0, left 1, right 1, left 2, ...
     private static Vec2 Sideways(Vec2 forward, int slot)
     {
-        int offset = (slot + 1) / 2 * (slot % 2 == 1 ? 1 : -1);
+        int distance = (slot + 1) / 2;
+        int offset = slot % 2 == 1 ? distance : -distance;
         return forward.LeftVec() * (offset * SideSpacing);
     }
 }

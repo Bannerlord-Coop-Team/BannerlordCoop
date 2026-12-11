@@ -581,7 +581,7 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     [Fact]
     public void BossCutscene_MovesAPeersHeroBehindTheLeaderOnceTheCutsceneEnds()
     {
-        RunBossCutscene((hero, leader, boss) =>
+        RunBossCutscene((hero, _, leader, boss) =>
         {
             var join = new HideoutBossSceneJoin();
             join.Tick(HideoutPhase.Cinematic, hero, leader, boss, new[] { hero });
@@ -597,9 +597,27 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void BossCutscene_GivesEachPeerItsOwnSlotBehindTheLeader()
+    {
+        RunBossCutscene((hero, peer, leader, boss) =>
+        {
+            var playerHeroes = new[] { leader, peer, hero };
+            foreach (var player in new[] { hero, peer })
+            {
+                var join = new HideoutBossSceneJoin();
+                join.Tick(HideoutPhase.Cinematic, player, leader, boss, playerHeroes);
+                join.Tick(HideoutPhase.Conversation, player, leader, boss, playerHeroes);
+            }
+            // The leader heads the row and takes no slot, so the peer is first and the hero second.
+            Assert.Equal(HideoutBossSceneJoin.BehindLeader(leader.Position, boss.Position, 0), peer.Position);
+            Assert.Equal(HideoutBossSceneJoin.BehindLeader(leader.Position, boss.Position, 1), hero.Position);
+        });
+    }
+
+    [Fact]
     public void BossCutscene_PlayerArrivingAfterTheCutscene_KeepsItsSpawn()
     {
-        RunBossCutscene((hero, leader, boss) =>
+        RunBossCutscene((hero, _, leader, boss) =>
         {
             new HideoutBossSceneJoin().Tick(HideoutPhase.BossBattle, hero, leader, boss, new[] { hero });
             Assert.Equal(default, hero.Position);
@@ -607,18 +625,21 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void BossCutscene_WithNoLeader_PlacesTheHeroBesideTheBoss()
+    public void BossCutscene_WithNoLeader_SpreadsTheHeroBesideTheBossPastEveryLowerSeededHero()
     {
-        RunBossCutscene((hero, _, boss) =>
+        RunBossCutscene((hero, peer, absentLeader, boss) =>
         {
             var join = new HideoutBossSceneJoin();
-            join.Tick(HideoutPhase.Cinematic, hero, null, boss, new[] { hero });
-            join.Tick(HideoutPhase.Conversation, hero, null, boss, new[] { hero });
-            Assert.Equal(new Vec3(10f, 20f - HideoutBossSceneJoin.DistanceFromBoss, 1f), hero.Position);
+            var playerHeroes = new[] { absentLeader, peer, hero };
+            join.Tick(HideoutPhase.Cinematic, hero, null, boss, playerHeroes);
+            join.Tick(HideoutPhase.Conversation, hero, null, boss, playerHeroes);
+            // Both lower seeds count, so the hero takes slot 2: one spacing to the boss's right, which is west here.
+            Assert.Equal(new Vec3(10f - HideoutBossSceneJoin.SideSpacing, 20f - HideoutBossSceneJoin.DistanceFromBoss, 1f), hero.Position);
         });
     }
 
-    private void RunBossCutscene(Action<Agent, Agent, Agent> test)
+    // Seeds rise from leader (0) to peer (5) to hero (10).
+    private void RunBossCutscene(Action<Agent, Agent, Agent, Agent> test)
     {
         using var fixture = new MissionEngineFixture();
         var client = Clients.Last();
@@ -626,14 +647,19 @@ public sealed class HideoutMissionRuntimeTests : MissionTestEnvironment
         {
             var mission = fixture.CreateMission(client);
             var attackers = mission.AddTeam(BattleSideEnum.Attacker);
-            var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers));
-            var leader = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers)
+            var hero = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers).TroopOrigin(SeededOrigin(10)));
+            var peer = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers).TroopOrigin(SeededOrigin(5))
+                .Controller(AgentControllerType.None));
+            var leader = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackers).TroopOrigin(SeededOrigin(0))
                 .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 10f, 1f)));
             var boss = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(mission.AddTeam(BattleSideEnum.Defender))
                 .Controller(AgentControllerType.None).InitialPosition(new Vec3(10f, 20f, 1f)).InitialDirection(new Vec2(0f, -1f)));
-            test(hero, leader, boss);
+            test(hero, peer, leader, boss);
         });
     }
+
+    private static IAgentOriginBase SeededOrigin(int seed)
+        => Mock.Of<IAgentOriginBase>(value => value.Troop == Game.Current.PlayerTroop && value.UniqueSeed == seed);
 
     [Fact]
     public void LostRaid_PeerCanLeaveWithBanditsStillNearby()
