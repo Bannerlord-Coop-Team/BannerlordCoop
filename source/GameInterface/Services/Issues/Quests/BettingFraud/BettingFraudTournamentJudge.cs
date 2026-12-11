@@ -117,6 +117,25 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         return GetSettledSessions(issueId).Add(sessionId);
     }
 
+    // None while the owner's result is open or when the issue was already judged for this tournament
+    internal ConversationState JudgeSession(string issueId, TournamentSessionSnapshot snapshot, string controllerId,
+        Directives directive)
+    {
+        var result = Classify(snapshot, controllerId, directive);
+        // Checked before settling, otherwise a tournament still in progress could never be judged once it ends
+        if (result == ConversationState.None)
+        {
+            return ConversationState.None;
+        }
+
+        if (!TrySettle(issueId, snapshot.SessionId))
+        {
+            return ConversationState.None;
+        }
+
+        return result;
+    }
+
     public void SendProgress(Quest quest, ConversationState state)
     {
         var issue = IssueManager.GetIssueOfQuest(quest);
@@ -195,14 +214,8 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             return;
         }
 
-        var result = Classify(snapshot, controllerId, quest._currentDirective);
-        // Checked before settling, otherwise a tournament still in progress could never be judged once it ends
+        var result = JudgeSession(issue.StringId, snapshot, controllerId, quest._currentDirective);
         if (result == ConversationState.None)
-        {
-            return;
-        }
-
-        if (!TrySettle(issue.StringId, snapshot.SessionId))
         {
             return;
         }

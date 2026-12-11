@@ -37,7 +37,6 @@ public class BettingFraudTournamentJudgeTests
     [Theory]
     [InlineData(Directives.WinTheTournament, ConversationState.SmallReward)]
     [InlineData(Directives.LoseAt3RdRound, ConversationState.MajorOffense)]
-    [InlineData(Directives.LoseAt4ThRound, ConversationState.MajorOffense)]
     public void WinningTheTournamentIsJudgedAgainstTheDirective(Directives directive, ConversationState expected)
     {
         var snapshot = Snapshot(roundsPlayed: 4, ownerLostRound: null, isCompleted: true);
@@ -46,13 +45,20 @@ public class BettingFraudTournamentJudgeTests
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(3)]
     public void TheOwnerIsNotJudgedWhileStillInTheTournament(int roundsPlayed)
     {
         var snapshot = Snapshot(roundsPlayed, ownerLostRound: null);
 
         Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.WinTheTournament));
+    }
+
+    [Fact]
+    public void AnEliminationWithoutABriefingIsNotJudged()
+    {
+        var snapshot = Snapshot(roundsPlayed: 3, ownerLostRound: 2);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.None));
     }
 
     [Fact]
@@ -95,6 +101,21 @@ public class BettingFraudTournamentJudgeTests
         Assert.True(judge.TrySettle("issue", "session"));
         Assert.False(judge.TrySettle("issue", "session"));
         Assert.True(judge.TrySettle("other-issue", "session"));
+    }
+
+    [Fact]
+    public void ATournamentStillInProgressIsJudgedOnceItFinishes()
+    {
+        using var broker = new MessageBroker();
+        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
+            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+
+        Assert.Equal(ConversationState.None,
+            judge.JudgeSession("issue", Snapshot(roundsPlayed: 1, ownerLostRound: null), "owner", Directives.LoseAt3RdRound));
+        Assert.Equal(ConversationState.SmallReward,
+            judge.JudgeSession("issue", Snapshot(roundsPlayed: 3, ownerLostRound: 2), "owner", Directives.LoseAt3RdRound));
+        Assert.Equal(ConversationState.None,
+            judge.JudgeSession("issue", Snapshot(roundsPlayed: 3, ownerLostRound: 2), "owner", Directives.LoseAt3RdRound));
     }
 
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,

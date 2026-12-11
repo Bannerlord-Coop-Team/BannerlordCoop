@@ -154,11 +154,6 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
 
     private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)
     {
-        if (ModInformation.IsServer)
-        {
-            return;
-        }
-
         var data = payload.What;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {

@@ -92,13 +92,18 @@ public class TournamentDebugCommand
                 return Failed($"No connected contestant for {args[1]}.");
             }
 
-            string preferredSlotId = loses ? null : slotId;
-            string loserSlotId = loses ? slotId : null;
-
             // Put the preferred entrant's eligible team first and the loser's last, then fill the remaining winner slots in bracket order.
-            var winnerTeamIds = input.EligibleTeams
-                .OrderByDescending(team => team.ParticipantSlotIds.Contains(preferredSlotId))
-                .ThenBy(team => team.ParticipantSlotIds.Contains(loserSlotId))
+            IEnumerable<TournamentTeamData> orderedTeams;
+            if (loses)
+            {
+                orderedTeams = input.EligibleTeams.OrderBy(team => team.ParticipantSlotIds.Contains(slotId));
+            }
+            else
+            {
+                orderedTeams = input.EligibleTeams.OrderByDescending(team => team.ParticipantSlotIds.Contains(slotId));
+            }
+
+            var winnerTeamIds = orderedTeams
                 .Take(input.WinnerTeamCount)
                 .Select(team => team.TeamId)
                 .ToArray();
