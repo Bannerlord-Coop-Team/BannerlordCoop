@@ -235,7 +235,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return;
         }
 
-        if (snapshot == null || snapshot.IsCompleted)
+        if (StartsNewSession(snapshot))
         {
             controller.RequestJoin(townId, null, 0);
             return;
@@ -247,8 +247,10 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
     // A tournament already past preparation can only be watched, a missing or completed one starts a new session
     internal static bool CanJoin(TournamentSessionSnapshot snapshot)
     {
-        return snapshot == null || snapshot.IsCompleted || snapshot.Phase == TournamentSessionPhase.Preparation;
+        return StartsNewSession(snapshot) || snapshot.Phase == TournamentSessionPhase.Preparation;
     }
+
+    internal static bool StartsNewSession(TournamentSessionSnapshot snapshot) => snapshot == null || snapshot.IsCompleted;
 
     private static bool LeaderboardCondition(MenuCallbackArgs args)
     {

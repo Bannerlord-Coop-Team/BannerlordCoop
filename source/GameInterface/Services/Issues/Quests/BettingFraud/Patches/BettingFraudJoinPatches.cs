@@ -1,6 +1,8 @@
 ﻿using Common;
+using Common.Logging;
 using GameInterface.Services.Tournaments.UI;
 using HarmonyLib;
+using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -17,6 +19,8 @@ namespace GameInterface.Services.Issues.Quests.BettingFraud.Patches;
 [HarmonyPatch]
 internal class BettingFraudJoinPatches
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<BettingFraudJoinPatches>();
+
     // Vanilla rolls a new prize for the player here, the server owns the tournament's prize
     [HarmonyPatch(typeof(BettingFraudIssueBehavior), nameof(BettingFraudIssueBehavior.game_menu_tournament_join_on_init))]
     [HarmonyPrefix]
@@ -38,6 +42,10 @@ internal class BettingFraudJoinPatches
         if (ContainerProvider.TryResolve<IBettingFraudTournamentHandler>(out var handler))
         {
             handler.SendBriefing(__instance);
+        }
+        else
+        {
+            Logger.Warning("Could not resolve the betting fraud handler, joining {quest} without sending the directive", __instance.StringId);
         }
 
         CoopTournamentCampaignBehavior.FinishRedirectedJoin();

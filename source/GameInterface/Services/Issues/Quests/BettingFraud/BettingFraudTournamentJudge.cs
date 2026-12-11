@@ -222,8 +222,8 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             case ConversationState.SmallReward:
                 BindProgressLog(quest);
                 quest.IncreaseFixedTournamentCount();
-                // Vanilla pays this in the thug's dialog condition, which runs on the owner's client.
-                // The last fix's BigReward is paid by the success branch instead.
+                // IncreaseFixedTournamentCount sets SmallReward, or BigReward on the last fix. Vanilla pays SmallReward in the
+                // thug's dialog condition on the owner's client, so the server pays it here, and the success branch pays BigReward.
                 if (quest._afterTournamentConversationState == ConversationState.SmallReward)
                 {
                     GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, Quest.SmallReward);

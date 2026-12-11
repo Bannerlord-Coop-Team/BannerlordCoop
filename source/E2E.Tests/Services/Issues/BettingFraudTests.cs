@@ -183,13 +183,13 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, false, true)]
-    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, false)]
-    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, false, true)]
-    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, false, true)]
-    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, true)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, true)]
+    [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false)]
+    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, true)]
+    [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, true)]
+    [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true)]
     public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(byte branch, ConversationState state,
-        bool counterOfferAccepted, bool hasCounterOfferNotable, bool runs)
+        bool counterOffer, bool runs)
     {
         var ownerQuest = AcceptAndBrief(Directives.LoseAt3RdRound);
         var serverQuest = ServerQuest();
@@ -198,8 +198,8 @@ public class BettingFraudTests : IDisposable
             using (new AllowedThread())
             {
                 serverQuest._afterTournamentConversationState = state;
-                serverQuest._counterOfferAccepted = counterOfferAccepted;
-                if (hasCounterOfferNotable)
+                serverQuest._counterOfferAccepted = counterOffer;
+                if (counterOffer)
                 {
                     serverQuest._counterOfferNotable = scenario.Server.GetRegisteredObject<Hero>(counterOfferNotableId);
                 }

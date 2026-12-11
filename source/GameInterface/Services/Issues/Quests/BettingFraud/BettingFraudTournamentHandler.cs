@@ -97,6 +97,12 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
             notableId, quest._counterOfferAccepted, joinedSessionIds));
     }
 
+    // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
+    internal static bool AcceptsCounterOffer(int fixedTournamentCount, string counterOfferNotableId)
+    {
+        return fixedTournamentCount == Quest.TournamentFixCount - 1 && counterOfferNotableId != null;
+    }
+
     private void HandleBriefing(MessagePayload<RequestBettingFraudBriefing> payload)
     {
         if (!(payload.Who is NetPeer peer))
@@ -132,9 +138,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
 
             quest._currentDirective = directive;
             quest._counterOfferAccepted = false;
-            // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
-            var isLastTournament = quest._fixedTournamentCount == Quest.TournamentFixCount - 1;
-            if (isLastTournament && data.CounterOfferNotableId != null &&
+            if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
                 objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
             {
                 quest._counterOfferNotable = notable;

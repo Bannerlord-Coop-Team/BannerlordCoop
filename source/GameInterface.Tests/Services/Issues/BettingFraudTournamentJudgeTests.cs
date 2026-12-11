@@ -27,9 +27,9 @@ public class BettingFraudTournamentJudgeTests
     [InlineData(1, Directives.LoseAt3RdRound, ConversationState.MinorOffense)]
     [InlineData(3, Directives.WinTheTournament, ConversationState.MinorOffense)]
     [InlineData(3, Directives.LoseAt3RdRound, ConversationState.MajorOffense)]
-    public void AnEliminationIsJudgedAgainstTheDirectiveRound(int lostRound, Directives directive, ConversationState expected)
+    public void AnEliminationIsJudgedAgainstTheDirectiveRound(int lostRoundIndex, Directives directive, ConversationState expected)
     {
-        var snapshot = Snapshot(roundsPlayed: lostRound + 1, ownerLostRound: lostRound);
+        var snapshot = Snapshot(roundsPlayed: lostRoundIndex + 1, ownerLostRound: lostRoundIndex);
 
         Assert.Equal(expected, BettingFraudTournamentJudge.Classify(snapshot, "owner", directive));
     }
@@ -73,6 +73,16 @@ public class BettingFraudTournamentJudgeTests
     }
 
     [Fact]
+    public void AMatchStillBeingFoughtIsNotJudgedAsALoss()
+    {
+        var slots = new List<string> { OwnerSlot, NpcSlot };
+        var round = Round(0, slots, new List<string>(), TournamentMatch.MatchState.Started);
+        var snapshot = Snapshot(new[] { round }, isCompleted: false, winnerSlotId: null, ownerReplaced: false);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.LoseAt3RdRound));
+    }
+
+    [Fact]
     public void ATournamentIsSettledOnceAndNeverWhenMarkedAtTheBriefing()
     {
         using var broker = new MessageBroker();
@@ -90,13 +100,6 @@ public class BettingFraudTournamentJudgeTests
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,
         bool ownerReplaced = false, int? otherLostRound = null)
     {
-        var contestants = new[]
-        {
-            Contestant(OwnerSlot, controllerId: "owner", isHuman: true, isReplaced: ownerReplaced),
-            Contestant(OtherSlot, controllerId: "other", isHuman: true, isReplaced: false),
-            Contestant(NpcSlot, controllerId: null, isHuman: false, isReplaced: false),
-        };
-
         var rounds = new List<TournamentRoundData>();
         for (var index = 0; index < roundsPlayed; index++)
         {
@@ -104,7 +107,7 @@ public class BettingFraudTournamentJudgeTests
             var winners = new List<string>();
             AddPlayerStillIn(slots, winners, OwnerSlot, ownerLostRound, index);
             AddPlayerStillIn(slots, winners, OtherSlot, otherLostRound, index);
-            rounds.Add(FinishedRound(index, slots, winners));
+            rounds.Add(Round(index, slots, winners, TournamentMatch.MatchState.Finished));
         }
 
         string winnerSlotId = null;
@@ -113,12 +116,25 @@ public class BettingFraudTournamentJudgeTests
             winnerSlotId = ownerLostRound == null ? OwnerSlot : OtherSlot;
         }
 
+        return Snapshot(rounds.ToArray(), isCompleted, winnerSlotId, ownerReplaced);
+    }
+
+    private static TournamentSessionSnapshot Snapshot(TournamentRoundData[] rounds, bool isCompleted, string winnerSlotId,
+        bool ownerReplaced)
+    {
+        var contestants = new[]
+        {
+            Contestant(OwnerSlot, controllerId: "owner", isHuman: true, isReplaced: ownerReplaced),
+            Contestant(OtherSlot, controllerId: "other", isHuman: true, isReplaced: false),
+            Contestant(NpcSlot, controllerId: null, isHuman: false, isReplaced: false),
+        };
+
         var phase = isCompleted ? TournamentSessionPhase.Completed : TournamentSessionPhase.AwaitingChoices;
         return new TournamentSessionSnapshot(sessionId: "session", missionInstanceId: "mission", townId: "town",
             sceneName: "arena", prizeItemId: "prize", phase: phase, revision: 1, bracketRevision: 1,
             currentMatchId: null, hostControllerId: "owner", successorControllerIds: Array.Empty<string>(),
             contestants: contestants, spectatorControllerIds: Array.Empty<string>(),
-            choices: Array.Empty<TournamentPlayerChoiceData>(), rounds: rounds.ToArray(), readyCount: 1, skipCount: 0,
+            choices: Array.Empty<TournamentPlayerChoiceData>(), rounds: rounds, readyCount: 1, skipCount: 0,
             voterCount: 1, skipAllowed: false, isCompleted: isCompleted, winnerSlotId: winnerSlotId);
     }
 
@@ -145,12 +161,12 @@ public class BettingFraudTournamentJudgeTests
             displacedCharacterId: null);
     }
 
-    private static TournamentRoundData FinishedRound(int index, List<string> slots, List<string> winners)
+    private static TournamentRoundData Round(int index, List<string> slots, List<string> winners, TournamentMatch.MatchState state)
     {
         var teams = slots.ConvertAll(slot => new TournamentTeamData(teamId: "team-" + slot, participantSlotIds: new[] { slot },
             score: 0, isWinner: winners.Contains(slot), teamColor: 0, bannerCode: null));
         var match = new TournamentMatchData(matchId: "match-" + index, roundId: "round-" + index,
-            state: (int)TournamentMatch.MatchState.Finished, teamSize: 1, numberOfWinnerParticipants: winners.Count,
+            state: (int)state, teamSize: 1, numberOfWinnerParticipants: winners.Count,
             teams: teams.ToArray(), winnerSlotIds: winners.ToArray());
         return new TournamentRoundData(roundId: "round-" + index, roundIndex: index, currentMatchIndex: 0, matches: new[] { match });
     }

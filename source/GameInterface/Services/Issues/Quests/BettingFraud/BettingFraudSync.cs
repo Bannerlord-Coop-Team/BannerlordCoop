@@ -5,7 +5,10 @@ using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.Betting
 
 namespace GameInterface.Services.Issues.Quests.BettingFraud;
 
-/// <summary>Syncs the town security the ending branches change, the patched branches can inline the setter.</summary>
+/// <summary>
+/// The four branch methods set <see cref="Town.Security"/> and are registered as target methods, so the change is caught
+/// even when the setter is inlined.
+/// </summary>
 internal class BettingFraudSync : IAutoSync
 {
     public BettingFraudSync(AutoSyncRegistry registry)
