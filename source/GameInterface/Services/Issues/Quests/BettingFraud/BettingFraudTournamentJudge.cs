@@ -77,15 +77,16 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             return ConversationState.None;
         }
 
+        var directiveRound = (int)directive;
         var lostRound = snapshot.FindRoundLost(slotId);
         if (lostRound != null)
         {
-            if (lostRound.RoundIndex == (int)directive)
+            if (lostRound.RoundIndex == directiveRound)
             {
                 return ConversationState.SmallReward;
             }
 
-            if (lostRound.RoundIndex < (int)directive)
+            if (lostRound.RoundIndex < directiveRound)
             {
                 return ConversationState.MinorOffense;
             }

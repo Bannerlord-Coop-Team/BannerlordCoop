@@ -167,7 +167,7 @@ public class BettingFraudTournamentJudgeTests
         }
 
         slots.Add(slot);
-        var won = lostRound == null || lostRound != round;
+        var won = lostRound != round;
         if (won)
         {
             winners.Add(slot);

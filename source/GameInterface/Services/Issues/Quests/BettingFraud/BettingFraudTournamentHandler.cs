@@ -136,20 +136,25 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
                 return;
             }
 
-            quest._currentDirective = directive;
-            quest._counterOfferAccepted = false;
-            if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
-                objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
-            {
-                quest._counterOfferNotable = notable;
-                quest._counterOfferAccepted = data.CounterOfferAccepted;
-            }
-
-            judge.MarkSettled(issue.StringId, data.JoinedSessionIds ?? Array.Empty<string>());
+            ApplyBriefing(quest, issue, directive, data);
 
             Logger.Information("Betting fraud {issue} briefed {controller} with {directive}, counter offer accepted {accepted}",
                 data.IssueId, controllerId, directive, quest._counterOfferAccepted);
         }, context: nameof(BettingFraudTournamentHandler));
+    }
+
+    private void ApplyBriefing(Quest quest, IssueBase issue, Directives directive, RequestBettingFraudBriefing data)
+    {
+        quest._currentDirective = directive;
+        quest._counterOfferAccepted = false;
+        if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
+            objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
+        {
+            quest._counterOfferNotable = notable;
+            quest._counterOfferAccepted = data.CounterOfferAccepted;
+        }
+
+        judge.MarkSettled(issue.StringId, data.JoinedSessionIds ?? Array.Empty<string>());
     }
 
     private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)
@@ -157,8 +162,12 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
         var data = payload.What;
         GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
         {
-            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _) ||
-                !(issue.IssueQuest is Quest quest))
+            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
+            {
+                return;
+            }
+
+            if (!(issue.IssueQuest is Quest quest))
             {
                 Logger.Warning("Found no betting fraud quest for {issue}, skipping its progress", data.IssueId);
                 return;
