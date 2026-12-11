@@ -219,6 +219,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
 
             ownerMirror.CrouchMode = true;
             context.Receive(Packet(owner, id, 1));
+            context.Component.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
             Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);
 
             ownerMirror.CrouchMode = false;
@@ -227,6 +228,8 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
             context.Receive(Packet(owner, id, 2));
 
             puppet.MountAgent = null;
+            context.Component.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
+            Assert.False(puppetMirror.ScriptedFlags.HasFlag(Agent.AIScriptedFrameFlags.Crouch));
             context.Component.AgentActionHandler.ApplyRemoteGuardStates();
             Assert.Equal(EquipmentIndex.None, puppetMirror.PrimaryWieldedItemIndex);
             Assert.Equal(Agent.EventControlFlag.None, puppetMirror.EventControlFlags);

@@ -54,7 +54,7 @@ public interface IAgentActionHandler : IPacketHandler, IDisposable
     /// </summary>
     void ConfigureStationSeats(IShipStationSeats seats);
 
-    /// <summary>[Game thread] Reapply retained defend input after continuous movement replay.</summary>
+    /// <summary>[Game thread] Reapply retained defend input and pending stance after continuous movement replay.</summary>
     void RefreshRemoteGuardStatesAfterMovement();
 }
 

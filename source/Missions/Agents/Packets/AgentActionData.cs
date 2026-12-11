@@ -454,8 +454,7 @@ namespace Missions.Agents.Packets
             ActionChannels actionChannels,
             Agent.MovementControlFlag defendFlags,
             Agent.GuardMode guardMode,
-            int guardReactionChannel = -1,
-            bool? crouchMode = null)
+            int guardReactionChannel = -1)
             : this(
                 agent,
                 actionChannels,
@@ -464,8 +463,7 @@ namespace Missions.Agents.Packets
                 guardReactionChannel,
                 GetCurrentActionSpeed(agent, 0),
                 GetCurrentActionSpeed(agent, 1),
-                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null,
-                crouchMode: crouchMode)
+                AgentEquipmentData.TryCapture(agent, out var equipment) ? equipment : (AgentEquipmentData?)null)
         {
         }
 
@@ -543,6 +541,7 @@ namespace Missions.Agents.Packets
             bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
+            // Older senders can still include stance events in the serialized flags.
             agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag & ~StanceEvents;
             if (neutralizeMountedGuardDirection)
             {
@@ -555,6 +554,7 @@ namespace Missions.Agents.Packets
             return ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
         }
 
+        // False leaves the stance queued until the puppet can accept it.
         internal static bool TryApplyStance(Agent agent, bool crouching)
         {
             if (!agent.IsHuman) return true;

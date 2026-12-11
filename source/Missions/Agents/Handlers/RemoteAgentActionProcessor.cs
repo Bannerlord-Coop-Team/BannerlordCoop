@@ -387,12 +387,11 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                     (staleIds ??= new List<Guid>()).Add(agentId);
                     continue;
                 }
-                if ((guardState.Action.BattleHostEpoch == 0
-                        && guardState.Action.Data.AuthorityRevision != info.AuthorityRevision)
-                    || !IsCurrentActionAuthority(
+                if (!IsCurrentActionAuthority(
                     info,
                     guardState.Action.ControllerId,
-                    guardState.Action.BattleHostEpoch))
+                    guardState.Action.BattleHostEpoch,
+                    guardState.Action.Data.AuthorityRevision))
                 {
                     ClearRemoteDefendState(agent, guardState);
                     (staleIds ??= new List<Guid>()).Add(agentId);
@@ -1447,11 +1446,8 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
             {
                 RemoteAgentActionState state = _agentStates[agentId];
                 RemoteActionSequence sequence = state.LastStanceSequence.Value;
-                if (agentRegistry.TryGetAgentInfo(agentId, out var info)
-                    && !agentRegistry.IsLocallyControlled(agentId)
-                    && info.Agent is Agent agent && agent.Mission == Mission.Current && agent.IsActive()
-                    && (sequence.BattleHostEpoch != 0 || sequence.AuthorityRevision == info.AuthorityRevision)
-                    && IsCurrentActionAuthority(info, sequence.ControllerId, sequence.BattleHostEpoch)
+                // Drop stale targets. Retry a current target while its stance is blocked.
+                if (TryGetCurrentStanceTarget(agentId, sequence, out Agent agent)
                     && !AgentActionData.TryApplyStance(agent, state.PendingCrouchMode.Value))
                     continue;
 
@@ -1462,6 +1458,18 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         if (completed == null) return;
         foreach (Guid agentId in completed)
             SetPendingStance(agentId, _agentStates[agentId], null);
+    }
+
+    private bool TryGetCurrentStanceTarget(Guid agentId, RemoteActionSequence sequence, out Agent agent)
+    {
+        agent = null;
+        if (!agentRegistry.TryGetAgentInfo(agentId, out var info)
+            || agentRegistry.IsLocallyControlled(agentId)
+            || !IsCurrentActionAuthority(info, sequence.ControllerId, sequence.BattleHostEpoch, sequence.AuthorityRevision))
+            return false;
+
+        agent = info.Agent;
+        return agent != null && agent.Mission == Mission.Current && agent.IsActive();
     }
 
     private void RemovePendingRemoteAction(Guid agentId, RemoteAction action)
@@ -1534,6 +1542,10 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
         foreach (string controllerId in expiredControllers)
             actionsByController.Remove(controllerId);
     }
+
+    private bool IsCurrentActionAuthority(CoopAgentInfo info, string controllerId, int battleHostEpoch, long authorityRevision) =>
+        (battleHostEpoch != 0 || authorityRevision == info.AuthorityRevision)
+        && IsCurrentActionAuthority(info, controllerId, battleHostEpoch);
 
     private bool IsCurrentActionAuthority(
         CoopAgentInfo info,
