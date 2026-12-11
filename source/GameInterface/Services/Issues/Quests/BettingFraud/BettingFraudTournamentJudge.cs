@@ -211,6 +211,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (!owners.TryGetOwnerControllerId(issue, out var controllerId))
         {
+            Logger.Warning("Betting fraud {quest} has no owner controller, tournament not judged", quest.StringId);
             return;
         }
 

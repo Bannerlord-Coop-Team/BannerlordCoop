@@ -125,8 +125,8 @@ public class BettingFraudTournamentJudgeTests
         {
             var slots = new List<string> { NpcSlot };
             var winners = new List<string>();
-            AddPlayerStillIn(slots, winners, OwnerSlot, ownerLostRound, index);
-            AddPlayerStillIn(slots, winners, OtherSlot, otherLostRound, index);
+            AddPlayerToRound(slots, winners, OwnerSlot, ownerLostRound, index);
+            AddPlayerToRound(slots, winners, OtherSlot, otherLostRound, index);
             rounds.Add(Round(index, slots, winners, TournamentMatch.MatchState.Finished));
         }
 
@@ -158,16 +158,16 @@ public class BettingFraudTournamentJudgeTests
             voterCount: 1, skipAllowed: false, isCompleted: isCompleted, winnerSlotId: winnerSlotId);
     }
 
-    private static void AddPlayerStillIn(List<string> slots, List<string> winners, string slot, int? lostRound, int round)
+    private static void AddPlayerToRound(List<string> slots, List<string> winners, string slot, int? lostRound, int round)
     {
         var stillIn = lostRound == null || lostRound >= round;
-        var won = lostRound == null || lostRound != round;
         if (!stillIn)
         {
             return;
         }
 
         slots.Add(slot);
+        var won = lostRound == null || lostRound != round;
         if (won)
         {
             winners.Add(slot);
