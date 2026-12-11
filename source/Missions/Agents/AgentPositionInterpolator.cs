@@ -204,7 +204,7 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
         if (!agent.IsActive() || agent.Health <= 0f) return;
         Vec2 position = agent.Position.AsVec2;
         Vec3 direction = ResolveDirection(agent, agent.Position, Vec2.Zero);
-        agent.SetTargetPositionAndDirection(in position, in direction);
+        SetMovementTarget(agent, in position, in direction);
         AgentData.ApplyMovementInput(agent, Vec2.Zero);
         AgentData.ApplyLocomotionMovementFlags(agent, Agent.MovementControlFlag.None);
     }
@@ -546,7 +546,14 @@ public class AgentPositionInterpolator : IAgentPositionInterpolator
             agent,
             target.Position,
             target.AgentState.MovementDirection);
-        agent.SetTargetPositionAndDirection(in targetPosition, in targetDirection);
+        SetMovementTarget(agent, in targetPosition, in targetDirection);
+    }
+
+    private static void SetMovementTarget(Agent agent, in Vec2 position, in Vec3 direction)
+    {
+        // Crouched puppets follow replicated inputs because native crouch requires an unlocked frame.
+        if (agent.IsHuman && AgentActionData.HasScriptedCrouch(agent)) return;
+        agent.SetTargetPositionAndDirection(in position, in direction);
     }
 
     // Ease the horse directly toward the owner's reported position without a physical seek. A guarded puppet gets

@@ -17,6 +17,16 @@ namespace Missions.Agents.Packets
     {
         internal const Agent.MovementControlFlag DefendMovementFlagsMask =
             Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock;
+        private const Agent.EventControlFlag StanceEvents =
+            Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand;
+
+        internal static bool CaptureCrouchMode(Agent agent) =>
+            agent.IsHuman && agent.CrouchMode && CanChangeStance(agent);
+
+        internal static bool HasScriptedCrouch(Agent agent) =>
+            (agent.GetScriptedFlags() & Agent.AIScriptedFrameFlags.Crouch) != 0;
+
+        private static bool CanChangeStance(Agent agent) => !agent.HasMount && !agent.IsInWater();
 
         /// <summary>The action index and type captured for one channel.</summary>
         internal readonly struct ActionChannel
@@ -467,7 +477,8 @@ namespace Missions.Agents.Packets
             float? action0Speed,
             float? action1Speed,
             AgentEquipmentData? capturedEquipment,
-            int omittedGuardChannel = -1)
+            int omittedGuardChannel = -1,
+            bool? crouchMode = null)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -490,8 +501,8 @@ namespace Missions.Agents.Packets
             movementFlags |= defendFlags;
 
             MovementFlag = (uint)movementFlags;
-            EventFlag = (uint)agent.EventControlFlags;
-            CrouchMode = agent.CrouchMode;
+            EventFlag = (uint)(agent.EventControlFlags & ~StanceEvents);
+            CrouchMode = crouchMode ?? CaptureCrouchMode(agent);
             GuardState = ToWireGuardState(guardMode);
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
@@ -530,7 +541,8 @@ namespace Missions.Agents.Packets
             bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
-            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag;
+            // Older senders can still include stance events in the serialized flags.
+            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag & ~StanceEvents;
             if (neutralizeMountedGuardDirection)
             {
                 movementFlags &=
@@ -540,6 +552,38 @@ namespace Missions.Agents.Packets
             ApplyDefendMovementFlags(agent, movementFlags);
 
             return ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
+        }
+
+        // False leaves the stance queued until the puppet can accept it.
+        internal static bool TryApplyStance(Agent agent, bool crouching)
+        {
+            if (!agent.IsHuman) return true;
+
+            Agent.EventControlFlag currentEvents = agent.EventControlFlags;
+            bool stanceChanged = agent.CrouchMode != crouching;
+            bool scriptedCrouch = HasScriptedCrouch(agent);
+            if (!crouching && !stanceChanged && !scriptedCrouch
+                && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
+                return true;
+
+            bool canChangeStance = CanChangeStance(agent);
+            // Match the native controller's persistent stance as well as its one-frame event.
+            bool desiredCrouch = canChangeStance && crouching;
+            if (scriptedCrouch != desiredCrouch)
+            {
+                if (desiredCrouch && agent.CurrentlyUsedGameObject == null)
+                    agent.ClearTargetFrame();
+                agent.SetCrouchMode(desiredCrouch);
+            }
+
+            // Use the latest stance if several snapshots apply before the native tick.
+            Agent.EventControlFlag events = currentEvents & ~StanceEvents;
+            if (canChangeStance && stanceChanged)
+                events |= crouching ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
+            if (events != currentEvents)
+                agent.EventControlFlags = events;
+
+            return canChangeStance || (!crouching && !stanceChanged);
         }
 
         internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyActionChannels(

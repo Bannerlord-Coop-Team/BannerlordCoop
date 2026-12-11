@@ -15,6 +15,8 @@ public record BattleAgentDied : IEvent
     public bool Wounded { get; }
     public int InflictedDamage { get; }
     public BoneBodyPartType VictimBodyPart { get; }
+
+    /// <summary>True when the owner's damage and body part replace the peer's local kill-feed blow.</summary>
     public bool HasKillFeedContext { get; }
 
     public BattleAgentDied(
