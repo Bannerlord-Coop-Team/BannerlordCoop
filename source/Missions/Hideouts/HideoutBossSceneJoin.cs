@@ -19,7 +19,7 @@ internal sealed class HideoutBossSceneJoin
     private bool sawCutscene;
     private bool joined;
 
-    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss, IEnumerable<Agent> playerHeroes)
+    public void Tick(HideoutPhase phase, Agent hero, Agent leader, Agent boss, IEnumerable<int> heroSeeds)
     {
         // A player who arrives after the cutscene spawns beside an ally and is left there.
         sawCutscene |= phase == HideoutPhase.Cinematic;
@@ -30,23 +30,28 @@ internal sealed class HideoutBossSceneJoin
         joined = true;
         if (leader != hero && leader?.IsActive() == true)
         {
-            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, SlotOf(hero, playerHeroes, leader)));
+            int slot = SlotOf(hero.Origin?.UniqueSeed ?? 0, heroSeeds, leader.Origin?.UniqueSeed);
+            hero.TeleportToPosition(BehindLeader(leader.Position, boss.Position, slot));
             return;
         }
-        // With no leader to follow, nobody heads the row, so every other player hero counts toward the slot.
-        hero.TeleportToPosition(BesideBoss(boss.Position, boss.GetMovementDirection(), SlotOf(hero, playerHeroes, leader: null)));
+        PlaceBesideBoss(hero, boss, heroSeeds);
     }
 
     /// <summary>
-    /// The hero's rank by seed among the other player heroes, leaving out the leader who heads the row,
-    /// so players who see the same heroes are given different slots.
+    /// With no leader to follow, nobody heads the row, so every other hero counts toward the slot.
     /// </summary>
-    internal static int SlotOf(Agent hero, IEnumerable<Agent> playerHeroes, Agent leader)
+    internal static void PlaceBesideBoss(Agent hero, Agent boss, IEnumerable<int> heroSeeds)
     {
-        int heroSeed = hero.Origin?.UniqueSeed ?? 0;
-        return playerHeroes.Count(other => other != leader && other != hero && other.Origin != null &&
-            other.Origin.UniqueSeed < heroSeed);
+        int slot = SlotOf(hero.Origin?.UniqueSeed ?? 0, heroSeeds, leaderSeed: null);
+        hero.TeleportToPosition(BesideBoss(boss.Position, boss.GetMovementDirection(), slot));
     }
+
+    /// <summary>
+    /// The hero's rank among the host's replicated hero seeds, leaving out the leader who heads the row,
+    /// so every client gives each player a different slot. The hero drops out through the strict less-than.
+    /// </summary>
+    internal static int SlotOf(int heroSeed, IEnumerable<int> heroSeeds, int? leaderSeed)
+        => heroSeeds.Count(seed => seed != leaderSeed && seed < heroSeed);
 
     internal static Vec3 BehindLeader(Vec3 leader, Vec3 boss, int slot)
     {
@@ -58,7 +63,10 @@ internal sealed class HideoutBossSceneJoin
     }
 
     internal static Vec3 BesideBoss(Vec3 boss, Vec2 facing, int slot)
-        => boss + (facing * DistanceFromBoss + Sideways(facing, slot)).ToVec3();
+    {
+        var ahead = facing * DistanceFromBoss;
+        return boss + (ahead + Sideways(facing, slot)).ToVec3();
+    }
 
     // Slots fill outward from the centre of the row: 0, left 1, right 1, left 2, ...
     private static Vec2 Sideways(Vec2 forward, int slot)

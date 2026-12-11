@@ -49,8 +49,7 @@ internal sealed class HideoutDebugBehavior : MissionLogic
         var boss = hideout.Native.Boss;
         var hero = Mission.MainAgent;
         if (boss?.IsActive() != true || hero?.IsActive() != true) return;
-        int slot = HideoutBossSceneJoin.SlotOf(hero, hideout.PlayerHeroes, leader: null);
-        hero.TeleportToPosition(HideoutBossSceneJoin.BesideBoss(boss.Position, boss.GetMovementDirection(), slot));
+        HideoutBossSceneJoin.PlaceBesideBoss(hero, boss, hideout.ActiveHeroSeeds);
     }
 
     private void HandleTeleportToBoss(MessagePayload<NetworkHideoutTeleportToBoss> payload)
