@@ -181,7 +181,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
         else
         {
             ApplyLatest();
-            bossScene.Tick(Native.Phase, Mission.MainAgent, Speaker(), Native.Boss);
+            bossScene.Tick(Native.Phase, Mission.MainAgent, Speaker(), Native.Boss, ActiveHeroSeeds);
         }
         ApplySpectators();
         ApplyVerdict();
@@ -292,7 +292,7 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
                 : Native.Boss?.IsActive() != true;
         // Native loses the first fight once its main agent falls, here only once every player's hero has.
         if (side == BattleSideEnum.Attacker && Native.Phase == HideoutPhase.Camp && hadPlayerHeroes &&
-            !Mission.Agents.Any(agent => agent.IsActive() && agent.Team?.Side == BattleSideEnum.Attacker && IsPlayerHero(agent)))
+            !PlayerHeroes.Any(agent => agent.Team?.Side == BattleSideEnum.Attacker))
             return true;
         bool active = HasActive(side);
         if (active) return false;
@@ -307,6 +307,11 @@ internal sealed class CoopHideoutMissionLogic : MissionLogic
 
     internal static bool IsPlayerHero(Agent agent)
         => (agent.Character as CharacterObject)?.HeroObject?.IsPlayerHero() == true;
+
+    internal IEnumerable<Agent> PlayerHeroes => Mission.Agents.Where(agent => agent.IsActive() && IsPlayerHero(agent));
+
+    // The host's replicated hero seeds, so every client ranks boss-scene slots against the same list.
+    internal IEnumerable<int> ActiveHeroSeeds => ledger.Latest?.ActiveHeroSeeds ?? Array.Empty<int>();
 
     public bool ShouldResumeBossBattle(HideoutPhase phase)
     {
