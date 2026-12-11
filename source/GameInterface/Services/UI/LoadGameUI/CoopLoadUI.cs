@@ -78,7 +78,7 @@ namespace Coop.UI.LoadGameUI
                 minSelectableOptionCount: 1,
                 maxSelectableOptionCount: 1,
                 new TextObject("{=str_coop_host_continue}Continue").ToString(),
-                new TextObject("{=str_coop_common_cancel}Cancel").ToString(),
+                new TextObject("{=3CpNUnVl}Cancel").ToString(),
                 selected => ShowPasswordInquiry((ServerVisibility)selected.Single().Identifier),
                 _ => { }),
                 pauseGameActiveState: true);
@@ -87,12 +87,12 @@ namespace Coop.UI.LoadGameUI
         private void ShowPasswordInquiry(ServerVisibility visibility)
         {
             InformationManager.ShowTextInquiry(new TextInquiryData(
-                new TextObject("{=str_coop_host_password_title}Server Password").ToString(),
+                new TextObject("{=str_coop_session_password_title}Server Password").ToString(),
                 new TextObject("{=str_coop_host_password_body}Set an optional password for this server. Leave it blank to allow anyone to join.").ToString(),
                 true,
                 true,
                 new TextObject("{=str_coop_host_host}Host").ToString(),
-                new TextObject("{=str_coop_common_cancel}Cancel").ToString(),
+                new TextObject("{=3CpNUnVl}Cancel").ToString(),
                 password => StartHosting(password, visibility),
                 () => { },
                 shouldInputBeObfuscated: true,
@@ -104,7 +104,7 @@ namespace Coop.UI.LoadGameUI
             bool valid = ConnectionPassword.IsValid(password);
             return Tuple.Create(valid, valid
                 ? string.Empty
-                : new TextObject("{=str_coop_host_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
+                : new TextObject("{=str_coop_session_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
                     .SetTextVariable("MAX_LENGTH", ConnectionPassword.MaxLength).ToString());
         }
 

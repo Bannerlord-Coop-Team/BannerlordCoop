@@ -91,15 +91,14 @@ public class PatchFailureReport : IPatchFailureReport
     private string DescribeLoadFailure(Exception cause, string name, Version version)
     {
         string location = FindLoadedCopies(name).FirstOrDefault(copy => copy.Version == version).Location;
-        bool typeLoad = cause is TypeLoadException;
 
-        TextObject text = string.IsNullOrEmpty(location)
-            ? typeLoad
-                ? new TextObject("{=str_coop_connection_patch_type_load_failed}Could not load a type from {NAME} {VERSION}.")
-                : new TextObject("{=str_coop_connection_patch_assembly_load_failed}Could not load {NAME} {VERSION}.")
-            : typeLoad
-                ? new TextObject("{=str_coop_connection_patch_type_load_failed_at}Could not load a type from {NAME} {VERSION} at {LOCATION}.")
-                : new TextObject("{=str_coop_connection_patch_assembly_load_failed_at}Could not load {NAME} {VERSION} at {LOCATION}.");
+        TextObject text = (string.IsNullOrEmpty(location), cause is TypeLoadException) switch
+        {
+            (true, true) => new TextObject("{=str_coop_connection_patch_type_load_failed}Could not load a type from {NAME} {VERSION}."),
+            (true, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed}Could not load {NAME} {VERSION}."),
+            (false, true) => new TextObject("{=str_coop_connection_patch_type_load_failed_at}Could not load a type from {NAME} {VERSION} at {LOCATION}."),
+            (false, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed_at}Could not load {NAME} {VERSION} at {LOCATION}."),
+        };
 
         return text
             .SetTextVariable("NAME", name)

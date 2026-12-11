@@ -21,7 +21,6 @@ namespace GameInterface.Services.Kingdoms
     public interface IKingdomDecisionRoundPresentation
     {
         string FormatTitle(string baseTitle, int? remainingSeconds);
-        string GetBaseTitle(string currentTitle);
         KingdomDecisionWaitingFeedback FormatWaitingFeedback(
             bool hasSubmitted,
             IReadOnlyList<KingdomDecisionRoundClanStatusData> waitingClans);
@@ -30,14 +29,10 @@ namespace GameInterface.Services.Kingdoms
     internal class KingdomDecisionRoundPresentation : IKingdomDecisionRoundPresentation
     {
         internal const int ColumnCount = 4;
-        private const string SecondsSentinel = "\u0001";
-
-        private static string CountdownText(string seconds) =>
-            new TextObject("{=str_coop_kingdom_voting_ends_in_suffix}(Voting ends in {SECONDS}s)").SetTextVariable("SECONDS", seconds).ToString();
 
         public string FormatTitle(string baseTitle, int? remainingSeconds)
         {
-            string title = GetBaseTitle(baseTitle);
+            string title = baseTitle ?? string.Empty;
             if (!remainingSeconds.HasValue) return title;
             if (string.IsNullOrWhiteSpace(title))
             {
@@ -51,34 +46,9 @@ namespace GameInterface.Services.Kingdoms
                 title += ".";
             }
 
-            return title + " " + CountdownText(remainingSeconds.Value.ToString());
-        }
-
-        public string GetBaseTitle(string currentTitle)
-        {
-            if (string.IsNullOrEmpty(currentTitle)) return string.Empty;
-
-            string template = CountdownText(SecondsSentinel);
-            int sentinelIndex = template.IndexOf(SecondsSentinel, StringComparison.Ordinal);
-            if (sentinelIndex < 0) return currentTitle;
-            string countdownPrefix = " " + template.Substring(0, sentinelIndex);
-            string countdownSuffix = template.Substring(sentinelIndex + SecondsSentinel.Length);
-
-            int suffixIndex = currentTitle.LastIndexOf(countdownPrefix, StringComparison.Ordinal);
-            if (suffixIndex < 0) return currentTitle;
-
-            string suffix = currentTitle.Substring(suffixIndex);
-            if (!suffix.EndsWith(countdownSuffix, StringComparison.Ordinal)) return currentTitle;
-
-            string remaining = suffix.Substring(
-                countdownPrefix.Length,
-                suffix.Length - countdownPrefix.Length - countdownSuffix.Length);
-            for (int i = 0; i < remaining.Length; i++)
-            {
-                if (remaining[i] < '0' || remaining[i] > '9') return currentTitle;
-            }
-
-            return currentTitle.Substring(0, suffixIndex);
+            return title + " " + new TextObject("{=str_coop_kingdom_voting_ends_in_suffix}(Voting ends in {SECONDS}s)")
+                .SetTextVariable("SECONDS", remainingSeconds.Value)
+                .ToString();
         }
 
         public KingdomDecisionWaitingFeedback FormatWaitingFeedback(

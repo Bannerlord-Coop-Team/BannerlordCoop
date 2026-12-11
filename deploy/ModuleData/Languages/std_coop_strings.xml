@@ -4,8 +4,6 @@
     <tag language="English" />
   </tags>
   <strings>
-    <string id="CoopPoachersPreparing" text="Waiting for the poachers party." />
-    <string id="MpPSKj5s" text="Troop" />
     <string id="coop_activity_battle" text="In Battle" />
     <string id="coop_activity_castle" text="In Castle" />
     <string id="coop_activity_connecting" text="Connecting" />
@@ -99,7 +97,6 @@
     <string id="coop_tournament_unsupported" text="Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7." />
     <string id="coop_tournament_watch_match" text="Watch" />
     <string id="coop_vassalage_rejected" text="The vassalage agreement could not be completed." />
-    <string id="r3953PartyGone" text="Your caravan escort ended because your party is no longer available." />
     <string id="str_coop_arena_coming_soon" text="COMING SOON" />
     <string id="str_coop_army_cannot_invite_player" text="You cannot invite a player to your army." />
     <string id="str_coop_art_of_trade_purchase_refused" text="You no longer had the gold to buy the goods, so the deal was called off." />
@@ -125,6 +122,7 @@
     <string id="str_coop_barter_term_item" text="item" />
     <string id="str_coop_barter_term_prisoner" text="prisoner" />
     <string id="str_coop_barter_term_set_to_zero" text="The offered {TERM} is set to 0." />
+    <string id="str_coop_barter_troop" text="Troop" />
     <string id="str_coop_battle_ended_returning_to_map" text="This battle has ended. Returning to the map." />
     <string id="str_coop_battle_fast_forward_disabled" text="Fast forwarding is disabled during cooperative battles." />
     <string id="str_coop_battle_reserve_not_received" text="Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map." />
@@ -266,7 +264,6 @@
     <string id="str_coop_clan_workshops_leader_only" text="Only the clan leader can buy workshops." />
     <string id="str_coop_clanless" text="Clanless" />
     <string id="str_coop_common_allow" text="Allow" />
-    <string id="str_coop_common_cancel" text="Cancel" />
     <string id="str_coop_common_close" text="Close" />
     <string id="str_coop_common_credits" text="Credits" />
     <string id="str_coop_common_discord" text="Discord" />
@@ -419,8 +416,6 @@
     <string id="str_coop_host_continue" text="Continue" />
     <string id="str_coop_host_host" text="Host" />
     <string id="str_coop_host_password_body" text="Set an optional password for this server. Leave it blank to allow anyone to join." />
-    <string id="str_coop_host_password_title" text="Server Password" />
-    <string id="str_coop_host_password_too_long" text="Password cannot exceed {MAX_LENGTH} characters" />
     <string id="str_coop_host_visibility_body" text="Choose who can discover this server." />
     <string id="str_coop_host_visibility_friends" text="Friends Only" />
     <string id="str_coop_host_visibility_friends_hint" text="Listed in Server Discovery for your Steam friends only." />
@@ -464,7 +459,9 @@
     <string id="str_coop_interaction_what_to_discuss" text="What would you like to discuss?" />
     <string id="str_coop_interaction_which_service" text="What service do you wish to offer?" />
     <string id="str_coop_inventory_pending_changes_reset" text="Inventory updated. Pending changes reset." />
+    <string id="str_coop_issue_escort_party_gone" text="Your caravan escort ended because your party is no longer available." />
     <string id="str_coop_issue_no_longer_needed" text="Never mind, I no longer need help with that." />
+    <string id="str_coop_issue_poachers_preparing" text="Waiting for the poachers party." />
     <string id="str_coop_issue_quest_unavailable" text="This issue is no longer available as a quest." />
     <string id="str_coop_kingdom_all_votes_received" text="All votes received. Resolving..." />
     <string id="str_coop_kingdom_alliance_already_offered" text="You have already offered an alliance to this kingdom." />
@@ -480,7 +477,6 @@
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="Waiting for remaining players:" />
     <string id="str_coop_lesser_noble_revolt_canceled" text="The revolt was defeated by another party. Your agreement has been canceled." />
     <string id="str_coop_loading_game_mode" text="Coop" />
-    <string id="str_coop_location_another_player" text="Another player" />
     <string id="str_coop_location_awaiting_proposal" text="Awaiting proposal from {NAME}..." />
     <string id="str_coop_location_character_busy" text="You cannot talk to this character while another player is talking to them" />
     <string id="str_coop_location_fixed_npc_farewell" text="Farewell." />

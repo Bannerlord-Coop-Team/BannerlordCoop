@@ -9,8 +9,12 @@ namespace Coop.Core.Common.Session;
 /// </summary>
 public sealed class JoinAttemptPresentation
 {
+    public static string HostingTitle => new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString();
+    public static string JoiningCampaignTitle => new TextObject("{=str_coop_connection_joining_campaign}Joining Coop Campaign").ToString();
+    public static string LoadingHostCampaignTitle => new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString();
+    public static string ClientStoppedReason => new TextObject("{=str_coop_connection_client_stopped}Client has been stopped").ToString();
+
     private static string JoiningTitle => new TextObject("{=str_coop_connection_connecting_title}Connecting to Coop Server").ToString();
-    private static string HostingTitle => new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString();
     private static string PlayerCancelLabel => new TextObject("{=3CpNUnVl}Cancel").ToString();
     private static string PlayerCancelledNotice => new TextObject("{=str_coop_connection_attempt_cancelled}Connection attempt cancelled").ToString();
 

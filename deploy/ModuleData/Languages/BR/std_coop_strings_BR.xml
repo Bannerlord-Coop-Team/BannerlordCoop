@@ -4,8 +4,6 @@
     <tag language="Português (BR)" />
   </tags>
   <strings>
-    <string id="CoopPoachersPreparing" text="Aguardando o grupo de caçadores ilegais." /> <!-- Waiting for the poachers party. -->
-    <string id="MpPSKj5s" text="Tropa" /> <!-- Troop -->
     <string id="coop_activity_battle" text="Em Batalha" /> <!-- In Battle -->
     <string id="coop_activity_castle" text="No Castelo" /> <!-- In Castle -->
     <string id="coop_activity_connecting" text="Conectando" /> <!-- Connecting -->
@@ -106,7 +104,6 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Torneios cooperativos suportam apenas o Torneio de Luta padrão do Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Assistir" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="O acordo de vassalagem não pôde ser concluído." /> <!-- The vassalage agreement could not be completed. -->
-    <string id="r3953PartyGone" text="Sua escolta de caravana terminou porque seu grupo não está mais disponível." /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_arena_coming_soon" text="EM BREVE" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Você não pode convidar um jogador para o seu exército." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="Você não tinha mais ouro para comprar as mercadorias, então o negócio foi cancelado." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -132,6 +129,7 @@ Enrolled competitors:
     <string id="str_coop_barter_term_item" text="item" /> <!-- item -->
     <string id="str_coop_barter_term_prisoner" text="prisioneiro" /> <!-- prisoner -->
     <string id="str_coop_barter_term_set_to_zero" text="O termo oferecido ({TERM}) está definido como 0." /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="Tropa" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="Esta batalha terminou. Voltando ao mapa." /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="O avanço rápido está desativado durante batalhas cooperativas." /> <!-- Fast forwarding is disabled during cooperative battles. -->
     <string id="str_coop_battle_reserve_not_received" text="Não foi possível iniciar a batalha porque a reserva de tropas do seu grupo não foi recebida. Voltando ao mapa da campanha." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
@@ -273,7 +271,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="Apenas o líder do clã pode comprar oficinas." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="Sem Clã" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Permitir" /> <!-- Allow -->
-    <string id="str_coop_common_cancel" text="Cancelar" /> <!-- Cancel -->
     <string id="str_coop_common_close" text="Fechar" /> <!-- Close -->
     <string id="str_coop_common_credits" text="Créditos" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
@@ -438,8 +435,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_continue" text="Continuar" /> <!-- Continue -->
     <string id="str_coop_host_host" text="Hospedar" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="Defina uma senha opcional para este servidor. Deixe em branco para permitir que qualquer um entre." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
-    <string id="str_coop_host_password_title" text="Senha do Servidor" /> <!-- Server Password -->
-    <string id="str_coop_host_password_too_long" text="A senha não pode ter mais de {MAX_LENGTH} caracteres" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_host_visibility_body" text="Escolha quem pode encontrar este servidor." /> <!-- Choose who can discover this server. -->
     <string id="str_coop_host_visibility_friends" text="Apenas Amigos" /> <!-- Friends Only -->
     <string id="str_coop_host_visibility_friends_hint" text="Listado na Busca de Servidores apenas para seus amigos do Steam." /> <!-- Listed in Server Discovery for your Steam friends only. -->
@@ -483,7 +478,9 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_interaction_what_to_discuss" text="Sobre o que você gostaria de conversar?" /> <!-- What would you like to discuss? -->
     <string id="str_coop_interaction_which_service" text="Que serviço você deseja oferecer?" /> <!-- What service do you wish to offer? -->
     <string id="str_coop_inventory_pending_changes_reset" text="Inventário atualizado. Alterações pendentes redefinidas." /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="Sua escolta de caravana terminou porque seu grupo não está mais disponível." /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_issue_no_longer_needed" text="Deixa para lá, não preciso mais de ajuda com isso." /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="Aguardando o grupo de caçadores ilegais." /> <!-- Waiting for the poachers party. -->
     <string id="str_coop_issue_quest_unavailable" text="Este problema não está mais disponível como missão." /> <!-- This issue is no longer available as a quest. -->
     <string id="str_coop_kingdom_all_votes_received" text="Todos os votos recebidos. Resolvendo..." /> <!-- All votes received. Resolving... -->
     <string id="str_coop_kingdom_alliance_already_offered" text="Você já ofereceu uma aliança a este reino." /> <!-- You have already offered an alliance to this kingdom. -->
@@ -499,7 +496,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="Aguardando os jogadores restantes:" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="A revolta foi derrotada por outro grupo. Seu acordo foi cancelado." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_another_player" text="Outro jogador" /> <!-- Another player -->
     <string id="str_coop_location_awaiting_proposal" text="Aguardando proposta de {NAME}..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="Você não pode falar com este personagem enquanto outro jogador fala com ele" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="Adeus." /> <!-- Farewell. -->

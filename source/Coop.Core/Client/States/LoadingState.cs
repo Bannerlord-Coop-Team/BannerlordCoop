@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Core.Common.Session;
 using GameInterface.Registry;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameState.Interfaces;
@@ -57,27 +58,27 @@ public class LoadingState : ClientStateBase
     internal void Handle_CampaignLoaded(MessagePayload<CampaignReady> obj)
     {
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...").ToString());
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...").ToString());
         registryManager.PatchLifetimes();
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_registering_player_control}Registering player control...").ToString());
         RegisterPlayerAsControlled();
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_switching_to_hero}Switching to your hero...").ToString());
         heroInterface.SwitchToPlayer(Logic.Player);
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_entering_campaign}Entering campaign...").ToString());
         Logic.EnterCampaignState();
     }

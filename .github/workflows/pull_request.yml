@@ -33,6 +33,22 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/test-nightly-publish-guard.ps1
 
+  localization-check:
+    name: Translation files up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Check translation files
+        shell: pwsh
+        run: ./tools/localization/Sync-Translations.ps1 -Check
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using Coop.Core.Client.Messages;
+using Coop.Core.Common.Session;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
 using System.Globalization;
@@ -29,7 +30,7 @@ public class ReceivingSavedDataState : ClientStateBase
         messageBroker.Subscribe<NetworkGameSaveDataProgress>(Handle_NetworkGameSaveDataProgress);
 
         loadingInterface.ShowLoadingScreen(
-            new TextObject("{=str_coop_connection_joining_campaign}Joining Coop Campaign").ToString(),
+            JoinAttemptPresentation.JoiningCampaignTitle,
             new TextObject("{=str_coop_connection_waiting_for_save_data}Waiting for host save data...").ToString());
     }
 
@@ -49,14 +50,14 @@ public class ReceivingSavedDataState : ClientStateBase
             : new TextObject("{=str_coop_connection_save_data_received}Host save data received.").ToString();
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_joining_campaign}Joining Coop Campaign").ToString(),
+            JoinAttemptPresentation.JoiningCampaignTitle,
             description);
     }
 
     internal void Handle_NetworkGameSaveDataReceived(MessagePayload<NetworkGameSaveDataReceived> obj)
     {
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_joining_campaign}Joining Coop Campaign").ToString(),
+            JoinAttemptPresentation.JoiningCampaignTitle,
             new TextObject("{=str_coop_connection_preparing_save_data}Preparing host save data...").ToString());
 
         gameStateInterface.GoToMainMenu();
@@ -67,7 +68,7 @@ public class ReceivingSavedDataState : ClientStateBase
         if (saveData.Length == 0) return;
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            JoinAttemptPresentation.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_loading_save_data}Loading host save data...").ToString());
 
         gameStateInterface.LoadSaveData(saveData);

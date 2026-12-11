@@ -515,13 +515,13 @@ namespace Coop.Core
             }
 
             loadingInterface.ShowLoadingScreen(
-                new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString(),
+                JoinAttemptPresentation.HostingTitle,
                 new TextObject("{=str_coop_connection_applying_patches}Applying patches...").ToString());
 
             PatchAllOffGameThread(gameInterface, loadingInterface, () =>
             {
                 loadingInterface.SetLoadingMessage(
-                    new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString(),
+                    JoinAttemptPresentation.HostingTitle,
                     new TextObject("{=str_coop_connection_loading_campaign_save}Loading campaign save...").ToString());
                 StartServerLogic(saveName);
             });

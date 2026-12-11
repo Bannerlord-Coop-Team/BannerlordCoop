@@ -4,8 +4,6 @@
     <tag language="Русский" />
   </tags>
   <strings>
-    <string id="CoopPoachersPreparing" text="Ожидание отряда браконьеров." /> <!-- Waiting for the poachers party. -->
-    <string id="MpPSKj5s" text="Воин" /> <!-- Troop -->
     <string id="coop_activity_battle" text="В бою" /> <!-- In Battle -->
     <string id="coop_activity_castle" text="В замке" /> <!-- In Castle -->
     <string id="coop_activity_connecting" text="Подключение" /> <!-- Connecting -->
@@ -106,7 +104,6 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="Кооперативные турниры поддерживают только стандартный боевой турнир Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="Смотреть" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="Не удалось заключить вассальный договор." /> <!-- The vassalage agreement could not be completed. -->
-    <string id="r3953PartyGone" text="Сопровождение каравана прекращено, так как ваш отряд больше недоступен." /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_arena_coming_soon" text="СКОРО" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="Нельзя пригласить игрока в свою армию." /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="У вас больше не хватало золота на покупку товаров, поэтому сделка отменена." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -132,6 +129,7 @@ Enrolled competitors:
     <string id="str_coop_barter_term_item" text="предмет" /> <!-- item -->
     <string id="str_coop_barter_term_prisoner" text="пленник" /> <!-- prisoner -->
     <string id="str_coop_barter_term_set_to_zero" text="Предложенное условие ({TERM}) установлено на 0." /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="Воин" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="Битва окончена. Возвращение на карту." /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="Ускорение времени отключено во время кооперативных сражений." /> <!-- Fast forwarding is disabled during cooperative battles. -->
     <string id="str_coop_battle_reserve_not_received" text="Не удалось начать битву: резерв воинов вашего отряда не получен. Возвращение на карту кампании." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
@@ -273,7 +271,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="Только глава клана может покупать мастерские." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="Без клана" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Разрешить" /> <!-- Allow -->
-    <string id="str_coop_common_cancel" text="Отмена" /> <!-- Cancel -->
     <string id="str_coop_common_close" text="Закрыть" /> <!-- Close -->
     <string id="str_coop_common_credits" text="Создатели" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
@@ -438,8 +435,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_continue" text="Продолжить" /> <!-- Continue -->
     <string id="str_coop_host_host" text="Запустить" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="Задайте необязательный пароль для этого сервера. Оставьте поле пустым, чтобы присоединиться мог любой." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
-    <string id="str_coop_host_password_title" text="Пароль сервера" /> <!-- Server Password -->
-    <string id="str_coop_host_password_too_long" text="Пароль не может быть длиннее {MAX_LENGTH} симв." /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_host_visibility_body" text="Выберите, кто сможет найти этот сервер." /> <!-- Choose who can discover this server. -->
     <string id="str_coop_host_visibility_friends" text="Только друзья" /> <!-- Friends Only -->
     <string id="str_coop_host_visibility_friends_hint" text="Виден в поиске серверов только вашим друзьям в Steam." /> <!-- Listed in Server Discovery for your Steam friends only. -->
@@ -483,7 +478,9 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_interaction_what_to_discuss" text="Что вы хотите обсудить?" /> <!-- What would you like to discuss? -->
     <string id="str_coop_interaction_which_service" text="Какую службу вы хотите предложить?" /> <!-- What service do you wish to offer? -->
     <string id="str_coop_inventory_pending_changes_reset" text="Инвентарь обновлен. Несохраненные изменения сброшены." /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="Сопровождение каравана прекращено, так как ваш отряд больше недоступен." /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_issue_no_longer_needed" text="Неважно, мне больше не нужна помощь с этим." /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="Ожидание отряда браконьеров." /> <!-- Waiting for the poachers party. -->
     <string id="str_coop_issue_quest_unavailable" text="Эта проблема больше не доступна как задание." /> <!-- This issue is no longer available as a quest. -->
     <string id="str_coop_kingdom_all_votes_received" text="Все голоса получены. Подведение итогов..." /> <!-- All votes received. Resolving... -->
     <string id="str_coop_kingdom_alliance_already_offered" text="Вы уже предложили союз этому королевству." /> <!-- You have already offered an alliance to this kingdom. -->
@@ -499,7 +496,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="Ожидание остальных игроков:" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="Восстание подавлено другим отрядом. Ваше соглашение отменено." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_another_player" text="Другой игрок" /> <!-- Another player -->
     <string id="str_coop_location_awaiting_proposal" text="Ожидание предложения от {NAME}..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="Нельзя говорить с этим персонажем, пока с ним говорит другой игрок" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="Прощайте." /> <!-- Farewell. -->

@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Common;
+using Coop.Core.Common.Session;
 #if DEBUG
 using Coop.Core.Common.Commands;
 #endif
@@ -260,7 +261,7 @@ public class ValidateModuleState : ClientStateBase
         // Finalize tears down coop (EndCoopMode -> DestroyContainer), which disposes the container the
         // state machine resolves from — so do NOT SetState afterwards (it would resolve from a disposed
         // container and throw). This matches the teardown in the other states (e.g. CampaignState).
-        coopFinalizer.Finalize(disconnectReason ?? new TextObject("{=str_coop_connection_client_stopped}Client has been stopped").ToString());
+        coopFinalizer.Finalize(disconnectReason ?? JoinAttemptPresentation.ClientStoppedReason);
     }
 
     public override void EnterCampaignState()

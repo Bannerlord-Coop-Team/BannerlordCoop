@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Collects every localizable string the mod owns ({=id}English text in source/**/*.cs
-    and deploy/ModuleData/*.xml), skips ids vanilla already translates, and writes:
+    and deploy/ModuleData/*.xml, with an id starting str_coop_ or coop_), and writes:
       - Languages/std_coop_strings.xml           English reference (not loaded by the game)
       - Languages/<Lang>/language_data.xml       registers the file for that game language
       - Languages/<Lang>/std_coop_strings_<Lang>.xml
@@ -12,7 +12,7 @@
     English is unchanged; new or changed strings get the English text, and removed ids are dropped.
 
 .PARAMETER Check
-    Write nothing; exit 1 when any file is out of date.
+    Write nothing; exit 1 when any file is out of date or an id has conflicting English.
 #>
 [CmdletBinding()]
 param(
@@ -21,8 +21,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$languagesDir = Join-Path $repoRoot 'deploy\ModuleData\Languages'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$languagesDir = Join-Path $repoRoot 'deploy/ModuleData/Languages'
 
 # Folder name => the game's LanguageData id (must match vanilla exactly).
 $languages = [ordered]@{
@@ -40,24 +40,6 @@ $languages = [ordered]@{
     'TR'  = 'Türkçe'
 }
 
-function Get-VanillaIds {
-    $gameDir = [Environment]::GetEnvironmentVariable('BANNERLORD_DIR', 'Process')
-    if (-not $gameDir) { $gameDir = [Environment]::GetEnvironmentVariable('BANNERLORD_DIR', 'User') }
-    if (-not $gameDir -or -not (Test-Path $gameDir)) {
-        throw 'BANNERLORD_DIR is not set; run runmefirst.cmd. Vanilla ids are needed to tell mod strings apart.'
-    }
-
-    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
-    # German ships for every official module, so its files hold every vanilla id.
-    Get-ChildItem -Path (Join-Path $gameDir 'Modules\*\ModuleData\Languages\DE') -Filter '*.xml' -Recurse -ErrorAction SilentlyContinue |
-        ForEach-Object {
-            foreach ($m in [regex]::Matches([IO.File]::ReadAllText($_.FullName), '<string\s+id="([^"]+)"')) {
-                [void]$ids.Add($m.Groups[1].Value)
-            }
-        }
-    return ,$ids
-}
-
 function ConvertFrom-CSharpLiteral([string]$s) {
     return [regex]::Replace($s, '\\(["\\nt])', {
         param($m)
@@ -65,16 +47,17 @@ function ConvertFrom-CSharpLiteral([string]$s) {
     })
 }
 
-function Get-ModStrings($vanillaIds) {
+function Get-ModStrings($conflicts) {
     $strings = [ordered]@{}
     $sources = @{}
 
     $add = {
         param($id, $text, $where)
-        if ($id -eq '!' -or $vanillaIds.Contains($id)) { return }
+        # Other ids are vanilla's, which the game already translates.
+        if (-not ($id.StartsWith('str_coop_') -or $id.StartsWith('coop_'))) { return }
         if ($strings.Contains($id)) {
             if ($strings[$id] -ne $text) {
-                Write-Warning "Id '$id' has different text in $($sources[$id]) and $where; keeping the first."
+                $conflicts.Add("Id '$id' has different text in $($sources[$id]) and $where.")
             }
             return
         }
@@ -83,7 +66,7 @@ function Get-ModStrings($vanillaIds) {
     }
 
     $csFiles = Get-ChildItem -Path (Join-Path $repoRoot 'source') -Filter '*.cs' -Recurse |
-        Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' -and $_.FullName -notmatch '\\[^\\]*Tests[^\\]*\\' }
+        Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.FullName -notmatch '[\\/][^\\/]*Tests[^\\/]*[\\/]' }
     foreach ($file in $csFiles) {
         $content = [IO.File]::ReadAllText($file.FullName)
         # A regular (non-verbatim) C# string literal that starts with {=id}, plus any literals "+"-concatenated onto it.
@@ -96,7 +79,7 @@ function Get-ModStrings($vanillaIds) {
         }
     }
 
-    $xmlFiles = Get-ChildItem -Path (Join-Path $repoRoot 'deploy\ModuleData') -Filter '*.xml' -File
+    $xmlFiles = Get-ChildItem -Path (Join-Path $repoRoot 'deploy/ModuleData') -Filter '*.xml' -File
     foreach ($file in $xmlFiles) {
         $xml = New-Object System.Xml.XmlDocument
         $xml.Load($file.FullName)
@@ -130,6 +113,7 @@ function Read-Translations([string]$path) {
 
 # XML comments can't contain "--" or end in "-", so the English is padded and the dashes split.
 function ConvertTo-CommentText([string]$english) {
+    # Replace doesn't rescan its own output, so "---" needs a second pass.
     return ' ' + $english.Replace('--', '- -').Replace('--', '- -') + ' '
 }
 
@@ -138,6 +122,8 @@ function New-StringsXml([string]$languageId, $entries, $sources) {
     $settings.Indent = $true
     $settings.IndentChars = '  '
     $settings.Encoding = New-Object System.Text.UTF8Encoding($true)
+    # .gitattributes checks these files out as CRLF on every platform.
+    $settings.NewLineChars = "`r`n"
     $stream = New-Object System.IO.MemoryStream
     $writer = [System.Xml.XmlWriter]::Create($stream, $settings)
     $writer.WriteStartDocument()
@@ -163,7 +149,8 @@ function New-StringsXml([string]$languageId, $entries, $sources) {
     $writer.WriteEndDocument()
     $writer.Flush()
     # Keep each English comment on the same line as its entry.
-    $text = [Text.Encoding]::UTF8.GetString($stream.ToArray(), 3, $stream.Length - 3)
+    $preambleLength = $settings.Encoding.GetPreamble().Length
+    $text = [Text.Encoding]::UTF8.GetString($stream.ToArray(), $preambleLength, $stream.Length - $preambleLength)
     $text = [regex]::Replace($text, '/>\r?\n\s*<!--', '/> <!--')
     return $settings.Encoding.GetPreamble() + [Text.Encoding]::UTF8.GetBytes($text)
 }
@@ -176,24 +163,33 @@ function New-LanguageDataXml([string]$folder, [string]$languageId) {
     return (New-Object System.Text.UTF8Encoding($true)).GetPreamble() + [Text.Encoding]::UTF8.GetBytes($text)
 }
 
-$stale = New-Object System.Collections.Generic.List[string]
-function Write-IfChanged([string]$path, [byte[]]$bytes) {
-    if ((Test-Path $path) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -eq [Convert]::ToBase64String($bytes)) { return }
-    $stale.Add($path.Substring($repoRoot.Length + 1))
-    if ($Check) { return }
-    New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
-    [IO.File]::WriteAllBytes($path, $bytes)
+# Returns $true when the file is out of date; writes it unless $checkOnly.
+function Write-IfChanged([string]$path, [byte[]]$bytes, [bool]$checkOnly) {
+    if ((Test-Path $path) -and [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($path), $bytes)) { return $false }
+    if (-not $checkOnly) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+        [IO.File]::WriteAllBytes($path, $bytes)
+    }
+    return $true
 }
 
+$stale = New-Object System.Collections.Generic.List[string]
 $outdated = New-Object System.Collections.Generic.List[string]
-$modStrings = Get-ModStrings (Get-VanillaIds)
+$conflicts = New-Object System.Collections.Generic.List[string]
+$modStrings = Get-ModStrings $conflicts
 Write-Host "Found $($modStrings.Count) mod strings."
 
-Write-IfChanged (Join-Path $languagesDir 'std_coop_strings.xml') (New-StringsXml 'English' $modStrings)
+if ($conflicts.Count -gt 0) {
+    $conflicts | ForEach-Object { Write-Host $_ }
+    throw "$($conflicts.Count) ids have conflicting English text; give each text its own id."
+}
+
+$referencePath = Join-Path $languagesDir 'std_coop_strings.xml'
+if (Write-IfChanged $referencePath (New-StringsXml 'English' $modStrings) $Check) { $stale.Add($referencePath) }
 
 foreach ($folder in $languages.Keys) {
     $languageId = $languages[$folder]
-    $stringsPath = Join-Path $languagesDir "$folder\std_coop_strings_$folder.xml"
+    $stringsPath = Join-Path $languagesDir "$folder/std_coop_strings_$folder.xml"
     $existing = Read-Translations $stringsPath
 
     $entries = [ordered]@{}
@@ -205,17 +201,18 @@ foreach ($folder in $languages.Keys) {
         }
         else {
             # New string, or its English changed since it was translated: fall back to English until retranslated.
-            if ($old -and $old.Source) { $outdated.Add("$folder/$id") }
+            if ($old -and ($old.Source -or $old.Text -ne $english)) { $outdated.Add("$folder/$id") }
             $entries[$id] = $english
         }
     }
 
-    Write-IfChanged (Join-Path $languagesDir "$folder\language_data.xml") (New-LanguageDataXml $folder $languageId)
-    Write-IfChanged $stringsPath (New-StringsXml $languageId $entries $modStrings)
+    $languageDataPath = Join-Path $languagesDir "$folder/language_data.xml"
+    if (Write-IfChanged $languageDataPath (New-LanguageDataXml $folder $languageId) $Check) { $stale.Add($languageDataPath) }
+    if (Write-IfChanged $stringsPath (New-StringsXml $languageId $entries $modStrings) $Check) { $stale.Add($stringsPath) }
 }
 
 if ($outdated.Count -gt 0) {
-    Write-Warning "$($outdated.Count) translations were reset to English because their English text changed:"
+    Write-Warning "$($outdated.Count) translations were reset to English because their English text changed or its comment is missing:"
     $outdated | Select-Object -First 50 | ForEach-Object { Write-Warning "  $_" }
 }
 
@@ -225,10 +222,10 @@ if ($stale.Count -eq 0) {
 }
 
 if ($Check) {
-    Write-Host 'Out of date (run tools\localization\Sync-Translations.ps1):'
-    $stale | ForEach-Object { Write-Host "  $_" }
+    Write-Host 'Out of date (run tools/localization/Sync-Translations.ps1):'
+    $stale | ForEach-Object { Write-Host "  $($_.Substring($repoRoot.Length + 1))" }
     exit 1
 }
 
 Write-Host 'Updated:'
-$stale | ForEach-Object { Write-Host "  $_" }
+$stale | ForEach-Object { Write-Host "  $($_.Substring($repoRoot.Length + 1))" }

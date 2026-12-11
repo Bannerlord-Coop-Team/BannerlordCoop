@@ -335,13 +335,13 @@ internal sealed class ChatVM : ViewModel
                 EnsureDirectChannel(channelId, otherName);
                 if (sentByLocalPlayer)
                 {
-                    var toLabel = new TextObject("{=str_coop_chat_direct_to}To {NAME}").SetTextVariable("NAME", otherName);
-                    var you = new TextObject("{=str_coop_chat_you}You");
+                    string toLabel = new TextObject("{=str_coop_chat_direct_to}To {NAME}").SetTextVariable("NAME", otherName).ToString();
+                    string you = new TextObject("{=str_coop_chat_you}You").ToString();
                     line = $"[{toLabel}] {you}: {message.Text}";
                 }
                 else
                 {
-                    var fromLabel = new TextObject("{=str_coop_chat_direct_from}From {NAME}").SetTextVariable("NAME", otherName);
+                    string fromLabel = new TextObject("{=str_coop_chat_direct_from}From {NAME}").SetTextVariable("NAME", otherName).ToString();
                     line = $"[{fromLabel}] {otherName}: {message.Text}";
                 }
                 break;
@@ -358,7 +358,7 @@ internal sealed class ChatVM : ViewModel
                     channelId = message.RecipientControllerId;
                     EnsureDirectChannel(channelId, DisplayName(message.RecipientName, channelId));
                 }
-                var chatTag = new TextObject("{=str_coop_chat_tag_chat}Chat");
+                string chatTag = new TextObject("{=str_coop_chat_tag_chat}Chat").ToString();
                 line = $"[{chatTag}] {message.Text}";
                 break;
             default:

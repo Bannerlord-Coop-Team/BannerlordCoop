@@ -4,8 +4,6 @@
     <tag language="简体中文" />
   </tags>
   <strings>
-    <string id="CoopPoachersPreparing" text="正在等待偷猎者部队。" /> <!-- Waiting for the poachers party. -->
-    <string id="MpPSKj5s" text="士兵" /> <!-- Troop -->
     <string id="coop_activity_battle" text="战斗中" /> <!-- In Battle -->
     <string id="coop_activity_castle" text="在城堡中" /> <!-- In Castle -->
     <string id="coop_activity_connecting" text="连接中" /> <!-- Connecting -->
@@ -106,7 +104,6 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="合作模式竞技大赛目前仅支持 Bannerlord v1.4.7 中的标准格斗竞技大赛。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="观战" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="封臣协议未能达成。" /> <!-- The vassalage agreement could not be completed. -->
-    <string id="r3953PartyGone" text="由于你的部队已不可用，商队护送任务已结束。" /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_arena_coming_soon" text="即将推出" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="你不能邀请玩家加入你的军团。" /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="你已没有足够的金币购买这些货物，因此交易被取消了。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -132,6 +129,7 @@ Enrolled competitors:
     <string id="str_coop_barter_term_item" text="物品" /> <!-- item -->
     <string id="str_coop_barter_term_prisoner" text="俘虏" /> <!-- prisoner -->
     <string id="str_coop_barter_term_set_to_zero" text="所提供的{TERM}已被设为0。" /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="士兵" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="战斗已结束，正在返回地图。" /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="合作模式战斗中无法使用快进。" /> <!-- Fast forwarding is disabled during cooperative battles. -->
     <string id="str_coop_battle_reserve_not_received" text="未收到你部队的后备士兵数据，无法开始战斗。正在返回战役地图。" /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
@@ -273,7 +271,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="只有家族领袖才能购买工坊。" /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="无家族" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="允许" /> <!-- Allow -->
-    <string id="str_coop_common_cancel" text="取消" /> <!-- Cancel -->
     <string id="str_coop_common_close" text="关闭" /> <!-- Close -->
     <string id="str_coop_common_credits" text="制作人员表" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
@@ -438,8 +435,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_continue" text="继续" /> <!-- Continue -->
     <string id="str_coop_host_host" text="主持" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="为此服务器设置一个可选密码。留空则允许任何人加入。" /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
-    <string id="str_coop_host_password_title" text="服务器密码" /> <!-- Server Password -->
-    <string id="str_coop_host_password_too_long" text="密码不能超过{MAX_LENGTH}个字符" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_host_visibility_body" text="选择谁可以发现此服务器。" /> <!-- Choose who can discover this server. -->
     <string id="str_coop_host_visibility_friends" text="仅限好友" /> <!-- Friends Only -->
     <string id="str_coop_host_visibility_friends_hint" text="仅对你的 Steam 好友显示在服务器列表中。" /> <!-- Listed in Server Discovery for your Steam friends only. -->
@@ -483,7 +478,9 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_interaction_what_to_discuss" text="你想谈些什么？" /> <!-- What would you like to discuss? -->
     <string id="str_coop_interaction_which_service" text="你希望提供什么样的效力？" /> <!-- What service do you wish to offer? -->
     <string id="str_coop_inventory_pending_changes_reset" text="物品栏已更新，待处理的更改已重置。" /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="由于你的部队已不可用，商队护送任务已结束。" /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_issue_no_longer_needed" text="算了，我已经不需要这方面的帮助了。" /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="正在等待偷猎者部队。" /> <!-- Waiting for the poachers party. -->
     <string id="str_coop_issue_quest_unavailable" text="该事件已无法作为任务进行。" /> <!-- This issue is no longer available as a quest. -->
     <string id="str_coop_kingdom_all_votes_received" text="已收到所有投票。正在决议……" /> <!-- All votes received. Resolving... -->
     <string id="str_coop_kingdom_alliance_already_offered" text="你已经向该王国提出过结盟。" /> <!-- You have already offered an alliance to this kingdom. -->
@@ -499,7 +496,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="正在等待其余玩家：" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="叛乱已被另一支部队平定。你的协议已被取消。" /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_another_player" text="另一名玩家" /> <!-- Another player -->
     <string id="str_coop_location_awaiting_proposal" text="正在等待{NAME}的提议……" /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="另一名玩家正在与该角色交谈，你无法与其交谈" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="再会。" /> <!-- Farewell. -->

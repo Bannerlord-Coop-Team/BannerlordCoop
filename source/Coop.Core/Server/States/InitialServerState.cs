@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Core.Common.Session;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
@@ -79,14 +80,14 @@ public class InitialServerState : ServerStateBase
         messageBroker.Publish(this, new RemoveMainParty());
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString(),
+            JoinAttemptPresentation.HostingTitle,
             new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...").ToString());
 
         // Register all objects after main party is removed to keep order
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
-            new TextObject("{=str_coop_connection_hosting_title}Hosting Coop Server").ToString(),
+            JoinAttemptPresentation.HostingTitle,
             new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...").ToString());
         registryManager.PatchLifetimes();
         mapEventLoadCleaner.CleanUpLoadedMapEvents();

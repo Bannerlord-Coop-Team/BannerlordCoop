@@ -18,7 +18,7 @@ internal class PlayerPartyTroopBarterable : Barterable
     public TroopRosterElement TroopRosterElement => troopRosterElement;
 
     public override int MaxAmount => troopRosterElement.Number;
-    public override TextObject Name => troopRosterElement.Character?.Name ?? new TextObject("{=MpPSKj5s}Troop");
+    public override TextObject Name => troopRosterElement.Character?.Name ?? new TextObject("{=str_coop_barter_troop}Troop");
     // BarterItemVisualBrushWidget only enables ImageIdentifierWidget for known native barterable type ids.
     public override string StringID => "item_barterable";
 

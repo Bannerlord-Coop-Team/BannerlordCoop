@@ -29,7 +29,7 @@ internal sealed class BugReportVM : ViewModel
     public string ButtonText => new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug").ToString();
 
     [DataSourceProperty]
-    public string TitleText => new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug").ToString();
+    public string TitleText => ButtonText;
 
     [DataSourceProperty]
     public string DisclosureText => new TextObject(
@@ -46,7 +46,7 @@ internal sealed class BugReportVM : ViewModel
     public string SubmitButtonText => new TextObject("{=str_coop_common_submit}Submit").ToString();
 
     [DataSourceProperty]
-    public string CancelButtonText => new TextObject("{=str_coop_common_cancel}Cancel").ToString();
+    public string CancelButtonText => new TextObject("{=3CpNUnVl}Cancel").ToString();
 
     [DataSourceProperty]
     public int MaximumSummaryLength => NetworkRequestBugReport.MaximumSummaryLength;

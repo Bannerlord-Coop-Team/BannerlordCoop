@@ -10,17 +10,11 @@ public class KingdomDecisionRoundPresentationTests
     private readonly KingdomDecisionRoundPresentation presentation = new();
 
     [Fact]
-    public void FormatTitle_AddsCountdownOnceAndRestoresBaseTitle()
+    public void FormatTitle_AppendsCountdownToBaseTitle()
     {
         const string baseTitle = "Vote for the new owner of Danustica";
 
-        string titled = presentation.FormatTitle(baseTitle, 54);
-        string titledAgain = presentation.FormatTitle(titled, 54);
-
-        Assert.Equal("Vote for the new owner of Danustica. (Voting ends in 54s)", titled);
-        Assert.Equal(titled, titledAgain);
-        Assert.Equal(1, CountOccurrences(titledAgain, "Voting ends in"));
-        Assert.Equal(baseTitle + ".", presentation.GetBaseTitle(titledAgain));
+        Assert.Equal("Vote for the new owner of Danustica. (Voting ends in 54s)", presentation.FormatTitle(baseTitle, 54));
         Assert.Equal(baseTitle, presentation.FormatTitle(baseTitle, null));
     }
 
@@ -48,18 +42,5 @@ public class KingdomDecisionRoundPresentationTests
         Assert.Equal("Eve (Clan E)", feedback.Columns[2]);
         Assert.Equal(string.Empty, feedback.Columns[3]);
         Assert.Equal(5, feedback.Columns.Sum(column => string.IsNullOrEmpty(column) ? 0 : column.Split('\n').Length));
-    }
-
-    private static int CountOccurrences(string text, string value)
-    {
-        int count = 0;
-        int index = 0;
-        while ((index = text.IndexOf(value, index, System.StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-
-        return count;
     }
 }

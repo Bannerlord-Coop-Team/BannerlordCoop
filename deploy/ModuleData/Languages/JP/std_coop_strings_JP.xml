@@ -4,8 +4,6 @@
     <tag language="日本語" />
   </tags>
   <strings>
-    <string id="CoopPoachersPreparing" text="密猟者の部隊を待っています。" /> <!-- Waiting for the poachers party. -->
-    <string id="MpPSKj5s" text="兵士" /> <!-- Troop -->
     <string id="coop_activity_battle" text="戦闘中" /> <!-- In Battle -->
     <string id="coop_activity_castle" text="城に滞在中" /> <!-- In Castle -->
     <string id="coop_activity_connecting" text="接続中" /> <!-- Connecting -->
@@ -106,7 +104,6 @@ Enrolled competitors:
     <string id="coop_tournament_unsupported" text="協力プレイの競技会は、Bannerlord v1.4.7の標準的な格闘競技会のみに対応しています。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
     <string id="coop_tournament_watch_match" text="観戦" /> <!-- Watch -->
     <string id="coop_vassalage_rejected" text="臣従の合意を完了できませんでした。" /> <!-- The vassalage agreement could not be completed. -->
-    <string id="r3953PartyGone" text="あなたの部隊が存在しなくなったため、隊商の護衛は終了しました。" /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_arena_coming_soon" text="近日公開" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="プレイヤーを自分の軍隊に招待することはできません。" /> <!-- You cannot invite a player to your army. -->
     <string id="str_coop_art_of_trade_purchase_refused" text="品物を買うゴールドがもうなかったため、取引は中止されました。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
@@ -132,6 +129,7 @@ Enrolled competitors:
     <string id="str_coop_barter_term_item" text="アイテム" /> <!-- item -->
     <string id="str_coop_barter_term_prisoner" text="囚人" /> <!-- prisoner -->
     <string id="str_coop_barter_term_set_to_zero" text="提示された{TERM}は0に設定されています。" /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="兵士" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="このバトルは終了しました。マップに戻ります。" /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="協力プレイのバトル中は早送りが無効になります。" /> <!-- Fast forwarding is disabled during cooperative battles. -->
     <string id="str_coop_battle_reserve_not_received" text="部隊の予備兵士ユニットを受信できなかったため、バトルを開始できません。キャンペーンマップに戻ります。" /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
@@ -273,7 +271,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="作業場を購入できるのはクランリーダーのみです。" /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="クランなし" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="許可" /> <!-- Allow -->
-    <string id="str_coop_common_cancel" text="キャンセル" /> <!-- Cancel -->
     <string id="str_coop_common_close" text="閉じる" /> <!-- Close -->
     <string id="str_coop_common_credits" text="クレジット" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
@@ -438,8 +435,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_host_continue" text="続ける" /> <!-- Continue -->
     <string id="str_coop_host_host" text="ホスト" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="このサーバーのパスワードを任意で設定できます。誰でも参加できるようにするには空欄のままにしてください。" /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
-    <string id="str_coop_host_password_title" text="サーバーのパスワード" /> <!-- Server Password -->
-    <string id="str_coop_host_password_too_long" text="パスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_host_visibility_body" text="このサーバーを見つけられるユーザーを選択してください。" /> <!-- Choose who can discover this server. -->
     <string id="str_coop_host_visibility_friends" text="フレンドのみ" /> <!-- Friends Only -->
     <string id="str_coop_host_visibility_friends_hint" text="Steamのフレンドにのみ、サーバー検索に表示されます。" /> <!-- Listed in Server Discovery for your Steam friends only. -->
@@ -483,7 +478,9 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_interaction_what_to_discuss" text="何について話したい？" /> <!-- What would you like to discuss? -->
     <string id="str_coop_interaction_which_service" text="どのような形で仕えたいのだ？" /> <!-- What service do you wish to offer? -->
     <string id="str_coop_inventory_pending_changes_reset" text="インベントリが更新されました。保留中の変更はリセットされました。" /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="あなたの部隊が存在しなくなったため、隊商の護衛は終了しました。" /> <!-- Your caravan escort ended because your party is no longer available. -->
     <string id="str_coop_issue_no_longer_needed" text="いや、もうその件で助けは必要ない。" /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="密猟者の部隊を待っています。" /> <!-- Waiting for the poachers party. -->
     <string id="str_coop_issue_quest_unavailable" text="この問題はもうクエストとして利用できません。" /> <!-- This issue is no longer available as a quest. -->
     <string id="str_coop_kingdom_all_votes_received" text="すべての票が集まりました。決定しています..." /> <!-- All votes received. Resolving... -->
     <string id="str_coop_kingdom_alliance_already_offered" text="この王国にはすでに同盟を申し出ています。" /> <!-- You have already offered an alliance to this kingdom. -->
@@ -499,7 +496,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="残りのプレイヤーを待っています：" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="反乱は別の部隊によって鎮圧されました。あなたとの合意は取り消されました。" /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_another_player" text="別のプレイヤー" /> <!-- Another player -->
     <string id="str_coop_location_awaiting_proposal" text="{NAME}からの提案を待っています..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="別のプレイヤーが話している間は、このキャラクターと話すことはできません" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="さらばだ。" /> <!-- Farewell. -->
