@@ -32,8 +32,6 @@ public class TournamentDebugCommand
     /// <summary>Resolves a pending tournament match through the server's bracket simulation.</summary>
     internal sealed class ResolveMatchCoopCommand : ICoopCommand
     {
-        private const string NoController = "-";
-
         private readonly ICommandObjectResolver resolver;
         private readonly IObjectManager objectManager;
         private readonly ITournamentSessionRegistry sessionRegistry;
@@ -58,8 +56,8 @@ public class TournamentDebugCommand
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("town", "Town name or id."),
-            new ExpectedArgs("winner_controller", "Guarantee this entrant's team advances if present in this match, - for none.", false),
-            new ExpectedArgs("loser_controller", "Put this entrant's team last, so it is eliminated when the match has a loser.", false)
+            new ExpectedArgs("controller", "Entrant whose team the outcome applies to if present in this match.", false),
+            new ExpectedArgs("outcome", "win (default) advances the entrant's team, lose puts it last so it is eliminated when the match has a loser.", false)
         };
 
         public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
@@ -81,19 +79,21 @@ public class TournamentDebugCommand
             if (!input.HasEnoughEligibleTeams)
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
-            string winnerController = args.Count > 1 && args[1] != NoController ? args[1] : null;
-            string preferredSlotId = null;
-            if (winnerController != null && !TryGetSlotId(snapshot, winnerController, out preferredSlotId))
+            string outcome = args.Count > 2 ? args[2] : "win";
+            bool loses = outcome.Equals("lose", StringComparison.OrdinalIgnoreCase);
+            if (!loses && !outcome.Equals("win", StringComparison.OrdinalIgnoreCase))
             {
-                return Failed($"No connected contestant for {winnerController}.");
+                return Failed($"Unknown outcome {outcome}, use win or lose.");
             }
 
-            string loserController = args.Count > 2 ? args[2] : null;
-            string loserSlotId = null;
-            if (loserController != null && !TryGetSlotId(snapshot, loserController, out loserSlotId))
+            string slotId = null;
+            if (args.Count > 1 && !TryGetSlotId(snapshot, args[1], out slotId))
             {
-                return Failed($"No connected contestant for {loserController}.");
+                return Failed($"No connected contestant for {args[1]}.");
             }
+
+            string preferredSlotId = loses ? null : slotId;
+            string loserSlotId = loses ? slotId : null;
 
             // Put the preferred entrant's eligible team first and the loser's last, then fill the remaining winner slots in bracket order.
             var winnerTeamIds = input.EligibleTeams

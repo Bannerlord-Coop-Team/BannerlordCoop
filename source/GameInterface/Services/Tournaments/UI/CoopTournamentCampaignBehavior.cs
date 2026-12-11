@@ -196,16 +196,20 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return;
         }
 
+        // snapshot is null when the town has no tournament session yet
         controller.TryGetTownSession(townId, out var snapshot);
-        if (ContainerProvider.TryResolve<IEnumerable<IArenaJoinRedirect>>(out var redirects))
+        if (!ContainerProvider.TryResolve<IEnumerable<IArenaJoinRedirect>>(out var redirects))
         {
-            foreach (var redirect in redirects)
+            RequestArenaJoin(townId, controller, snapshot);
+            return;
+        }
+
+        foreach (var redirect in redirects)
+        {
+            if (redirect.TryGetRedirectMenu(snapshot, out var menuId))
             {
-                if (redirect.TryGetRedirectMenu(snapshot, out var menuId))
-                {
-                    GameMenu.SwitchToMenu(menuId);
-                    return;
-                }
+                GameMenu.SwitchToMenu(menuId);
+                return;
             }
         }
 
@@ -222,11 +226,11 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
             return;
         }
 
+        // snapshot is null when the town has no tournament session yet
         controller.TryGetTownSession(townId, out var snapshot);
         RequestArenaJoin(townId, controller, snapshot);
     }
 
-    // snapshot is null when the town has no tournament session yet
     private static void RequestArenaJoin(string townId, ITournamentUIController controller, TournamentSessionSnapshot snapshot)
     {
         if (!CanJoin(snapshot))
@@ -250,7 +254,7 @@ public sealed class CoopTournamentCampaignBehavior : CampaignBehaviorBase
         return StartsNewSession(snapshot) || snapshot.Phase == TournamentSessionPhase.Preparation;
     }
 
-    internal static bool StartsNewSession(TournamentSessionSnapshot snapshot) => snapshot == null || snapshot.IsCompleted;
+    private static bool StartsNewSession(TournamentSessionSnapshot snapshot) => snapshot == null || snapshot.IsCompleted;
 
     private static bool LeaderboardCondition(MenuCallbackArgs args)
     {
