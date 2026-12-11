@@ -11,7 +11,6 @@ using GameInterface.Services.Tournaments;
 using LiteNetLib;
 using Serilog;
 using System;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using ConversationState = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.BettingFraudQuest.AfterTournamentConversationState;
@@ -23,15 +22,15 @@ namespace GameInterface.Services.Issues.Quests.BettingFraud;
 /// <summary>
 /// Carries the thug's briefing from the owner to the server, and the server's judged counts back to the owner.
 /// </summary>
-internal interface IBettingFraudTournamentHandler
+internal interface IBettingFraudBriefingHandler
 {
     // Owner's client: tells the server the directive the thug gave before the owner joins the tournament
     void SendBriefing(Quest quest);
 }
 
-internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, IHandler
+internal class BettingFraudBriefingHandler : IBettingFraudBriefingHandler, IHandler
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<BettingFraudTournamentHandler>();
+    private static readonly ILogger Logger = LogManager.GetLogger<BettingFraudBriefingHandler>();
 
     private readonly IMessageBroker broker;
     private readonly INetwork network;
@@ -43,7 +42,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
     private readonly ITournamentSessionRegistry sessions;
     private readonly IControllerIdProvider controllerIdProvider;
 
-    public BettingFraudTournamentHandler(IMessageBroker broker, INetwork network, IObjectManager objectManager,
+    public BettingFraudBriefingHandler(IMessageBroker broker, INetwork network, IObjectManager objectManager,
         IIssueResolver issueResolver, IIssueOwnerResolver owners, IIssueConversationGuard conversationGuard,
         IBettingFraudTournamentJudge judge, ITournamentSessionRegistry sessions, IControllerIdProvider controllerIdProvider)
     {
@@ -87,11 +86,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
             objectManager.TryGetIdWithLogging(quest._counterOfferNotable, out notableId);
         }
 
-        var controllerId = controllerIdProvider.ControllerId;
-        var joinedSessionIds = sessions.GetAll()
-            .Where(snapshot => snapshot.FindPlayerContestant(controllerId) != null)
-            .Select(snapshot => snapshot.SessionId)
-            .ToArray();
+        var joinedSessionIds = sessions.GetJoinedSessionIds(controllerIdProvider.ControllerId);
 
         network.SendAll(new RequestBettingFraudBriefing(issueOwnerId, issue.StringId, (int)quest._currentDirective,
             notableId, quest._counterOfferAccepted, joinedSessionIds));
@@ -140,7 +135,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
 
             Logger.Information("Betting fraud {issue} briefed {controller} with {directive}, counter offer accepted {accepted}",
                 data.IssueId, controllerId, directive, quest._counterOfferAccepted);
-        }, context: nameof(BettingFraudTournamentHandler));
+        }, context: nameof(BettingFraudBriefingHandler));
     }
 
     private void ApplyBriefing(Quest quest, string issueId, Directives directive, RequestBettingFraudBriefing data)
@@ -160,7 +155,11 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
     private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() => conversationGuard.RunInOrder(() => ApplyProgress(data), data.IssueOwnerId), context: nameof(BettingFraudTournamentHandler));
+        GameThread.RunSafe(
+            () => conversationGuard.RunInOrder(
+                () => ApplyProgress(data),
+                data.IssueOwnerId),
+            context: nameof(BettingFraudBriefingHandler));
     }
 
     private void ApplyProgress(NetworkBettingFraudProgress data)
@@ -180,7 +179,8 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
         using var journalReplay = new QuestJournalReplay();
         quest._fixedTournamentCount = data.FixedTournamentCount;
         quest._minorOffensiveCount = data.MinorOffensiveCount;
-        quest._startLog?.UpdateCurrentProgress(data.FixedTournamentCount);
+        BettingFraudTournamentJudge.BindProgressLog(quest);
+        quest._startLog.UpdateCurrentProgress(data.FixedTournamentCount);
 
         var state = (ConversationState)data.ConversationState;
         if (state == ConversationState.None)

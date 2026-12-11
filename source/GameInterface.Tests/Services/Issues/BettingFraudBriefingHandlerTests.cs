@@ -4,7 +4,7 @@ using Quest = TaleWorlds.CampaignSystem.Issues.BettingFraudIssueBehavior.Betting
 
 namespace GameInterface.Tests.Services.Issues;
 
-public class BettingFraudTournamentHandlerTests
+public class BettingFraudBriefingHandlerTests
 {
     [Theory]
     [InlineData(Quest.TournamentFixCount - 1, "notable", true)]
@@ -12,6 +12,6 @@ public class BettingFraudTournamentHandlerTests
     [InlineData(Quest.TournamentFixCount - 2, "notable", false)]
     public void ACounterOfferIsAcceptedOnlyForTheLastFix(int fixedTournamentCount, string counterOfferNotableId, bool expected)
     {
-        Assert.Equal(expected, BettingFraudTournamentHandler.AcceptsCounterOffer(fixedTournamentCount, counterOfferNotableId));
+        Assert.Equal(expected, BettingFraudBriefingHandler.AcceptsCounterOffer(fixedTournamentCount, counterOfferNotableId));
     }
 }

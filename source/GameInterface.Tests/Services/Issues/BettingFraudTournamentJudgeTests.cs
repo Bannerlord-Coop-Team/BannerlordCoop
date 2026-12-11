@@ -91,8 +91,7 @@ public class BettingFraudTournamentJudgeTests
     public void ATournamentIsSettledOnceAndNeverWhenMarkedAtTheBriefing()
     {
         using var broker = new MessageBroker();
-        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
-            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+        using var judge = CreateJudge(broker);
 
         judge.MarkSettled("issue", new[] { "joined-before" });
 
@@ -106,8 +105,7 @@ public class BettingFraudTournamentJudgeTests
     public void AForgottenTournamentOrIssueCanBeSettledAgain()
     {
         using var broker = new MessageBroker();
-        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
-            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+        using var judge = CreateJudge(broker);
         judge.MarkSettled("issue", new[] { "session" });
         judge.MarkSettled("other-issue", new[] { "session" });
 
@@ -126,8 +124,7 @@ public class BettingFraudTournamentJudgeTests
     public void ATournamentStillInProgressIsJudgedOnceItFinishes()
     {
         using var broker = new MessageBroker();
-        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
-            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+        using var judge = CreateJudge(broker);
 
         Assert.Equal(ConversationState.None,
             judge.JudgeSession("issue", Snapshot(roundsPlayed: 1, ownerLostRound: null), "owner", Directives.LoseAt3RdRound));
@@ -135,6 +132,12 @@ public class BettingFraudTournamentJudgeTests
             judge.JudgeSession("issue", Snapshot(roundsPlayed: 3, ownerLostRound: 2), "owner", Directives.LoseAt3RdRound));
         Assert.Equal(ConversationState.None,
             judge.JudgeSession("issue", Snapshot(roundsPlayed: 3, ownerLostRound: 2), "owner", Directives.LoseAt3RdRound));
+    }
+
+    private static BettingFraudTournamentJudge CreateJudge(MessageBroker broker)
+    {
+        return new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
+            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
     }
 
     private static TournamentSessionSnapshot Snapshot(int roundsPlayed, int? ownerLostRound, bool isCompleted = false,

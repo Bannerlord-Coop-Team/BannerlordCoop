@@ -58,6 +58,7 @@ public sealed class TournamentSessionSeed
 public interface ITournamentSessionRegistry : IGameAbstraction
 {
     TournamentSessionSnapshot[] GetAll();
+    string[] GetJoinedSessionIds(string controllerId);
     bool TryGet(string sessionId, out TournamentSessionSnapshot snapshot);
     bool TryGetByTown(string townId, out TournamentSessionSnapshot snapshot);
     TournamentMutationStatus TryCreate(TournamentSessionSeed seed, out TournamentSessionSnapshot snapshot);
@@ -163,6 +164,14 @@ public sealed partial class TournamentSessionRegistry : ITournamentSessionRegist
         {
             return sessionsById.Values.Select(session => session.CreateSnapshot()).ToArray();
         }
+    }
+
+    public string[] GetJoinedSessionIds(string controllerId)
+    {
+        return GetAll()
+            .Where(snapshot => snapshot.FindPlayerContestant(controllerId) != null)
+            .Select(snapshot => snapshot.SessionId)
+            .ToArray();
     }
 
     public bool TryGet(string sessionId, out TournamentSessionSnapshot snapshot)

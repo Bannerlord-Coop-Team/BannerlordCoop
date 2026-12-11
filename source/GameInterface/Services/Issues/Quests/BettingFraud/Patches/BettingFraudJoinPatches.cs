@@ -39,7 +39,7 @@ internal class BettingFraudJoinPatches
     [HarmonyPrefix]
     private static bool StartTournamentPrefix(Quest __instance)
     {
-        if (ContainerProvider.TryResolve<IBettingFraudTournamentHandler>(out var handler))
+        if (ContainerProvider.TryResolve<IBettingFraudBriefingHandler>(out var handler))
         {
             handler.SendBriefing(__instance);
         }

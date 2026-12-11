@@ -328,7 +328,7 @@ public class BettingFraudTests : IDisposable
                 quest._counterOfferAccepted = counterOfferAccepted;
             }
 
-            scenario.ClientA.Resolve<IBettingFraudTournamentHandler>().SendBriefing(quest);
+            scenario.ClientA.Resolve<IBettingFraudBriefingHandler>().SendBriefing(quest);
         });
         scenario.Server.Call(() => Assert.Equal(directive, ServerQuest()._currentDirective));
     }

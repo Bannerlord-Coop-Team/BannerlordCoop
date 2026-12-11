@@ -67,7 +67,8 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         broker.Unsubscribe<IssueOutcomeObserved>(HandleIssueEnded);
     }
 
-    // What the thug tells the owner after this tournament, None while the owner's result is still open.
+    // How the owner's tournament went against the directive: fixed (SmallReward), MinorOffense or MajorOffense.
+    // None while the owner's result is still open.
     // Directive values are round indexes, so losing at that round fixes the tournament.
     internal static ConversationState Classify(TournamentSessionSnapshot snapshot, string controllerId, Directives directive)
     {
@@ -122,9 +123,9 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
     internal ConversationState JudgeSession(string issueId, TournamentSessionSnapshot snapshot, string controllerId,
         Directives directive)
     {
-        var result = Classify(snapshot, controllerId, directive);
+        var outcome = Classify(snapshot, controllerId, directive);
         // Checked before settling, otherwise a tournament still in progress could never be judged once it ends
-        if (result == ConversationState.None)
+        if (outcome == ConversationState.None)
         {
             return ConversationState.None;
         }
@@ -134,7 +135,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             return ConversationState.None;
         }
 
-        return result;
+        return outcome;
     }
 
     public void SendProgress(Quest quest, ConversationState state)
@@ -223,23 +224,23 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             return;
         }
 
-        var result = JudgeSession(issue.StringId, snapshot, controllerId, quest._currentDirective);
-        if (result == ConversationState.None)
+        var outcome = JudgeSession(issue.StringId, snapshot, controllerId, quest._currentDirective);
+        if (outcome == ConversationState.None)
         {
             return;
         }
 
-        var state = Apply(quest, result);
+        var state = Apply(quest, outcome);
         Logger.Information("Betting fraud {issue} judged {state} for {controller}: fixed {fixedCount}, minor {minorCount}",
             issue.StringId, state, controllerId, quest._fixedTournamentCount, quest._minorOffensiveCount);
         SendProgress(quest, issue, controllerId, state);
     }
 
     // Returns what the thug tells the owner, which vanilla picks from the quest's counts
-    private static ConversationState Apply(Quest quest, ConversationState result)
+    private static ConversationState Apply(Quest quest, ConversationState outcome)
     {
         quest._currentDirective = Directives.None;
-        switch (result)
+        switch (outcome)
         {
             case ConversationState.SmallReward:
                 BindProgressLog(quest);
@@ -263,7 +264,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
     }
 
     // The progress log is the owner's, so bind vanilla's field to its mirrored row
-    private static void BindProgressLog(Quest quest)
+    internal static void BindProgressLog(Quest quest)
     {
         if (quest._startLog != null)
         {
