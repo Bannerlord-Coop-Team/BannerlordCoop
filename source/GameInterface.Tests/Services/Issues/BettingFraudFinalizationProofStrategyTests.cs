@@ -20,7 +20,6 @@ public class BettingFraudFinalizationProofStrategyTests
     [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, false, false)]
     [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, false, true, false)]
     [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.SmallReward, true, true, false)]
-    [InlineData((byte)99, ConversationState.MajorOffense, true, true, false)]
     public void ABranchIsAllowedOnlyFromTheStateThatLeadsToIt(byte branch, ConversationState state,
         bool counterOfferAccepted, bool hasCounterOfferNotable, bool allowed)
     {

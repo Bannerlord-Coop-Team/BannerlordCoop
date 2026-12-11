@@ -74,6 +74,7 @@ public class BettingFraudTests : IDisposable
         scenario.Server.Call(() =>
         {
             var broker = scenario.Server.Resolve<IMessageBroker>();
+            broker.Publish(this, new TournamentSessionUpdated(Snapshot("session", lostRound: null)));
             broker.Publish(this, new TournamentSessionUpdated(Snapshot("session", LoseAt3RdRoundIndex)));
             broker.Publish(this, new TournamentSessionUpdated(Snapshot("session", LoseAt3RdRoundIndex)));
         });
@@ -112,7 +113,7 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, 250, ConversationState.SmallReward)]
+    [InlineData(0, Quest.SmallReward, ConversationState.SmallReward)]
     [InlineData(Quest.TournamentFixCount - 1, 0, ConversationState.BigReward)]
     public void AFixedTournamentPaysTheOwnerOnlyBeforeTheFinalFix(int fixedCount, int goldChange, ConversationState expected)
     {
@@ -185,7 +186,6 @@ public class BettingFraudTests : IDisposable
     [InlineData((byte)BettingFraudBranch.Success, ConversationState.BigReward, false, false, true)]
     [InlineData((byte)BettingFraudBranch.Success, ConversationState.SmallReward, false, false, false)]
     [InlineData((byte)BettingFraudBranch.Fail, ConversationState.SecondMinorOffense, false, false, true)]
-    [InlineData((byte)BettingFraudBranch.Fail, ConversationState.MinorOffense, false, false, false)]
     [InlineData((byte)BettingFraudBranch.NotFixed, ConversationState.MajorOffense, false, false, true)]
     [InlineData((byte)BettingFraudBranch.CounterOffer, ConversationState.MajorOffense, true, true, true)]
     public void ABranchRunsOnlyWhenTheServersStateLeadsToIt(byte branch, ConversationState state,

@@ -122,7 +122,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         var issue = IssueManager.GetIssueOfQuest(quest);
         if (issue == null || !owners.TryGetOwnerControllerId(issue, out var controllerId))
         {
-            Logger.Warning("Could not send the betting fraud progress of {quest} to its owner", quest.StringId);
+            Logger.Warning("Could not send the betting fraud progress of {quest}, its issue or owner is missing", quest.StringId);
             return;
         }
 
@@ -131,10 +131,14 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
 
     private void SendProgress(Quest quest, IssueBase issue, string controllerId, ConversationState state)
     {
-        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId) ||
-            !players.TryGetPeer(controllerId, out var peer))
+        if (!objectManager.TryGetIdWithLogging(issue.IssueOwner, out var issueOwnerId))
         {
-            Logger.Warning("Could not send the betting fraud progress of {quest} to its owner", quest.StringId);
+            return;
+        }
+
+        if (!players.TryGetPeer(controllerId, out var peer))
+        {
+            Logger.Warning("Owner {controller} of betting fraud {quest} is not connected, progress not sent", controllerId, quest.StringId);
             return;
         }
 
@@ -173,6 +177,11 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
 
     private void HandleIssueEnded(MessagePayload<IssueOutcomeObserved> payload)
     {
+        if (ModInformation.IsClient)
+        {
+            return;
+        }
+
         var issueId = payload.What.Issue.StringId;
         GameThread.RunSafe(() => settledSessions.Remove(issueId), context: nameof(BettingFraudTournamentJudge));
     }

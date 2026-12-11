@@ -133,7 +133,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
             quest._currentDirective = directive;
             quest._counterOfferAccepted = false;
             // Vanilla only picks the counter offer notable for the last fix, so one sent earlier is stale
-            var isLastTournament =quest._fixedTournamentCount == Quest.TournamentFixCount - 1;
+            var isLastTournament = quest._fixedTournamentCount == Quest.TournamentFixCount - 1;
             if (isLastTournament && data.CounterOfferNotableId != null &&
                 objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
             {

@@ -32,6 +32,8 @@ public class TournamentDebugCommand
     /// <summary>Resolves a pending tournament match through the server's bracket simulation.</summary>
     internal sealed class ResolveMatchCoopCommand : ICoopCommand
     {
+        private const string NoController = "-";
+
         private readonly ICommandObjectResolver resolver;
         private readonly IObjectManager objectManager;
         private readonly ITournamentSessionRegistry sessionRegistry;
@@ -80,7 +82,7 @@ public class TournamentDebugCommand
                 return Failed($"Forfeits leave only {input.EligibleTeams.Length} eligible teams. The match needs {input.WinnerTeamCount}.");
 
             string preferredSlotId = null;
-            if (args.Count > 1 && args[1] != "-" && !TryGetSlotId(snapshot, args[1], out preferredSlotId))
+            if (args.Count > 1 && args[1] != NoController && !TryGetSlotId(snapshot, args[1], out preferredSlotId))
             {
                 return Failed($"No connected contestant for {args[1]}.");
             }
