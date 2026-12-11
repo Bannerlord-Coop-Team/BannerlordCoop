@@ -136,16 +136,16 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
                 return;
             }
 
-            ApplyBriefing(quest, issue, directive, data);
+            ApplyBriefing(quest, issue.StringId, data);
 
             Logger.Information("Betting fraud {issue} briefed {controller} with {directive}, counter offer accepted {accepted}",
                 data.IssueId, controllerId, directive, quest._counterOfferAccepted);
         }, context: nameof(BettingFraudTournamentHandler));
     }
 
-    private void ApplyBriefing(Quest quest, IssueBase issue, Directives directive, RequestBettingFraudBriefing data)
+    private void ApplyBriefing(Quest quest, string issueId, RequestBettingFraudBriefing data)
     {
-        quest._currentDirective = directive;
+        quest._currentDirective = (Directives)data.Directive;
         quest._counterOfferAccepted = false;
         if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
             objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
@@ -154,7 +154,7 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
             quest._counterOfferAccepted = data.CounterOfferAccepted;
         }
 
-        judge.MarkSettled(issue.StringId, data.JoinedSessionIds ?? Array.Empty<string>());
+        judge.MarkSettled(issueId, data.JoinedSessionIds ?? Array.Empty<string>());
     }
 
     private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)

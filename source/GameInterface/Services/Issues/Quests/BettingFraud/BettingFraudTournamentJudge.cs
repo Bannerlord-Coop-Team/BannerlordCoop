@@ -186,13 +186,7 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         }
 
         var sessionId = payload.What.SessionId;
-        GameThread.RunSafe(() =>
-        {
-            foreach (var settled in settledSessions.Values)
-            {
-                settled.Remove(sessionId);
-            }
-        }, context: nameof(BettingFraudTournamentJudge));
+        GameThread.RunSafe(() => ForgetSession(sessionId), context: nameof(BettingFraudTournamentJudge));
     }
 
     private void HandleIssueEnded(MessagePayload<IssueOutcomeObserved> payload)
@@ -203,7 +197,20 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         }
 
         var issueId = payload.What.Issue.StringId;
-        GameThread.RunSafe(() => settledSessions.Remove(issueId), context: nameof(BettingFraudTournamentJudge));
+        GameThread.RunSafe(() => ForgetIssue(issueId), context: nameof(BettingFraudTournamentJudge));
+    }
+
+    internal void ForgetSession(string sessionId)
+    {
+        foreach (var settled in settledSessions.Values)
+        {
+            settled.Remove(sessionId);
+        }
+    }
+
+    internal void ForgetIssue(string issueId)
+    {
+        settledSessions.Remove(issueId);
     }
 
     // Runs as the owner, inside RunAsOwners

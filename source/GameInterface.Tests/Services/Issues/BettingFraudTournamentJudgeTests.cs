@@ -103,6 +103,26 @@ public class BettingFraudTournamentJudgeTests
     }
 
     [Fact]
+    public void AForgottenTournamentOrIssueCanBeSettledAgain()
+    {
+        using var broker = new MessageBroker();
+        using var judge = new BettingFraudTournamentJudge(broker, Mock.Of<INetwork>(), Mock.Of<IObjectManager>(),
+            Mock.Of<IIssueOwnerResolver>(), Mock.Of<IOutcomeDispatcher>(), Mock.Of<IPlayerManager>());
+        judge.MarkSettled("issue", new[] { "session" });
+        judge.MarkSettled("other-issue", new[] { "session" });
+
+        judge.ForgetSession("session");
+
+        Assert.True(judge.TrySettle("issue", "session"));
+        Assert.True(judge.TrySettle("other-issue", "session"));
+
+        judge.ForgetIssue("issue");
+
+        Assert.True(judge.TrySettle("issue", "session"));
+        Assert.False(judge.TrySettle("other-issue", "session"));
+    }
+
+    [Fact]
     public void ATournamentStillInProgressIsJudgedOnceItFinishes()
     {
         using var broker = new MessageBroker();
