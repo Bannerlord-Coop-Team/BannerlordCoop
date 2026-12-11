@@ -660,7 +660,6 @@ public class CoopAgentInfo
         return true;
     }
 
-    internal bool UsesActionEquipment { get; set; }
     internal volatile StandingPoint ReplicatedPilotPoint;
 
     public Agent Agent { get; }
@@ -690,7 +689,6 @@ public class CoopAgentInfo
     {
         authoritativeEquipment = default;
         hasAuthoritativeEquipment = false;
-        UsesActionEquipment = false;
     }
 
     internal CoopAgentInfo(

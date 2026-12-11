@@ -116,7 +116,7 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.IsLocalAuthority = true;
             OnGameThread(host, "RefreshMachineCache");
             RegisterRam(host, ram);
-            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer", isRelease: false));
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer"));
             GameThread.Run(() => { }, blocking: true);
             var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
             if (destroyed) MarkRamDestroyed(ram);
@@ -168,7 +168,7 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.ResetClaimedMachines();
             OnGameThread(host, "RefreshMachineCache");
             RegisterRam(host, hostRam);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
             var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(hostMessages));
             Assert.Equal("peer", grant.ControllerId);
@@ -186,7 +186,7 @@ public class SiegeMachineSimulationTests : IDisposable
 
             // Let the host revoke the claim, then retry the claim on the wreck.
             GameThread.Run(() => host.Tick(0.25f), blocking: true);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
 
             // Give the peer its original claim and a tracker that has drifted from the host's.
@@ -775,7 +775,7 @@ public class SiegeMachineSimulationTests : IDisposable
 
             GameThread.Run(() => hostPile.PickUpStone(), blocking: true);
             Assert.Equal(9, hostPile.AmmoCount);
-            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer", isRelease: false));
+            hostBroker.Publish(this, new NetworkSiegeMachineClaim(id, "peer"));
             GameThread.Run(() => { }, blocking: true);
 
             var grant = ProtoBuf.Serializer.DeepClone(
@@ -869,25 +869,57 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.ResetClaimedMachines();
         }
 
-        ManagedStonePile RegisterPile(SiegeMachineStateReplicator replicator)
-        {
-#pragma warning disable SYSLIB0050
-            var pile = (ManagedStonePile)FormatterServices.GetUninitializedObject(typeof(ManagedStonePile));
-#pragma warning restore SYSLIB0050
-            AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints))
-                .SetValue(pile, new TaleWorlds.Library.MBList<StandingPoint>());
-            pile.SetAmmo(10);
-            GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
-                .Invoke(replicator, Array.Empty<object>()), blocking: true);
-            ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[pile.Id.Id] = pile;
-            return pile;
-        }
-
         void Broadcast(SiegeMachineStateReplicator replicator, ManagedStonePile pile, bool isHost, bool local)
         {
             GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "BroadcastMachineStateIfChanged")
                 .Invoke(replicator, new object[] { Capture(pile, isHost, local) }), blocking: true);
         }
+    }
+
+    [Fact]
+    public void StonePileHandoff_EnablesTheNewSimulatorWhenTheAmmoMeshWriteFails()
+    {
+        using var mission = new MissionCurrentScope();
+        using var broker = new TestMessageBroker();
+        using var peer = CreateReplica("peer", false, 5, broker, new List<IMessage>());
+        var pile = RegisterPile(peer);
+        int updates = 0;
+        pile.OnAmmoMeshUpdate = () =>
+        {
+            updates++;
+            throw new InvalidOperationException("Native ammo mesh unavailable");
+        };
+
+        bool previousHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+            broker.Publish(this, new NetworkSiegeMachineAuthority(pile.Id.Id, "peer", 5, 1, "host", stoneAmmo: 9));
+            GameThread.Run(() => { }, blocking: true);
+
+            Assert.Equal(1, updates);
+            Assert.True(SiegeMissionAuthorityGate.IsMachineSimulatedLocally(pile.Id.Id));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = previousHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
+
+    private static ManagedStonePile RegisterPile(SiegeMachineStateReplicator replicator)
+    {
+#pragma warning disable SYSLIB0050
+        var pile = (ManagedStonePile)FormatterServices.GetUninitializedObject(typeof(ManagedStonePile));
+#pragma warning restore SYSLIB0050
+        AccessTools.Property(typeof(UsableMachine), nameof(UsableMachine.StandingPoints))
+            .SetValue(pile, new TaleWorlds.Library.MBList<StandingPoint>());
+        pile.SetAmmo(10);
+        GameThread.Run(() => AccessTools.Method(typeof(SiegeMachineStateReplicator), "RefreshMachineCache")
+            .Invoke(replicator, Array.Empty<object>()), blocking: true);
+        ReadField<Dictionary<int, UsableMachine>>(replicator, "machinesById")[pile.Id.Id] = pile;
+        return pile;
     }
 
     private static SiegeMachineStateReplicator CreateReplica(string controller, bool isHost, int hostEpoch,
@@ -911,8 +943,9 @@ public class SiegeMachineSimulationTests : IDisposable
 
     private sealed class ManagedStonePile : StonePile
     {
+        public Action OnAmmoMeshUpdate { get; set; }
         public void PickUpStone() => ConsumeAmmo();
-        protected override void UpdateAmmoMesh() { }
+        protected override void UpdateAmmoMesh() => OnAmmoMeshUpdate?.Invoke();
         protected override void CheckAmmo() { }
     }
 }

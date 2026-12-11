@@ -76,7 +76,9 @@ public sealed class MirrorAgent
     public int LastWeaponGuardWriteSequence { get; set; }
     public bool ClearLocomotionFlagsOnContinuousStateWrite { get; set; }
     public Agent.EventControlFlag EventControlFlags { get; set; }
+    public Agent.AIScriptedFrameFlags ScriptedFlags { get; set; }
     public bool CrouchMode { get; set; }
+    public bool IsInWater { get; set; }
     public Agent.GuardMode GuardMode { get; set; } = Agent.GuardMode.None;
     public Agent.ActionCodeType Action0CodeType { get; set; } = Agent.ActionCodeType.Idle;
     public Agent.ActionCodeType Action1CodeType { get; set; } = Agent.ActionCodeType.Idle;
