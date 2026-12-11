@@ -136,16 +136,16 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
                 return;
             }
 
-            ApplyBriefing(quest, issue.StringId, data);
+            ApplyBriefing(quest, issue.StringId, directive, data);
 
             Logger.Information("Betting fraud {issue} briefed {controller} with {directive}, counter offer accepted {accepted}",
                 data.IssueId, controllerId, directive, quest._counterOfferAccepted);
         }, context: nameof(BettingFraudTournamentHandler));
     }
 
-    private void ApplyBriefing(Quest quest, string issueId, RequestBettingFraudBriefing data)
+    private void ApplyBriefing(Quest quest, string issueId, Directives directive, RequestBettingFraudBriefing data)
     {
-        quest._currentDirective = (Directives)data.Directive;
+        quest._currentDirective = directive;
         quest._counterOfferAccepted = false;
         if (AcceptsCounterOffer(quest._fixedTournamentCount, data.CounterOfferNotableId) &&
             objectManager.TryGetObjectWithLogging<Hero>(data.CounterOfferNotableId, out var notable))
