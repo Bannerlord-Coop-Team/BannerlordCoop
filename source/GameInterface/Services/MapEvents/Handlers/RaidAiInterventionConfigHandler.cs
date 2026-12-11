@@ -3,6 +3,7 @@ using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents.Messages;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents.Handlers;
 
@@ -51,5 +52,7 @@ internal class RaidAiInterventionConfigHandler : IHandler
     }
 
     internal static string StatusText =>
-        $"Raid AI intervention is {(MapEventConfig.AllowRaidAiIntervention ? "enabled" : "disabled")}";
+        MapEventConfig.AllowRaidAiIntervention
+            ? new TextObject("{=str_coop_mapevent_raid_ai_intervention_enabled}Raid AI intervention is enabled").ToString()
+            : new TextObject("{=str_coop_mapevent_raid_ai_intervention_disabled}Raid AI intervention is disabled").ToString();
 }

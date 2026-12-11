@@ -84,7 +84,7 @@ internal class HideoutCampaignBehaviorPatch
         campaignGameStarter.AddGameMenu(JoinMenu,
             "{=coop_hideout_started}{COOP_HIDEOUT_HERO} has started the hideout attack.", InitCoopMenu);
         foreach (var menu in new[] { "hideout_place", "hideout_after_wait", "join_encounter", JoinMenu })
-            campaignGameStarter.AddGameMenuOption(menu, "coop_join_hideout", "Join hideout attack",
+            campaignGameStarter.AddGameMenuOption(menu, "coop_join_hideout", "{=str_coop_hideout_join_attack}Join hideout attack",
                 CanJoinHideout, JoinHideout);
         foreach (var menu in new[] { WaitingMenu, JoinMenu })
             campaignGameStarter.AddGameMenuOption(menu, "leave", "{=3sRdGQou}Leave", args =>

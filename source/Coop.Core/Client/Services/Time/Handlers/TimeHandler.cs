@@ -9,6 +9,7 @@ using GameInterface.Services.Heroes.Interaces;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using Serilog;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Time.Handlers
 {
@@ -19,7 +20,8 @@ namespace Coop.Core.Client.Services.Time.Handlers
     {
         private static readonly ILogger Logger = LogManager.GetLogger<TimeHandler>();
 
-        private const string HostOnlyTimeControlsMessage = "Only the host can pause or change the game speed on this server.";
+        private static string HostOnlyTimeControlsMessage =>
+            new TextObject("{=str_coop_time_host_only_controls}Only the host can pause or change the game speed on this server.").ToString();
 
         private readonly IMessageBroker messageBroker;
         private readonly INetwork network;

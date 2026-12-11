@@ -21,6 +21,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Players.Handlers;
 
@@ -413,7 +414,7 @@ internal class PlayerDeletionHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = payload.What.Reason ?? "The server denied the delete request.";
+        var reason = payload.What.Reason ?? new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.").ToString();
 
         // Network handlers run on the poller thread; the display is UI work.
         GameThread.RunSafe(() =>

@@ -20,6 +20,6 @@ internal class PartyParleyPatch
         if (!partyBase.IsMobile) return;
 
         __result = false;
-        explanation = new TextObject("{=!}You can't start a parley with a party in a shared campaign yet.");
+        explanation = new TextObject("{=str_coop_party_parley_unavailable}You can't start a parley with a party in a shared campaign yet.");
     }
 }

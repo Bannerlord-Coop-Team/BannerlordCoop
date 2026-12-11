@@ -52,33 +52,33 @@ namespace Coop.UI.LoadGameUI
             {
                 new InquiryElement(
                     ServerVisibility.Public,
-                    "Public",
+                    new TextObject("{=str_coop_host_visibility_public}Public").ToString(),
                     null,
                     true,
-                    "Listed in Server Discovery for everyone."),
+                    new TextObject("{=str_coop_host_visibility_public_hint}Listed in Server Discovery for everyone.").ToString()),
                 new InquiryElement(
                     ServerVisibility.FriendsOnly,
-                    "Friends Only",
+                    new TextObject("{=str_coop_host_visibility_friends}Friends Only").ToString(),
                     null,
                     true,
-                    "Listed in Server Discovery for your Steam friends only."),
+                    new TextObject("{=str_coop_host_visibility_friends_hint}Listed in Server Discovery for your Steam friends only.").ToString()),
                 new InquiryElement(
                     ServerVisibility.None,
-                    "None",
+                    new TextObject("{=str_coop_host_visibility_none}None").ToString(),
                     null,
                     true,
-                    "Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work."),
+                    new TextObject("{=str_coop_host_visibility_none_hint}Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work.").ToString()),
             };
 
             MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
-                "Server visibility",
-                "Choose who can discover this server.",
+                new TextObject("{=str_coop_host_visibility_title}Server visibility").ToString(),
+                new TextObject("{=str_coop_host_visibility_body}Choose who can discover this server.").ToString(),
                 visibilityOptions,
                 isExitShown: true,
                 minSelectableOptionCount: 1,
                 maxSelectableOptionCount: 1,
-                "Continue",
-                "Cancel",
+                new TextObject("{=str_coop_host_continue}Continue").ToString(),
+                new TextObject("{=str_coop_common_cancel}Cancel").ToString(),
                 selected => ShowPasswordInquiry((ServerVisibility)selected.Single().Identifier),
                 _ => { }),
                 pauseGameActiveState: true);
@@ -87,12 +87,12 @@ namespace Coop.UI.LoadGameUI
         private void ShowPasswordInquiry(ServerVisibility visibility)
         {
             InformationManager.ShowTextInquiry(new TextInquiryData(
-                "Server Password",
-                "Set an optional password for this server. Leave it blank to allow anyone to join.",
+                new TextObject("{=str_coop_host_password_title}Server Password").ToString(),
+                new TextObject("{=str_coop_host_password_body}Set an optional password for this server. Leave it blank to allow anyone to join.").ToString(),
                 true,
                 true,
-                "Host",
-                "Cancel",
+                new TextObject("{=str_coop_host_host}Host").ToString(),
+                new TextObject("{=str_coop_common_cancel}Cancel").ToString(),
                 password => StartHosting(password, visibility),
                 () => { },
                 shouldInputBeObfuscated: true,
@@ -104,7 +104,8 @@ namespace Coop.UI.LoadGameUI
             bool valid = ConnectionPassword.IsValid(password);
             return Tuple.Create(valid, valid
                 ? string.Empty
-                : $"Password cannot exceed {ConnectionPassword.MaxLength} characters");
+                : new TextObject("{=str_coop_host_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
+                    .SetTextVariable("MAX_LENGTH", ConnectionPassword.MaxLength).ToString());
         }
 
         private void StartHosting(string password, ServerVisibility visibility)

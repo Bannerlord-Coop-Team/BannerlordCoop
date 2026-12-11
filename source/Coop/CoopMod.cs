@@ -552,7 +552,9 @@ namespace Coop
 #if DEBUG
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject(isServer ? "Host Co-op Sandbox" : "Join Co-op Sandbox"),
+                    isServer
+                        ? new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox")
+                        : new TextObject("{=str_coop_menu_join_sandbox}Join Co-op Sandbox"),
                     9990,
                     () =>
                     {
@@ -573,7 +575,7 @@ namespace Coop
 #else
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject("Host Co-op Sandbox"),
+                    new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox"),
                     9990,
                     () =>
                     {
@@ -591,7 +593,7 @@ namespace Coop
             JoinCoopGame =
                 new InitialStateOption(
                   "Join Coop Game",
-                  new TextObject("Join Co-op Sandbox"),
+                  new TextObject("{=str_coop_menu_join_sandbox}Join Co-op Sandbox"),
                   9991,
                   JoinWindow,
               () => { return (false, new TextObject("")); }

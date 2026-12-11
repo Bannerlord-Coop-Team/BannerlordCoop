@@ -28,12 +28,12 @@ internal class EscapeMenuCoopOptionsPatch
     private static readonly TextObject CampaignOptionsText = new TextObject("{=PXT6aA4J}Campaign Options");
 
     private static readonly TextObject BugReportUnavailableDuringConversation =
-        new TextObject("Bug reporting is unavailable during conversations.");
+        new TextObject("{=str_coop_escmenu_bug_report_unavailable}Bug reporting is unavailable during conversations.");
 
-    private static readonly TextObject UnstuckText = new TextObject("I'm stuck");
+    private static readonly TextObject UnstuckText = new TextObject("{=str_coop_escmenu_unstuck}I'm stuck");
 
     private static readonly TextObject UnstuckConfirmText = new TextObject(
-        "Force your party out of any captivity, battle, siege camp, settlement or followed army?");
+        "{=str_coop_escmenu_unstuck_confirm}Force your party out of any captivity, battle, siege camp, settlement or followed army?");
 
     [HarmonyPostfix]
     static void AddCoopOptionsItem(MapScreen __instance, List<EscapeMenuItemVM> __result)
@@ -45,7 +45,7 @@ internal class EscapeMenuCoopOptionsPatch
 
         int coopOptionsIndex = campaignOptionsIndex + 1;
         __result.Insert(coopOptionsIndex, new EscapeMenuItemVM(
-            new TextObject("Coop Options"),
+            new TextObject("{=str_coop_options_header}Coop Options"),
             _ => ScreenManager.PushScreen(ViewCreatorManager.CreateScreenView<CoopOptionsUI>()),
             identifier: null,
             getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),
@@ -55,7 +55,7 @@ internal class EscapeMenuCoopOptionsPatch
         if (TryGetAvailableBugReportOverlay(out var overlay))
         {
             __result.Insert(nextIndex++, new EscapeMenuItemVM(
-                new TextObject("Report Coop Bug"),
+                new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug"),
                 _ => OpenBugReport(__instance, overlay),
                 identifier: null,
                 getIsDisabledAndReason: GetBugReportDisabledState,
@@ -141,7 +141,7 @@ internal class MissionEscapeMenuCoopOptionsPatch
 
         const int coopOptionsIndex = 2;
         __result.Insert(coopOptionsIndex, new EscapeMenuItemVM(
-            new TextObject("Coop Options"),
+            new TextObject("{=str_coop_options_header}Coop Options"),
             _ => OpenCoopOptions(__instance),
             identifier: null,
             getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),
@@ -150,7 +150,7 @@ internal class MissionEscapeMenuCoopOptionsPatch
         if (TryGetAvailableBugReportOverlay(out var overlay))
         {
             __result.Insert(coopOptionsIndex + 1, new EscapeMenuItemVM(
-                new TextObject("Report Coop Bug"),
+                new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug"),
                 _ => OpenBugReport(__instance, overlay),
                 identifier: null,
                 getIsDisabledAndReason: () => new Tuple<bool, TextObject>(false, new TextObject("")),

@@ -23,7 +23,7 @@ public interface IInventoryScreenRosterRefresher : IGameAbstraction
 
 internal class InventoryScreenRosterRefresher : IInventoryScreenRosterRefresher
 {
-    private const string PendingChangesResetMessage = "Inventory updated. Pending changes reset.";
+    private const string PendingChangesResetMessage = "{=str_coop_inventory_pending_changes_reset}Inventory updated. Pending changes reset.";
     private readonly ConditionalWeakTable<InventoryLogic, InventoryBaseline> inventoryBaselines = new();
     private readonly IInventoryScreenViewInterface screenView;
 

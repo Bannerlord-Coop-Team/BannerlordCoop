@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Battles;
 
@@ -309,23 +310,26 @@ public class BattleShipCaptureReplicator : IBattleShipCaptureReplicator
 
     // Vanilla has no failed capture, so the player gets one line naming why.
     private void TellPlayer(ShipCaptureRefusal reason) =>
-        messageBroker.Publish(this, new SendInformationMessage("The ship could not be captured: " + DescribeReason(reason) + "."));
+        messageBroker.Publish(this, new SendInformationMessage(
+            new TextObject("{=str_coop_battle_ship_capture_failed}The ship could not be captured: {REASON}.")
+                .SetTextVariable("REASON", DescribeReason(reason))
+                .ToString()));
 
     /// <summary>The player-facing words for a capture refusal.</summary>
     internal static string DescribeReason(ShipCaptureRefusal reason)
     {
         switch (reason)
         {
-            case ShipCaptureRefusal.NotVacant: return "its crew still holds it";
-            case ShipCaptureRefusal.Busy: return "it is changing hands, try again";
-            case ShipCaptureRefusal.AlreadyCaptured: return "someone captured it first";
-            case ShipCaptureRefusal.NotEnemy: return "it is not an enemy ship";
-            case ShipCaptureRefusal.CannotBeTakenOver: return "it can't be taken over";
-            case ShipCaptureRefusal.CaptorHullInvalid: return "your own ship can't take it";
-            case ShipCaptureRefusal.NoAnswer: return "nobody answered, try again";
-            case ShipCaptureRefusal.SwapUnavailable: return "the ships can't change hands here";
-            case ShipCaptureRefusal.NotAuthority: return "it changed hands, try again";
-            default: return "you are not in the battle";
+            case ShipCaptureRefusal.NotVacant: return new TextObject("{=str_coop_battle_ship_capture_not_vacant}its crew still holds it").ToString();
+            case ShipCaptureRefusal.Busy: return new TextObject("{=str_coop_battle_ship_capture_busy}it is changing hands, try again").ToString();
+            case ShipCaptureRefusal.AlreadyCaptured: return new TextObject("{=str_coop_battle_ship_capture_already_captured}someone captured it first").ToString();
+            case ShipCaptureRefusal.NotEnemy: return new TextObject("{=str_coop_battle_ship_capture_not_enemy}it is not an enemy ship").ToString();
+            case ShipCaptureRefusal.CannotBeTakenOver: return new TextObject("{=str_coop_battle_ship_capture_cannot_be_taken}it can't be taken over").ToString();
+            case ShipCaptureRefusal.CaptorHullInvalid: return new TextObject("{=str_coop_battle_ship_capture_captor_hull_invalid}your own ship can't take it").ToString();
+            case ShipCaptureRefusal.NoAnswer: return new TextObject("{=str_coop_battle_ship_capture_no_answer}nobody answered, try again").ToString();
+            case ShipCaptureRefusal.SwapUnavailable: return new TextObject("{=str_coop_battle_ship_capture_swap_unavailable}the ships can't change hands here").ToString();
+            case ShipCaptureRefusal.NotAuthority: return new TextObject("{=str_coop_battle_ship_capture_not_authority}it changed hands, try again").ToString();
+            default: return new TextObject("{=str_coop_battle_ship_capture_not_in_battle}you are not in the battle").ToString();
         }
     }
 

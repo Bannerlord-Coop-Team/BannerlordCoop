@@ -2,6 +2,7 @@
 using System;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -31,13 +32,13 @@ internal static class ConversationPartyHold
     {
         ShowBlockedMessage(
             ref lastInteractionBlockedMessageUtc,
-            "You cannot interact with the party while another player is interacting with it");
+            new TextObject("{=str_coop_encounter_party_busy_with_player}You cannot interact with the party while another player is interacting with it").ToString());
     }
 
     /// <summary>Shows the local player that the targeted player cannot currently be spoken to.</summary>
     public static void ShowPlayerUnavailableMessage()
     {
-        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, "You cannot speak to this player right now");
+        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, new TextObject("{=str_coop_encounter_player_unavailable}You cannot speak to this player right now").ToString());
     }
 
     private static void ShowBlockedMessage(ref DateTime lastMessageUtc, string message)

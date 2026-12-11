@@ -1,4 +1,5 @@
 ﻿using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI;
 
@@ -30,7 +31,8 @@ public class ConnectedPlayerCountService : IConnectedPlayerCountService
 
     public string FormatEncyclopediaTitle(string title)
     {
-        string suffix = $" ({ConnectedPlayers} online)";
+        string suffix = " " + new TextObject("{=str_coop_encyclopedia_online_count}({COUNT} online)")
+            .SetTextVariable("COUNT", ConnectedPlayers).ToString();
         return title.EndsWith(suffix, StringComparison.Ordinal) ? title : title + suffix;
     }
 }

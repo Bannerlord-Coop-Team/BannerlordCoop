@@ -12,6 +12,7 @@ using GameInterface.Services.Villages.Messages;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using Serilog;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Villages.Handlers;
 
@@ -156,22 +157,22 @@ internal class ClientVillageHostileActionHandler : IHandler
 
     private void Handle_NetworkDenyForceTransfer(MessagePayload<NetworkDenyForceTransfer> payload)
     {
-        messageBroker.Publish(this, new SendInformationMessage("The village has nothing left to give."));
+        messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_village_nothing_left_to_give}The village has nothing left to give.").ToString()));
     }
 
     private static string GetDeniedMessage(VillageHostileActionDeniedReason reason)
     {
         return reason switch
         {
-            VillageHostileActionDeniedReason.InvalidRequester => "Unable to start hostile action: the selected party is not controlled by you.",
-            VillageHostileActionDeniedReason.NonVillageSettlement => "Unable to start hostile action: the target is not a village.",
-            VillageHostileActionDeniedReason.OwnFaction => "Unable to start hostile action against your own faction.",
-            VillageHostileActionDeniedReason.AlreadyInMapEvent => "Unable to start hostile action: the party or village is already in an encounter.",
-            VillageHostileActionDeniedReason.InvalidVillageState => "Unable to start hostile action: the village is not in a valid state.",
-            VillageHostileActionDeniedReason.HearthTooLow => "Unable to force volunteers: the village hearth is too low.",
-            VillageHostileActionDeniedReason.Cooldown => "Unable to start hostile action: the village is recovering from a recent hostile action.",
-            VillageHostileActionDeniedReason.NotApproved => "Unable to start hostile action: the server has not approved it.",
-            _ => "Unable to start hostile action."
+            VillageHostileActionDeniedReason.InvalidRequester => new TextObject("{=str_coop_village_denied_invalid_requester}Unable to start hostile action: the selected party is not controlled by you.").ToString(),
+            VillageHostileActionDeniedReason.NonVillageSettlement => new TextObject("{=str_coop_village_denied_not_village}Unable to start hostile action: the target is not a village.").ToString(),
+            VillageHostileActionDeniedReason.OwnFaction => new TextObject("{=str_coop_village_denied_own_faction}Unable to start hostile action against your own faction.").ToString(),
+            VillageHostileActionDeniedReason.AlreadyInMapEvent => new TextObject("{=str_coop_village_denied_in_encounter}Unable to start hostile action: the party or village is already in an encounter.").ToString(),
+            VillageHostileActionDeniedReason.InvalidVillageState => new TextObject("{=str_coop_village_denied_invalid_state}Unable to start hostile action: the village is not in a valid state.").ToString(),
+            VillageHostileActionDeniedReason.HearthTooLow => new TextObject("{=str_coop_village_denied_hearth_too_low}Unable to force volunteers: the village hearth is too low.").ToString(),
+            VillageHostileActionDeniedReason.Cooldown => new TextObject("{=str_coop_village_denied_cooldown}Unable to start hostile action: the village is recovering from a recent hostile action.").ToString(),
+            VillageHostileActionDeniedReason.NotApproved => new TextObject("{=str_coop_village_denied_not_approved}Unable to start hostile action: the server has not approved it.").ToString(),
+            _ => new TextObject("{=str_coop_village_denied_generic}Unable to start hostile action.").ToString()
         };
     }
 }

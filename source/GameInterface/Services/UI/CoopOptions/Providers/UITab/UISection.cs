@@ -12,6 +12,7 @@ using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab.Sections;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab.Sections;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.UITab;
 
@@ -23,12 +24,12 @@ public sealed class UISection : CoopOptionsSectionVM, ICoopKeybindingSection
     [DataSourceProperty] public PlayerListKeyVM PlayerListKey { get; }
     private bool nameplatesAvailable;
     public override string Id => "UISection";
-    public string TitleText => "Interface";
-    public string DescriptionText => "Choose which interface elements appear while playing. Select Apply to save changes.";
-    public string OverlaysText => "Visibility";
-    public string NameplatesText => "Player nameplates";
-    public string PreviewText => "Preview";
-    public string KillFeedDescriptionText => "Your kills and your troops' kills use this color for all players.";
+    public string TitleText => new TextObject("{=str_coop_options_ui_title}Interface").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_ui_description}Choose which interface elements appear while playing. Select Apply to save changes.").ToString();
+    public string OverlaysText => new TextObject("{=str_coop_options_ui_visibility}Visibility").ToString();
+    public string NameplatesText => new TextObject("{=str_coop_options_ui_player_nameplates}Player nameplates").ToString();
+    public string PreviewText => new TextObject("{=str_coop_options_ui_preview}Preview").ToString();
+    public string KillFeedDescriptionText => new TextObject("{=str_coop_options_ui_kill_feed_description}Your kills and your troops' kills use this color for all players.").ToString();
     [DataSourceProperty] public BugReportSection BugReport { get; }
     [DataSourceProperty] public ChatSection Chat { get; }
     [DataSourceProperty] public MapTimeSection MapTime { get; }

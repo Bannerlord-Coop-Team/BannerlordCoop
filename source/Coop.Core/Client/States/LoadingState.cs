@@ -6,6 +6,7 @@ using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Players;
 using GameInterface.Services.UI.Interfaces;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -56,28 +57,28 @@ public class LoadingState : ClientStateBase
     internal void Handle_CampaignLoaded(MessagePayload<CampaignReady> obj)
     {
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Registering campaign objects...");
+            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...").ToString());
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Applying synced object lifetimes...");
+            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...").ToString());
         registryManager.PatchLifetimes();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Registering player control...");
+            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            new TextObject("{=str_coop_connection_registering_player_control}Registering player control...").ToString());
         RegisterPlayerAsControlled();
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Switching to your hero...");
+            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            new TextObject("{=str_coop_connection_switching_to_hero}Switching to your hero...").ToString());
         heroInterface.SwitchToPlayer(Logic.Player);
 
         loadingInterface.SetLoadingMessage(
-            "Loading Host Campaign",
-            "Entering campaign...");
+            new TextObject("{=str_coop_connection_loading_host_campaign}Loading Host Campaign").ToString(),
+            new TextObject("{=str_coop_connection_entering_campaign}Entering campaign...").ToString());
         Logic.EnterCampaignState();
     }
 

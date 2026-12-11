@@ -2,6 +2,7 @@
 using Coop.Core.Common;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -45,7 +46,7 @@ public class MissionState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize("Client has been stopped");
+        coopFinalizer.Finalize(new TextObject("{=str_coop_connection_client_stopped}Client has been stopped").ToString());
 
         Logic.SetState<MainMenuState>();
     }

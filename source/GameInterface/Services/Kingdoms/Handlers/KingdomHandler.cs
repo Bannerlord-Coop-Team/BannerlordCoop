@@ -396,7 +396,10 @@ public class KingdomHandler : IHandler
                 ? payload.KingdomId
                 : payload.KingdomName;
 
-            ShowInformationMessageImmediate($"Kingdom {kingdomName} created for clan {payload.ClanId}");
+            ShowInformationMessageImmediate(new TextObject("{=str_coop_kingdom_created_for_clan}Kingdom {KINGDOM_NAME} created for clan {CLAN_ID}")
+                .SetTextVariable("KINGDOM_NAME", kingdomName)
+                .SetTextVariable("CLAN_ID", payload.ClanId)
+                .ToString());
         }, context: nameof(KingdomHandler));
     }
 

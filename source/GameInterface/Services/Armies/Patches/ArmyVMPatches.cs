@@ -164,7 +164,7 @@ public class DefaultArmyManagementCalculationModelPatches
         if (party.IsPlayerParty())
         {
             __result = false;
-            explanation = new TextObject("You cannot invite a player to your army.", null);
+            explanation = new TextObject("{=str_coop_army_cannot_invite_player}You cannot invite a player to your army.", null);
             return false;
         }
         explanation = null;

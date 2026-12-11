@@ -22,7 +22,7 @@ internal class DisableManagingCampaignOptionsOnClients
     {
         if (ModInformation.IsClient)
         {
-            __result = new(true, "Managing campaign options is disabled on clients; the host does this.", -1f);
+            __result = new(true, new TextObject("{=str_coop_gamemenu_campaign_options_disabled}Managing campaign options is disabled on clients; the host does this.").ToString(), -1f);
             return false;
         }
 

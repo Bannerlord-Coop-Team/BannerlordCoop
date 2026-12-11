@@ -15,6 +15,7 @@ using System;
 using System.Collections.Concurrent;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.Conversations.Handlers;
 
@@ -277,6 +278,6 @@ internal class LocationConversationHandler : IHandler
         lastBlockedMessageUtc = now;
 
         InformationManager.DisplayMessage(new InformationMessage(
-            "You cannot talk to this character while another player is talking to them"));
+            new TextObject("{=str_coop_location_character_busy}You cannot talk to this character while another player is talking to them").ToString()));
     }
 }

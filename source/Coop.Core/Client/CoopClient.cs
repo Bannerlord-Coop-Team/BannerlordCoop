@@ -19,6 +19,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client;
 
@@ -118,7 +119,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         {
             isConnected = true;
 
-            messageBroker.Publish(this, new SendInformationMessage("Connected! Please wait for transfer"));
+            messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! Please wait for transfer").ToString()));
             messageBroker.Publish(this, new NetworkConnected());
         }
     }
@@ -184,11 +185,11 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         switch (rejectCode)
         {
             case ConnectionRejectCode.IncorrectPassword:
-                return "The server password is incorrect.";
+                return new TextObject("{=str_coop_connection_rejected_incorrect_password}The server password is incorrect.").ToString();
             case ConnectionRejectCode.ServerRestarting:
-                return "The server is restarting. Try again in a few minutes.";
+                return new TextObject("{=str_coop_connection_server_restarting}The server is restarting. Try again in a few minutes.").ToString();
             default:
-                return "The server rejected the connection.";
+                return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.").ToString();
         }
     }
 
@@ -215,7 +216,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
     public override void Start()
     {
-        messageBroker.Publish(this, new SendInformationMessage("Connecting..."));
+        messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_connecting}Connecting...").ToString()));
 
         if (isConnected)
         {
@@ -264,7 +265,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
             GameThread.EnqueueSafe(() =>
             {
                 messageBroker.Publish(this, new SendPopupMessage(
-                    "Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support."));
+                    new TextObject("{=str_coop_connection_incompatible_litenetlib}Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support.").ToString()));
                 messageBroker.Publish(this, new EndCoopMode());
             }, context: "IncompatibleLiteNetLib");
         }
@@ -319,7 +320,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         {
             reconnectPending = false;
 
-            messageBroker.Publish(this, new SendInformationMessage("Retrying connection to server..."));
+            messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_retrying}Retrying connection to server...").ToString()));
             Logger.Information("Retrying connection to {Endpoint}...", ServerEndpoint);
             netManager.Connect(ServerEndpoint, Config.Token);
         }

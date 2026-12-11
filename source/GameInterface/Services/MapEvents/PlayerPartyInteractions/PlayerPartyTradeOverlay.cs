@@ -1,6 +1,7 @@
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI.Data;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -93,8 +94,12 @@ internal class PlayerPartyTradeOverlayVM : ViewModel
     }
 
     [DataSourceProperty]
-    public string LocalAcceptedText => LocalAccepted ? "You have accepted" : "You have not accepted";
+    public string LocalAcceptedText => LocalAccepted
+        ? new TextObject("{=str_coop_interaction_trade_you_accepted}You have accepted").ToString()
+        : new TextObject("{=str_coop_interaction_trade_you_not_accepted}You have not accepted").ToString();
 
     [DataSourceProperty]
-    public string RemoteAcceptedText => RemoteAccepted ? $"{OtherPlayerName} has accepted" : $"{OtherPlayerName} has not accepted";
+    public string RemoteAcceptedText => RemoteAccepted
+        ? new TextObject("{=str_coop_interaction_trade_other_accepted}{PLAYER_NAME} has accepted").SetTextVariable("PLAYER_NAME", OtherPlayerName).ToString()
+        : new TextObject("{=str_coop_interaction_trade_other_not_accepted}{PLAYER_NAME} has not accepted").SetTextVariable("PLAYER_NAME", OtherPlayerName).ToString();
 }

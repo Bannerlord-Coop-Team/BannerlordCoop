@@ -13,6 +13,7 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
 
@@ -71,13 +72,13 @@ internal static class MarriageBarterPatch
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
             !ContainerProvider.TryResolve<IObjectManager>(out var objectManager))
         {
-            ShowMessage("Unable to send the marriage offer to the server.");
+            ShowMessage(new TextObject("{=str_coop_barter_marriage_unsendable}Unable to send the marriage offer to the server.").ToString());
             return false;
         }
 
         if (!TryCreateTerms(barterData.GetOfferedBarterables(), objectManager, out var terms))
         {
-            ShowMessage("This marriage offer contains a barter term that co-op cannot validate.");
+            ShowMessage(new TextObject("{=str_coop_barter_marriage_invalid_term}This marriage offer contains a barter term that co-op cannot validate.").ToString());
             return false;
         }
 
@@ -128,7 +129,7 @@ internal static class MarriageBarterPatch
                 TryReauthorize(completedBarter);
 
             ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? "The server rejected the marriage barter."
+                ? new TextObject("{=str_coop_barter_marriage_server_rejected}The server rejected the marriage barter.").ToString()
                 : result.Reason);
             return true;
         }

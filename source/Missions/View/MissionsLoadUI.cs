@@ -13,6 +13,7 @@ using TaleWorlds.SaveSystem;
 using TaleWorlds.SaveSystem.Load;
 using TaleWorlds.ScreenSystem;
 using TaleWorlds.TwoDimension;
+using TaleWorlds.Localization;
 
 namespace Missions.View
 {
@@ -310,7 +311,7 @@ namespace Missions.View
         /// <param name="savedGame">Copy of the save game view</param>
         private void OnDeleteSavedGame(SavedGameVM savedGame)
         {
-            InformationManager.DisplayMessage(new InformationMessage("Cannot delete saves from here"));
+            InformationManager.DisplayMessage(new InformationMessage(new TextObject("{=str_coop_menu_cannot_delete_saves}Cannot delete saves from here").ToString()));
         }
 
 

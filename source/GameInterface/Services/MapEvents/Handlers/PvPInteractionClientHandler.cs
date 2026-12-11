@@ -19,6 +19,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.Handlers;
@@ -372,13 +373,17 @@ internal class PvPInteractionClientHandler : IHandler
             return;
         }
 
-        var name = string.IsNullOrEmpty(attackerName) ? "Another player" : attackerName;
+        var name = string.IsNullOrEmpty(attackerName)
+            ? new TextObject("{=str_coop_interaction_another_player}Another player").ToString()
+            : attackerName;
 
         // Button-less popup: the defender cannot dismiss it themselves; it is closed programmatically when the
         // interaction ends or the battle starts. Time stays server-authoritative, so the local game is not paused.
         InformationManager.ShowInquiry(new InquiryData(
-            "Interaction",
-            $"{name} is interacting with you, hold on...",
+            new TextObject("{=str_coop_interaction_title}Interaction").ToString(),
+            new TextObject("{=str_coop_interaction_being_interacted}{PLAYER_NAME} is interacting with you, hold on...")
+                .SetTextVariable("PLAYER_NAME", name)
+                .ToString(),
             false,
             false,
             string.Empty,

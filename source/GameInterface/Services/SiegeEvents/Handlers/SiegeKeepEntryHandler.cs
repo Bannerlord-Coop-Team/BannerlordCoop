@@ -20,6 +20,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.SiegeEvents.Handlers;
 
@@ -84,7 +85,10 @@ internal sealed class SiegeKeepEntryHandler : IHandler
         args.MenuContext.OpenTroopSelection(MobileParty.MainParty.MemberRoster, selected,
             character => !character.IsPlayerCharacter,
             roster => SubmitSelection(mapEventId, roster), maximum, minimum);
-        ShowMessage($"Choose up to {reply.EscortAllowance} troops for the keep. The assault starts in {reply.SecondsRemaining} seconds.");
+        ShowMessage(new TextObject("{=str_coop_siege_keep_choose_troops}Choose up to {TROOP_COUNT} troops for the keep. The assault starts in {SECONDS} seconds.")
+            .SetTextVariable("TROOP_COUNT", reply.EscortAllowance)
+            .SetTextVariable("SECONDS", reply.SecondsRemaining)
+            .ToString());
     }
 
     private void SubmitSelection(string mapEventId, TroopRoster selected)
@@ -92,7 +96,7 @@ internal sealed class SiegeKeepEntryHandler : IHandler
         if (selected == null || !selectionEntries.TryCreateEntries(selected, out var troops)) return;
         if (!RequestBlocking(mapEventId, queryOnly: false, troops, out var reply)) return;
         if (!reply.IsLocked)
-            ShowMessage("Your keep troops are ready. Waiting for the other players.");
+            ShowMessage(new TextObject("{=str_coop_siege_keep_troops_ready}Your keep troops are ready. Waiting for the other players.").ToString());
     }
 
     private bool RequestBlocking(string mapEventId, bool queryOnly, HideoutTroopSelectionEntry[] troops,
@@ -108,11 +112,11 @@ internal sealed class SiegeKeepEntryHandler : IHandler
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet,
                     DateTime.UtcNow + configuration.ObjectCreationTimeout))
             {
-                ShowMessage("The server has not answered the keep request. Try again.");
+                ShowMessage(new TextObject("{=str_coop_siege_keep_request_timeout}The server has not answered the keep request. Try again.").ToString());
                 return false;
             }
             reply = pending.Reply;
-            if (!reply.Accepted) ShowMessage(reply.Reason ?? "Unable to join the keep battle.");
+            if (!reply.Accepted) ShowMessage(reply.Reason ?? new TextObject("{=str_coop_siege_keep_join_failed}Unable to join the keep battle.").ToString());
             return reply.Accepted;
         }
         finally
@@ -150,22 +154,25 @@ internal sealed class SiegeKeepEntryHandler : IHandler
                 ResetLocalWallsResult(mapEvent);
                 if (!message.IsSeated)
                 {
-                    ShowMessage("Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result.");
+                    ShowMessage(new TextObject("{=str_coop_siege_keep_walls_taken_no_place}Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result.").ToString());
                     return;
                 }
-                ShowMessage($"Walls taken. The defenders fell back to the keep. Attack to choose up to {message.EscortAllowance} troops within {message.SecondsRemaining} seconds.");
+                ShowMessage(new TextObject("{=str_coop_siege_keep_walls_taken_choose}Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds.")
+                    .SetTextVariable("TROOP_COUNT", message.EscortAllowance)
+                    .SetTextVariable("SECONDS", message.SecondsRemaining)
+                    .ToString());
                 return;
             case SiegeKeepPhase.Locked:
                 if (!message.IsSeated)
                 {
-                    ShowMessage("The keep battle has started. You will see the result.");
+                    ShowMessage(new TextObject("{=str_coop_siege_keep_battle_started}The keep battle has started. You will see the result.").ToString());
                     return;
                 }
-                ShowMessage("The keep assault is starting.");
+                ShowMessage(new TextObject("{=str_coop_siege_keep_assault_starting}The keep assault is starting.").ToString());
                 RequestKeepMission(message.MapEventId);
                 return;
             case SiegeKeepPhase.Closed:
-                ShowMessage("The keep assault did not start. Press Attack to try again.");
+                ShowMessage(new TextObject("{=str_coop_siege_keep_assault_not_started}The keep assault did not start. Press Attack to try again.").ToString());
                 return;
         }
     }
@@ -186,7 +193,7 @@ internal sealed class SiegeKeepEntryHandler : IHandler
     {
         if (!objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId)) return;
         if (!battleStarts.RequestBlocking(BattleStartMode.Mission, mapEventId, partyId))
-            ShowMessage("Unable to open the keep battle. Press Attack to try again.");
+            ShowMessage(new TextObject("{=str_coop_siege_keep_open_failed}Unable to open the keep battle. Press Attack to try again.").ToString());
     }
 
     private static void ShowMessage(string text) => InformationManager.DisplayMessage(new InformationMessage(text));

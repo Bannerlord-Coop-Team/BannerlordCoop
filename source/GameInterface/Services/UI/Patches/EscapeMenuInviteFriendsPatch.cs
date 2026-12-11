@@ -25,7 +25,7 @@ internal class EscapeMenuInviteFriendsPatch
         if (!advertiser.CanInviteFriends) return;
 
         __result.Insert(1, new EscapeMenuItemVM(
-            new TextObject("Invite Friends"),
+            new TextObject("{=str_coop_escmenu_invite_friends}Invite Friends"),
             _ =>
             {
                 if (!advertiser.InviteFriends())

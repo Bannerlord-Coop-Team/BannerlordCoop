@@ -7,6 +7,7 @@ using GameInterface.Services.GameDebug.Messages;
 using Serilog;
 using System;
 using System.Threading;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.Session;
 
@@ -84,9 +85,11 @@ public class SteamJoinWatchdog : IHandler
 
             // A tunneled join dials a local pump, so port-forwarding advice would be wrong there.
             string popupText = timeoutText ?? (tunneled
-                ? "Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again."
-                : $"Could not reach the co-op host at {address}:{port}. " +
-                  $"The host must port-forward UDP {port} and set their public address on the co-op screen.");
+                ? new TextObject("{=str_coop_session_host_unreachable_steam}Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again.").ToString()
+                : new TextObject("{=str_coop_session_host_unreachable_direct}Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen.")
+                    .SetTextVariable("ADDRESS", address)
+                    .SetTextVariable("PORT", port.ToString())
+                    .ToString());
 
             messageBroker.Publish(this, new SendPopupMessage(popupText));
             messageBroker.Publish(this, new EndCoopMode());

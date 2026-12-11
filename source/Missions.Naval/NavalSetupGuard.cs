@@ -3,6 +3,7 @@ using Common.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using Serilog;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.Localization;
 
 namespace Missions.Naval;
 
@@ -27,7 +28,7 @@ public class NavalSetupGuard : MissionLogic
 {
     private static readonly ILogger Logger = LogManager.GetLogger<NavalSetupGuard>();
 
-    internal const string SetupFailedMessage = "Unable to start the naval battle.";
+    internal static string SetupFailedMessage => new TextObject("{=str_coop_naval_setup_failed}Unable to start the naval battle.").ToString();
 
     private readonly IMessageBroker messageBroker;
     private NavalSetupEndReason? endReason;

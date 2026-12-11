@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.UI.Messages;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.BugReportTab.Sections;
 
@@ -19,9 +20,9 @@ public class BugReportSection : CoopOptionsSectionVM
     }
 
     public override string Id => SectionId;
-    public string TitleText => "Bug Report";
-    public string DescriptionText => "Configure the co-op bug-report escape-menu option.";
-    public string ShowBugReportButtonText => "Show bug report menu option";
+    public string TitleText => new TextObject("{=str_coop_options_tab_bug_report}Bug Report").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_bug_report_description}Configure the co-op bug-report escape-menu option.").ToString();
+    public string ShowBugReportButtonText => new TextObject("{=str_coop_options_show_bug_report_button}Show bug report menu option").ToString();
 
     [DataSourceProperty]
     public bool ShowBugReportButton

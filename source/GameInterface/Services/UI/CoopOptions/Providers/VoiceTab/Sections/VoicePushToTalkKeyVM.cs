@@ -4,6 +4,7 @@ using TaleWorlds.InputSystem;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.ViewModelCollection.GameOptions;
 using TaleWorlds.MountAndBlade.ViewModelCollection.GameOptions.GameKeys;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.VoiceTab.Sections;
 
@@ -28,11 +29,11 @@ public sealed class VoicePushToTalkKeyVM : GameKeyOptionVM
 
     public override void RefreshValues()
     {
-        Name = "Push to talk";
-        Description = "Keyboard / mouse binding for proximity voice";
+        Name = new TextObject("{=str_coop_options_voice_push_to_talk}Push to talk").ToString();
+        Description = new TextObject("{=str_coop_options_voice_push_to_talk_description}Keyboard / mouse binding for proximity voice").ToString();
         OptionValueText = Module.CurrentModule?.GlobalTextManager
             .GetHotKeyGameTextFromKeyID(CurrentKey.ToString().ToLowerInvariant()).ToString() ?? CurrentKey.InputKey.ToString();
-        ExtraInformationText = "Controller push-to-talk remains D-pad right.";
+        ExtraInformationText = new TextObject("{=str_coop_options_voice_push_to_talk_extra}Controller push-to-talk remains D-pad right.").ToString();
     }
 
     public override void Update()

@@ -9,6 +9,7 @@ using TaleWorlds.Core.ViewModelCollection.Selector;
 using System.Linq;
 using TaleWorlds.InputSystem;
 using TaleWorlds.MountAndBlade.ViewModelCollection.GameOptions;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.VoiceTab.Sections;
 
@@ -32,7 +33,12 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         this.settings = settings.Validated();
         microphones = client.Microphones();
         ActivationSelector = new SelectorVM<SelectorItemVM>(
-            new[] { "Push to talk", "Voice activation" }, (int)this.settings.Activation, null);
+            new[]
+            {
+                new TextObject("{=str_coop_options_voice_push_to_talk}Push to talk").ToString(),
+                new TextObject("{=str_coop_options_voice_activation}Voice activation").ToString(),
+            },
+            (int)this.settings.Activation, null);
         ActivationSelector.SetOnChangeAction(SelectActivation);
         MicrophoneSelector = new SelectorVM<SelectorItemVM>(MicrophoneChoices(), this.settings.Microphone + 1, null);
         MicrophoneSelector.SetOnChangeAction(SelectMicrophone);
@@ -45,35 +51,37 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     public event Action<KeyOptionVM> KeybindRequested;
     [DataSourceProperty] public VoicePushToTalkKeyVM PushToTalkKey { get; }
     [DataSourceProperty] public bool IsKeybindingEnabled => settings.Enabled && !Input.IsGamepadActive;
-    public string ResetKeyText => "Reset to Default";
+    public string ResetKeyText => new TextObject("{=str_coop_options_voice_reset_key}Reset to Default").ToString();
     public void ExecuteResetKey() => PushToTalkKey.Set(InputKey.Q);
     private void RefreshKeybindingEnabled() => OnPropertyChanged(nameof(IsKeybindingEnabled));
 
     public override string Id => SectionId;
     public override bool CanApply => false;
-    public string TitleText => "Proximity voice";
-    public string DescriptionText => "Talk to nearby players. Changes are saved immediately.";
-    public string EnabledText => "Enable voice chat";
-    public string InputText => "Input";
-    public string PlaybackText => "Playback";
-    public string MicrophoneTestText => "Microphone test";
-    public string RetryText => "Retry / Refresh";
-    public string ActivationLabel => "Speaking mode";
-    public string MicrophoneLabel => "Microphone";
-    public string MuteLabel => "Mute microphone";
-    public string DeafenLabel => "Deafen (also mutes microphone)";
-    public string SensitivityText => "Activation threshold";
-    public string VolumeText => "Voice volume";
-    public string ShowTalkingPlayersText => "Show talking players";
-    public string InputLevelText => "Input level";
-    public string InputPeakText => "Peak";
+    public string TitleText => new TextObject("{=str_coop_options_voice_title}Proximity voice").ToString();
+    public string DescriptionText => new TextObject("{=str_coop_options_voice_description}Talk to nearby players. Changes are saved immediately.").ToString();
+    public string EnabledText => new TextObject("{=str_coop_options_voice_enable}Enable voice chat").ToString();
+    public string InputText => new TextObject("{=str_coop_options_voice_input}Input").ToString();
+    public string PlaybackText => new TextObject("{=str_coop_options_voice_playback}Playback").ToString();
+    public string MicrophoneTestText => new TextObject("{=str_coop_options_voice_microphone_test}Microphone test").ToString();
+    public string RetryText => new TextObject("{=str_coop_options_voice_retry}Retry / Refresh").ToString();
+    public string ActivationLabel => new TextObject("{=str_coop_options_voice_speaking_mode}Speaking mode").ToString();
+    public string MicrophoneLabel => new TextObject("{=str_coop_options_voice_microphone}Microphone").ToString();
+    public string MuteLabel => new TextObject("{=str_coop_options_voice_mute}Mute microphone").ToString();
+    public string DeafenLabel => new TextObject("{=str_coop_options_voice_deafen}Deafen (also mutes microphone)").ToString();
+    public string SensitivityText => new TextObject("{=str_coop_options_voice_activation_threshold}Activation threshold").ToString();
+    public string VolumeText => new TextObject("{=str_coop_options_voice_volume}Voice volume").ToString();
+    public string ShowTalkingPlayersText => new TextObject("{=str_coop_options_voice_show_talking}Show talking players").ToString();
+    public string InputLevelText => new TextObject("{=str_coop_options_voice_input_level}Input level").ToString();
+    public string InputPeakText => new TextObject("{=str_coop_options_voice_peak}Peak").ToString();
     [DataSourceProperty] public float InputLevel => inputLevel;
     [DataSourceProperty] public bool InputLevelLow => InputLevel >= 0.01f;
     [DataSourceProperty] public bool InputLevelMedium => InputLevel >= 0.1f;
     [DataSourceProperty] public bool InputLevelHigh => InputLevel >= 0.25f;
     [DataSourceProperty] public bool InputLevelVeryHigh => InputLevel >= 0.5f;
     [DataSourceProperty] public bool InputLevelPeak => InputLevel >= 0.85f;
-    [DataSourceProperty] public string TestText => client.IsTestingMicrophone ? "Stop" : "Test microphone";
+    [DataSourceProperty] public string TestText => client.IsTestingMicrophone
+        ? new TextObject("{=str_coop_options_voice_stop_test}Stop").ToString()
+        : new TextObject("{=str_coop_options_voice_test_microphone}Test microphone").ToString();
     [DataSourceProperty] public string StatusText
     {
         get
@@ -163,7 +171,9 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
     private IEnumerable<string> MicrophoneChoices()
     {
         // Keep an unavailable saved device visible instead of silently selecting another microphone.
-        return microphones.Concat(Enumerable.Repeat("Unavailable", Math.Max(0, settings.Microphone + 2 - microphones.Count)));
+        return microphones.Concat(Enumerable.Repeat(
+            new TextObject("{=str_coop_options_voice_microphone_unavailable}Unavailable").ToString(),
+            Math.Max(0, settings.Microphone + 2 - microphones.Count)));
     }
 
     private void SelectActivation(SelectorVM<SelectorItemVM> selector)
@@ -242,7 +252,7 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         }
         catch (Exception ex)
         {
-            settingsError = "Voice settings could not be saved. Change a setting to retry.";
+            settingsError = new TextObject("{=str_coop_options_voice_save_failed}Voice settings could not be saved. Change a setting to retry.").ToString();
             Logger.Warning(ex, "Voice settings update failed; gameplay continues");
         }
         RefreshStatus();

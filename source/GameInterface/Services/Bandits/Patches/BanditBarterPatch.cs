@@ -17,6 +17,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Bandits.Patches;
 
@@ -62,7 +63,7 @@ internal static class BanditBarterPatch
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
             !objectManager.TryGetId(banditParty, out var banditPartyId))
         {
-            ShowMessage("Unable to send the bandit barter to the server.");
+            ShowMessage(new TextObject("{=str_coop_barter_bandit_unsendable}Unable to send the bandit barter to the server.").ToString());
             return false;
         }
 
@@ -75,7 +76,7 @@ internal static class BanditBarterPatch
                 objectManager,
                 out var request))
         {
-            ShowMessage("Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits.");
+            ShowMessage(new TextObject("{=str_coop_barter_bandit_invalid_terms}Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits.").ToString());
             return false;
         }
 
@@ -114,7 +115,7 @@ internal static class BanditBarterPatch
         if (!result.Accepted)
         {
             ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? "The server rejected the bandit barter."
+                ? new TextObject("{=str_coop_barter_bandit_server_rejected}The server rejected the bandit barter.").ToString()
                 : result.Reason);
             return;
         }

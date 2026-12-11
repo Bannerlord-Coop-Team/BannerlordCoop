@@ -1,0 +1,714 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<base xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" type="string">
+  <tags>
+    <tag language="한국어" />
+  </tags>
+  <strings>
+    <string id="CoopPoachersPreparing" text="밀렵꾼 부대를 기다리는 중입니다." /> <!-- Waiting for the poachers party. -->
+    <string id="MpPSKj5s" text="소대" /> <!-- Troop -->
+    <string id="coop_activity_battle" text="전투 중" /> <!-- In Battle -->
+    <string id="coop_activity_castle" text="성에 있음" /> <!-- In Castle -->
+    <string id="coop_activity_connecting" text="연결 중" /> <!-- Connecting -->
+    <string id="coop_activity_hideout" text="은신처에 있음" /> <!-- In Hideout -->
+    <string id="coop_activity_idle" text="대기 중" /> <!-- Idle -->
+    <string id="coop_activity_siege" text="공성전 중" /> <!-- In Siege -->
+    <string id="coop_activity_town" text="도시에 있음" /> <!-- In Town -->
+    <string id="coop_activity_travelling" text="이동 중" /> <!-- Travelling -->
+    <string id="coop_activity_village" text="마을에 있음" /> <!-- In Village -->
+    <string id="coop_alley_income" text="뒷골목" /> <!-- Alleys -->
+    <string id="coop_break_in_pending" text="침입 요청에 대한 서버 응답을 기다리는 중입니다. 다시 요청하려면 &quot;그렇게 하게.&quot;를 선택하십시오." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
+    <string id="coop_break_out_army_losses" text=" 군대의 다른 부대들이 소대 {COUNT}명을 잃습니다." /> <!--  Other parties in your army lose {COUNT} troops. -->
+    <string id="coop_break_out_debrief" text="관문을 빠져나가 공성군을 돌파했습니다. 탈출하는 동안 {CASUALTIES}을(를) 잃었습니다." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
+    <string id="coop_hero_name" text="영웅 이름" /> <!-- Hero Name -->
+    <string id="coop_hero_unassigned" text="영웅이 지정되지 않음" /> <!-- Hero not assigned -->
+    <string id="coop_hideout_started" text="{COOP_HIDEOUT_HERO}이(가) 은신처 공격을 시작했습니다." /> <!-- {COOP_HIDEOUT_HERO} has started the hideout attack. -->
+    <string id="coop_hideout_waiting" text="{COOP_HIDEOUT_HERO}이(가) 공격을 준비하기를 기다리는 중입니다." /> <!-- Waiting for {COOP_HIDEOUT_HERO} to set up their attack. -->
+    <string id="coop_kingdom_full" text="{KINGDOM}에는 이미 이 서버에서 허용하는 최대 클랜 수({MAX})만큼의 클랜이 있습니다." /> <!-- {KINGDOM} already has the most clans this server allows ({MAX}). -->
+    <string id="coop_kingdom_full_other" text="그 왕국" /> <!-- That kingdom -->
+    <string id="coop_platform_name" text="플랫폼 이름" /> <!-- Platform Name -->
+    <string id="coop_platform_unknown" text="알 수 없는 플랫폼 이름" /> <!-- Unknown platform name -->
+    <string id="coop_player_list_close_label" text="닫기" /> <!-- Close -->
+    <string id="coop_player_list_online_count" text="온라인 플레이어: {COUNT}" /> <!-- Players Online: {COUNT} -->
+    <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
+{PLATFORM}
+{HERO} -->
+    <string id="coop_player_list_title" text="서버 내 플레이어" /> <!-- Players in Server -->
+    <string id="coop_player_offline" text="오프라인" /> <!-- Offline -->
+    <string id="coop_player_online" text="온라인" /> <!-- Online -->
+    <string id="coop_player_party_hostile_cancel" text="미안하오. 아무것도 아니오." /> <!-- Forgive me. It's nothing. -->
+    <string id="coop_player_party_hostile_offer" text="항복하든지 죽든지, 기회는 한 번뿐이다." /> <!-- I offer you one chance to surrender or die. -->
+    <string id="coop_player_party_hostile_offer_bubble" text="항복하든지 죽든지, 기회는 한 번뿐이다" /> <!-- I offer you one chance to surrender or die -->
+    <string id="coop_player_party_hostile_prompt" text="응? 원하는 게 뭐지?" /> <!-- Eh? What do you want? -->
+    <string id="coop_player_party_hostile_yield" text="항복하겠소! 부하들을 물려주시오." /> <!-- I yield! Call your men off. -->
+    <string id="coop_player_party_interaction_disabled" text="이 선택지는 사용할 수 없습니다." /> <!-- This option is not available. -->
+    <string id="coop_player_party_interaction_hostile_disabled" text="적대 상태에서는 사용할 수 없음" /> <!-- Not available while hostile -->
+    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_mercenary_already_mercenary" text="당신의 클랜은 이미 이 왕국의 용병입니다" /> <!-- Your clan is already a mercenary for this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="용병으로 지원하려면 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="상대 플레이어의 왕국이 전쟁 중이지 않은 세력과 당신이 전쟁 중입니다." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
+    <string id="coop_player_party_interaction_mercenary_is_at_war_with_target" text="이 왕국과 전쟁 중입니다" /> <!-- You are at war with this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_is_not_clan_leader" text="용병으로 합류하려면 클랜을 이끌어야 합니다." /> <!-- You must lead a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_clan" text="용병으로 합류하려면 클랜이 있어야 합니다." /> <!-- You must have a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_no_settlement" text="정착지를 소유한 클랜은 용병으로 간주되지 않습니다." /> <!-- Clans that own a settlement are not considered as mercenaries. -->
+    <string id="coop_player_party_interaction_mercenary_requires_relation" text="플레이어와의 관계가 {RELATION} 필요합니다" /> <!-- You need {RELATION} relation with player -->
+    <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="용병으로 합류하려면 클랜 등급이 최소 1이어야 합니다." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="상대 플레이어가 왕국에 속해 있어야 합니다." /> <!-- The other player must be in a kingdom. -->
+    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="먼저 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom first. -->
+    <string id="coop_player_party_interaction_vassal_requires_clan" text="충성을 맹세하려면 클랜을 이끌어야 합니다." /> <!-- You must lead a clan to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_requires_tier_two" text="충성을 맹세하려면 클랜 등급이 최소 2여야 합니다." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_target_not_ruler" text="상대 플레이어가 왕국의 통치자여야 합니다." /> <!-- The other player must rule a kingdom. -->
+    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_mercenary_confirm" text="용병은 전투에 참여하면 신하처럼 영향력을 얻지만, 매일 끝에 영향력 1점당 {MERCENARY_AWARD}{GOLD_ICON}의 비율로 데나르로 교환됩니다. 이 조건을 받아들이겠습니까?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
+    <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}이(가) 용병으로 복무하겠다고 제안합니다. 계약이 이행될 때마다 왕국은 획득한 영향력 1점당 {MERCENARY_AWARD}{GOLD_ICON} 골드를 지불합니다. 수락하겠습니까?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
+    <string id="coop_player_party_peace_barterable" text="평화" /> <!-- Peace -->
+    <string id="coop_player_status" text="상태" /> <!-- Status -->
+    <string id="coop_temporary_wanderer_backstory_a" text="동전과 앞으로 이어진 길이 있는 곳이라면 어디서든 정찰병, 캐러밴 호위병, 고용 검객으로 일해 왔소." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
+    <string id="coop_temporary_wanderer_backstory_b" text="그 일을 하며 흔적을 읽고, 경계를 서고, 계획이 틀어져도 침착함을 유지하는 법을 배웠지." /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
+    <string id="coop_temporary_wanderer_backstory_c" text="지난번 일이 틀어진 뒤 내가 있던 무리는 흩어졌소. 장비는 챙겼고, 다음 고용주는 더 신중하게 고르기로 했지." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
+    <string id="coop_temporary_wanderer_backstory_d" text="필요한 게 있으면 말해 보시오. 조건이 공정하다면, 그대의 무리에서 내 몫은 해내겠소." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
+    <string id="coop_temporary_wanderer_generic_backstory" text="나는 쓸 만한 무리를 찾고 있는 노련한 여행자이자 고용 검객이오." /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
+    <string id="coop_temporary_wanderer_prebackstory" text="험한 길을 견딜 사람을 찾고 있소? 그렇다면 얘기 좀 해 봅시다." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
+    <string id="coop_temporary_wanderer_response_1" text="길 위에서 쌓은 경험은 쓸모가 있지." /> <!-- Experience on the road is useful. -->
+    <string id="coop_temporary_wanderer_response_2" text="그 이야기에는 빠진 게 많은 것 같군." /> <!-- That story leaves out a great deal. -->
+    <string id="coop_tournament_active_description" text="현재 마상 시합이 진행 중입니다." /> <!-- The tournament is currently in progress. -->
+    <string id="coop_tournament_active_title" text="진행 중인 마상 시합" /> <!-- Active Tournament -->
+    <string id="coop_tournament_back_to_town" text="마상 시합 떠나기" /> <!-- Leave tournament -->
+    <string id="coop_tournament_bet_accepted" text="베팅 수락됨: {BETTED}데나르, 예상 배당금 {PAYOUT}." /> <!-- Bet accepted: {BETTED} denars, expected payout {PAYOUT}. -->
+    <string id="coop_tournament_bet_rejected" text="베팅 거부됨: {REASON}" /> <!-- Bet rejected: {REASON} -->
+    <string id="coop_tournament_bet_rejected_unknown" text="더 이상 베팅할 수 없습니다." /> <!-- The wager is no longer available. -->
+    <string id="coop_tournament_bet_settled" text="마상 시합 베팅이 정산되었습니다." /> <!-- Tournament bet settled. -->
+    <string id="coop_tournament_disconnect_loss" text="자리를 비운 사이 마상 시합 경기에서 패배했습니다." /> <!-- You lost your tournament match while you were away. -->
+    <string id="coop_tournament_join_match" text="참여" /> <!-- Join -->
+    <string id="coop_tournament_leave_active" text="떠나기" /> <!-- Leave -->
+    <string id="coop_tournament_leave_preparation" text="마상 시합 떠나기" /> <!-- Leave tournament -->
+    <string id="coop_tournament_no_competitors" text="참가한 플레이어 없음" /> <!-- No players enrolled -->
+    <string id="coop_tournament_no_prize" text="상품 없음" /> <!-- No prize -->
+    <string id="coop_tournament_preparation_description" text="마상 시합 참가 영주: {TOURNAMENT_LORD_COUNT}&#xA;&#xA;마상 시합 상품: {TOURNAMENT_PRIZE}&#xA;&#xA;참가 선수:&#xA;{TOURNAMENT_PLAYERS}" /> <!-- Lords in tournament: {TOURNAMENT_LORD_COUNT}
+
+Tournament prize: {TOURNAMENT_PRIZE}
+
+Enrolled competitors:
+{TOURNAMENT_PLAYERS} -->
+    <string id="coop_tournament_preparation_title" text="마상 시합 준비" /> <!-- Tournament Preparation -->
+    <string id="coop_tournament_ready_count" text="플레이어 {READY}/{TOTAL}명 준비 완료" /> <!-- {READY}/{TOTAL} players ready -->
+    <string id="coop_tournament_resume" text="마상 시합 계속하기" /> <!-- Continue tournament -->
+    <string id="coop_tournament_selected_join" text="선택됨: 참여" /> <!-- Selected: Join -->
+    <string id="coop_tournament_selected_none" text="선택 안 함" /> <!-- No choice selected -->
+    <string id="coop_tournament_selected_skip" text="선택됨: 건너뛰기" /> <!-- Selected: Skip -->
+    <string id="coop_tournament_selected_watch" text="선택됨: 관전" /> <!-- Selected: Watch -->
+    <string id="coop_tournament_skip_count" text="플레이어 {SKIP}/{TOTAL}명이 건너뛰기에 투표함" /> <!-- {SKIP}/{TOTAL} players vote skip -->
+    <string id="coop_tournament_skip_match" text="건너뛰기" /> <!-- Skip -->
+    <string id="coop_tournament_spectate" text="마상 시합 관전" /> <!-- Spectate tournament -->
+    <string id="coop_tournament_start" text="마상 시합 시작" /> <!-- Start tournament -->
+    <string id="coop_tournament_unknown_prize" text="알 수 없는 상품" /> <!-- Unknown prize -->
+    <string id="coop_tournament_unsupported" text="협동 마상 시합은 Bannerlord v1.4.7의 기본 결투 마상 시합만 지원합니다." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
+    <string id="coop_tournament_watch_match" text="관전" /> <!-- Watch -->
+    <string id="coop_vassalage_rejected" text="신하 계약을 완료할 수 없습니다." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="r3953PartyGone" text="부대를 더 이상 사용할 수 없어 캐러밴 호위가 종료되었습니다." /> <!-- Your caravan escort ended because your party is no longer available. -->
+    <string id="str_coop_arena_coming_soon" text="출시 예정" /> <!-- COMING SOON -->
+    <string id="str_coop_army_cannot_invite_player" text="플레이어를 군대에 초대할 수 없습니다." /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_art_of_trade_purchase_refused" text="물품을 살 골드가 더 이상 없어 거래가 취소되었습니다." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
+    <string id="str_coop_barter_bandit_invalid_terms" text="협동 모드에서 안전 통행 제안으로는 골드, 아이템, 포로만 도적에게 넘길 수 있습니다." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
+    <string id="str_coop_barter_bandit_server_rejected" text="서버가 도적 흥정을 거부했습니다." /> <!-- The server rejected the bandit barter. -->
+    <string id="str_coop_barter_bandit_unsendable" text="도적 흥정을 서버로 보낼 수 없습니다." /> <!-- Unable to send the bandit barter to the server. -->
+    <string id="str_coop_barter_lord_conversation_unidentified" text="이 영주와의 대화를 확인할 수 없습니다." /> <!-- The conversation with this lord could not be identified. -->
+    <string id="str_coop_barter_lord_kingdom_unidentified" text="이 영주가 합류할 왕국을 확인할 수 없습니다." /> <!-- The kingdom this lord would join could not be identified. -->
+    <string id="str_coop_barter_lord_server_rejected" text="서버가 영주 흥정을 거부했습니다." /> <!-- The server rejected the lord barter. -->
+    <string id="str_coop_barter_lord_unidentified" text="이 영주를 확인할 수 없습니다." /> <!-- This lord could not be identified. -->
+    <string id="str_coop_barter_lord_unsendable" text="영주 흥정을 서버로 보낼 수 없습니다." /> <!-- Unable to send the lord barter to the server. -->
+    <string id="str_coop_barter_marriage_invalid_term" text="이 결혼 제안에는 협동 모드에서 검증할 수 없는 흥정 조건이 포함되어 있습니다." /> <!-- This marriage offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_marriage_server_rejected" text="서버가 결혼 흥정을 거부했습니다." /> <!-- The server rejected the marriage barter. -->
+    <string id="str_coop_barter_marriage_unsendable" text="결혼 제안을 서버로 보낼 수 없습니다." /> <!-- Unable to send the marriage offer to the server. -->
+    <string id="str_coop_barter_peace_counterparty_unavailable" text="평화 협상 상대가 더 이상 없습니다." /> <!-- The peace counterparty is no longer available. -->
+    <string id="str_coop_barter_peace_invalid_term" text="이 평화 제안에는 협동 모드에서 검증할 수 없는 흥정 조건이 포함되어 있습니다." /> <!-- This peace offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_peace_server_rejected" text="서버가 평화 흥정을 거부했습니다." /> <!-- The server rejected the peace barter. -->
+    <string id="str_coop_barter_peace_unsendable" text="평화 흥정을 서버로 보낼 수 없습니다." /> <!-- Unable to send the peace barter to the server. -->
+    <string id="str_coop_barter_term_cannot_be_sent" text="제안한 {TERM}을(를) 보낼 수 없습니다." /> <!-- The offered {TERM} cannot be sent. -->
+    <string id="str_coop_barter_term_fief" text="봉지" /> <!-- fief -->
+    <string id="str_coop_barter_term_generic" text="조건" /> <!-- term -->
+    <string id="str_coop_barter_term_gold" text="골드" /> <!-- gold -->
+    <string id="str_coop_barter_term_item" text="아이템" /> <!-- item -->
+    <string id="str_coop_barter_term_prisoner" text="포로" /> <!-- prisoner -->
+    <string id="str_coop_barter_term_set_to_zero" text="제안한 {TERM}이(가) 0으로 설정되었습니다." /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_battle_ended_returning_to_map" text="전투가 끝났습니다. 지도로 돌아갑니다." /> <!-- This battle has ended. Returning to the map. -->
+    <string id="str_coop_battle_fast_forward_disabled" text="협동 전투 중에는 빨리 감기를 사용할 수 없습니다." /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_reserve_not_received" text="부대의 소대 예비 병력을 받지 못해 전투를 시작할 수 없습니다. 캠페인 지도로 돌아갑니다." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
+    <string id="str_coop_battle_ship_capture_already_captured" text="다른 사람이 먼저 나포했습니다" /> <!-- someone captured it first -->
+    <string id="str_coop_battle_ship_capture_busy" text="소유권이 바뀌는 중입니다. 다시 시도하십시오" /> <!-- it is changing hands, try again -->
+    <string id="str_coop_battle_ship_capture_cannot_be_taken" text="나포할 수 없는 선박입니다" /> <!-- it can't be taken over -->
+    <string id="str_coop_battle_ship_capture_captor_hull_invalid" text="당신의 선박으로는 나포할 수 없습니다" /> <!-- your own ship can't take it -->
+    <string id="str_coop_battle_ship_capture_failed" text="선박을 나포할 수 없습니다: {REASON}." /> <!-- The ship could not be captured: {REASON}. -->
+    <string id="str_coop_battle_ship_capture_no_answer" text="응답이 없습니다. 다시 시도하십시오" /> <!-- nobody answered, try again -->
+    <string id="str_coop_battle_ship_capture_not_authority" text="소유권이 바뀌었습니다. 다시 시도하십시오" /> <!-- it changed hands, try again -->
+    <string id="str_coop_battle_ship_capture_not_enemy" text="적 선박이 아닙니다" /> <!-- it is not an enemy ship -->
+    <string id="str_coop_battle_ship_capture_not_in_battle" text="전투에 참여하고 있지 않습니다" /> <!-- you are not in the battle -->
+    <string id="str_coop_battle_ship_capture_not_vacant" text="아직 선원들이 지키고 있습니다" /> <!-- its crew still holds it -->
+    <string id="str_coop_battle_ship_capture_swap_unavailable" text="여기서는 선박의 소유권을 바꿀 수 없습니다" /> <!-- the ships can't change hands here -->
+    <string id="str_coop_battle_wreckage_in_use" text="다른 플레이어가 조사 중인 잔해는 조사할 수 없습니다." /> <!-- You cannot investigate this wreckage while another player is investigating it. -->
+    <string id="str_coop_blood_feud_blood_money_changed" text="{CLAN}와(과)의 피의 분쟁을 끝내기 위한 피의 대가가 이제 {BLOOD_MONEY} 골드이므로, 분쟁이 끝나지 않았습니다." /> <!-- The blood money to end your blood feud with the {CLAN} is now {BLOOD_MONEY} gold, so the feud hasn't ended. -->
+    <string id="str_coop_blood_feud_ended_by_agreement" text="{CLAN}와(과)의 피의 분쟁이 합의로 끝났습니다." /> <!-- Your blood feud with the {CLAN} has ended by agreement. -->
+    <string id="str_coop_blood_feud_execution_risk_ended" text="당신의 {RELATION} {CLAN_MEMBER.NAME}은(는) 이제 {FEUDED_CLAN}와(과)의 피의 분쟁으로 처형당할 위험이 없습니다." /> <!-- Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}. -->
+    <string id="str_coop_blood_feud_not_enough_gold" text="피의 대가를 지불할 골드가 더 이상 부족하여 {CLAN}와(과)의 피의 분쟁이 끝나지 않았습니다." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
+    <string id="str_coop_blood_feud_player_clan_agreement_only" text="다른 플레이어의 클랜과의 피의 분쟁은 그 클랜을 이끄는 플레이어와의 거래에서 합의해야만 끝낼 수 있습니다." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
+    <string id="str_coop_boardgame_already_playing" text="이미 보드게임을 하고 있습니다." /> <!-- You are already playing a board game. -->
+    <string id="str_coop_boardgame_challenge_accept" text="수락" /> <!-- Accept -->
+    <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}이(가) {GAME_NAME}을(를) 하고 싶어 합니다." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
+    <string id="str_coop_boardgame_challenge_decline" text="거절" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_sent" text="보드게임 도전을 보냈습니다." /> <!-- Board game challenge sent. -->
+    <string id="str_coop_boardgame_challenge_title" text="보드게임 도전" /> <!-- Board Game Challenge -->
+    <string id="str_coop_boardgame_needs_player_in_location" text="플레이어 간 보드게임은 이 장소에 다른 플레이어가 있을 때만 할 수 있습니다." /> <!-- Player board games are only available with another player in this location. -->
+    <string id="str_coop_boardgame_other_player_left" text="상대 플레이어가 보드게임을 떠났습니다." /> <!-- The other player left the board game. -->
+    <string id="str_coop_boardgame_player_not_ready" text="그 플레이어는 보드게임을 할 준비가 되지 않았습니다." /> <!-- That player is not ready for a board game. -->
+    <string id="str_coop_boardgame_tablut_only" text="플레이어 간 보드게임은 현재 타블룻만 지원합니다." /> <!-- Player board games currently support Tablut only. -->
+    <string id="str_coop_boardgame_won_opponent_disconnected" text="승리했습니다! 상대의 연결이 끊어졌습니다" /> <!-- You won! Your opponent has disconnected -->
+    <string id="str_coop_boardgame_won_opponent_surrendered" text="승리했습니다! 상대가 항복했습니다" /> <!-- You won! Your opponent has surrendered -->
+    <string id="str_coop_bugreport_description" text="설명" /> <!-- Description -->
+    <string id="str_coop_bugreport_disclosure" text="네트워크 ID, 요약 및 설명이 공개 GitHub 이슈에 게시됩니다. 포함된 로그는 공개 링크를 통해 열람할 수 있으며, 원격 만료는 보장되지 않습니다." /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
+    <string id="str_coop_bugreport_enter_description" text="설명을 입력하십시오." /> <!-- Enter a description. -->
+    <string id="str_coop_bugreport_enter_summary" text="요약을 입력하십시오." /> <!-- Enter a summary. -->
+    <string id="str_coop_bugreport_logsharing_body" text="전용 서버가 진단용 버그 리포트를 생성할 때, 이 클라이언트의 현재 BannerlordCoop 로그를 전용 서버로 전송하고, 동의한 다른 클라이언트의 로그와 함께 묶어 BannerlordCoop 버그 리포트 서비스에 제출하도록 허용하시겠습니까? 리포트는 신고한 플레이어의 네트워크 ID가 포함된 공개 GitHub 이슈를 생성합니다. 서버는 또한 모든 리포트마다 현재 캠페인 저장 파일과 해당 협동 세션 데이터를 생성하여 업로드합니다. 저장 데이터와 포함된 서버 및 클라이언트 로그는 공개적으로 접근 가능한 링크에 업로드되며, 원격 삭제나 만료는 보장되지 않습니다. 리포트는 coop unstuck 명령어와 같은 복구 동작에 의해 자동으로 생성될 수 있습니다. 서버 저장 파일과 로그에는 플레이어 이름, Steam ID, IP 주소, 파일 경로, 게임플레이 또는 네트워크 세부 정보가 포함될 수 있습니다. 실행 시 명령어 인수와 일반적인 자격 증명 값은 로그에서 가려집니다. 클라이언트 저장 파일, 설정 파일, 메모리 덤프는 포함되지 않습니다. 이 클라이언트의 로그를 로컬에만 보관하려면 '괜찮습니다'를 선택하세요. 이 경우에도 서버 캠페인 저장 파일과 해당 협동 세션 데이터는 포함됩니다. 나중에 coop.bug_report_log_sharing enable 또는 disable로 변경할 수 있습니다." /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_logsharing_title" text="협동 진단 로그를 공유하시겠습니까?" /> <!-- Share Co-op Diagnostic Logs? -->
+    <string id="str_coop_bugreport_report_bug" text="Coop 버그 신고" /> <!-- Report Coop Bug -->
+    <string id="str_coop_bugreport_send_failed" text="버그 보고서를 보낼 수 없습니다." /> <!-- The bug report could not be sent. -->
+    <string id="str_coop_bugreport_submit_consent_body" text="이 리포트를 제출하면 네트워크 ID, 요약 및 설명이 전용 서버와 BannerlordCoop 버그 리포트 서비스로 전송됩니다. 신고자의 네트워크 ID는 공개 GitHub 이슈에 게시됩니다. 서버는 리포트와 함께 현재 캠페인 저장 파일과 해당 협동 세션 데이터를 생성하여 업로드합니다. 저장 데이터와 포함된 서버 및 클라이언트 로그는 공개적으로 접근 가능한 링크에 업로드되며, 원격 삭제나 만료는 보장되지 않습니다. 허용하면 이 클라이언트의 현재 BannerlordCoop 로그를 리포트와 함께 공유하는 기능도 활성화됩니다. 서버 저장 파일과 로그에는 플레이어 이름, Steam ID, IP 주소, 파일 경로, 게임플레이 또는 네트워크 세부 정보가 포함될 수 있습니다. 실행 시 명령어 인수와 일반적인 자격 증명 값은 로그에서 가려집니다. 클라이언트 저장 파일, 설정 파일, 메모리 덤프는 포함되지 않습니다. 진단 로그 공유를 활성화하고 이 리포트를 제출하려면 '허용'을 선택하세요. 이 버그 리포트를 취소하려면 '괜찮습니다'를 선택하세요. 로그 공유는 나중에 coop.bug_report_log_sharing enable 또는 disable로 변경할 수 있습니다." /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_submit_consent_title" text="진단 정보를 공유하고 버그 보고서를 제출하시겠습니까?" /> <!-- Share Diagnostics and Submit Bug Report? -->
+    <string id="str_coop_bugreport_submitted" text="[버그 보고] 서버에 제출되었습니다. 동의한 클라이언트의 로그를 수집하는 중입니다." /> <!-- [Bug Report] Submitted to the server. Collecting consenting client logs. -->
+    <string id="str_coop_bugreport_summary" text="요약" /> <!-- Summary -->
+    <string id="str_coop_campaign_cheats_disabled_on_clients" text="클라이언트에서는 치트를 사용할 수 없습니다. 서버에서 실행하십시오." /> <!-- Cheats are disabled on clients. Run on the server instead. -->
+    <string id="str_coop_cannot_execute_heroes" text="호스트가 영웅 처형을 비활성화했습니다." /> <!-- Executing heroes has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_player_clan_members" text="호스트가 다른 플레이어 클랜의 구성원 처형을 비활성화했습니다." /> <!-- Executing members of other players' clans has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_players" text="호스트가 플레이어 영웅 처형을 비활성화했습니다." /> <!-- Executing player heroes has been disabled by the host. -->
+    <string id="str_coop_caravan_hostile_actions_disabled" text="캐러밴에 대한 적대적 행동이 일시적으로 비활성화되었습니다." /> <!-- Hostile actions against caravans are temporarily disabled. -->
+    <string id="str_coop_caravan_looted_recently" text="이 캐러밴은 최근에 약탈당했습니다." /> <!-- This caravan has been looted recently. -->
+    <string id="str_coop_character_creation_join_coop" text="Coop 참여" /> <!-- Join Coop -->
+    <string id="str_coop_chat_channel_all" text="전체" /> <!-- All -->
+    <string id="str_coop_chat_channel_clan" text="클랜" /> <!-- Clan -->
+    <string id="str_coop_chat_channel_events" text="이벤트" /> <!-- Events -->
+    <string id="str_coop_chat_channel_global" text="전체 채팅" /> <!-- Global -->
+    <string id="str_coop_chat_channel_kingdom" text="왕국" /> <!-- Kingdom -->
+    <string id="str_coop_chat_channel_muted" text="{NAME} (차단됨)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_clan_chat" text="클랜 채팅" /> <!-- Clan chat -->
+    <string id="str_coop_chat_direct_from" text="{NAME}에게서" /> <!-- From {NAME} -->
+    <string id="str_coop_chat_direct_message" text="귓속말: {NAME}" /> <!-- Direct message: {NAME} -->
+    <string id="str_coop_chat_direct_to" text="{NAME}에게" /> <!-- To {NAME} -->
+    <string id="str_coop_chat_global_chat" text="전체 채팅" /> <!-- Global chat -->
+    <string id="str_coop_chat_kingdom_chat" text="왕국 채팅" /> <!-- Kingdom chat -->
+    <string id="str_coop_chat_mute" text="차단" /> <!-- Mute -->
+    <string id="str_coop_chat_player" text="플레이어" /> <!-- Player -->
+    <string id="str_coop_chat_tag_chat" text="채팅" /> <!-- Chat -->
+    <string id="str_coop_chat_unmute" text="차단 해제" /> <!-- Unmute -->
+    <string id="str_coop_chat_you" text="나" /> <!-- You -->
+    <string id="str_coop_clan_assets_leader_only" text="클랜 지도자만 클랜 자산을 관리할 수 있습니다." /> <!-- Only the clan leader can manage clan assets. -->
+    <string id="str_coop_clan_assign_player_governor" text="{HERO}을(를) {SETTLEMENT}의 총독으로 임명하시겠습니까? 부대는 그대로 유지되며, 이동 중에도 총독 보너스가 계속 적용됩니다." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
+    <string id="str_coop_clan_blood_feud_leader_only" text="클랜 지도자만 클랜의 피의 분쟁을 끝낼 수 있습니다." /> <!-- Only the clan leader can end the clan's blood feuds. -->
+    <string id="str_coop_clan_caravans_leader_only" text="클랜 지도자만 캐러밴을 결성할 수 있습니다." /> <!-- Only the clan leader can form caravans. -->
+    <string id="str_coop_clan_daily_payment" text="일일 지급액" /> <!-- Daily Payment -->
+    <string id="str_coop_clan_daily_payment_amount" text="일일 지급액: {AMOUNT}" /> <!-- Daily Payment: {AMOUNT} -->
+    <string id="str_coop_clan_divorce" text="이혼" /> <!-- Divorce -->
+    <string id="str_coop_clan_divorce_confirm_description" text="두 사람 모두 {CLAN_NAME}에 남습니다. 이혼한 뒤에는 당신이 클랜을 떠나거나 {SPOUSE}이(가) 당신을 클랜에서 내보낼 수 있습니다." /> <!-- You will both remain in {CLAN_NAME}. Once divorced, you can leave the clan or {SPOUSE} can remove you from it. -->
+    <string id="str_coop_clan_divorce_description" text="{HERO}와(과)의 결혼을 끝냅니다. 상대는 클랜에 남으며, 이혼한 뒤에는 클랜에서 내보낼 수 있습니다." /> <!-- End your marriage to {HERO}. They stay in the clan, and once divorced you can remove them from it. -->
+    <string id="str_coop_clan_governor_leader_only" text="클랜 지도자만 총독을 임명하거나 해임할 수 있습니다." /> <!-- Only the clan leader can assign or remove governors. -->
+    <string id="str_coop_clan_hero_recall_restricted" text="클랜 지도자만 부대나 총독직에 배정된 영웅을 소환할 수 있습니다." /> <!-- Only the clan leader can recall heroes assigned to a party or governorship. -->
+    <string id="str_coop_clan_identity_leader_only" text="클랜 지도자만 클랜 이름이나 깃발을 바꿀 수 있습니다." /> <!-- Only the clan leader can change the clan's name or banner. -->
+    <string id="str_coop_clan_invalid_payment" text="{MIN}에서 {MAX} 사이의 정수를 입력하십시오." /> <!-- Enter a whole number from {MIN} to {MAX}. -->
+    <string id="str_coop_clan_join_alleys" text="뒷골목: {COUNT}" /> <!-- Alleys: {COUNT} -->
+    <string id="str_coop_clan_join_caravans" text="캐러밴: {COUNT}" /> <!-- Caravans: {COUNT} -->
+    <string id="str_coop_clan_join_companions" text="동료: {COUNT}" /> <!-- Companions: {COUNT} -->
+    <string id="str_coop_clan_join_confirm" text="가입 요청 보내기" /> <!-- Send join request -->
+    <string id="str_coop_clan_join_description" text="{LEADER_NAME}이(가) 이끄는 {CLAN_NAME}에 가입을 요청합니다. 클랜 지도자가 Coop 클랜과 그 자산을 관리합니다." /> <!-- You are asking to join {CLAN_NAME}, led by {LEADER_NAME}. The clan leader will manage the Coop clan and its assets. -->
+    <string id="str_coop_clan_join_forfeit_warning" text="클랜에 가입하면 위에 나열된 동료, 자산, 지지자의 소유권과 통제권을 새 클랜 지도자에게 넘기게 됩니다. 나중에 클랜을 떠나도 돌려받을 수 없습니다." /> <!-- On joining the clan, you give up ownership and control of the companions, assets and supporters listed above to the new clan leader. They will not be returned to you if you leave the clan later. -->
+    <string id="str_coop_clan_join_incompatible_wars" text="상대 클랜이 전쟁 중이지 않은 세력과 당신의 클랜이 전쟁 중입니다. 먼저 평화를 맺으십시오." /> <!-- Your clan is at war with a faction that the other clan is not at war with. Make peace first. -->
+    <string id="str_coop_clan_join_mercenary" text="다른 클랜에 가입하려면 먼저 용병 계약을 끝내야 합니다." /> <!-- You must end your mercenary contract before joining another clan. -->
+    <string id="str_coop_clan_join_other_players" text="당신의 클랜에 다른 플레이어가 속해 있는 동안에는 다른 클랜에 가입할 수 없습니다." /> <!-- You cannot join another clan while other players belong to your clan. -->
+    <string id="str_coop_clan_join_owns_fiefs" text="당신의 클랜이 봉지를 소유하고 있는 동안에는 다른 클랜에 가입할 수 없습니다." /> <!-- You cannot join another clan while your clan owns any fiefs. -->
+    <string id="str_coop_clan_join_parties" text="NPC 클랜 부대: {COUNT}" /> <!-- NPC clan parties: {COUNT} -->
+    <string id="str_coop_clan_join_rules_kingdom" text="왕국을 통치하는 동안에는 다른 클랜에 가입할 수 없습니다." /> <!-- You cannot join another clan while ruling a kingdom. -->
+    <string id="str_coop_clan_join_supporters" text="지지자: {COUNT}" /> <!-- Supporters: {COUNT} -->
+    <string id="str_coop_clan_join_target_not_leader" text="가입을 요청하려면 클랜 지도자와 대화해야 합니다." /> <!-- You must speak to the clan leader to request membership. -->
+    <string id="str_coop_clan_join_title" text="{CLAN_NAME}에 가입하시겠습니까?" /> <!-- Join {CLAN_NAME}? -->
+    <string id="str_coop_clan_join_too_many_companions" text="가입하면 이 클랜의 동료 한도를 초과합니다. 가입하기 전에 동료를 해고하십시오." /> <!-- Joining would exceed this clan's companion limit. Dismiss companions before joining. -->
+    <string id="str_coop_clan_join_too_many_parties" text="가입하면 이 클랜의 부대 한도를 초과합니다. 클랜 부대를 해산하고 해산이 끝날 때까지 기다린 뒤 가입하십시오." /> <!-- Joining would exceed this clan's party limit. Disband clan parties and wait for disbanding to finish before joining. -->
+    <string id="str_coop_clan_join_too_many_workshops" text="가입하면 이 클랜의 작업장 한도를 초과합니다. 가입하기 전에 작업장을 매각하십시오." /> <!-- Joining would exceed this clan's workshop limit. Sell workshops before joining. -->
+    <string id="str_coop_clan_join_vassal" text="다른 클랜에 가입하려면 먼저 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom before joining another clan. -->
+    <string id="str_coop_clan_join_workshops" text="작업장: {COUNT}" /> <!-- Workshops: {COUNT} -->
+    <string id="str_coop_clan_kingdom_leader_only" text="클랜 지도자만 왕국 업무를 관리할 수 있습니다." /> <!-- Only the clan leader can manage kingdom affairs. -->
+    <string id="str_coop_clan_leave" text="클랜 탈퇴" /> <!-- Leave Clan -->
+    <string id="str_coop_clan_leave_dialogue" text="나는 클랜을 떠나겠소." /> <!-- I am leaving the clan. -->
+    <string id="str_coop_clan_leave_expecting_child" text="아이가 태어날 때까지는 부모 중 누구도 클랜을 떠나거나 클랜에서 제외될 수 없습니다." /> <!-- Neither parent can leave the clan or be removed from it until your child is born. -->
+    <string id="str_coop_clan_manage_player" text="플레이어 관리" /> <!-- Manage Player -->
+    <string id="str_coop_clan_manage_player_confirm" text="확인" /> <!-- Confirm -->
+    <string id="str_coop_clan_manage_player_description" text="이 플레이어에 대한 행동을 선택하십시오. 선택지에 마우스를 올리면 자세한 내용을 볼 수 있습니다." /> <!-- Choose an action for this player. Hover over an option for details. -->
+    <string id="str_coop_clan_manage_player_title" text="{HERO} 관리" /> <!-- Manage {HERO} -->
+    <string id="str_coop_clan_member_cannot_leave" text="다른 플레이어와 결혼한 플레이어는 먼저 이혼해야 합니다. 클랜 지도자의 다른 친족은 클랜을 떠나거나 클랜에서 제외될 수 없습니다." /> <!-- A player married to another player must divorce first. The clan leader's other relatives cannot leave or be removed from the clan. -->
+    <string id="str_coop_clan_no_tribute_gold" text="보낼 수 있는 골드가 없습니다." /> <!-- You have no gold available to send. -->
+    <string id="str_coop_clan_other_families" text="다른 가문" /> <!-- Other Families -->
+    <string id="str_coop_clan_party_leader_only" text="클랜 지도자만 클랜 부대를 관리할 수 있습니다." /> <!-- Only the clan leader can manage clan parties. -->
+    <string id="str_coop_clan_party_leader_player_rejected" text="영웅이 플레이어이므로 클랜 부대 지휘관을 변경하지 못했습니다." /> <!-- Failed to change clan party leader because hero is a player. -->
+    <string id="str_coop_clan_party_roles_owner_only" text="이 부대의 지휘관만 부대 역할을 배정할 수 있습니다." /> <!-- Only this party's leader can assign its roles. -->
+    <string id="str_coop_clan_payment_description" text="클랜 지출 후 매일 {HERO}에게 보낼 골드입니다. 상대는 자기 부대의 급여를 직접 지불합니다. 지급을 중단하려면 0을 입력하십시오. 자금이 부족하면 가용 골드만 보냅니다." /> <!-- Gold to send to {HERO} each day, after clan expenses. They pay their own party wages. Enter 0 to stop payments. If funds are insufficient, only the available gold is sent. -->
+    <string id="str_coop_clan_payment_from_leader" text="클랜 지도자의 일일 지급액" /> <!-- Daily Payment From Clan Leader -->
+    <string id="str_coop_clan_payment_to" text="{HERO}에게 일일 지급" /> <!-- Daily Payment To {HERO} -->
+    <string id="str_coop_clan_player" text="플레이어" /> <!-- Player -->
+    <string id="str_coop_clan_player_governor_effects" text="플레이어 총독" /> <!-- Player governor -->
+    <string id="str_coop_clan_player_governor_unavailable" text="클랜 지도자만 아직 총독이 아닌, 임명 가능한 성인 플레이어 구성원을 임명할 수 있습니다." /> <!-- Only the clan leader can appoint an available adult player member who is not already a governor. -->
+    <string id="str_coop_clan_player_leader" text="플레이어 · 클랜 지도자" /> <!-- Player · Clan leader -->
+    <string id="str_coop_clan_player_left" text="{HERO}이(가) 클랜을 떠났습니다." /> <!-- {HERO} has left the clan. -->
+    <string id="str_coop_clan_player_party_protected" text="플레이어 부대는 해산하거나 지휘관을 교체할 수 없습니다." /> <!-- Player parties cannot be disbanded or have their leaders replaced. -->
+    <string id="str_coop_clan_player_party_wages_disabled" text="플레이어 부대에는 급여 한도를 설정할 수 없습니다." /> <!-- Wage limits cannot be set for player parties. -->
+    <string id="str_coop_clan_player_removed" text="{HERO}이(가) 클랜에서 제외되었습니다." /> <!-- {HERO} has been removed from the clan. -->
+    <string id="str_coop_clan_player_self" text="{ROLE} (나)" /> <!-- {ROLE} (You) -->
+    <string id="str_coop_clan_player_spouse" text="{ROLE} · 당신의 배우자" /> <!-- {ROLE} · Your spouse -->
+    <string id="str_coop_clan_players" text="플레이어" /> <!-- Players -->
+    <string id="str_coop_clan_remove_player" text="클랜에서 제외" /> <!-- Remove from Clan -->
+    <string id="str_coop_clan_remove_player_description" text="이 플레이어를 제외하면 해당 플레이어는 자격이 있는 가족과 함께 원래 클랜으로 돌아갑니다. 동료와 공유 자산은 이 클랜에 남습니다. 해당 플레이어의 승인은 필요하지 않습니다." /> <!-- Removing this player returns them to their own clan with their eligible family. Companions and shared assets stay with this clan. The player's approval is not required. -->
+    <string id="str_coop_clan_remove_player_dialogue" text="그대는 더 이상 이 클랜의 일원이 아니오." /> <!-- You are no longer a member of this clan. -->
+    <string id="str_coop_clan_send_tribute" text="공물 보내기" /> <!-- Send Tribute -->
+    <string id="str_coop_clan_set_daily_payment" text="일일 지급액 설정" /> <!-- Set Daily Payment -->
+    <string id="str_coop_clan_settlement_menu_in_use" text="이 정착지에서 다른 플레이어가 이 메뉴를 사용하고 있습니다." /> <!-- Another player is using this menu at this settlement. -->
+    <string id="str_coop_clan_status" text="클랜 상태" /> <!-- Clan Status -->
+    <string id="str_coop_clan_tribute_description" text="클랜 지도자 {HERO}에게 일회성 지급액을 보냅니다. 가용 골드: {GOLD}. 이 지급은 반복되지 않습니다. 송금 전에 골드가 변하면 가용 금액만 보냅니다." /> <!-- Send a one-time payment to clan leader {HERO}. Available gold: {GOLD}. This payment does not repeat. If your gold changes before the transfer, only the available amount is sent. -->
+    <string id="str_coop_clan_tribute_received" text="클랜 구성원 {HERO}에게서 공물로 {AMOUNT} 골드를 받았습니다." /> <!-- You received {AMOUNT} gold in tribute from clan member {HERO}. -->
+    <string id="str_coop_clan_workshops_leader_only" text="클랜 지도자만 작업장을 구매할 수 있습니다." /> <!-- Only the clan leader can buy workshops. -->
+    <string id="str_coop_clanless" text="클랜 없음" /> <!-- Clanless -->
+    <string id="str_coop_common_allow" text="허용" /> <!-- Allow -->
+    <string id="str_coop_common_cancel" text="취소" /> <!-- Cancel -->
+    <string id="str_coop_common_close" text="닫기" /> <!-- Close -->
+    <string id="str_coop_common_credits" text="크레딧" /> <!-- Credits -->
+    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_common_donate" text="후원하기" /> <!-- Donate -->
+    <string id="str_coop_common_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
+    <string id="str_coop_common_no_thanks" text="괜찮습니다" /> <!-- No thanks -->
+    <string id="str_coop_common_rent_server" text="서버 대여" /> <!-- Rent a Server -->
+    <string id="str_coop_common_submit" text="제출" /> <!-- Submit -->
+    <string id="str_coop_connect_access" text="접근" /> <!-- Access -->
+    <string id="str_coop_connect_compatible" text="호환됨" /> <!-- Compatible -->
+    <string id="str_coop_connect_connected_players" text="접속 중인 플레이어" /> <!-- Connected Players -->
+    <string id="str_coop_connect_direct_header" text="직접 연결" /> <!-- Direct Connection -->
+    <string id="str_coop_connect_discovery_unavailable" text="Steam 로비 검색을 사용할 수 없습니다." /> <!-- Steam lobby discovery is unavailable. -->
+    <string id="str_coop_connect_filter_any_password" text="비밀번호 무관" /> <!-- Any Password -->
+    <string id="str_coop_connect_filter_no_password" text="비밀번호 없음" /> <!-- No Password -->
+    <string id="str_coop_connect_filter_password_required" text="비밀번호 필요" /> <!-- Password Required -->
+    <string id="str_coop_connect_header" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_connect_hide" text="숨기기" /> <!-- Hide -->
+    <string id="str_coop_connect_host_name" text="호스트 이름" /> <!-- Host Name -->
+    <string id="str_coop_connect_host_search_placeholder" text="호스트 이름 입력..." /> <!-- Type a host name... -->
+    <string id="str_coop_connect_incompatible" text="호환되지 않음" /> <!-- Incompatible -->
+    <string id="str_coop_connect_invalid_address" text="오류: 올바른 서버 주소를 입력하십시오 (포트는 선택 사항)" /> <!-- ERROR: Enter a valid server address with an optional port -->
+    <string id="str_coop_connect_join" text="참여" /> <!-- Join -->
+    <string id="str_coop_connect_lobbies_header" text="호스팅 중인 Steam 서버 (서버 {SERVER_COUNT}개, 플레이어 {PLAYER_COUNT}명)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
+    <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT} 페이지" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
+    <string id="str_coop_connect_minimum_players" text="최소 플레이어 수" /> <!-- Minimum Players -->
+    <string id="str_coop_connect_next_page" text="다음" /> <!-- Next -->
+    <string id="str_coop_connect_no_ipv4" text="오류: 호스트의 IPv4 주소를 찾을 수 없습니다" /> <!-- ERROR: No IPv4 address found for host -->
+    <string id="str_coop_connect_no_lobbies" text="호스팅 중인 Steam 로비를 찾지 못했습니다." /> <!-- No hosted Steam lobbies were found. -->
+    <string id="str_coop_connect_no_matching_lobbies" text="현재 필터와 일치하는 호스팅 중인 Steam 로비가 없습니다." /> <!-- No hosted Steam lobbies match the current filters. -->
+    <string id="str_coop_connect_no_password" text="비밀번호 없음" /> <!-- No password -->
+    <string id="str_coop_connect_password_filter" text="비밀번호" /> <!-- Password -->
+    <string id="str_coop_connect_password_hint" text="호스트가 설정한 세션 비밀번호입니다. 호스트가 설정하지 않았다면 비워 두십시오." /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
+    <string id="str_coop_connect_password_label" text="비밀번호:" /> <!-- Password: -->
+    <string id="str_coop_connect_password_required" text="비밀번호 필요" /> <!-- Password required -->
+    <string id="str_coop_connect_password_too_long" text="오류: 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_connect_previous_page" text="이전" /> <!-- Previous -->
+    <string id="str_coop_connect_protocol_mismatch" text="호스트의 프로토콜 버전은 {HOST_VERSION}이고, 당신의 프로토콜 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connect_refresh" text="새로고침" /> <!-- Refresh -->
+    <string id="str_coop_connect_resolve_failed" text="오류: 연결 주소를 확인할 수 없습니다: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search" text="검색" /> <!-- Search -->
+    <string id="str_coop_connect_search_failed" text="Steam 로비를 검색할 수 없습니다: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_searching_lobbies" text="호스팅 중인 Steam 로비를 검색하는 중..." /> <!-- Searching for hosted Steam lobbies... -->
+    <string id="str_coop_connect_server_address" text="서버 주소:" /> <!-- Server Address: -->
+    <string id="str_coop_connect_server_address_hint" text="협동 서버의 IP 주소 또는 호스트 이름입니다. 사용자 지정 포트는 localhost:4300처럼 콜론 뒤에 추가하십시오. 생략하면 포트 4200을 사용합니다." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
+    <string id="str_coop_connect_show" text="표시" /> <!-- Show -->
+    <string id="str_coop_connect_status" text="상태" /> <!-- Status -->
+    <string id="str_coop_connect_tab_direct" text="직접" /> <!-- Direct -->
+    <string id="str_coop_connect_tab_steam_lobbies" text="Steam 로비" /> <!-- Steam Lobbies -->
+    <string id="str_coop_connect_unknown_host" text="알 수 없는 호스트" /> <!-- Unknown host -->
+    <string id="str_coop_connect_unknown_version" text="알 수 없음" /> <!-- unknown -->
+    <string id="str_coop_connect_version_mismatch" text="호스트의 버전은 {HOST_VERSION}이고, 당신의 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_applying_object_lifetimes" text="동기화된 객체 수명 적용 중..." /> <!-- Applying synced object lifetimes... -->
+    <string id="str_coop_connection_applying_patches" text="패치 적용 중..." /> <!-- Applying patches... -->
+    <string id="str_coop_connection_attempt_cancelled" text="연결 시도가 취소됨" /> <!-- Connection attempt cancelled -->
+    <string id="str_coop_connection_battle_host_unresponsive" text="전투를 호스팅하는 동안 서버와의 연결이 끊어져 다른 플레이어가 전투를 넘겨받았습니다.&#xA;계속하려면 캠페인에 다시 참여하십시오." /> <!-- The server lost contact with you while you were hosting a battle, so another player took it over.
+Rejoin the campaign to continue. -->
+    <string id="str_coop_connection_catching_up" text="호스트와 동기화하는 중..." /> <!-- Catching up to the host... -->
+    <string id="str_coop_connection_catching_up_remaining" text="호스트와 동기화하는 중... 남은 패킷 {COUNT}개" /> <!-- Catching up to the host... {COUNT} packets remaining -->
+    <string id="str_coop_connection_character_creation_failed" text="캐릭터 생성을 시작하지 못했습니다." /> <!-- Failed to start character creation. -->
+    <string id="str_coop_connection_client_stopped" text="클라이언트가 중지되었습니다" /> <!-- Client has been stopped -->
+    <string id="str_coop_connection_connected_wait_transfer" text="연결되었습니다! 전송을 기다려 주십시오" /> <!-- Connected! Please wait for transfer -->
+    <string id="str_coop_connection_connecting" text="연결 중..." /> <!-- Connecting... -->
+    <string id="str_coop_connection_connecting_title" text="Coop 서버에 연결 중" /> <!-- Connecting to Coop Server -->
+    <string id="str_coop_connection_contacting_host_steam" text="Steam을 통해 호스트에 연결하는 중..." /> <!-- Contacting the host through Steam... -->
+    <string id="str_coop_connection_contacting_server" text="서버에 연결하는 중..." /> <!-- Contacting the server... -->
+    <string id="str_coop_connection_creating_remote_heroes" text="원격 플레이어 영웅 생성 중..." /> <!-- Creating remote player heroes... -->
+    <string id="str_coop_connection_disconnected" text="연결이 끊어졌습니다" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_entering_campaign" text="캠페인에 진입하는 중..." /> <!-- Entering campaign... -->
+    <string id="str_coop_connection_finishing_sync" text="동기화 마무리 중..." /> <!-- Finishing synchronization... -->
+    <string id="str_coop_connection_hosting_title" text="Coop 서버 호스팅 중" /> <!-- Hosting Coop Server -->
+    <string id="str_coop_connection_incompatible_build" text="호환되지 않는 협동 모드 빌드입니다. 이 클라이언트는 '{CLIENT_BUILD}'을(를) 사용하지만 서버는 '{SERVER_BUILD}'을(를) 사용합니다. 양쪽 모두 협동 모드를 업데이트하십시오." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_build_unknown_server" text="호환되지 않는 협동 모드 빌드입니다. 이 클라이언트는 '{CLIENT_BUILD}'을(를) 사용하지만 서버가 정확한 빌드를 알려 주지 않았습니다. 양쪽 모두 협동 모드를 업데이트하십시오." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_litenetlib" text="Bannerlord가 Coop에서 사용할 수 없는 LiteNetLib.dll을 불러왔습니다. 게임을 닫고 Coop_client.log에서 불러온 경로를 확인한 뒤, 해당 파일을 제거하거나 업데이트하고 Coop을 다시 설치하십시오. 그래도 참여에 실패하면 새 로그를 지원팀에 보내십시오." /> <!-- Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support. -->
+    <string id="str_coop_connection_join_baseline_limit" text="여러 번 시도했지만 동기화하지 못해 캠페인 참여에 실패했습니다.&#xA;모드와 저장 파일이 서버와 일치하는지 확인한 뒤 다시 시도하십시오." /> <!-- Joining the campaign failed because it could not be synchronized after repeated attempts.
+Make sure your mods and save match the server's, then try again. -->
+    <string id="str_coop_connection_join_entry_timeout" text="전송된 저장 파일을 불러오는 중 캠페인 참여 시간이 초과되었습니다.&#xA;캠페인의 원활한 진행을 위해 서버가 이 참여를 중단했습니다. 다시 시도하십시오." /> <!-- Joining the campaign timed out while loading the transferred save.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_join_queue_limit" text="동기화 대기열이 안전 한도를 초과하여 캠페인 참여가 중단되었습니다.&#xA;다시 시도하십시오." /> <!-- Joining the campaign stopped because its synchronization queue exceeded the safety limit.
+Please try again. -->
+    <string id="str_coop_connection_join_replay_timeout" text="동기화하는 중 캠페인 참여 시간이 초과되었습니다.&#xA;캠페인의 원활한 진행을 위해 서버가 이 참여를 중단했습니다. 다시 시도하십시오." /> <!-- Joining the campaign timed out while synchronizing.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_joining_campaign" text="Coop 캠페인 참여 중" /> <!-- Joining Coop Campaign -->
+    <string id="str_coop_connection_loading_campaign_save" text="캠페인 저장 파일을 불러오는 중..." /> <!-- Loading campaign save... -->
+    <string id="str_coop_connection_loading_host_campaign" text="호스트 캠페인 불러오는 중" /> <!-- Loading Host Campaign -->
+    <string id="str_coop_connection_loading_save_data" text="호스트 저장 데이터를 불러오는 중..." /> <!-- Loading host save data... -->
+    <string id="str_coop_connection_module_validation_failed" text="모듈 검증에 실패했습니다!&#xA;이유: {REASON}" /> <!-- Module validation failed!
+Reason: {REASON} -->
+    <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}에서 {NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_patch_failed" text="Coop이 패치를 적용하지 못했습니다." /> <!-- Coop could not apply its patches. -->
+    <string id="str_coop_connection_patch_failed_see_log" text="Coop이 패치를 적용하지 못했습니다. 자세한 내용은 Coop 로그를 확인하십시오." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}의 {NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_preparing_save_data" text="호스트 저장 데이터를 준비하는 중..." /> <!-- Preparing host save data... -->
+    <string id="str_coop_connection_registering_campaign_objects" text="캠페인 객체 등록 중..." /> <!-- Registering campaign objects... -->
+    <string id="str_coop_connection_registering_player_control" text="플레이어 제어 등록 중..." /> <!-- Registering player control... -->
+    <string id="str_coop_connection_rejected" text="서버가 연결을 거부했습니다." /> <!-- The server rejected the connection. -->
+    <string id="str_coop_connection_rejected_incorrect_password" text="서버 비밀번호가 올바르지 않습니다." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_retrying" text="서버에 다시 연결하는 중..." /> <!-- Retrying connection to server... -->
+    <string id="str_coop_connection_save_data_received" text="호스트 저장 데이터를 받았습니다." /> <!-- Host save data received. -->
+    <string id="str_coop_connection_sending_character" text="캐릭터를 호스트로 보내는 중..." /> <!-- Sending your character to the host... -->
+    <string id="str_coop_connection_server_needs_unsupported_dlc" text="서버에 이 협동 빌드가 실행할 수 없는 DLC가 필요합니다. 자세한 내용은 Coop 로그를 확인하십시오." /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
+    <string id="str_coop_connection_server_restarting" text="서버가 다시 시작하는 중입니다. 몇 분 후에 다시 시도하십시오." /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_stop_waiting" text="대기 중단" /> <!-- Stop Waiting -->
+    <string id="str_coop_connection_stopped_waiting" text="협동 서버 대기를 중단했습니다. 서버 창은 직접 닫을 때까지 열려 있습니다." /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
+    <string id="str_coop_connection_switching_to_hero" text="당신의 영웅으로 전환하는 중..." /> <!-- Switching to your hero... -->
+    <string id="str_coop_connection_timed_out" text="협동 서버 연결 시간이 초과되었습니다.&#xA;인터넷 연결을 확인하고 다시 참여해 보십시오." /> <!-- Connection to the co-op server timed out.
+Check your internet connection and try joining again. -->
+    <string id="str_coop_connection_validating_modules" text="모듈 검증 중..." /> <!-- Validating modules... -->
+    <string id="str_coop_connection_validation_start_failed" text="Coop이 모듈 검증을 시작하지 못했습니다. 자세한 내용은 Coop 로그를 확인하십시오." /> <!-- Coop could not start validating modules. See the coop log for details. -->
+    <string id="str_coop_connection_validation_timed_out" text="서버의 연결 검증을 기다리다 시간이 초과되었습니다.&#xA;서버가 호환되지 않는 버전의 모드를 실행 중일 수 있습니다." /> <!-- Timed out waiting for the server to validate the connection.
+The server may be running an incompatible version of the mod. -->
+    <string id="str_coop_connection_waiting_for_save_data" text="호스트 저장 데이터를 기다리는 중..." /> <!-- Waiting for host save data... -->
+    <string id="str_coop_connection_waiting_for_save_data_remaining" text="호스트 저장 데이터를 기다리는 중... 남은 저장 패킷 {COUNT}개" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
+    <string id="str_coop_connection_waiting_for_server_load" text="서버가 캠페인 저장 파일을 불러오기를 기다리는 중..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_crashreport_body" text="Bannerlord의 자동 충돌 보고 모드를 활성화하시겠습니까? 전체 보고서에는 프로세스 메모리, 로그, 설정 파일 및 가장 최근 저장 파일이 포함될 수 있습니다. BannerlordCoop은 별도로 로컬 충돌 진단 정보를 보관하며 절대 업로드하지 않습니다. BannerlordCoop의 공유용 ZIP에는 Bannerlord가 메모리 덤프를 생성한 경우 해당 덤프가 포함되지만, 저장 파일과 설정 파일은 제외됩니다." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
+    <string id="str_coop_crashreport_enable" text="활성화" /> <!-- Enable -->
+    <string id="str_coop_crashreport_title" text="자동 충돌 보고" /> <!-- Automatic Crash Reports -->
+    <string id="str_coop_credits_coming_soon" text="출시 예정" /> <!-- Coming soon -->
+    <string id="str_coop_credits_community" text="커뮤니티" /> <!-- Community -->
+    <string id="str_coop_credits_contributors" text="기여자" /> <!-- Contributors -->
+    <string id="str_coop_credits_sponsors" text="스폰서" /> <!-- Sponsors -->
+    <string id="str_coop_credits_supporters" text="후원자" /> <!-- Supporters -->
+    <string id="str_coop_divorce_children_leave_warning" text="{SPOUSE}와(과)의 자녀는 {CLAN_NAME}에 남습니다. 당신이 떠나면 {SPOUSE}만 자녀를 후계자로 지명할 수 있습니다." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once you leave, only {SPOUSE} will be able to name them as heirs. -->
+    <string id="str_coop_divorce_children_remove_warning" text="{SPOUSE}와(과)의 자녀는 {CLAN_NAME}에 남습니다. {SPOUSE}이(가) 떠나면 당신만 자녀를 후계자로 지명할 수 있습니다." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once {SPOUSE} leaves, only you will be able to name them as heirs. -->
+    <string id="str_coop_divorce_choose" text="그럼 우리 클랜은 어떻게 되는 거요?" /> <!-- And what will become of our clan? -->
+    <string id="str_coop_divorce_completed" text="이제 {SPOUSE}와(과) 결혼한 상태가 아닙니다." /> <!-- You are no longer married to {SPOUSE}. -->
+    <string id="str_coop_divorce_confirm" text="이혼" /> <!-- Divorce -->
+    <string id="str_coop_divorce_confirm_title" text="{SPOUSE}와(과)의 결혼을 끝내시겠습니까?" /> <!-- End your marriage to {SPOUSE}? -->
+    <string id="str_coop_divorce_keep_in_clan" text="그대는 클랜에 남아도 좋소." /> <!-- You may remain in the clan. -->
+    <string id="str_coop_divorce_leave_clan" text="나는 클랜을 떠나 내 클랜으로 돌아가겠소." /> <!-- I will leave the clan and return to my own. -->
+    <string id="str_coop_divorce_leave_failed" text="{HERO}이(가) 클랜을 떠나지 못하여 구성원으로 남아 있습니다." /> <!-- {HERO} could not leave the clan and remains a member. -->
+    <string id="str_coop_divorce_propose" text="우리의 결혼을 끝내고 싶소." /> <!-- I wish to end our marriage. -->
+    <string id="str_coop_divorce_remove_from_clan" text="그대는 클랜을 떠나 그대의 클랜으로 돌아가야 하오." /> <!-- You will leave the clan and return to your own. -->
+    <string id="str_coop_divorce_stay_in_clan" text="나는 클랜에 남겠소." /> <!-- I will remain in the clan. -->
+    <string id="str_coop_donate_buy_coffee" text="커피 한 잔 사 주기" /> <!-- Buy a Coffee -->
+    <string id="str_coop_donate_prompt" text="Bannerlord Coop은 무료이며 자원봉사자들이 개발하고 있습니다.&#xA;&#xA;후원금은 서버, 개발 도구 및 기타 프로젝트 비용을 충당하는 데 쓰여 모드를 계속 개선할 수 있도록 돕습니다.&#xA;&#xA;프로젝트가 마음에 들고 개발을 지원하고 싶으시다면 후원을 고려해 주세요." /> <!-- Bannerlord Coop is free and developed by volunteers.
+
+Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
+
+If you enjoy the project and would like to support its development, consider donating. -->
+    <string id="str_coop_education_stage_rejected" text="이 단계가 더 이상 유효하지 않아 {CHILD}의 교육 선택이 적용되지 않았습니다." /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_encounter_battle_not_ready" text="서버가 전투를 준비하기를 기다리는 중입니다." /> <!-- Waiting for the server to set up the battle. -->
+    <string id="str_coop_encounter_battle_underway" text="이미 전투가 진행 중입니다." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_no_longer_available" text="전투 조우를 더 이상 사용할 수 없습니다." /> <!-- The battle encounter is no longer available. -->
+    <string id="str_coop_encounter_party_busy_with_player" text="다른 플레이어가 상호작용 중인 부대와는 상호작용할 수 없습니다" /> <!-- You cannot interact with the party while another player is interacting with it -->
+    <string id="str_coop_encounter_player_unavailable" text="지금은 이 플레이어와 대화할 수 없습니다" /> <!-- You cannot speak to this player right now -->
+    <string id="str_coop_encounter_simulation_underway" text="이미 전투 시뮬레이션이 진행 중입니다." /> <!-- A battle simulation is already underway. -->
+    <string id="str_coop_encounter_wounded_can_fight" text="부상을 입었지만 아직 싸울 수 있습니다." /> <!-- You are wounded - but you can still fight. -->
+    <string id="str_coop_encyclopedia_online_count" text="({COUNT}명 온라인)" /> <!-- ({COUNT} online) -->
+    <string id="str_coop_escmenu_bug_report_unavailable" text="대화 중에는 버그를 신고할 수 없습니다." /> <!-- Bug reporting is unavailable during conversations. -->
+    <string id="str_coop_escmenu_invite_friends" text="친구 초대" /> <!-- Invite Friends -->
+    <string id="str_coop_escmenu_unstuck" text="갇혔어요" /> <!-- I'm stuck -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="부대를 포로 상태, 전투, 공성 진지, 정착지 또는 따라가는 군대에서 강제로 빼내시겠습니까?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_gamemenu_campaign_options_disabled" text="클라이언트에서는 캠페인 설정을 관리할 수 없습니다. 호스트가 관리합니다." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_hideout_battle_not_synchronized" text="은신처 전투의 동기화가 끝나지 않았습니다. 다시 참여해 보십시오." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
+    <string id="str_coop_hideout_join_attack" text="은신처 공격 참여" /> <!-- Join hideout attack -->
+    <string id="str_coop_hideout_join_failed" text="이 은신처 공격에 참여할 수 없습니다." /> <!-- Unable to join this hideout attack. -->
+    <string id="str_coop_hideout_mission_open_failed" text="은신처 임무를 열 수 없습니다. 다시 공격에 참여해 볼 수 있습니다." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
+    <string id="str_coop_hideout_server_no_answer" text="서버가 은신처 요청에 응답하지 않았습니다. 다시 시도하십시오." /> <!-- The server has not answered the hideout request. Try again. -->
+    <string id="str_coop_host_continue" text="계속" /> <!-- Continue -->
+    <string id="str_coop_host_host" text="호스트" /> <!-- Host -->
+    <string id="str_coop_host_password_body" text="이 서버의 비밀번호를 설정할 수 있습니다(선택 사항). 누구나 참여할 수 있게 하려면 비워 두십시오." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
+    <string id="str_coop_host_password_title" text="서버 비밀번호" /> <!-- Server Password -->
+    <string id="str_coop_host_password_too_long" text="비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_host_visibility_body" text="이 서버를 찾을 수 있는 대상을 선택하십시오." /> <!-- Choose who can discover this server. -->
+    <string id="str_coop_host_visibility_friends" text="친구만" /> <!-- Friends Only -->
+    <string id="str_coop_host_visibility_friends_hint" text="Steam 친구에게만 서버 검색 목록에 표시됩니다." /> <!-- Listed in Server Discovery for your Steam friends only. -->
+    <string id="str_coop_host_visibility_none" text="없음" /> <!-- None -->
+    <string id="str_coop_host_visibility_none_hint" text="서버 검색 목록에 표시되지 않습니다. Steam 참여, 직접 연결, 소유자 루프백은 계속 사용할 수 있습니다." /> <!-- Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work. -->
+    <string id="str_coop_host_visibility_public" text="공개" /> <!-- Public -->
+    <string id="str_coop_host_visibility_public_hint" text="모든 사람에게 서버 검색 목록에 표시됩니다." /> <!-- Listed in Server Discovery for everyone. -->
+    <string id="str_coop_host_visibility_title" text="서버 공개 범위" /> <!-- Server visibility -->
+    <string id="str_coop_in_clan" text="클랜 소속" /> <!-- In Clan -->
+    <string id="str_coop_interaction_accept" text="수락하겠소." /> <!-- I accept. -->
+    <string id="str_coop_interaction_accept_terms" text="이 조건을 받아들이겠소." /> <!-- I accept these terms. -->
+    <string id="str_coop_interaction_another_player" text="다른 플레이어" /> <!-- Another player -->
+    <string id="str_coop_interaction_awaiting_proposal" text="{PLAYER_NAME}의 제안을 기다리는 중..." /> <!-- Awaiting proposal from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_awaiting_response" text="{PLAYER_NAME}의 응답을 기다리는 중..." /> <!-- Awaiting response from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_barter_accepted" text="흥정 제안이 수락되었습니다." /> <!-- Barter offer accepted. -->
+    <string id="str_coop_interaction_being_interacted" text="{PLAYER_NAME}이(가) 당신과 상호작용하고 있습니다. 잠시 기다리십시오..." /> <!-- {PLAYER_NAME} is interacting with you, hold on... -->
+    <string id="str_coop_interaction_clan_service_accepted" text="클랜 봉사 제안이 수락되었습니다." /> <!-- Clan service proposal accepted. -->
+    <string id="str_coop_interaction_clan_service_declined" text="클랜 봉사 제안이 거절되었습니다." /> <!-- Clan service proposal declined. -->
+    <string id="str_coop_interaction_decline" text="거절하겠소." /> <!-- I decline. -->
+    <string id="str_coop_interaction_join_clan" text="그대의 클랜에서 봉사하고 싶소." /> <!-- I wish to offer my services in your clan. -->
+    <string id="str_coop_interaction_join_mercenary" text="용병으로 합류하고 싶소." /> <!-- I wish to join as a mercenary. -->
+    <string id="str_coop_interaction_leave_now" text="이제 가 봐야겠소." /> <!-- I must leave now. -->
+    <string id="str_coop_interaction_mercenary_accepted" text="용병 제안이 수락되었습니다." /> <!-- Mercenary offer accepted. -->
+    <string id="str_coop_interaction_mercenary_declined" text="용병 제안이 거절되었습니다." /> <!-- Mercenary offer declined. -->
+    <string id="str_coop_interaction_never_mind" text="다시 생각해 보니, 아무것도 아니오." /> <!-- On second thought, never mind. -->
+    <string id="str_coop_interaction_nevermind" text="아무것도 아니오." /> <!-- Nevermind. -->
+    <string id="str_coop_interaction_offer_services" text="그대를 위해 봉사하고 싶소." /> <!-- I wish to offer my services. -->
+    <string id="str_coop_interaction_proposal_made" text="{PLAYER_NAME}이(가) 제안을 했습니다." /> <!-- {PLAYER_NAME} has made a proposal. -->
+    <string id="str_coop_interaction_review_trade" text="거래 내용을 살펴봅시다." /> <!-- Let us review the trade. -->
+    <string id="str_coop_interaction_swear_allegiance" text="폐하께 충성을 맹세하고 싶습니다." /> <!-- I wish to swear my allegiance to your majesty. -->
+    <string id="str_coop_interaction_the_other_player" text="상대 플레이어" /> <!-- the other player -->
+    <string id="str_coop_interaction_title" text="상호작용" /> <!-- Interaction -->
+    <string id="str_coop_interaction_trade_declined" text="거래 제안이 거절되었습니다." /> <!-- Trade proposal declined. -->
+    <string id="str_coop_interaction_trade_other_accepted" text="{PLAYER_NAME}이(가) 수락했습니다" /> <!-- {PLAYER_NAME} has accepted -->
+    <string id="str_coop_interaction_trade_other_not_accepted" text="{PLAYER_NAME}이(가) 수락하지 않았습니다" /> <!-- {PLAYER_NAME} has not accepted -->
+    <string id="str_coop_interaction_trade_proposal" text="우리 둘 다에게 이로울 만한 제안이 있소." /> <!-- I have a proposal that may benefit us both. -->
+    <string id="str_coop_interaction_trade_you_accepted" text="수락했습니다" /> <!-- You have accepted -->
+    <string id="str_coop_interaction_trade_you_not_accepted" text="수락하지 않았습니다" /> <!-- You have not accepted -->
+    <string id="str_coop_interaction_vassalage_accepted" text="신하 제안이 수락되었습니다." /> <!-- Vassalage offer accepted. -->
+    <string id="str_coop_interaction_vassalage_declined" text="신하 제안이 거절되었습니다." /> <!-- Vassalage offer declined. -->
+    <string id="str_coop_interaction_what_to_discuss" text="무엇에 대해 이야기하고 싶소?" /> <!-- What would you like to discuss? -->
+    <string id="str_coop_interaction_which_service" text="어떤 봉사를 제안하고 싶소?" /> <!-- What service do you wish to offer? -->
+    <string id="str_coop_inventory_pending_changes_reset" text="인벤토리가 업데이트되었습니다. 대기 중인 변경 사항이 초기화되었습니다." /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_no_longer_needed" text="됐소. 그 일은 이제 도움이 필요 없소." /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_quest_unavailable" text="이 문제는 더 이상 퀘스트로 받을 수 없습니다." /> <!-- This issue is no longer available as a quest. -->
+    <string id="str_coop_kingdom_all_votes_received" text="모든 투표가 접수되었습니다. 결과 처리 중..." /> <!-- All votes received. Resolving... -->
+    <string id="str_coop_kingdom_alliance_already_offered" text="이미 이 왕국에 동맹을 제안했습니다." /> <!-- You have already offered an alliance to this kingdom. -->
+    <string id="str_coop_kingdom_created_for_clan" text="{CLAN_ID} 클랜을 위해 {KINGDOM_NAME} 왕국이 생성되었습니다" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
+    <string id="str_coop_kingdom_decision_type_not_synced" text="이 왕국 결정은 유형이 동기화되지 않아 Coop에서 제안할 수 없습니다." /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
+    <string id="str_coop_kingdom_disconnected" text="연결 끊김" /> <!-- disconnected -->
+    <string id="str_coop_kingdom_gift_fief_failed" text="{CLAN_NAME}에 봉지를 하사하지 못했습니다." /> <!-- Failed to gift fief to {CLAN_NAME}. -->
+    <string id="str_coop_kingdom_peace_already_offered" text="이미 이 왕국에 평화를 제안했습니다." /> <!-- You have already offered peace to this kingdom. -->
+    <string id="str_coop_kingdom_vote_submitted" text="투표가 제출되었습니다." /> <!-- Vote submitted. -->
+    <string id="str_coop_kingdom_vote_submitted_close_hint" text="투표가 제출되었습니다. 이 화면을 닫으십시오. 결과는 투표가 끝나면 발표됩니다." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_voting_ends_in" text="투표 종료까지 {SECONDS}초" /> <!-- Voting ends in {SECONDS}s -->
+    <string id="str_coop_kingdom_voting_ends_in_suffix" text="(투표 종료까지 {SECONDS}초)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_for_remaining_players" text="남은 플레이어를 기다리는 중:" /> <!-- Waiting for remaining players: -->
+    <string id="str_coop_lesser_noble_revolt_canceled" text="다른 부대가 반란을 진압했습니다. 당신의 협약은 취소되었습니다." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
+    <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
+    <string id="str_coop_location_another_player" text="다른 플레이어" /> <!-- Another player -->
+    <string id="str_coop_location_awaiting_proposal" text="{NAME}의 제안을 기다리는 중..." /> <!-- Awaiting proposal from {NAME}... -->
+    <string id="str_coop_location_character_busy" text="다른 플레이어가 대화 중인 인물과는 대화할 수 없습니다" /> <!-- You cannot talk to this character while another player is talking to them -->
+    <string id="str_coop_location_fixed_npc_farewell" text="잘 가게." /> <!-- Farewell. -->
+    <string id="str_coop_location_interaction_title" text="상호작용" /> <!-- INTERACTION -->
+    <string id="str_coop_map_tracking_accepted" text="이제 지도에서 서로의 위치를 추적합니다." /> <!-- You are now tracking each other on the map. -->
+    <string id="str_coop_map_tracking_declined" text="지도 추적 요청이 거절되었습니다." /> <!-- Map tracking request declined. -->
+    <string id="str_coop_map_tracking_request" text="서로의 위치를 계속 파악해 둡시다." /> <!-- We should keep track of each other. -->
+    <string id="str_coop_map_tracking_stop" text="더 이상 서로의 위치를 추적하고 싶지 않소." /> <!-- I no longer wish to keep track of each other. -->
+    <string id="str_coop_map_tracking_stopped" text="더 이상 지도에서 서로의 위치를 추적하지 않습니다." /> <!-- You are no longer tracking each other on the map. -->
+    <string id="str_coop_mapevent_fast_forward_blocked" text="플레이어 {PLAYER_COUNT}명이 지도 이벤트 중입니다. 게임을 빨리 감기할 수 없습니다" /> <!-- {PLAYER_COUNT} player(s) are in a map event. The game cannot be fast forwarded -->
+    <string id="str_coop_mapevent_fast_forward_disabled" text="플레이어가 지도 이벤트 중입니다. 이제 게임을 빨리 감기할 수 없습니다." /> <!-- A player is in a Map Event. The game can no longer be fast forwarded. -->
+    <string id="str_coop_mapevent_fast_forward_enabled" text="지도 이벤트 중인 플레이어가 더 이상 없습니다. 이제 게임을 빨리 감기할 수 있습니다." /> <!-- No more players are in map events. The game can now be fast forwarded. -->
+    <string id="str_coop_mapevent_raid_ai_intervention_disabled" text="습격 AI 개입이 비활성화됨" /> <!-- Raid AI intervention is disabled -->
+    <string id="str_coop_mapevent_raid_ai_intervention_enabled" text="습격 AI 개입이 활성화됨" /> <!-- Raid AI intervention is enabled -->
+    <string id="str_coop_marriage_accept" text="청혼 수락" /> <!-- Accept proposal -->
+    <string id="str_coop_marriage_acceptance_description" text="{LEADER_NAME}의 청혼을 수락하면 그와 결혼하여 {CLAN_NAME}에 합류합니다. 상대는 계속 클랜 지도자로서 공유 자산을 관리합니다." /> <!-- If you accept {LEADER_NAME}'s marriage proposal, you will marry them and join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_acceptance_title" text="청혼을 수락하시겠습니까?" /> <!-- Accept marriage proposal? -->
+    <string id="str_coop_marriage_accepted" text="청혼이 수락되었습니다." /> <!-- Marriage proposal accepted. -->
+    <string id="str_coop_marriage_choose" text="어떤 결혼을 제안하는 거요?" /> <!-- What kind of marriage do you propose? -->
+    <string id="str_coop_marriage_clan_commitment" text="다른 플레이어와 결혼한 동안에는 클랜을 떠나거나 클랜에서 제외될 수 없습니다. 떠나려면 먼저 이혼해야 하며, 이혼하면서 또는 이혼한 뒤에 떠나기를 선택할 수 있습니다." /> <!-- While married to another player, you cannot leave the clan or be removed from it. To leave, you must divorce first, and you can choose to leave as part of the divorce or afterwards. -->
+    <string id="str_coop_marriage_clan_unavailable" text="지정된 지도자는 이미 자신의 클랜을 이끌고 있어야 하며, 합류하는 배우자는 클랜 가입 요건을 충족해야 합니다. 두 영웅 모두 결혼 자격을 유지해야 합니다." /> <!-- The designated leader must already lead their clan, and the joining spouse must meet the clan-joining requirements. Both heroes must remain eligible for marriage. -->
+    <string id="str_coop_marriage_declined" text="청혼이 거절되었습니다." /> <!-- Marriage proposal declined. -->
+    <string id="str_coop_marriage_forfeit_warning" text="결혼으로 클랜에 합류하면 위에 나열된 동료, 자산, 지지자의 소유권과 통제권을 클랜 지도자에게 영구히 넘기게 됩니다. 나중에 이혼하고 클랜을 떠나도 돌려받을 수 없습니다." /> <!-- On joining the clan through marriage, you permanently give up ownership and control of the companions, assets and supporters listed above to the clan leader. They will not be returned to you if you divorce and leave the clan later. -->
+    <string id="str_coop_marriage_hostile" text="적대 상태에서는 청혼할 수 없습니다." /> <!-- You cannot propose marriage while hostile. -->
+    <string id="str_coop_marriage_ineligible" text="이 영웅들은 현재 결혼할 자격이 없습니다. 두 사람 모두 미혼이고, 혼인 가능한 나이이며, 성별이 다르고, 가까운 친족이 아니어야 합니다." /> <!-- These heroes are not currently eligible for marriage. Both must be unmarried, of marriageable age, of opposite sexes and not close relatives. -->
+    <string id="str_coop_marriage_matrilineal" text="모계: 아내가 클랜을 이끌고 남편이 아내의 클랜에 합류합니다." /> <!-- Matrilineal: the wife leads and the husband joins her clan. -->
+    <string id="str_coop_marriage_matrilineal_request" text="모계 결혼을 제안하오. (남편이 아내의 클랜에 합류하고, 아내가 계속 클랜을 이끕니다)" /> <!-- I propose a matrilineal marriage. (The husband joins the wife's clan, and she remains its leader) -->
+    <string id="str_coop_marriage_missing_clan" text="두 영웅 모두 클랜에 속해 있어야 합니다." /> <!-- Both heroes must belong to a clan. -->
+    <string id="str_coop_marriage_not_leader" text="배우자를 클랜에 들이려면 클랜을 이끌어야 합니다." /> <!-- You must lead your clan to bring a spouse into it. -->
+    <string id="str_coop_marriage_patrilineal" text="부계: 남편이 클랜을 이끌고 아내가 남편의 클랜에 합류합니다." /> <!-- Patrilineal: the husband leads and the wife joins his clan. -->
+    <string id="str_coop_marriage_patrilineal_request" text="부계 결혼을 제안하오. (아내가 남편의 클랜에 합류하고, 남편이 계속 클랜을 이끕니다)" /> <!-- I propose a patrilineal marriage. (The wife joins the husband's clan, and he remains its leader) -->
+    <string id="str_coop_marriage_proposal_description" text="{LEADER_NAME}에게 청혼합니다. 상대가 수락하면 당신은 {CLAN_NAME}에 합류합니다. 상대는 계속 클랜 지도자로서 공유 자산을 관리합니다." /> <!-- You are proposing marriage to {LEADER_NAME}. If they accept, you will join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_proposal_title" text="{LEADER_NAME}에게 청혼하시겠습니까?" /> <!-- Propose marriage to {LEADER_NAME}? -->
+    <string id="str_coop_marriage_propose" text="청혼하고 싶소." /> <!-- I would like to propose marriage. -->
+    <string id="str_coop_marriage_send" text="청혼" /> <!-- Propose -->
+    <string id="str_coop_marriage_spouse_incompatible_wars" text="당신의 클랜이 전쟁 중이지 않은 세력과 {SPOUSE}의 클랜이 전쟁 중입니다. 상대가 먼저 평화를 맺어야 합니다." /> <!-- {SPOUSE}'s clan is at war with a faction that your clan is not at war with. They must make peace first. -->
+    <string id="str_coop_marriage_spouse_mercenary" text="{SPOUSE}은(는) 당신의 클랜에 합류하기 전에 용병 계약을 끝내야 합니다." /> <!-- {SPOUSE} must end their mercenary contract before joining your clan. -->
+    <string id="str_coop_marriage_spouse_not_leader" text="{SPOUSE}이(가) 당신을 클랜에 들이려면 자신의 클랜을 이끌어야 합니다." /> <!-- {SPOUSE} must lead their clan to bring you into it. -->
+    <string id="str_coop_marriage_spouse_other_players" text="{SPOUSE}은(는) 자신의 클랜에 다른 플레이어가 속해 있는 동안 당신의 클랜에 합류할 수 없습니다." /> <!-- {SPOUSE} cannot join your clan while other players belong to their clan. -->
+    <string id="str_coop_marriage_spouse_owns_fiefs" text="{SPOUSE}은(는) 자신의 클랜이 봉지를 소유하고 있는 동안 당신의 클랜에 합류할 수 없습니다." /> <!-- {SPOUSE} cannot join your clan while their clan owns any fiefs. -->
+    <string id="str_coop_marriage_spouse_rules_kingdom" text="{SPOUSE}은(는) 왕국을 통치하는 동안 당신의 클랜에 합류할 수 없습니다." /> <!-- {SPOUSE} cannot join your clan while ruling a kingdom. -->
+    <string id="str_coop_marriage_spouse_too_many_companions" text="{SPOUSE}이(가) 합류하면 당신 클랜의 동료 한도를 초과합니다. 상대가 먼저 동료를 해고해야 합니다." /> <!-- {SPOUSE} joining would exceed your clan's companion limit. They must dismiss companions first. -->
+    <string id="str_coop_marriage_spouse_too_many_parties" text="{SPOUSE}이(가) 합류하면 당신 클랜의 부대 한도를 초과합니다. 상대가 먼저 클랜 부대를 해산해야 합니다." /> <!-- {SPOUSE} joining would exceed your clan's party limit. They must disband clan parties first. -->
+    <string id="str_coop_marriage_spouse_too_many_workshops" text="{SPOUSE}이(가) 합류하면 당신 클랜의 작업장 한도를 초과합니다. 상대가 먼저 작업장을 매각해야 합니다." /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
+    <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE}은(는) 당신의 클랜에 합류하기 전에 자신의 왕국을 떠나야 합니다." /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
+    <string id="str_coop_menu_cannot_delete_saves" text="여기서는 저장 파일을 삭제할 수 없습니다" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_host_sandbox" text="협동 샌드박스 호스팅" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_join_sandbox" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC로 만들어져 War Sails를 끈 상태에서는 불러올 수 없습니다. NavalDLC 없이 만든 저장 파일로 호스팅하거나 War Sails를 켜십시오." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
+    <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' 저장 파일은 NavalDLC 없이 만들어졌으며, 캠페인에 나중에 추가할 수 없습니다. NavalDLC로 만든 저장 파일로 호스팅하거나 War Sails를 끄십시오." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
+    <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop은 추가 모듈과 함께 사용하면 불안정할 수 있습니다. 다음 활성 모듈은 지원되지 않습니다:&#xA;&#xA;{MODULES}&#xA;&#xA;계속 진행할 경우 그에 따른 위험은 본인이 부담합니다." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
+
+{MODULES}
+
+Continue at your own risk. -->
+    <string id="str_coop_modules_unsupported_continue" text="계속" /> <!-- Continue -->
+    <string id="str_coop_modules_unsupported_dont_show_again" text="다시 표시하지 않음" /> <!-- Don't Show Again -->
+    <string id="str_coop_modules_unsupported_title" text="추가 모듈 감지됨" /> <!-- Additional Modules Detected -->
+    <string id="str_coop_naval_setup_failed" text="해상 전투를 시작할 수 없습니다." /> <!-- Unable to start the naval battle. -->
+    <string id="str_coop_notice_ok" text="확인" /> <!-- Ok -->
+    <string id="str_coop_notice_title" text="공지" /> <!-- Notice -->
+    <string id="str_coop_options_apply" text="적용" /> <!-- Apply -->
+    <string id="str_coop_options_apply_failed" text="Coop 설정을 업데이트하지 못했습니다." /> <!-- Coop options unsuccessfully updated. -->
+    <string id="str_coop_options_apply_succeeded" text="Coop 설정이 업데이트되었습니다." /> <!-- Coop options successfully updated. -->
+    <string id="str_coop_options_bug_report_description" text="협동 버그 신고 ESC 메뉴 항목을 설정합니다." /> <!-- Configure the co-op bug-report escape-menu option. -->
+    <string id="str_coop_options_chat_description" text="협동 플레이어 채팅을 설정합니다. 게임 이벤트 메시지는 계속 왼쪽 아래 로그에 표시됩니다." /> <!-- Configure co-op player chat. Game event lines still show in the bottom-left log. -->
+    <string id="str_coop_options_color_blue" text="파란색" /> <!-- Blue -->
+    <string id="str_coop_options_color_green" text="초록색" /> <!-- Green -->
+    <string id="str_coop_options_color_red" text="빨간색" /> <!-- Red -->
+    <string id="str_coop_options_header" text="Coop 설정" /> <!-- Coop Options -->
+    <string id="str_coop_options_kill_feed_description" text="당신과 당신의 소대가 처치한 기록이 모든 플레이어의 처치 피드에 이 색으로 표시됩니다" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
+    <string id="str_coop_options_map_time_description" text="임무 중에 표시되는 지도 시간 표시를 설정합니다." /> <!-- Configure the map time display shown while inside missions. -->
+    <string id="str_coop_options_nameplates_always" text="항상" /> <!-- Always -->
+    <string id="str_coop_options_nameplates_description" text="협동 임무에서 아군 플레이어 위에 이름을 표시합니다." /> <!-- Show names above allied players in co-op missions. -->
+    <string id="str_coop_options_nameplates_display_mode" text="표시 모드" /> <!-- Display Mode -->
+    <string id="str_coop_options_nameplates_hold_indicators" text="표시기 키를 누를 때" /> <!-- Hold Indicators -->
+    <string id="str_coop_options_nameplates_never" text="표시 안 함" /> <!-- Never -->
+    <string id="str_coop_options_nameplates_title" text="플레이어 이름표" /> <!-- Player Nameplates -->
+    <string id="str_coop_options_network_description" text="이 클라이언트가 업로드 및 다운로드하는 압축된 이동 데이터를 제한합니다. 변경 사항은 다음 임무가 열릴 때 적용됩니다." /> <!-- Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens. -->
+    <string id="str_coop_options_network_download_limit" text="다운로드 제한" /> <!-- Download limit -->
+    <string id="str_coop_options_network_movement_bandwidth" text="이동 대역폭" /> <!-- Movement Bandwidth -->
+    <string id="str_coop_options_network_unit" text="MiB/s" /> <!-- MiB/s -->
+    <string id="str_coop_options_network_upload_limit" text="업로드 제한" /> <!-- Upload limit -->
+    <string id="str_coop_options_player_list_key" text="플레이어 목록" /> <!-- Player list -->
+    <string id="str_coop_options_player_list_key_description" text="캠페인 지도에서 플레이어 목록을 켜거나 끕니다." /> <!-- Toggle the player list on the campaign map. -->
+    <string id="str_coop_options_player_list_key_extra" text="다른 조작에 사용되지 않는 키를 선택하십시오. 기본값: O." /> <!-- Choose a key not used by another control. Default: O. -->
+    <string id="str_coop_options_show_bug_report_button" text="버그 신고 메뉴 항목 표시" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_map_time" text="임무 중 지도 시간 표시" /> <!-- Show Map Time in Missions -->
+    <string id="str_coop_options_show_player_chat" text="플레이어 채팅 표시" /> <!-- Show Player Chat -->
+    <string id="str_coop_options_tab_bug_report" text="버그 신고" /> <!-- Bug Report -->
+    <string id="str_coop_options_tab_chat" text="채팅" /> <!-- Chat -->
+    <string id="str_coop_options_tab_kill_feed" text="처치 피드 색상" /> <!-- Kill-feed Color -->
+    <string id="str_coop_options_tab_map_time" text="지도 시간" /> <!-- Map Time -->
+    <string id="str_coop_options_tab_nameplates" text="이름표" /> <!-- Nameplates -->
+    <string id="str_coop_options_tab_network" text="네트워크" /> <!-- Network -->
+    <string id="str_coop_options_tab_ui" text="UI" /> <!-- UI -->
+    <string id="str_coop_options_tab_voice" text="음성" /> <!-- Voice -->
+    <string id="str_coop_options_ui_description" text="플레이 중에 표시할 인터페이스 요소를 선택하십시오. 변경 사항을 저장하려면 적용을 선택하십시오." /> <!-- Choose which interface elements appear while playing. Select Apply to save changes. -->
+    <string id="str_coop_options_ui_kill_feed_description" text="당신과 당신 소대의 처치 기록이 모든 플레이어에게 이 색으로 표시됩니다." /> <!-- Your kills and your troops' kills use this color for all players. -->
+    <string id="str_coop_options_ui_player_nameplates" text="플레이어 이름표" /> <!-- Player nameplates -->
+    <string id="str_coop_options_ui_preview" text="미리보기" /> <!-- Preview -->
+    <string id="str_coop_options_ui_title" text="인터페이스" /> <!-- Interface -->
+    <string id="str_coop_options_ui_visibility" text="표시 여부" /> <!-- Visibility -->
+    <string id="str_coop_options_voice_activation" text="음성 감지" /> <!-- Voice activation -->
+    <string id="str_coop_options_voice_activation_threshold" text="감지 임계값" /> <!-- Activation threshold -->
+    <string id="str_coop_options_voice_deafen" text="소리 끄기 (마이크도 음소거)" /> <!-- Deafen (also mutes microphone) -->
+    <string id="str_coop_options_voice_description" text="근처 플레이어와 대화합니다. 변경 사항은 즉시 저장됩니다." /> <!-- Talk to nearby players. Changes are saved immediately. -->
+    <string id="str_coop_options_voice_enable" text="음성 채팅 사용" /> <!-- Enable voice chat -->
+    <string id="str_coop_options_voice_input" text="입력" /> <!-- Input -->
+    <string id="str_coop_options_voice_input_level" text="입력 레벨" /> <!-- Input level -->
+    <string id="str_coop_options_voice_microphone" text="마이크" /> <!-- Microphone -->
+    <string id="str_coop_options_voice_microphone_test" text="마이크 테스트" /> <!-- Microphone test -->
+    <string id="str_coop_options_voice_microphone_unavailable" text="사용할 수 없음" /> <!-- Unavailable -->
+    <string id="str_coop_options_voice_mute" text="마이크 음소거" /> <!-- Mute microphone -->
+    <string id="str_coop_options_voice_peak" text="최대치" /> <!-- Peak -->
+    <string id="str_coop_options_voice_playback" text="재생" /> <!-- Playback -->
+    <string id="str_coop_options_voice_push_to_talk" text="눌러서 대화" /> <!-- Push to talk -->
+    <string id="str_coop_options_voice_push_to_talk_description" text="근접 음성 채팅용 키보드 / 마우스 키 설정" /> <!-- Keyboard / mouse binding for proximity voice -->
+    <string id="str_coop_options_voice_push_to_talk_extra" text="컨트롤러의 눌러서 대화 버튼은 방향 패드 오른쪽으로 유지됩니다." /> <!-- Controller push-to-talk remains D-pad right. -->
+    <string id="str_coop_options_voice_reset_key" text="기본값으로 초기화" /> <!-- Reset to Default -->
+    <string id="str_coop_options_voice_retry" text="재시도 / 새로고침" /> <!-- Retry / Refresh -->
+    <string id="str_coop_options_voice_save_failed" text="음성 설정을 저장할 수 없습니다. 다시 시도하려면 설정을 변경하십시오." /> <!-- Voice settings could not be saved. Change a setting to retry. -->
+    <string id="str_coop_options_voice_show_talking" text="말하는 플레이어 표시" /> <!-- Show talking players -->
+    <string id="str_coop_options_voice_speaking_mode" text="말하기 모드" /> <!-- Speaking mode -->
+    <string id="str_coop_options_voice_stop_test" text="중지" /> <!-- Stop -->
+    <string id="str_coop_options_voice_test_microphone" text="마이크 테스트" /> <!-- Test microphone -->
+    <string id="str_coop_options_voice_title" text="근접 음성 채팅" /> <!-- Proximity voice -->
+    <string id="str_coop_options_voice_volume" text="음성 볼륨" /> <!-- Voice volume -->
+    <string id="str_coop_party_parley_unavailable" text="공유 캠페인에서는 아직 부대와 협상을 시작할 수 없습니다." /> <!-- You can't start a parley with a party in a shared campaign yet. -->
+    <string id="str_coop_party_pending_changes_reset" text="부대가 업데이트되었습니다. 대기 중인 변경 사항이 초기화되었습니다." /> <!-- Party updated. Pending changes reset. -->
+    <string id="str_coop_player_delete_denied" text="서버가 삭제 요청을 거부했습니다." /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_interaction_waiting_cancel" text="{NAME}의 응답을 기다리는 중... (Esc로 취소)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
+    <string id="str_coop_player_interaction_withdrawn" text="요청이 철회되었습니다." /> <!-- The request was withdrawn. -->
+    <string id="str_coop_player_party_blood_feud_barterable" text="피의 분쟁 종식" /> <!-- End blood feud -->
+    <string id="str_coop_prison_break_in_progress" text="다른 플레이어가 이 지하감옥에서 포로를 탈출시키고 있습니다." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
+    <string id="str_coop_prison_break_not_enough_gold" text="경비병에게 줄 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the guard. -->
+    <string id="str_coop_prison_break_player_prisoner" text="플레이어는 감옥에서 탈출시킬 수 없습니다." /> <!-- Players can't be broken out of prison. -->
+    <string id="str_coop_prison_break_prisoner_lost" text="{PRISONER.NAME}은(는) 더 이상 이 감옥에 갇혀 있지 않습니다." /> <!-- {PRISONER.NAME} is no longer held in this prison. -->
+    <string id="str_coop_prison_break_prisoner_unavailable" text="그 포로는 더 이상 이곳에 갇혀 있지 않습니다." /> <!-- The prisoner is no longer held here. -->
+    <string id="str_coop_ransom_no_longer_enough_gold" text="몸값을 지불할 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the ransom. -->
+    <string id="str_coop_romance_server_rejected" text="서버가 구애 요청을 거부했습니다." /> <!-- The server rejected the romance request. -->
+    <string id="str_coop_server_managed_player_received_damage" text="클라이언트에서는 이 설정을 관리할 수 없습니다. 서버가 관리합니다." /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_session_advertised_address_failed" text="공개된 주소 '{ADDRESS}:{PORT}'에 연결할 수 없습니다" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
+    <string id="str_coop_session_already_in_session" text="이미 협동 세션에 있습니다. 다른 세션에 참여하려면 먼저 나가십시오" /> <!-- Already in a co-op session; leave it before joining another -->
+    <string id="str_coop_session_host_client_start_failed" text="협동 클라이언트를 시작할 수 없습니다. 독립 실행형 서버는 직접 닫을 때까지 열려 있습니다" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
+    <string id="str_coop_session_host_unreachable_direct" text="{ADDRESS}:{PORT}의 협동 호스트에 연결할 수 없습니다. 호스트는 UDP {PORT} 포트를 포워딩하고 협동 화면에서 공개 주소를 설정해야 합니다." /> <!-- Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen. -->
+    <string id="str_coop_session_host_unreachable_steam" text="Steam을 통해 협동 호스트에 연결할 수 없습니다. 호스트가 아직 세션에 있는지 확인한 뒤 초대를 다시 시도하십시오." /> <!-- Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again. -->
+    <string id="str_coop_session_hosted_server_start_timeout" text="협동 서버가 시작을 완료하지 못했습니다. 저장 파일이 싱글플레이어에서 불러와지는지 확인하십시오. 독립 실행형 서버는 직접 닫을 때까지 열려 있습니다." /> <!-- The co-op server did not finish starting. Check that the save loads in singleplayer. The standalone server remains open until you close it. -->
+    <string id="str_coop_session_hosted_server_still_running" text="호스팅한 협동 서버가 아직 실행 중입니다. 다시 호스팅하기 전에 독립 실행형 서버 창을 닫으십시오" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
+    <string id="str_coop_session_invalid_visibility" text="올바른 서버 공개 범위 설정을 선택하십시오" /> <!-- Choose a valid server visibility setting -->
+    <string id="str_coop_session_invites_unreachable" text="Steam 초대가 켜져 있지만 사용할 수 있는 공개 주소나 Steam 릴레이가 없습니다. 친구가 연결할 수 없습니다" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_password_required" text="이 서버는 비밀번호가 필요합니다." /> <!-- This server requires a password. -->
+    <string id="str_coop_session_password_title" text="서버 비밀번호" /> <!-- Server Password -->
+    <string id="str_coop_session_password_too_long" text="비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_return_to_menu_to_host" text="협동 세션을 호스팅하려면 주 메뉴로 돌아가십시오" /> <!-- Return to the main menu to host a co-op session -->
+    <string id="str_coop_session_return_to_menu_to_join" text="협동 세션에 참여하려면 주 메뉴로 돌아가십시오" /> <!-- Return to the main menu to join a co-op session -->
+    <string id="str_coop_session_server_closed_before_start" text="세션이 시작되기 전에 협동 서버가 닫혔습니다" /> <!-- The co-op server closed before the session could start -->
+    <string id="str_coop_session_server_password_too_long" text="서버 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_server_process_start_failed" text="협동 서버 프로세스를 시작할 수 없습니다" /> <!-- Could not start the co-op server process -->
+    <string id="str_coop_session_start_refused" text="다른 협동 세션이 아직 시작 중입니다. 잠시 후 다시 참여해 보십시오" /> <!-- Another co-op session is still starting; try joining again shortly -->
+    <string id="str_coop_session_starting_server" text="협동 서버를 시작하는 중입니다. 서버가 준비되면 자동으로 참여합니다" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
+    <string id="str_coop_session_steam_connection_no_address" text="호스트와의 Steam 연결을 설정할 수 없으며, 대신 사용할 공개 주소도 호스트가 공유하지 않았습니다" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
+    <string id="str_coop_siege_break_in_changed_losses" text="침입이 완료되기 전에 공성전 상황이 바뀌었습니다. 그곳까지 가는 동안 이미 소대 {LOST}명을 잃었습니다." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_keep_assault_not_started" text="요새 공격이 시작되지 않았습니다. 다시 시도하려면 공격을 누르십시오." /> <!-- The keep assault did not start. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_assault_starting" text="요새 공격이 시작됩니다." /> <!-- The keep assault is starting. -->
+    <string id="str_coop_siege_keep_battle_started" text="요새 전투가 시작되었습니다. 결과를 보게 됩니다." /> <!-- The keep battle has started. You will see the result. -->
+    <string id="str_coop_siege_keep_choose_troops" text="요새에 투입할 소대를 최대 {TROOP_COUNT}명 선택하십시오. 공격은 {SECONDS}초 후에 시작됩니다." /> <!-- Choose up to {TROOP_COUNT} troops for the keep. The assault starts in {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_join_failed" text="요새 전투에 참여할 수 없습니다." /> <!-- Unable to join the keep battle. -->
+    <string id="str_coop_siege_keep_open_failed" text="요새 전투를 열 수 없습니다. 다시 시도하려면 공격을 누르십시오." /> <!-- Unable to open the keep battle. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_request_timeout" text="서버가 요새 요청에 응답하지 않았습니다. 다시 시도하십시오." /> <!-- The server has not answered the keep request. Try again. -->
+    <string id="str_coop_siege_keep_troops_ready" text="요새 소대가 준비되었습니다. 다른 플레이어를 기다리는 중입니다." /> <!-- Your keep troops are ready. Waiting for the other players. -->
+    <string id="str_coop_siege_keep_walls_taken_choose" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 공격하여 {SECONDS}초 안에 소대를 최대 {TROOP_COUNT}명 선택하십시오." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_walls_taken_no_place" text="성벽을 점령했습니다. 수비군이 요새로 후퇴했습니다. 요새에 더 이상 자리가 없어 결과를 보게 됩니다." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_only_leader_commands_assault" text="공성전 지휘관만 공격을 명령할 수 있습니다." /> <!-- Only the siege leader can command the assault. -->
+    <string id="str_coop_siege_player_involved" text="플레이어가 이 공성전에 관여하는 동안에는 사용할 수 없습니다." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_succession_appoint_button" text="클랜 지도자 임명" /> <!-- Appoint Clan Leader -->
+    <string id="str_coop_succession_appoint_description" text="당신의 가문에 자격 있는 후계자가 없습니다. {HERO}이(가) 자신의 캐릭터를 유지한 채 클랜을 이끌게 됩니다. 당신의 여정은 끝나며, 다시 참여할 때 새 캐릭터를 만들게 됩니다." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
+    <string id="str_coop_succession_appoint_title" text="새 클랜 지도자 임명" /> <!-- Appoint a New Clan Leader -->
+    <string id="str_coop_succession_choice_unavailable" text="그 선택지는 더 이상 사용할 수 없습니다. 선택 가능한 후계자 목록이 업데이트되었습니다." /> <!-- That choice is no longer available. The available successors have been updated. -->
+    <string id="str_coop_succession_disconnect" text="연결 끊기" /> <!-- Disconnect -->
+    <string id="str_coop_succession_game_over_title" text="가문의 대가 끊겼습니다" /> <!-- Your Lineage Has Ended -->
+    <string id="str_coop_succession_heir_title" text="후계자 선택" /> <!-- Select Your Heir -->
+    <string id="str_coop_succession_leader_game_over" text="당신의 가문은 대가 끊겼습니다. {HERO}이(가) {CLAN}의 지도자가 되었습니다. 다시 참여할 때 새 캐릭터를 만들게 됩니다." /> <!-- Your lineage has come to an end. {HERO} has taken leadership of {CLAN}. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_member_game_over" text="자격 있는 후계자가 없습니다. 당신의 여정은 끝났지만, 클랜은 남은 구성원들과 함께 계속됩니다. 다시 참여할 때 새 캐릭터를 만들게 됩니다." /> <!-- You have no eligible heirs. Your journey has ended, but the clan will continue under its remaining members. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_wait_description" text="계속하려면 다른 플레이어의 후계자 선택이 끝나야 합니다. 이 화면은 자동으로 업데이트됩니다. 연결을 끊고 나중에 돌아와도 됩니다." /> <!-- Another player's heir selection must finish before you can continue. This screen will update automatically. You may disconnect and return later. -->
+    <string id="str_coop_succession_wait_title" text="상속 대기 중" /> <!-- Inheritance Pending -->
+    <string id="str_coop_time_host_only_controls" text="이 서버에서는 호스트만 게임을 일시 정지하거나 게임 속도를 바꿀 수 있습니다." /> <!-- Only the host can pause or change the game speed on this server. -->
+    <string id="str_coop_time_map_mode_fast_forward" text="빨리 감기" /> <!-- Fast Forward -->
+    <string id="str_coop_time_map_mode_normal" text="일반" /> <!-- Normal -->
+    <string id="str_coop_time_map_mode_paused" text="일시 정지됨" /> <!-- Paused -->
+    <string id="str_coop_time_map_time_label" text="지도 시간: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_unstuck_awaiting_captivity_release" text="서버의 포로 해방을 기다리는 중입니다. 해방 절차에서 로컬 상태가 복원됩니다." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_cleared_local_encounter" text="로컬 정착지/조우 상태를 초기화했습니다." /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_exited_menu" text="멈춰 있던 게임 메뉴에서 나왔습니다." /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_report_line" text="[갇힘 해제] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_village_denied_cooldown" text="적대적 행동을 시작할 수 없습니다: 마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_denied_generic" text="적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action. -->
+    <string id="str_coop_village_denied_hearth_too_low" text="자원자를 강제 모집할 수 없습니다: 마을의 가구수가 너무 적습니다." /> <!-- Unable to force volunteers: the village hearth is too low. -->
+    <string id="str_coop_village_denied_in_encounter" text="적대적 행동을 시작할 수 없습니다: 부대 또는 마을이 이미 조우 중입니다." /> <!-- Unable to start hostile action: the party or village is already in an encounter. -->
+    <string id="str_coop_village_denied_invalid_requester" text="적대적 행동을 시작할 수 없습니다: 선택한 부대는 당신이 제어하는 부대가 아닙니다." /> <!-- Unable to start hostile action: the selected party is not controlled by you. -->
+    <string id="str_coop_village_denied_invalid_state" text="적대적 행동을 시작할 수 없습니다: 마을이 올바른 상태가 아닙니다." /> <!-- Unable to start hostile action: the village is not in a valid state. -->
+    <string id="str_coop_village_denied_not_approved" text="적대적 행동을 시작할 수 없습니다: 서버가 승인하지 않았습니다." /> <!-- Unable to start hostile action: the server has not approved it. -->
+    <string id="str_coop_village_denied_not_village" text="적대적 행동을 시작할 수 없습니다: 대상이 마을이 아닙니다." /> <!-- Unable to start hostile action: the target is not a village. -->
+    <string id="str_coop_village_denied_own_faction" text="자신의 세력을 대상으로 적대적 행동을 시작할 수 없습니다." /> <!-- Unable to start hostile action against your own faction. -->
+    <string id="str_coop_village_no_recruits_left_to_give" text="마을에 더 이상 내줄 신병이 없습니다." /> <!-- The village has no recruits left to give. -->
+    <string id="str_coop_village_nothing_left_to_give" text="마을에 더 이상 내줄 것이 없습니다." /> <!-- The village has nothing left to give. -->
+    <string id="str_coop_village_recovering_hostile_action" text="마을이 최근의 적대적 행동에서 회복하는 중입니다." /> <!-- The village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_villager_hostile_actions_disabled" text=" 마을 주민에 대한 적대적 행동이 일시적으로 비활성화되었습니다." /> <!--  Hostile actions against villagers are temporarily disabled. -->
+    <string id="str_coop_village_villagers_looted_recently" text="이 마을 주민들은 최근에 약탈당했습니다." /> <!-- These villagers have been looted recently. -->
+    <string id="str_coop_wanderer_alley_orders" text="뒷골목에 내리실 명령이 있으십니까, {?PLAYER.GENDER}마님{?}나리{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+  </strings>
+</base>

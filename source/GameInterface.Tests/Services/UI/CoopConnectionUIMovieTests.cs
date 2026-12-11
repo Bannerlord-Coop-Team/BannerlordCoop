@@ -37,8 +37,9 @@ public class CoopConnectionUIMovieTests
         Assert.Equal("52", container.Attribute("MarginRight")?.Value);
         Assert.Null(container.Attribute("DataSource"));
 
-        var label = Assert.Single(hint.Descendants("TextWidget"));
-        Assert.Equal("Incompatible (i)", label.Attribute("Text")?.Value);
+        Assert.Empty(hint.Descendants("TextWidget"));
+        var label = Assert.Single(hint.Parent.Elements("TextWidget"));
+        Assert.Equal("@IncompatibleHintText", label.Attribute("Text")?.Value);
         Assert.Equal("#FF8080FF", label.Attribute("Brush.FontColor")?.Value);
 
         foreach (var id in new[] { "LobbyColumnHeaders", "LobbyListContainer" })

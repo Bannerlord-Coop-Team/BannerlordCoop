@@ -11,6 +11,7 @@ using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.GauntletUI.Data;
 using TaleWorlds.InputSystem;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.UI.BugReporting;
@@ -146,7 +147,7 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
         }
         catch (Exception)
         {
-            dataSource.SetSubmissionError("The bug report could not be sent.");
+            dataSource.SetSubmissionError(new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString());
             FocusForm();
         }
     }
@@ -155,7 +156,7 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
     {
         ReleaseInputFocus();
         InformationManager.DisplayMessage(new InformationMessage(
-            "[Bug Report] Submitted to the server. Collecting consenting client logs."));
+            new TextObject("{=str_coop_bugreport_submitted}[Bug Report] Submitted to the server. Collecting consenting client logs.").ToString()));
     }
 
     private void FocusForm()

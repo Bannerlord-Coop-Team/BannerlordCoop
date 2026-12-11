@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 
@@ -11,7 +12,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.MapTimeTab;
 public class MapTimeOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "MapTimeTab";
-    public const string TabName = "Map Time";
+    public static string TabName => new TextObject("{=str_coop_options_tab_map_time}Map Time").ToString();
     
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;

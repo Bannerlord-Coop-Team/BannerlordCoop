@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.BugReportTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;
 
@@ -9,7 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;
 public class BugReportOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "BugReporting";
-    public const string TabName = "Bug Report";
+    public static string TabName => new TextObject("{=str_coop_options_tab_bug_report}Bug Report").ToString();
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => true;

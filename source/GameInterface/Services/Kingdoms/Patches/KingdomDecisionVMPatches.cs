@@ -233,7 +233,7 @@ namespace GameInterface.Services.Kingdoms.Patches
     internal class DecisionItemBaseVMPatches
     {
         private static readonly TextObject SubmittedCloseHint =
-            new TextObject("Your vote is submitted. Close this screen; the result is announced when voting ends.");
+            new TextObject("{=str_coop_kingdom_vote_submitted_close_hint}Your vote is submitted. Close this screen; the result is announced when voting ends.");
 
         [HarmonyPatch("OnChangeVote")]
         [HarmonyPostfix]
@@ -409,7 +409,7 @@ namespace GameInterface.Services.Kingdoms.Patches
                 return true;
             }
             __result = false;
-            disabledReason = new TextObject("You have already offered peace to this kingdom.");
+            disabledReason = new TextObject("{=str_coop_kingdom_peace_already_offered}You have already offered peace to this kingdom.");
             return false;
         }
 
@@ -437,7 +437,7 @@ namespace GameInterface.Services.Kingdoms.Patches
                 return true;
             }
             __result = false;
-            disabledReason = new TextObject("You have already offered an alliance to this kingdom.");
+            disabledReason = new TextObject("{=str_coop_kingdom_alliance_already_offered}You have already offered an alliance to this kingdom.");
             return false;
         }
     }

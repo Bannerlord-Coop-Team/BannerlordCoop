@@ -20,6 +20,7 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MobileParties.Handlers;
 
@@ -187,7 +188,7 @@ internal class PlayerUnstuckHandler : IHandler
         {
             // The captivity release flow owns the menus and the party restore; racing it here would
             // fight the release that the server just started.
-            actions.Add("Awaiting the server captivity release; local state is restored by the release flow.");
+            actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}Awaiting the server captivity release; local state is restored by the release flow.").ToString());
         }
         else if (PlayerEncounter.Current != null || mainParty.CurrentSettlement != null || GetLocalEncounterSettlementSafe() != null)
         {
@@ -197,7 +198,7 @@ internal class PlayerUnstuckHandler : IHandler
                 {
                     settlementInterface.EndSettlementEncounter();
                 }
-                return "Cleared the local settlement/encounter state.";
+                return new TextObject("{=str_coop_unstuck_cleared_local_encounter}Cleared the local settlement/encounter state.").ToString();
             });
         }
         else if (GetCurrentMenuContextSafe() != null)
@@ -205,7 +206,7 @@ internal class PlayerUnstuckHandler : IHandler
             TryStep(actions, "menu exit", () =>
             {
                 GameMenu.ExitToLast();
-                return "Exited the stuck game menu.";
+                return new TextObject("{=str_coop_unstuck_exited_menu}Exited the stuck game menu.").ToString();
             });
         }
 
@@ -260,7 +261,7 @@ internal class PlayerUnstuckHandler : IHandler
         {
             foreach (var action in actions)
             {
-                InformationManager.DisplayMessage(new InformationMessage($"[Unstuck] {action}"));
+                InformationManager.DisplayMessage(new InformationMessage(new TextObject("{=str_coop_unstuck_report_line}[Unstuck] {ACTION}").SetTextVariable("ACTION", action).ToString()));
             }
         }
         catch (Exception e)
