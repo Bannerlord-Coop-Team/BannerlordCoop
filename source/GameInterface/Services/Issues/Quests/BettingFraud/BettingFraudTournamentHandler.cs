@@ -160,35 +160,37 @@ internal class BettingFraudTournamentHandler : IBettingFraudTournamentHandler, I
     private void HandleProgress(MessagePayload<NetworkBettingFraudProgress> payload)
     {
         var data = payload.What;
-        GameThread.RunSafe(() => conversationGuard.RunInOrder(() =>
+        GameThread.RunSafe(() => conversationGuard.RunInOrder(() => ApplyProgress(data), data.IssueOwnerId), context: nameof(BettingFraudTournamentHandler));
+    }
+
+    private void ApplyProgress(NetworkBettingFraudProgress data)
+    {
+        if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
         {
-            if (!issueResolver.TryResolve(data.IssueOwnerId, data.IssueId, out _, out var issue, out _))
-            {
-                return;
-            }
+            return;
+        }
 
-            if (!(issue.IssueQuest is Quest quest))
-            {
-                Logger.Warning("Found no betting fraud quest for {issue}, skipping its progress", data.IssueId);
-                return;
-            }
+        if (!(issue.IssueQuest is Quest quest))
+        {
+            Logger.Warning("Found no betting fraud quest for {issue}, skipping its progress", data.IssueId);
+            return;
+        }
 
-            using var replay = new AllowedThread();
-            using var journalReplay = new QuestJournalReplay();
-            quest._fixedTournamentCount = data.FixedTournamentCount;
-            quest._minorOffensiveCount = data.MinorOffensiveCount;
-            quest._startLog?.UpdateCurrentProgress(data.FixedTournamentCount);
+        using var replay = new AllowedThread();
+        using var journalReplay = new QuestJournalReplay();
+        quest._fixedTournamentCount = data.FixedTournamentCount;
+        quest._minorOffensiveCount = data.MinorOffensiveCount;
+        quest._startLog?.UpdateCurrentProgress(data.FixedTournamentCount);
 
-            var state = (ConversationState)data.ConversationState;
-            if (state == ConversationState.None)
-            {
-                return;
-            }
+        var state = (ConversationState)data.ConversationState;
+        if (state == ConversationState.None)
+        {
+            return;
+        }
 
-            // Vanilla's quest opens the thug's after tournament dialog on the next game menu
-            quest._currentDirective = Directives.None;
-            quest._afterTournamentConversationState = state;
-            quest._startTournamentEndConversation = true;
-        }, data.IssueOwnerId), context: nameof(BettingFraudTournamentHandler));
+        // Vanilla's quest opens the thug's after tournament dialog on the next game menu
+        quest._currentDirective = Directives.None;
+        quest._afterTournamentConversationState = state;
+        quest._startTournamentEndConversation = true;
     }
 }

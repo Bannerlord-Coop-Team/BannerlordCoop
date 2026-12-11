@@ -153,8 +153,8 @@ public class BettingFraudTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, 2, 2, ConversationState.SecondMinorOffense)]
-    [InlineData(3, 1, 0, ConversationState.MajorOffense)]
+    [InlineData(LoseAt3RdRoundIndex - 1, 2, 2, ConversationState.SecondMinorOffense)]
+    [InlineData(LoseAt3RdRoundIndex + 1, 1, 0, ConversationState.MajorOffense)]
     public void AnOffenseIsJudgedOnTheServerAndMirroredToTheOwner(int lostRound, int tournaments, int minorOffenses,
         ConversationState expected)
     {
