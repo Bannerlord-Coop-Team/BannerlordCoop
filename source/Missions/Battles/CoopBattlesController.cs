@@ -49,7 +49,6 @@
 //            IWeaponDropHandler weaponDropHandler,
 //            IWeaponPickupHandler weaponPickupHandler,
 //            IShieldDamageHandler shieldDamageHandler,
-//            IAgentDamageHandler agentDamageHandler,
 //            IAgentDeathHandler agentDeathHandler,
 //            INetworkMissileRegistry networkMissileRegistry)
 //            : base(network, messageBroker, objectManager, agentRegistry, new IDisposable[]

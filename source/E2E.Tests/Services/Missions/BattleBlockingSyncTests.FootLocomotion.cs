@@ -173,11 +173,16 @@ public partial class BattleBlockingSyncTests
                 mirror.EventControlFlags = Agent.EventControlFlag.Kick;
                 bool nativeStillStanding = delivery == FootReleaseDelivery.CrouchAndStandBeforeNativeTick;
                 mirror.CrouchMode = !nativeStillStanding;
+                mirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
+                if (!nativeStillStanding)
+                    mirror.ScriptedFlags |= Agent.AIScriptedFrameFlags.Crouch;
                 Assert.True(Assert.Single(crouchExitPacket.Actions).CrouchMode);
                 Assert.False(Assert.Single(standPacket.Actions).CrouchMode);
                 if (nativeStillStanding)
                 {
                     handler.HandlePacket(null, crouchExitPacket);
+                    handler.RefreshRemoteGuardStatesAfterMovement();
+                    Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack | Agent.AIScriptedFrameFlags.Crouch, mirror.ScriptedFlags);
                     Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
                     handler.HandlePacket(null, standPacket);
                 }
@@ -207,6 +212,7 @@ public partial class BattleBlockingSyncTests
                 bool rejectsGuardRelease = delivery == FootReleaseDelivery.BufferedGuardReleaseRejected;
                 mirror.SetActionChannelResult = !rejectsGuardRelease;
                 handler.ApplyRemoteGuardStates();
+                handler.RefreshRemoteGuardStatesAfterMovement();
                 if (rejectsGuardRelease)
                 {
                     Assert.Equal(1500, mirror.Action1Index);
@@ -228,6 +234,7 @@ public partial class BattleBlockingSyncTests
                 if (expectedAction == 1500)
                     Assert.Equal(0.6f, mirror.Action1Progress);
                 Assert.Equal(expectedWrites, mirror.SetActionChannelCalls);
+                Assert.Equal(Agent.AIScriptedFrameFlags.NoAttack, mirror.ScriptedFlags);
                 var expectedEvents = Agent.EventControlFlag.Kick;
                 if (!nativeStillStanding)
                     expectedEvents |= Agent.EventControlFlag.Stand;
@@ -352,12 +359,24 @@ public partial class BattleBlockingSyncTests
             var catchUp = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(payloads[0]));
             var release = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(payloads[1]));
 
+            var handler = context.Component.AgentActionHandler;
+            mirror.ScriptedFlags = Agent.AIScriptedFrameFlags.NoAttack;
             Assert.Equal((uint)Agent.EventControlFlag.Kick, Assert.Single(catchUp.Actions).EventFlag);
-            context.Component.AgentActionHandler.HandlePacket(null, catchUp);
+            handler.HandlePacket(null, catchUp);
+            handler.RefreshRemoteGuardStatesAfterMovement();
 
+            var crouchFlags = Agent.AIScriptedFrameFlags.NoAttack | Agent.AIScriptedFrameFlags.Crouch;
+            Assert.Equal(crouchFlags, mirror.ScriptedFlags);
             Assert.Equal(Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Kick, mirror.EventControlFlags);
             Assert.Equal(1500, mirror.Action1Index);
-            context.Component.AgentActionHandler.HandlePacket(null, release);
+
+            // Account for native consumption of the stance event on a headless puppet.
+            mirror.CrouchMode = true;
+            mirror.EventControlFlags &= ~Agent.EventControlFlag.Crouch;
+            handler.HandlePacket(null, release);
+            handler.RefreshRemoteGuardStatesAfterMovement();
+            Assert.Equal(crouchFlags, mirror.ScriptedFlags);
+            Assert.Equal(Agent.EventControlFlag.Kick, mirror.EventControlFlags);
             Assert.Equal(-1, mirror.Action1Index);
             Assert.Equal(1002, mirror.Action0Index);
             Assert.Equal(2, mirror.SetActionChannelCalls);

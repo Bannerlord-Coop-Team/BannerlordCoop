@@ -166,7 +166,8 @@ public class AgentActionPacketSerializationTests
         var action = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
             Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft, Agent.GuardMode.Left,
             guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null,
-            omittedGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0, crouchMode: true);
+            omittedGuardChannel: 1, footLocomotion: AgentActionData.FootLocomotionChannels.Channel0,
+            crouchMode: true, hasFootState: true);
 
         AgentActionData result = RoundTrip(action);
 
@@ -174,7 +175,7 @@ public class AgentActionPacketSerializationTests
         Assert.Equal(1, result.GuardActionChannel);
         Assert.True(result.UsesFootLocomotion(0));
         Assert.False(result.UsesFootLocomotion(1));
-        Assert.True(result.HasFootStance);
+        Assert.True(result.HasFootState);
         Assert.True(result.CrouchMode);
         Assert.Null(result.GetActionSnapshot(0));
         Assert.Null(result.GetActionSnapshot(1));
