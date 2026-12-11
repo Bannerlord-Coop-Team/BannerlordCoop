@@ -233,7 +233,8 @@ public partial class MissileOutcomeTests
         session.SetupGet(value => value.HostEpoch).Returns(1);
         session.Setup(value => value.IsHostController("shooter")).Returns(true);
         var state = new SiegeMachineStateReplicator(client.Network, client.Broker, session.Object,
-            client.Instance.Resolve<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation());
+            client.Instance.Resolve<INetworkAgentRegistry>(), new HostEpochPolicy(), new RangedSiegeWeaponPresentation(),
+            client.Instance.Resolve<ISiegeLadderPresentation>());
         var controller = client.Mission.Shell.GetMissionBehavior<CoopBattleController>();
         AccessTools.Field(typeof(CoopBattleController), "<Session>k__BackingField").SetValue(controller, session.Object);
         AccessTools.Field(typeof(CoopBattleController), "siegeMachineState").SetValue(controller, state);

@@ -58,7 +58,7 @@ public sealed class BattleSpawnSendOrderingTests
         var codec = new BattleAgentSpawnBatchCodec();
         NetworkSpawnBattleAgents spawn = CreateSpawn(codec);
         int relayBatchBytes = LiteNetP2PClient.CalculateMaxRelayPayloadBytes(
-            fixture.Serializer, "spawn-ordering-battle", FirstController, LiteNetP2PClient.SafeSinglePacketBytes)
+            fixture.Serializer, "spawn-ordering-battle", FirstController, FirstController, LiteNetP2PClient.SafeSinglePacketBytes)
             - ReliableMessageBatcher<string>.EnvelopeHeaderBytes;
         // Small enough to batch, so a bare spawn proves the immediate path rather than the size fallback.
         Assert.True(fixture.Serializer.Serialize(spawn).Length < relayBatchBytes);
@@ -154,7 +154,7 @@ public sealed class BattleSpawnSendOrderingTests
 
     private static NetworkBattleAgentDied CreateDeath()
     {
-        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, 1);
+        return new NetworkBattleAgentDied(Guid.NewGuid(), false, Guid.Empty, 10, BoneBodyPartType.Head, hasKillFeedContext: true);
     }
 
     private static NetworkSpawnBattleAgents CreateSpawn(BattleAgentSpawnBatchCodec codec)

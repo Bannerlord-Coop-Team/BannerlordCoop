@@ -69,6 +69,7 @@ public class MissionModule : Module
         builder.RegisterType<ReceivePathDiagnostics>().As<IReceivePathDiagnostics>().InstancePerDependency();
         builder.RegisterType<SiegeGateHitApplier>().As<ISiegeGateHitApplier>().InstancePerDependency();
         builder.RegisterType<RangedSiegeWeaponPresentation>().As<IRangedSiegeWeaponPresentation>().InstancePerDependency();
+        builder.RegisterType<SiegeLadderPresentation>().As<ISiegeLadderPresentation>().InstancePerDependency();
         builder.RegisterType<MissionObjectPath>().As<IMissionObjectPath>().InstancePerDependency();
         base.Load(builder);
 
@@ -101,9 +102,6 @@ public class MissionModule : Module
             .InstancePerDependency();
         builder.RegisterType<MovementPriorityScheduler>()
             .As<IMovementPriorityScheduler>()
-            .InstancePerDependency();
-        builder.RegisterType<MovementTrafficBudget>()
-            .As<IMovementTrafficBudget>()
             .InstancePerDependency();
         builder.RegisterType<MovementTrafficBudgetFactory>()
             .As<IMovementTrafficBudgetFactory>()

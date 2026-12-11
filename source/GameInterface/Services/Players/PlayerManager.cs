@@ -1,8 +1,10 @@
 ﻿using Common;
+using Common.Messaging;
 using Common.Network;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using LiteNetLib;
 using Serilog;
 using System.Collections.Concurrent;
@@ -10,6 +12,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Players;
@@ -90,6 +93,11 @@ public interface IPlayerManager
     bool TryGetPlayer(MobileParty mobileParty, out Player player);
 
     /// <summary>
+    /// Resolves every player whose party is on the given map event side, with its hero and party.
+    /// </summary>
+    IEnumerable<(Player Player, Hero Hero, MobileParty Party)> GetPlayersOnSide(MapEventSide side);
+
+    /// <summary>
     /// Checks whether a message sender is the peer controlling the given hero, logging a warning
     /// when it isn't, so a handler can ignore a request made for another player's hero.
     /// </summary>
@@ -132,6 +140,7 @@ public class PlayerManager : IPlayerManager
     private readonly ILogger logger;
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
+    private readonly IMessageBroker messageBroker;
     private readonly ConcurrentDictionary<NetPeer, Player> peerToPlayer = new(ReferenceComparer<NetPeer>.Instance);
     private readonly Dictionary<string, NetPeer> controllerToPeer = new();
 
@@ -158,11 +167,16 @@ public class PlayerManager : IPlayerManager
     // no reply and leaving that client on the validation screen until its deadline expired.
     private readonly Dictionary<string, Player> _players = new Dictionary<string, Player>();
 
-    public PlayerManager(ILogger logger, IObjectManager objectManager, IControllerIdProvider controllerIdProvider)
+    public PlayerManager(
+        ILogger logger,
+        IObjectManager objectManager,
+        IControllerIdProvider controllerIdProvider,
+        IMessageBroker messageBroker)
     {
         this.logger = logger;
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
+        this.messageBroker = messageBroker;
     }
 
     /// <inheritdoc cref="IPlayerManager.AddPlayer(Player)"/>
@@ -426,6 +440,7 @@ public class PlayerManager : IPlayerManager
             RemovePlayerObject<Clan>(player.ControllerId, player.OriginalClanId ?? player.ClanId);
         }
 
+        messageBroker.Publish(this, new PlayerRegistrationRemoved(player.ControllerId, player.CharacterObjectId));
         return true;
     }
 
@@ -494,6 +509,18 @@ public class PlayerManager : IPlayerManager
         player = null;
         return mobileParty != null && TryGetControlledObjectInfo(mobileParty, out var control)
             && TryGetPlayer(control.ObjectControllerId, out player);
+    }
+
+    /// <inheritdoc cref="IPlayerManager.GetPlayersOnSide(MapEventSide)"/>
+    public IEnumerable<(Player Player, Hero Hero, MobileParty Party)> GetPlayersOnSide(MapEventSide side)
+    {
+        foreach (var player in Players)
+        {
+            if (objectManager.TryGetObject<Hero>(player.HeroId, out var hero) &&
+                objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party) &&
+                party.Party.MapEventSide == side)
+                yield return (player, hero, party);
+        }
     }
 
     public bool IsSenderControllingHero(object sender, string heroId)

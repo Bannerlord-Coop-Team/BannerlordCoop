@@ -76,6 +76,7 @@ using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Commands;
 using GameInterface.Services.Stances;
 using GameInterface.Services.Time;
+using GameInterface.Services.Tournaments;
 using GameInterface.Services.TroopRosters;
 using GameInterface.Services.TroopRosters.Logging;
 using GameInterface.Services.UI.CoopOptions.Providers;
@@ -159,6 +160,8 @@ public class GameInterfaceModule : Module
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();
         builder.RegisterType<CommandObjectResolver>().As<ICommandObjectResolver>().InstancePerDependency();
         builder.RegisterType<RglCommandLineRegistry>().As<IRglCommandLineRegistry>().InstancePerDependency();
+        builder.RegisterType<ModPatchInventory>().As<IModPatchInventory>().InstancePerDependency();
+        builder.RegisterType<TaleWorldsLoadedModuleProvider>().As<ILoadedModuleProvider>().InstancePerDependency();
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&
@@ -189,6 +192,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
         builder.RegisterType<PlayerManager>().As<IPlayerManager>().SingleInstance();
         builder.RegisterType<HideoutPreparation>().As<IHideoutPreparation>().InstancePerDependency();
+        builder.RegisterType<TournamentMatchResultBuilder>().As<ITournamentMatchResultBuilder>().InstancePerDependency();
         builder.RegisterType<TroopSelectionRules>().As<ITroopSelectionRules>().InstancePerDependency();
         builder.RegisterType<TroopSelectionEntries>().As<ITroopSelectionEntries>().InstancePerDependency();
         // The battle path only reads the keep roster; its writes go through ISiegeKeepStage.

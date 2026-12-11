@@ -53,7 +53,7 @@ public class AgentActionPacketSerializationTests
 
         AgentActionData result = RoundTrip(new AgentActionData(owner));
 
-        Assert.Equal(action1Index, result.Action1Index);
+        Assert.Equal(action1Index, result.GetActionSnapshot(1)?.Index);
     }
 
     [Theory]
@@ -92,6 +92,42 @@ public class AgentActionPacketSerializationTests
 
         // act_none (-1) shifts to the omitted default; action 0 costs a tag and a one-byte value.
         Assert.Equal(actingBytes - 2, idleBytes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AgentActionData_NativeGuardOmitsTheChannelIndex(int channel)
+    {
+        using var fixture = new MissionEngineFixture();
+        Agent owner = CreateAgent(out MirrorAgent mirror);
+        mirror.Controller = AgentControllerType.Player;
+        if (channel == 0)
+        {
+            mirror.Action0Index = 8;
+            mirror.Action0CodeType = Agent.ActionCodeType.Guard;
+        }
+        else
+        {
+            mirror.Action1Index = 8;
+            mirror.Action1CodeType = Agent.ActionCodeType.Guard;
+        }
+
+        var channels = new AgentActionData.ActionChannels(owner);
+        var flags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
+        var snapshot = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null);
+        var native = new AgentActionData(owner, channels, flags, Agent.GuardMode.Left,
+            guardReactionChannel: -1, action0Speed: null, action1Speed: null, capturedEquipment: null, omittedGuardChannel: channel);
+        int snapshotBytes = serializer.Serialize(Packet(snapshot)).Length;
+        int nativeBytes = serializer.Serialize(Packet(native)).Length;
+        Assert.Equal(snapshotBytes - 2, nativeBytes);
+
+        AgentActionData result = RoundTrip(native);
+        Assert.True(result.UsesNativeGuardPose);
+        Assert.Equal(channel, result.GuardActionChannel);
+        Assert.Null(result.GetActionSnapshot(channel));
+        Assert.Equal(ActionIndexCache.act_none, result.GetActionSnapshot(1 - channel));
     }
 
     [Theory]
