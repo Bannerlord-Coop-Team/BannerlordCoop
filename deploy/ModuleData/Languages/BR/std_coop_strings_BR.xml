@@ -16,7 +16,7 @@
     <string id="coop_activity_travelling" text="Viajando" /> <!-- Travelling -->
     <string id="coop_activity_village" text="No Vilarejo" /> <!-- In Village -->
     <string id="coop_alley_income" text="Becos" /> <!-- Alleys -->
-    <string id="coop_break_in_pending" text="Aguardando a resposta do servidor à sua infiltração. Escolha a opção de prosseguir novamente para pedir outra vez." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
+    <string id="coop_break_in_pending" text="Aguardando a resposta do servidor à sua infiltração. Escolha &quot;Continue.&quot; para pedir novamente." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
     <string id="coop_break_out_army_losses" text=" Outros grupos do seu exército perdem {COUNT} tropas." /> <!--  Other parties in your army lose {COUNT} troops. -->
     <string id="coop_break_out_debrief" text="Você escapa pelos portões e rompe o cerco dos sitiantes. Você perde {CASUALTIES} na saída." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
     <string id="coop_hero_name" text="Nome do Herói" /> <!-- Hero Name -->
