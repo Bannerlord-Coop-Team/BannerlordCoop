@@ -2,6 +2,8 @@
 using Common.Serialization;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
 using TaleWorlds.CampaignSystem.Roster;
@@ -11,6 +13,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
+    [Collection(nameof(MBObjectManager))]
     public class ItemRosterSerializationTest
     {
         ILifetimeScope container;
@@ -72,6 +75,37 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             Assert.Equal(3, newRoster.TotalFood);
             Assert.Equal(1, newRoster.FoodVariety);
             Assert.Equal(30, newRoster.TotalValue);
+        }
+
+        [Fact]
+        public void ItemRoster_Unpack_DropsItemsMissingOnReceiver()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            ItemObject grain = MBObjectManager.Instance.CreateObject<ItemObject>();
+            grain.Value = 10;
+            ItemObject missing = MBObjectManager.Instance.CreateObject<ItemObject>();
+            missing.Value = 1000;
+            ItemObject fish = MBObjectManager.Instance.CreateObject<ItemObject>();
+            fish.Value = 4;
+            // A game-list item packs as its id alone, so removing it here leaves the receiver without it
+            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing);
+            ItemRoster itemRoster = new ItemRoster
+            {
+                new ItemRosterElement(new EquipmentElement(grain), 3),
+                new ItemRosterElement(new EquipmentElement(missing), 2),
+                new ItemRosterElement(new EquipmentElement(fish), 5),
+            };
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
+            objectManager.Remove(missing);
+
+            var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
+            ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
+
+            Assert.Equal(2, newRoster.Count);
+            Assert.Equal(3, newRoster.GetElementNumber(0));
+            Assert.Equal(5, newRoster.GetElementNumber(1));
+            Assert.Equal(50, newRoster.TotalValue);
         }
     }
 }

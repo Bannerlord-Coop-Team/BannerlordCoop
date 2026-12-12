@@ -17,6 +17,7 @@ using static TaleWorlds.Core.WeaponComponentData;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
+    [Collection(nameof(MBObjectManager))]
     public class ItemObjectSerializationTest
     {
         ILifetimeScope container;
