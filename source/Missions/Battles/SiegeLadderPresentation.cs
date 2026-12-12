@@ -47,7 +47,8 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
             FallAngularSpeed: ladder._fallAngularSpeed,
             Frame: ladder._ladderObject.GameEntity.GetGlobalFrame(),
             AnimationIndex: clip,
-            LastTargetDotProduct: ladder._lastDotProductOfAnimationAndTargetRotation);
+            LastTargetDotProduct: ladder._lastDotProductOfAnimationAndTargetRotation,
+            LocalSmoothStepTarget: ladder._ladderObject._lastSynchedFrame.origin);
     }
 
     public SiegeLadderPose CapturePose(SiegeLadder ladder)
@@ -118,14 +119,13 @@ public class SiegeLadderPresentation : ISiegeLadderPresentation
             var frame = motion.Frame;
             frame.rotation.Orthonormalize();
             ladder._ladderObject.GameEntity.SetGlobalFrame(frame);
-            if (mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
-            {
-                // OnTick raising and OnLadderStateChange's stopped push-back both fall toward the wall.
-                bool toWall = ladder.State is SiegeLadder.LadderState.BeingRaised
-                    or SiegeLadder.LadderState.BeingRaisedStartFromGround or SiegeLadder.LadderState.BeingPushedBackStopped;
-                var target = toWall ? ladder._ladderUpFrame.origin : ladder._ladderDownFrame.origin;
+        }
+
+        if (mode == SiegeLadder.LadderAnimationState.PhysicallyDynamic)
+        {
+            var target = motion.LocalSmoothStepTarget;
+            if (setFrame || target != ladder._ladderObject._lastSynchedFrame.origin)
                 ladder._ladderObject.SetLocalPositionSmoothStep(ref target);
-            }
         }
 
         var skeleton = ladder._ladderSkeleton;
