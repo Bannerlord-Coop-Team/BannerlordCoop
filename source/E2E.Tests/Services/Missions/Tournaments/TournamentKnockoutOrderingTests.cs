@@ -17,6 +17,50 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
     public TournamentKnockoutOrderingTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
+    public void RiderKnockout_KeepsLivingMountOnOwnerAndHost()
+    {
+        using var fixture = new MissionEngineFixture();
+        var clients = Clients.ToArray();
+        var host = clients[0];
+        var owner = clients[1];
+        SetControllerId(host, "host");
+        SetControllerId(owner, "victim");
+
+        Guid riderId = Guid.NewGuid();
+        Guid mountId = Guid.NewGuid();
+        var manifest = CreateManifest(Guid.NewGuid(), riderId, mountId);
+        foreach (var client in new[] { host, owner })
+        {
+            client.Call(() =>
+            {
+                var mock = CreateConnectedMission(fixture, client, "mission");
+                var controller = client.Resolve<CoopTournamentController>();
+                Configure(controller, manifest);
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                Agent rider = mock.SpawnAgent(
+                    new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+                Agent mount = mock.SpawnMount(rider);
+                Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
+                Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+
+                if (client == owner)
+                    controller.OnAgentRemoved(rider, null, AgentState.Unconscious, default);
+            });
+        }
+
+        foreach (var client in new[] { host, owner })
+        {
+            client.Call(() =>
+            {
+                var registry = client.Resolve<INetworkAgentRegistry>();
+                Assert.False(registry.TryGetAgentInfo(riderId, out _));
+                Assert.True(registry.TryGetAgentInfo(mountId, out var mount), "Living horse was unregistered");
+                Assert.True(mount.Agent.IsActive(), "Living horse was faded out");
+            });
+        }
+    }
+
+    [Fact]
     public void VictimKnockoutArrivingFirst_IsDeferredUntilHostAppliesCausingDamage()
     {
         using var fixture = new MissionEngineFixture();
@@ -124,7 +168,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
         SetField(controller, "latestManifest", manifest);
     }
 
-    private static TournamentSpawnManifestData CreateManifest(Guid attackerId, Guid victimId) =>
+    private static TournamentSpawnManifestData CreateManifest(Guid attackerId, Guid victimId, Guid mountId = default) =>
         new(
             "session",
             "match",
@@ -134,13 +178,14 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             new[]
             {
                 CreateAgent(attackerId, "attacker", "host"),
-                CreateAgent(victimId, "victim", "victim")
+                CreateAgent(victimId, "victim", "victim", mountId)
             });
 
     private static TournamentAgentSpawnData CreateAgent(
         Guid agentId,
         string slotId,
-        string controllerId) =>
+        string controllerId,
+        Guid mountId = default) =>
         new(
             agentId,
             slotId,
@@ -154,11 +199,11 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             Vec3.Zero,
             new Vec2(0, 1),
             100,
-            Guid.Empty,
+            mountId,
             null,
             0,
             Array.Empty<EquipmentElement>(),
-            0);
+            mountId == Guid.Empty ? 0 : 100);
 
     private static TournamentSessionSnapshot CreateSnapshot() =>
         new(

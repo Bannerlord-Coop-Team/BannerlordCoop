@@ -838,20 +838,11 @@ public class CoopTournamentController : CoopMissionController
                 damage?.Sequence ?? 0);
             receivedKnockoutSequences.TryAccept(session.OwnControllerId, sequence);
             network.SendAll(message);
-            RemoveOwnedKnockoutRegistration(agentId);
+            coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
         }
 
         if (session.IsLocalHost)
             PublishRuntimeState();
-    }
-
-    private void RemoveOwnedKnockoutRegistration(Guid agentId)
-    {
-        coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
-        TournamentAgentSpawnData data = latestManifest?.Agents?
-            .FirstOrDefault(record => record.AgentId == agentId);
-        if (data != null && data.MountAgentId != Guid.Empty)
-            coopMissionComponent.AgentRegistry.RemoveAgent(data.MountAgentId);
     }
 
     private void Handle_AgentKnockedOut(MessagePayload<NetworkTournamentAgentKnockedOut> payload)
@@ -873,11 +864,6 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        ApplyKnockout(message, data);
-    }
-
-    private void ApplyKnockout(NetworkTournamentAgentKnockedOut message, TournamentAgentSpawnData data)
-    {
         var registry = coopMissionComponent.AgentRegistry;
         Agent agent;
         if (registry.TryGetAgentInfo(message.AgentId, out var info))
@@ -895,19 +881,8 @@ public class CoopTournamentController : CoopMissionController
         applyingRuntimeState = true;
         try
         {
-            if (agent != null && agent.IsActive()) agent.FadeOut(false, true);
+            if (agent != null && agent.IsActive()) agent.FadeOut(false, hideMount: false);
             registry.RemoveAgent(message.AgentId);
-
-            if (data.MountAgentId != Guid.Empty)
-            {
-                Agent mount;
-                if (registry.TryGetAgentInfo(data.MountAgentId, out var mountInfo))
-                    mount = mountInfo.Agent;
-                else
-                    manifestAgentInstances.TryGetValue(data.MountAgentId, out mount);
-                if (mount != null && mount.IsActive()) mount.FadeOut(false, true);
-                registry.RemoveAgent(data.MountAgentId);
-            }
         }
         finally
         {
@@ -1615,7 +1590,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        if (agent != null && agent.IsActive()) agent.FadeOut(false, true);
+        if (agent != null && agent.IsActive()) agent.FadeOut(false, hideMount: false);
         registry.RemoveAgent(agentId);
     }
 
