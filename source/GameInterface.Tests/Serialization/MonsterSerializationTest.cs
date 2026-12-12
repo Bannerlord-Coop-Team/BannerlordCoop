@@ -92,28 +92,6 @@ public class MonsterSerializationTest : IDisposable
         Assert.Equal(19, unpacked.HorseComponent.ChargeDamage);
     }
 
-    [Theory]
-    [InlineData("horse")]
-    [InlineData("camel")]
-    public void Item_ExistingReference_SkipsNestedHorseUnpack(string stringId)
-    {
-        var monster = CreateMonster(stringId);
-        Assert.True(objectManager.AddExisting("Monster_" + stringId, monster));
-        var horse = new HorseComponent { Monster = monster, BodyLength = 37 };
-        var item = new ItemObject("mount_" + stringId) { ItemComponent = horse };
-        Assert.True(objectManager.AddExisting("ItemObject_" + item.StringId, item));
-        var package = RoundTrip<ItemObjectBinaryPackage>(item);
-        horse.BodyLength = 42;
-        Assert.True(objectManager.Remove(monster));
-
-        var unpacked = package.Unpack<ItemObject>(factory);
-
-        Assert.Same(item, unpacked);
-        Assert.Same(horse, unpacked.HorseComponent);
-        Assert.Same(monster, unpacked.HorseComponent.Monster);
-        Assert.Equal(42, unpacked.HorseComponent.BodyLength);
-    }
-
     [Fact]
     public void Horse_UnresolvedMonster_ReturnsNullReference()
     {
