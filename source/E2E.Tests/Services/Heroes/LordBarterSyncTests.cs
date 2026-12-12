@@ -1837,6 +1837,62 @@ public class LordBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>
+    /// Vanilla's army menu talks to an attached member while the encounter, and so the hold, stays on
+    /// the army leader's party. That hold covers a barter with the member, but not with a member still
+    /// on its way to the army.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    public void MapPartyBarter_WithArmyMember_IsCoveredByTheHoldOnTheAttachedArmyLeader(
+        bool memberAttached, string? expectedReason)
+    {
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var leader = CreatePartyWithRegisteredLeader();
+        var member = CreatePartyWithRegisteredLeader();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+        var requestId = Guid.NewGuid().ToString("N");
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
+            memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
+            memberParty.AttachedTo = memberAttached ? leaderParty : null;
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
+        });
+
+        try
+        {
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
+                requestId, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
+            Server.NetworkSentMessages.Clear();
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId,
+                PeaceConversationContext.MapParty,
+                member.PartyId,
+                LordBarterKind.Generic,
+                Array.Empty<PeaceBarterTerm>(),
+                requestId)));
+            TestEnvironment.FlushCoalescer();
+
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.Equal(memberAttached, result.Accepted);
+            Assert.Equal(expectedReason, result.Reason);
+        }
+        finally
+        {
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+        }
+
+        Server.PumpGameThread();
+    }
+
     public enum UnsendableLordBarter
     {
         UnresolvedContext,
