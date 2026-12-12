@@ -157,6 +157,9 @@
     <string id="str_coop_advanced_start_no_kingdom" text="{=str_coop_advanced_start_no_kingdom}No kingdom in this world can take this start." />
     <string id="str_coop_advanced_start_default_off" text="{=str_coop_advanced_start_default_off}The host only offers this start when no other start can be picked." />
     <string id="str_coop_advanced_start_join" text="{=str_coop_advanced_start_join}Join Coop" />
+    <string id="str_coop_advanced_start_default_description" text="{=str_coop_advanced_start_default_description}Join the server with the standard sandbox start." />
+    <string id="str_coop_advanced_start_options_description" text="{=str_coop_advanced_start_options_description}Pick from the starts the host allows on this server." />
+    <string id="str_coop_advanced_start_options_note" text="{=str_coop_advanced_start_options_note}Starts that change the world, like ruling a kingdom, can only be picked before the campaign is first resumed." />
     <string id="str_coop_advanced_start_locked_title" text="{=str_coop_advanced_start_locked_title}Starting option not available" />
     <string id="str_coop_advanced_start_locked_text" text="{=str_coop_advanced_start_locked_text}{OPTION} can't be picked. {REASON}" />
     <string id="str_coop_advanced_start_leave_title" text="{=str_coop_advanced_start_leave_title}Leave the server?" />

@@ -8,7 +8,7 @@ using StartOptions = SandBox.AdvancedStartOptions.AdvancedStartOptions;
 namespace GameInterface.Services.AdvancedStart;
 
 /// <summary>
-/// Vanilla's starting options view model with its buttons labelled for joining a co-op server:
+/// Vanilla's starting options view model with its cards and buttons worded for joining a co-op server:
 /// whichever button sends the hero to the server reads "Join Coop" (str_coop_advanced_start_join).
 /// When the host switched the default start off, it opens on the options and Back leaves.
 /// </summary>
@@ -33,6 +33,9 @@ internal sealed class CoopCampaignStartingOptionsVM : CampaignStartingOptionsVM
     public override void RefreshValues()
     {
         base.RefreshValues();
+        DefaultStartDescription = GameTexts.FindText("str_coop_advanced_start_default_description").ToString();
+        AdvancedStartDescription = GameTexts.FindText("str_coop_advanced_start_options_description").ToString();
+        AdvancedStartSecondaryDescription = GameTexts.FindText("str_coop_advanced_start_options_note").ToString();
         StartGameLabel = JoinLabel;
         RefreshConfirmLabel();
     }
