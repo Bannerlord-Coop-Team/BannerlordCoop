@@ -2,15 +2,12 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using Common.Network.Coalescing;
 using GameInterface.Services.Heroes.Messages.LordConversations;
-using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using Serilog;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
-using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Heroes.Handlers;
@@ -49,9 +46,6 @@ internal class LordConversationsCampaignBehaviorHandler : IHandler
 
         messageBroker.Subscribe<LordDefeatToRelease>(Handle_LordDefeatToRelease);
         messageBroker.Subscribe<NetworkLordDefeatToRelease>(Handle_NetworkLordDefeatToRelease);
-
-        messageBroker.Subscribe<LordFreedToRelease>(Handle_LordFreedToRelease);
-        messageBroker.Subscribe<NetworkLordFreedToRelease>(Handle_NetworkLordFreedToRelease);
     }
 
     public void Dispose()
@@ -67,9 +61,6 @@ internal class LordConversationsCampaignBehaviorHandler : IHandler
 
         messageBroker.Unsubscribe<LordDefeatToRelease>(Handle_LordDefeatToRelease);
         messageBroker.Unsubscribe<NetworkLordDefeatToRelease>(Handle_NetworkLordDefeatToRelease);
-
-        messageBroker.Unsubscribe<LordFreedToRelease>(Handle_LordFreedToRelease);
-        messageBroker.Unsubscribe<NetworkLordFreedToRelease>(Handle_NetworkLordFreedToRelease);
     }
 
     private void Handle_LiberateLordPrisoner(MessagePayload<LiberateLordPrisoner> obj)
@@ -113,12 +104,10 @@ internal class LordConversationsCampaignBehaviorHandler : IHandler
         {
             if (!objectManager.TryGetObjectWithLogging<PartyBase>(data.MainPartyId, out var mainParty)) return;
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ConversationHeroId, out var conversationHero)) return;
-            // The answer arrives after the player chose it; meanwhile another party may hold the lord, or they
-            // may have died. A prisoner the player just looted is held by no party and can still be taken.
+            // The lord may have died or been taken prisoner while the player was deciding.
             if (!conversationHero.IsAlive || conversationHero.PartyBelongedToAsPrisoner != null) return;
 
-            // A captured or freed lord has no party, and a defeated lord still leads his own. A stale dialog must
-            // not take a lord out of another party.
+            // A defeated lord can still lead his party. A stale answer must not pull him out of another party.
             var heroParty = conversationHero.PartyBelongedTo;
             if (heroParty != null && heroParty != mainParty.MobileParty && heroParty.LeaderHero != conversationHero)
             {
@@ -190,35 +179,5 @@ internal class LordConversationsCampaignBehaviorHandler : IHandler
             ChangeRelationAction.ApplyRelationChangeBetweenHeroes(mainHero, conversationHero, LetLordGoReward);
         },
         context: nameof(Handle_NetworkLordDefeatToRelease));
-    }
-
-    private void Handle_LordFreedToRelease(MessagePayload<LordFreedToRelease> obj)
-    {
-        if (!objectManager.TryGetIdWithLogging(obj.What.MainHero, out var mainHeroId)) return;
-        if (!objectManager.TryGetIdWithLogging(obj.What.ConversationHero, out var conversationHeroId)) return;
-
-        network.SendAll(new NetworkLordFreedToRelease(mainHeroId, conversationHeroId));
-    }
-
-    private void Handle_NetworkLordFreedToRelease(MessagePayload<NetworkLordFreedToRelease> obj)
-    {
-        var data = obj.What;
-
-        GameThread.RunSafe(() =>
-        {
-            if (!playerManager.IsSenderControllingHero(obj.Who, data.MainHeroId)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(data.MainHeroId, out var mainHero)) return;
-            if (!objectManager.TryGetObjectWithLogging<Hero>(data.ConversationHeroId, out var conversationHero)) return;
-            if (!conversationHero.IsPrisoner) return;
-
-            EndCaptivityAction.ApplyByReleasedByChoice(conversationHero, mainHero);
-            ChangeRelationAction.ApplyRelationChangeBetweenHeroes(mainHero, conversationHero, LetLordGoReward);
-
-            using (new MainHeroSubstitutionScope(mainHero, mainHero.PartyBelongedTo))
-            {
-                TraitLevelingHelper.OnLordFreed(conversationHero);
-            }
-        },
-        context: nameof(Handle_NetworkLordFreedToRelease));
     }
 }

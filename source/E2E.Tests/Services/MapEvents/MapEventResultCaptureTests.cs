@@ -65,8 +65,9 @@ public class MapEventResultCaptureTests : MapEventTestBase
             var results = (MapEventResultsInterface)Server.Resolve<IMapEventResultsInterface>();
             results.LootDefeatedPartyPrisoners(battle.AttackerSide.Parties, battle.DefenderSide.Parties, playerLoot);
             Assert.False(defeatedCaptor.PrisonRoster.Contains(lord.CharacterObject));
+            Assert.False(playerLoot[winnerBattleParty].Contains(lord.CharacterObject));
 
-            // Save the host's hero before the winner answers or a campaign tick can repair captivity.
+            // Save before a campaign tick can repair captivity.
             var definitions = new DefinitionContext();
             definitions.FillWithCurrentTypes();
             Assert.False(definitions.GotError, string.Join("\n", definitions.Errors));
