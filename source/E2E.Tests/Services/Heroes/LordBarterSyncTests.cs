@@ -1840,21 +1840,18 @@ public class LordBarterSyncTests : MapEventTestBase
     /// <summary>
     /// Vanilla's army menu talks to an attached member while the Coop conversation hold stays on the
     /// army leader's party. That hold covers a barter with the member, but not with a member still on
-    /// its way to the army or one another player holds directly.
+    /// its way to the army.
     /// </summary>
     [Theory]
-    [InlineData(true, false, true, null)]
-    [InlineData(false, false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
-    [InlineData(true, true, false, "The conversation hold on the lord's party ended or belongs to another party.")]
-    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldUnlessDetachedOrHeldByAnother(
-        bool memberAttached, bool memberHeldByAnotherPlayer, bool expectedAccepted, string? expectedReason)
+    [InlineData(true, true, null)]
+    [InlineData(false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
+        bool memberAttached, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var leader = CreatePartyWithRegisteredLeader();
         var member = CreatePartyWithRegisteredLeader();
-        var otherPlayer = CreatePartyWithRegisteredLeader();
-        var otherPlayerKey = new object();
         var tracker = Server.Resolve<ConversationPartyTracker>();
         var requestId = Guid.NewGuid().ToString("N");
 
@@ -1868,11 +1865,6 @@ public class LordBarterSyncTests : MapEventTestBase
             memberParty.AttachedTo = memberAttached ? leaderParty : null;
             Assert.True(ConversationPartyHold.TryEngage(
                 tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
-            if (memberHeldByAnotherPlayer)
-            {
-                Assert.True(ConversationPartyHold.TryEngage(
-                    tracker, otherPlayerKey, otherPlayer.PartyId, memberParty, member.PartyId, engagerIsDefender: true));
-            }
         });
 
         try
@@ -1895,18 +1887,14 @@ public class LordBarterSyncTests : MapEventTestBase
         }
         finally
         {
-            Server.Call(() =>
-            {
-                ConversationPartyHold.EndEngagement(tracker, client.NetPeer);
-                ConversationPartyHold.EndEngagement(tracker, otherPlayerKey);
-            });
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
         }
 
         Server.PumpGameThread();
     }
 
     [Fact]
-    public void MapPartyBarter_WithArmyMember_LeaderAuthorizationDoesNotBlockThePlayerHoldingTheMember()
+    public void MapPartyBarter_WithArmyMember_PlayerHoldingTheMemberGetsTheBarterAndTheLeaderHoldersLeftoverOfferIsRefused()
     {
         var clientOne = Clients.First();
         var clientTwo = Clients.Skip(1).First();

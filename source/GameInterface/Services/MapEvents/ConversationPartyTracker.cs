@@ -251,7 +251,8 @@ internal sealed class ConversationPartyTracker : IHandler
     /// <summary>
     /// True when <paramref name="engagerKey"/>'s engagement was taken by <paramref name="engagerParty"/> and holds
     /// <paramref name="party"/>, or the army leader it is attached to, because the hold stays on the leader's party
-    /// while vanilla's army menu talks to its attached members.
+    /// while vanilla's army menu talks to its attached members. The leader's hold does not cover a member another
+    /// player holds directly.
     /// </summary>
     public bool IsHolding(object engagerKey, PartyBase engagerParty, PartyBase party)
     {
@@ -265,9 +266,8 @@ internal sealed class ConversationPartyTracker : IHandler
 
         if (heldParty == party) return true;
 
-        // The leader's hold covers a member only while no one else holds the member itself, keeping one player per target
-        return heldParty == party.MobileParty?.AttachedTo?.Party &&
-            !(ObjectManager.TryGetId(party, out var partyId) && TryGetEngagement(partyId, out _));
+        var memberHeldByAnother = ObjectManager.TryGetId(party, out var partyId) && TryGetEngagement(partyId, out _);
+        return heldParty == party.MobileParty?.AttachedTo?.Party && !memberHeldByAnother;
     }
 
     public bool IsEngagerParty(string partyId, string engagerPartyId)
