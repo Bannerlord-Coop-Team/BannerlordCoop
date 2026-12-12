@@ -796,8 +796,12 @@ public class ArtisanOverpricedGoodsTests : IDisposable
 
         Assert.Equal(IssueOutcome.LordRefusedCounterOffer,
             Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-        Server.Call(() => Assert.True(Assert.Single(
-            Campaign.Current.LogEntryHistory.GameActionLogs.OfType<JournalLogEntry>()).IsEnded()));
+        Server.Call(() =>
+        {
+            var entry = Assert.Single(Campaign.Current.LogEntryHistory.GameActionLogs.OfType<JournalLogEntry>());
+            Assert.True(entry.IsEnded());
+            Assert.False(entry.IsEndedUnsuccessfully());
+        });
     }
 
     private static void AcceptCounterOffer(IssueBase issue) => issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
