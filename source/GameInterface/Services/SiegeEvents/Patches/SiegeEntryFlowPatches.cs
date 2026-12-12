@@ -7,7 +7,6 @@ using GameInterface.Services.Armies;
 using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.MobileParties.Patches;
-using GameInterface.Services.SiegeEvents;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
 using Helpers;
@@ -213,6 +212,7 @@ internal class SiegeEntryFlowPatches
         if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
 
         var mainParty = MobileParty.MainParty;
+
         GameMenu.ExitToLast();
         if (PlayerSiege.PlayerSiegeEvent != null)
         {

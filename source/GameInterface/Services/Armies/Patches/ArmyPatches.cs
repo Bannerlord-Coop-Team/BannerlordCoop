@@ -45,7 +45,7 @@ public class ArmyPatches
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
         if (ModInformation.IsClient) return false;
-        var message = new MobilePartyInArmyAdded(__instance, mobileParty, false);
+        var message = new MobilePartyInArmyAdded(__instance, mobileParty, addPartyToMergedPartiesBool: false);
         MessageBroker.Instance.Publish(mobileParty, message);
 
         return true;

@@ -5,6 +5,7 @@ using E2E.Tests.Util;
 using GameInterface.Services.Actions.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
@@ -29,15 +30,74 @@ public class ArmyDisbandCostTests : IDisposable
     [Fact]
     public void DisbandRequest_DisbandsTheArmyAndChargesTheDisbandingClan()
     {
+        var (dispersals, armyId, memberPartyId, influenceBefore) = Setup();
+
+        Server.SimulateMessage(Member.NetPeer, new NetworkDisbandArmyApplyInternal(armyId, memberPartyId));
+        Server.PumpGameThread();
+
+        Server.Call(() =>
+        {
+            var member = Server.GetRegisteredObject<MobileParty>(memberPartyId);
+            Assert.False(Server.ObjectManager.TryGetObject<Army>(armyId, out _));
+            Assert.Null(member.Army);
+            Assert.True(member.LeaderHero.Clan.Influence < influenceBefore);
+
+            // A menu on the server zeroes the campaign dt before TickPartialHourlyAi, so lord and bandit AI stop thinking
+            Assert.Null(Campaign.Current.GameMenuManager.NextGameMenuId);
+            Assert.False(Assert.Single(dispersals));
+        });
+        foreach (var client in environment.Clients)
+        {
+            client.Call(() =>
+            {
+                var member = client.GetRegisteredObject<MobileParty>(memberPartyId);
+                Assert.False(client.ObjectManager.TryGetObject<Army>(armyId, out _));
+                Assert.Null(member.Army);
+                Assert.True(member.LeaderHero.Clan.Influence < influenceBefore);
+            });
+        }
+    }
+
+    [Fact]
+    public void AbandonRequest_PartyLeavesTheArmyAndChargesTheAbandoningClan() // This test does not cause army disbanding
+    {
+        var (dispersals, armyId, memberPartyId, influenceBefore) = Setup();
+        SetMainParty(Member, memberPartyId);
+        Member.Call(Invoke_wait_menu_army_abandon_on_consequence);
+        var cost = Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
+        var expected = influenceBefore - cost;
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
+            Assert.True(Server.ObjectManager.TryGetObject<Army>(armyId, out _));
+            Assert.Equal(expected, party.LeaderHero.Clan.Influence);
+
+        });
+
+        foreach (var instance in environment.Clients)
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(memberPartyId, out var party));
+                Assert.True(instance.ObjectManager.TryGetObject<Army>(armyId, out var army));
+                Assert.Null(party.Army);
+                Assert.Null(party.AttachedTo);
+                Assert.DoesNotContain(party, army._parties);
+
+                Assert.Equal(expected, party.LeaderHero.Clan.Influence);
+            });
+        }
+    }
+
+    internal (List<bool> dispersals, string armyId, string memberPartyId, float influenceBefore) Setup()
+    {
         var dispersals = new List<bool>();
         var armyId = environment.CreateRegisteredObject<Army>();
         var memberPartyId = environment.CreateRegisteredObject<MobileParty>();
         float influenceBefore = 0;
         Server.Call(() =>
         {
-            // Like a dedicated server: no player clan, so vanilla's Clan.PlayerClan is null.
             Assert.Null(Clan.PlayerClan);
-
             var army = Server.GetRegisteredObject<Army>(armyId);
             var member = Server.GetRegisteredObject<MobileParty>(memberPartyId);
             member.Army = army;
@@ -56,19 +116,27 @@ public class ArmyDisbandCostTests : IDisposable
             ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>().RegisterEvents();
             CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, (_, _, isPlayersArmy) => dispersals.Add(isPlayersArmy));
         });
+        return (dispersals, armyId, memberPartyId, influenceBefore);
+    }
 
-        Server.SimulateMessage(Member.NetPeer, new NetworkDisbandArmyApplyInternal(armyId, memberPartyId));
-        Server.PumpGameThread();
+    private static void Invoke_wait_menu_army_abandon_on_consequence()
+    {
+        var method = AccessTools.Method(
+            typeof(PlayerArmyWaitBehavior),
+            nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence));
+        Assert.NotNull(method);
 
-        Server.Call(() =>
+        var behavior = ObjectHelper.SkipConstructor<PlayerArmyWaitBehavior>();
+        method.Invoke(behavior, new object[] { null });
+    }
+
+    internal static void SetMainParty(EnvironmentInstance instance, string partyId)
+    {
+        instance.Call(() =>
         {
-            var member = Server.GetRegisteredObject<MobileParty>(memberPartyId);
-            Assert.Null(member.Army);
-            Assert.True(member.LeaderHero.Clan.Influence < influenceBefore);
-            Assert.Null(Clan.PlayerClan);
-            // A menu on the server zeroes the campaign dt before TickPartialHourlyAi, so lord and bandit AI stop thinking
-            Assert.Null(Campaign.Current.GameMenuManager.NextGameMenuId);
-            Assert.False(Assert.Single(dispersals));
+            Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(partyId, out var party));
+            Campaign.Current.MainParty = party;
+            Assert.Same(party, MobileParty.MainParty);
         });
     }
 }

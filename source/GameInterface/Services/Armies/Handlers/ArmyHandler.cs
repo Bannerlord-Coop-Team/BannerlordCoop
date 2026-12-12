@@ -41,6 +41,8 @@ public class ArmyHandler : IHandler
         messageBroker.Subscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
         messageBroker.Subscribe<MobilePartyInArmyRemoved>(HandleRemoveMobilePartyInArmy);
         messageBroker.Subscribe<NetworkRemovePartyInArmy>(HandleChangeRemoveMobilePartyInArmy);
+        messageBroker.Subscribe<AbandonArmy>(HandleAbandonArmy);
+        messageBroker.Subscribe<NetworkAbandonArmy>(HandleNetworkAbandonArmy);
         messageBroker.Subscribe<ArmyAiBehaviorObjectChanged>(HandleArmyAiBehaviorObjectChanged);
         messageBroker.Subscribe<NetworkSetArmyAiBehaviorObject>(HandleNetworkSetArmyAiBehaviorObject);
         messageBroker.Subscribe<PlayerCreatedArmy>(HandlePlayerCreatedArmy);
@@ -61,6 +63,8 @@ public class ArmyHandler : IHandler
         messageBroker.Unsubscribe<NetworkAddMobilePartyInArmy>(HandleChangeAddMobilePartyInArmy);
         messageBroker.Unsubscribe<MobilePartyInArmyRemoved>(HandleRemoveMobilePartyInArmy);
         messageBroker.Unsubscribe<NetworkRemovePartyInArmy>(HandleChangeRemoveMobilePartyInArmy);
+        messageBroker.Unsubscribe<AbandonArmy>(HandleAbandonArmy);
+        messageBroker.Unsubscribe<NetworkAbandonArmy>(HandleNetworkAbandonArmy);
         messageBroker.Unsubscribe<ArmyAiBehaviorObjectChanged>(HandleArmyAiBehaviorObjectChanged);
         messageBroker.Unsubscribe<NetworkSetArmyAiBehaviorObject>(HandleNetworkSetArmyAiBehaviorObject);
         messageBroker.Unsubscribe<PlayerCreatedArmy>(HandlePlayerCreatedArmy);
@@ -125,7 +129,6 @@ public class ArmyHandler : IHandler
         }
 
         var message = new NetworkRemovePartyInArmy(armyId, mobilePartyId, clientMobilePartyId);
-
         // Broadcast to all the clients that the state was changed
         network.SendAll(message);
     }
@@ -133,25 +136,66 @@ public class ArmyHandler : IHandler
     private void HandleChangeRemoveMobilePartyInArmy(MessagePayload<NetworkRemovePartyInArmy> payload)
     {
         var data = payload.What;
+        GameThread.RunSafe(() => ApplyRemovePartyInArmy(data));
+    }
+
+    private void HandleAbandonArmy(MessagePayload<AbandonArmy> obj)
+    {
+        if (!objectManager.TryGetIdWithLogging(obj.What.Army, out var armyId)) return;
+        if (!objectManager.TryGetIdWithLogging(obj.What.MobileParty, out var mobilePartyId)) return;
+
+        var message = new NetworkAbandonArmy(armyId, mobilePartyId);
+        // Broadcast to the server
+        network.SendAll(message);
+    }
+
+    private void HandleNetworkAbandonArmy(MessagePayload<NetworkAbandonArmy> payload)
+    {
+        var data = payload.What;
         GameThread.RunSafe(() =>
         {
-            if (objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty) == false) return;
-            if (objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army) == false) return;
-            MobileParty clientMobileParty = null;
-            if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
-            {
-                objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
-            }
-            // Keep the receive allowance on the thread that performs the mutation.
-            using (ModInformation.IsClient ? new AllowedThread() : null)
-            {
-                ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
-            }
-            if (ModInformation.IsServer)
-            {
-                network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
-            }
+            if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
+            if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
+            if (!playerManager.IsSenderControllingParty(payload.Who, data.MobilePartyId)) return;
+
+            ChargeAbandonCost(mobileParty, army);
+
+            ApplyRemovePartyInArmy(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.MobilePartyId));
         });
+    }
+
+    private void ApplyRemovePartyInArmy(NetworkRemovePartyInArmy data)
+    {
+        if (!objectManager.TryGetObjectWithLogging(data.MobilePartyId, out MobileParty mobileParty)) return;
+        if (!objectManager.TryGetObjectWithLogging<Army>(data.ArmyId, out var army)) return;
+
+        MobileParty clientMobileParty = null;
+        if (!string.IsNullOrEmpty(data.ClientMobilePartyId))
+        {
+            objectManager.TryGetObjectWithLogging(data.ClientMobilePartyId, out clientMobileParty);
+        }
+
+        using (ModInformation.IsClient ? new AllowedThread() : null)
+        {
+            ArmyPatches.RemoveMobilePartyInArmyImmediate(mobileParty, army, clientMobileParty);
+        }
+
+        if (ModInformation.IsServer)
+        {
+            network.SendAll(new NetworkRemovePartyInArmy(data.ArmyId, data.MobilePartyId, data.ClientMobilePartyId));
+        }
+    }
+
+    private static void ChargeAbandonCost(MobileParty party, Army army)
+    {
+        // duplicate or late abandon for a party that already left must not bill again
+        if (party.Army != army) return;
+
+        var clan = party.LeaderHero?.Clan;
+        if (clan == null) return;
+
+        var cost = (float)Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy();
+        ChangeClanInfluenceAction.Apply(clan, -cost);
     }
 
     private void HandleArmyAiBehaviorObjectChanged(MessagePayload<ArmyAiBehaviorObjectChanged> payload)
