@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="降参だ！部下を下がらせてくれ。" /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="この選択肢は利用できません。" /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="敵対中は利用できません" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="あなたのクランはすでにこの王国の傭兵です" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="傭兵として志願するには、現在の王国を離脱する必要があります。" /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="相手プレイヤーの王国が戦争していない勢力と、あなたは戦争中です。" /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="プレイヤーとの関係が{RELATION}必要です" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="傭兵として参加するには、クランのティアが1以上である必要があります。" /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="相手プレイヤーが王国に所属している必要があります。" /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="まず現在の王国を離脱する必要があります。" /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="忠誠を誓うには、クランを率いている必要があります。" /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="忠誠を誓うには、クランのティアが2以上である必要があります。" /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="相手プレイヤーが王国を支配している必要があります。" /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="傭兵は戦闘によって家臣と同様に影響力を得ますが、毎日の終わりに影響力1ポイントあたり{MERCENARY_AWARD}{GOLD_ICON}のレートでデナールに交換されます。この条件を受け入れますか？" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}が傭兵として仕えることを申し出ています。契約が履行されるたびに、王国は獲得した影響力1ポイントあたり{MERCENARY_AWARD}{GOLD_ICON}ゴールドを支払います。受け入れますか？" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="和平" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coopはパッチを適用できませんでした。" /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coopはパッチを適用できませんでした。詳細はCoopのログを確認してください。" /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="詳細はCoopのログを確認してください。" /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="ホストのセーブデータを準備しています..." /> <!-- Preparing host save data... -->

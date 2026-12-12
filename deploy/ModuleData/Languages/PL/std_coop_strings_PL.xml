@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="Poddaję się! Odwołaj swoich ludzi." /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="Ta opcja jest niedostępna." /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="Niedostępne w stanie wrogości" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="Twój klan już służy temu królestwu jako najemnik" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="Musisz opuścić obecne królestwo, aby zgłosić się jako najemnik." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="Prowadzisz wojnę z frakcją, z którą królestwo drugiego gracza nie jest w stanie wojny." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="Potrzebujesz relacji z graczem na poziomie {RELATION}" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="Twój klan musi mieć co najmniej rangę 1, aby dołączyć jako najemnik." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="Drugi gracz musi należeć do królestwa." /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="Najpierw musisz opuścić obecne królestwo." /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="Musisz przewodzić klanowi, aby przysiąc wierność." /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="Twój klan musi mieć co najmniej rangę 2, aby przysiąc wierność." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="Drugi gracz musi władać królestwem." /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="Najemnicy, podobnie jak wasale, otrzymują wpływy za walkę, na koniec każdego dnia są one jednak wymieniane na denary w stosunku {MERCENARY_AWARD}{GOLD_ICON} za punkt wpływów. Czy akceptujesz te warunki?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME} proponuje służbę jako najemnik. Królestwo będzie płacić {MERCENARY_AWARD}{GOLD_ICON} złota za każdy zdobyty punkt wpływów, o ile kontrakt będzie dotrzymywany. Czy się zgadzasz?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="Pokój" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="Nie udało się wczytać {NAME} {VERSION}." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="Nie udało się wczytać {NAME} {VERSION} z lokalizacji {LOCATION}." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop nie mógł nałożyć swoich poprawek." /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coop nie mógł nałożyć swoich poprawek. Szczegóły znajdziesz w dzienniku coop." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="Szczegóły znajdziesz w dzienniku coop." /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="Nie udało się wczytać typu z {NAME} {VERSION}." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="Nie udało się wczytać typu z {NAME} {VERSION} z lokalizacji {LOCATION}." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="Przygotowywanie danych zapisu gospodarza..." /> <!-- Preparing host save data... -->

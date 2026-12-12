@@ -10,21 +10,18 @@ namespace GameInterface.Tests.Localization;
 
 public class CoopStringsTranslationTests
 {
-    private static readonly Regex Placeholder = new(@"\{[A-Z][A-Z0-9_.]*\}");
+    // Variables like {NAME}, plus conditional markers like {?PLAYER.GENDER}, {?} and {\?}.
+    private static readonly Regex Placeholder = new(@"\{\\?\??[A-Z0-9_.]*\}");
+
+    public static IEnumerable<object[]> Languages()
+    {
+        return Directory.GetDirectories(FindLanguagesDirectory())
+            .Where(directory => File.Exists(Path.Combine(directory, "language_data.xml")))
+            .Select(directory => new object[] { Path.GetFileName(directory) });
+    }
 
     [Theory]
-    [InlineData("BR")]
-    [InlineData("CNs")]
-    [InlineData("CNt")]
-    [InlineData("DE")]
-    [InlineData("FR")]
-    [InlineData("IT")]
-    [InlineData("JP")]
-    [InlineData("KO")]
-    [InlineData("PL")]
-    [InlineData("RU")]
-    [InlineData("SP")]
-    [InlineData("TR")]
+    [MemberData(nameof(Languages))]
     public void Translation_MatchesReferenceIdsAndPlaceholders(string language)
     {
         string languagesDirectory = FindLanguagesDirectory();

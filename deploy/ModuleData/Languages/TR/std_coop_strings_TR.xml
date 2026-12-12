@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="Teslim oluyorum! Adamlarını geri çek." /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="Bu seçenek kullanılamıyor." /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="Düşmanken kullanılamaz" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="Klanın bu krallık için zaten paralı asker olarak hizmet ediyor" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="Paralı asker olarak başvurmak için mevcut krallığından ayrılmalısın." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="Diğer oyuncunun krallığının savaşta olmadığı bir tarafla savaştasın." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="Oyuncuyla {RELATION} ilişkiye ihtiyacın var" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="Paralı asker olarak katılmak için klanın en az 1. kademede olmalı." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="Diğer oyuncu bir krallıkta olmalı." /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="Önce mevcut krallığından ayrılmalısın." /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="Bağlılık yemini etmek için bir klana liderlik etmelisin." /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="Bağlılık yemini etmek için klanın en az 2. kademede olmalı." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="Diğer oyuncu bir krallığın hükümdarı olmalı." /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="Paralı askerler savaştıkları için vasallar gibi nüfuz kazanır, ancak bu nüfuz her günün sonunda nüfuz puanı başına {MERCENARY_AWARD}{GOLD_ICON} oranında dinara çevrilir. Bu şartları kabul ediyor musun?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME} paralı asker olarak hizmet etmeyi teklif ediyor. Sözleşmeye uyulduğu sürece krallık, kazanılan her nüfuz puanı için {MERCENARY_AWARD}{GOLD_ICON} altın ödeyecek. Kabul ediyor musun?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="Barış" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION} yüklenemedi." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{NAME} {VERSION}, {LOCATION} konumundan yüklenemedi." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop yamalarını uygulayamadı." /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coop yamalarını uygulayamadı. Ayrıntılar için coop kaydına bak." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="Ayrıntılar için coop kaydına bak." /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION} içinden bir tür yüklenemedi." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION} konumundaki {NAME} {VERSION} içinden bir tür yüklenemedi." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="Sunucu kayıt verileri hazırlanıyor..." /> <!-- Preparing host save data... -->

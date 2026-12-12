@@ -13,16 +13,17 @@
 
 .PARAMETER Check
     Write nothing; exit 1 when any file is out of date or an id has conflicting English.
+
+.PARAMETER RepoRoot
+    The repository to scan and update. Defaults to the one holding this script.
 #>
 [CmdletBinding()]
 param(
-    [switch]$Check
+    [switch]$Check,
+    [string]$RepoRoot
 )
 
 $ErrorActionPreference = 'Stop'
-
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$languagesDir = Join-Path $repoRoot 'deploy/ModuleData/Languages'
 
 # Folder name => the game's LanguageData id (must match vanilla exactly).
 $languages = [ordered]@{
@@ -47,46 +48,68 @@ function ConvertFrom-CSharpLiteral([string]$s) {
     })
 }
 
-function Get-ModStrings($conflicts) {
-    $strings = [ordered]@{}
-    $sources = @{}
+# Other ids are vanilla's, which the game already translates.
+function Test-ModId([string]$id) {
+    return $id.StartsWith('str_coop_') -or $id.StartsWith('coop_')
+}
 
-    $add = {
-        param($id, $text, $where)
-        # Other ids are vanilla's, which the game already translates.
-        if (-not ($id.StartsWith('str_coop_') -or $id.StartsWith('coop_'))) { return }
-        if ($strings.Contains($id)) {
-            if ($strings[$id] -ne $text) {
-                $conflicts.Add("Id '$id' has different text in $($sources[$id]) and $where.")
-            }
-            return
-        }
-        $strings[$id] = $text
-        $sources[$id] = $where
-    }
-
+# Yields an Id/Text/Where entry per mod string in source/**/*.cs, adding a conflict for any the scan can't read whole.
+function Get-CSharpStrings([string]$repoRoot, $conflicts) {
     $csFiles = Get-ChildItem -Path (Join-Path $repoRoot 'source') -Filter '*.cs' -Recurse |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.FullName -notmatch '[\\/][^\\/]*Tests[^\\/]*[\\/]' }
+    $joined = New-Object regex '\G\s*\+'
     foreach ($file in $csFiles) {
         $content = [IO.File]::ReadAllText($file.FullName)
         # A regular (non-verbatim) C# string literal that starts with {=id}, plus any literals "+"-concatenated onto it.
         $literal = '"((?:[^"\\\r\n]|\\.)*)"'
         $pattern = '(?<![@$])"\{=([A-Za-z0-9_.\-]+)\}((?:[^"\\\r\n]|\\.)*)"((?:\s*\+\s*' + $literal + ')*)'
+        $read = @{}
         foreach ($m in [regex]::Matches($content, $pattern)) {
+            $read[$m.Index + 1] = $true
+            if (-not (Test-ModId $m.Groups[1].Value)) { continue }
+            if ($joined.IsMatch($content, $m.Index + $m.Length)) {
+                $conflicts.Add("Id '$($m.Groups[1].Value)' in $($file.Name) is joined to a non-literal; the script would read only part of its text.")
+            }
             $text = $m.Groups[2].Value
             foreach ($part in [regex]::Matches($m.Groups[3].Value, $literal)) { $text += $part.Groups[1].Value }
-            & $add $m.Groups[1].Value (ConvertFrom-CSharpLiteral $text) $file.Name
+            [pscustomobject]@{ Id = $m.Groups[1].Value; Text = (ConvertFrom-CSharpLiteral $text); Where = $file.Name }
+        }
+        # Ids in $"..." or @"..." literals don't match the pattern above, so they would silently go untranslated.
+        foreach ($token in [regex]::Matches($content, '\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}')) {
+            if (-not $read.Contains($token.Index)) {
+                $conflicts.Add("Id '$($token.Groups[1].Value)' in $($file.Name) is not in a plain string literal the script can read.")
+            }
         }
     }
+}
 
+# Yields an Id/Text/Where entry per mod string in a deploy/ModuleData/*.xml attribute.
+function Get-XmlStrings([string]$repoRoot) {
     $xmlFiles = Get-ChildItem -Path (Join-Path $repoRoot 'deploy/ModuleData') -Filter '*.xml' -File
     foreach ($file in $xmlFiles) {
         $xml = New-Object System.Xml.XmlDocument
         $xml.Load($file.FullName)
         foreach ($attr in $xml.SelectNodes('//@*')) {
             $m = [regex]::Match($attr.Value, '^\{=([A-Za-z0-9_.\-]+)\}(.*)$', 'Singleline')
-            if ($m.Success) { & $add $m.Groups[1].Value $m.Groups[2].Value $file.Name }
+            if ($m.Success -and (Test-ModId $m.Groups[1].Value)) {
+                [pscustomobject]@{ Id = $m.Groups[1].Value; Text = $m.Groups[2].Value; Where = $file.Name }
+            }
         }
+    }
+}
+
+function Get-ModStrings([string]$repoRoot, $conflicts) {
+    $strings = [ordered]@{}
+    $sources = @{}
+    foreach ($entry in @(Get-CSharpStrings $repoRoot $conflicts) + @(Get-XmlStrings $repoRoot)) {
+        if ($strings.Contains($entry.Id)) {
+            if ($strings[$entry.Id] -ne $entry.Text) {
+                $conflicts.Add("Id '$($entry.Id)' has different text in $($sources[$entry.Id]) and $($entry.Where).")
+            }
+            continue
+        }
+        $strings[$entry.Id] = $entry.Text
+        $sources[$entry.Id] = $entry.Where
     }
 
     $sorted = [ordered]@{}
@@ -115,6 +138,26 @@ function Read-Translations([string]$path) {
 function ConvertTo-CommentText([string]$english) {
     # Replace doesn't rescan its own output, so "---" needs a second pass.
     return ' ' + $english.Replace('--', '- -').Replace('--', '- -') + ' '
+}
+
+# Returns the language file's Entries, keeping each translation whose English is unchanged,
+# and the Outdated ids whose translation was reset to English.
+function Merge-Translations($modStrings, $existing) {
+    $entries = [ordered]@{}
+    $outdated = New-Object System.Collections.Generic.List[string]
+    foreach ($id in $modStrings.Keys) {
+        $english = $modStrings[$id]
+        $old = $existing[$id]
+        if ($old -and $old.Source -eq (ConvertTo-CommentText $english)) {
+            $entries[$id] = $old.Text
+        }
+        else {
+            # New string, or its English changed since it was translated: fall back to English until retranslated.
+            if ($old -and ($old.Source -or $old.Text -ne $english)) { $outdated.Add($id) }
+            $entries[$id] = $english
+        }
+    }
+    return @{ Entries = $entries; Outdated = $outdated }
 }
 
 function New-StringsXml([string]$languageId, $entries, $sources) {
@@ -173,59 +216,54 @@ function Write-IfChanged([string]$path, [byte[]]$bytes, [bool]$checkOnly) {
     return $true
 }
 
-$stale = New-Object System.Collections.Generic.List[string]
-$outdated = New-Object System.Collections.Generic.List[string]
-$conflicts = New-Object System.Collections.Generic.List[string]
-$modStrings = Get-ModStrings $conflicts
-Write-Host "Found $($modStrings.Count) mod strings."
+# Dot-sourcing only loads the functions, so tests can call them.
+if ($MyInvocation.InvocationName -ne '.') {
+    # Windows PowerShell leaves $PSScriptRoot empty in param defaults, so this can't be one.
+    if (-not $RepoRoot) { $RepoRoot = Join-Path $PSScriptRoot '../..' }
+    $repoRoot = (Resolve-Path $RepoRoot).Path
+    $languagesDir = Join-Path $repoRoot 'deploy/ModuleData/Languages'
 
-if ($conflicts.Count -gt 0) {
-    $conflicts | ForEach-Object { Write-Host $_ }
-    throw "$($conflicts.Count) ids have conflicting English text; give each text its own id."
-}
+    $stale = New-Object System.Collections.Generic.List[string]
+    $outdated = New-Object System.Collections.Generic.List[string]
+    $conflicts = New-Object System.Collections.Generic.List[string]
+    $modStrings = Get-ModStrings $repoRoot $conflicts
+    Write-Host "Found $($modStrings.Count) mod strings."
 
-$referencePath = Join-Path $languagesDir 'std_coop_strings.xml'
-if (Write-IfChanged $referencePath (New-StringsXml 'English' $modStrings) $Check) { $stale.Add($referencePath) }
-
-foreach ($folder in $languages.Keys) {
-    $languageId = $languages[$folder]
-    $stringsPath = Join-Path $languagesDir "$folder/std_coop_strings_$folder.xml"
-    $existing = Read-Translations $stringsPath
-
-    $entries = [ordered]@{}
-    foreach ($id in $modStrings.Keys) {
-        $english = $modStrings[$id]
-        $old = $existing[$id]
-        if ($old -and $old.Source -eq (ConvertTo-CommentText $english)) {
-            $entries[$id] = $old.Text
-        }
-        else {
-            # New string, or its English changed since it was translated: fall back to English until retranslated.
-            if ($old -and ($old.Source -or $old.Text -ne $english)) { $outdated.Add("$folder/$id") }
-            $entries[$id] = $english
-        }
+    if ($conflicts.Count -gt 0) {
+        $conflicts | ForEach-Object { Write-Host $_ }
+        throw "$($conflicts.Count) ids have conflicting English text or can't be read; give each text its own id in a plain string literal."
     }
 
-    $languageDataPath = Join-Path $languagesDir "$folder/language_data.xml"
-    if (Write-IfChanged $languageDataPath (New-LanguageDataXml $folder $languageId) $Check) { $stale.Add($languageDataPath) }
-    if (Write-IfChanged $stringsPath (New-StringsXml $languageId $entries $modStrings) $Check) { $stale.Add($stringsPath) }
-}
+    $referencePath = Join-Path $languagesDir 'std_coop_strings.xml'
+    if (Write-IfChanged $referencePath (New-StringsXml 'English' $modStrings) $Check) { $stale.Add($referencePath) }
 
-if ($outdated.Count -gt 0) {
-    Write-Warning "$($outdated.Count) translations were reset to English because their English text changed or its comment is missing:"
-    $outdated | Select-Object -First 50 | ForEach-Object { Write-Warning "  $_" }
-}
+    foreach ($folder in $languages.Keys) {
+        $languageId = $languages[$folder]
+        $stringsPath = Join-Path $languagesDir "$folder/std_coop_strings_$folder.xml"
+        $merged = Merge-Translations $modStrings (Read-Translations $stringsPath)
+        foreach ($id in $merged.Outdated) { $outdated.Add("$folder/$id") }
 
-if ($stale.Count -eq 0) {
-    Write-Host 'Translation files are up to date.'
-    exit 0
-}
+        $languageDataPath = Join-Path $languagesDir "$folder/language_data.xml"
+        if (Write-IfChanged $languageDataPath (New-LanguageDataXml $folder $languageId) $Check) { $stale.Add($languageDataPath) }
+        if (Write-IfChanged $stringsPath (New-StringsXml $languageId $merged.Entries $modStrings) $Check) { $stale.Add($stringsPath) }
+    }
 
-if ($Check) {
-    Write-Host 'Out of date (run tools/localization/Sync-Translations.ps1):'
+    if ($outdated.Count -gt 0) {
+        Write-Warning "$($outdated.Count) translations were reset to English because their English text changed or its comment is missing:"
+        $outdated | Select-Object -First 50 | ForEach-Object { Write-Warning "  $_" }
+    }
+
+    if ($stale.Count -eq 0) {
+        Write-Host 'Translation files are up to date.'
+        exit 0
+    }
+
+    if ($Check) {
+        Write-Host 'Out of date (run tools/localization/Sync-Translations.ps1):'
+        $stale | ForEach-Object { Write-Host "  $($_.Substring($repoRoot.Length + 1))" }
+        exit 1
+    }
+
+    Write-Host 'Updated:'
     $stale | ForEach-Object { Write-Host "  $($_.Substring($repoRoot.Length + 1))" }
-    exit 1
 }
-
-Write-Host 'Updated:'
-$stale | ForEach-Object { Write-Host "  $($_.Substring($repoRoot.Length + 1))" }

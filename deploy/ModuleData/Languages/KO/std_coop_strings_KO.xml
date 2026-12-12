@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="항복하겠소! 부하들을 물려주시오." /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="이 선택지는 사용할 수 없습니다." /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="적대 상태에서는 사용할 수 없음" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="당신의 클랜은 이미 이 왕국의 용병입니다" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="용병으로 지원하려면 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="상대 플레이어의 왕국이 전쟁 중이지 않은 세력과 당신이 전쟁 중입니다." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="플레이어와의 관계가 {RELATION} 필요합니다" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="용병으로 합류하려면 클랜 등급이 최소 1이어야 합니다." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="상대 플레이어가 왕국에 속해 있어야 합니다." /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="먼저 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="충성을 맹세하려면 클랜을 이끌어야 합니다." /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="충성을 맹세하려면 클랜 등급이 최소 2여야 합니다." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="상대 플레이어가 왕국의 통치자여야 합니다." /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="용병은 전투에 참여하면 신하처럼 영향력을 얻지만, 매일 끝에 영향력 1점당 {MERCENARY_AWARD}{GOLD_ICON}의 비율로 데나르로 교환됩니다. 이 조건을 받아들이겠습니까?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}이(가) 용병으로 복무하겠다고 제안합니다. 계약이 이행될 때마다 왕국은 획득한 영향력 1점당 {MERCENARY_AWARD}{GOLD_ICON} 골드를 지불합니다. 수락하겠습니까?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="평화" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}에서 {NAME} {VERSION}을(를) 불러올 수 없습니다." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop이 패치를 적용하지 못했습니다." /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coop이 패치를 적용하지 못했습니다. 자세한 내용은 Coop 로그를 확인하십시오." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="자세한 내용은 Coop 로그를 확인하십시오." /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}의 {NAME} {VERSION}에서 형식을 불러올 수 없습니다." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="호스트 저장 데이터를 준비하는 중..." /> <!-- Preparing host save data... -->

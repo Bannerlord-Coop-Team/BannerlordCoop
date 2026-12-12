@@ -565,6 +565,8 @@ internal sealed class ChatVM : ViewModel
 
     private static string DisplayName(string name, string controllerId)
     {
-        return string.IsNullOrWhiteSpace(name) ? controllerId ?? new TextObject("{=str_coop_chat_player}Player").ToString() : name;
+        if (!string.IsNullOrWhiteSpace(name)) return name;
+        if (controllerId != null) return controllerId;
+        return new TextObject("{=str_coop_chat_player}Player").ToString();
     }
 }

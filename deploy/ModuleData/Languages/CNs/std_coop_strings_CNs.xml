@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="我投降！叫你的人住手。" /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="此选项不可用。" /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="敌对状态下不可用" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="你的家族已经是该王国的雇佣兵" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="你必须先离开当前的王国才能申请成为雇佣兵。" /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="你正与某个势力交战，而对方玩家的王国并未与其交战。" /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="你与该玩家的关系需要达到{RELATION}" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="你的家族至少需要达到1阶才能成为雇佣兵。" /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="对方玩家必须属于某个王国。" /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="你必须先离开当前的王国。" /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="你必须是家族领袖才能宣誓效忠。" /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="你的家族至少需要达到2阶才能宣誓效忠。" /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="对方玩家必须是某个王国的统治者。" /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="雇佣兵会像封臣一样因作战而获得影响力，但这些影响力会在每天结束时按每点影响力{MERCENARY_AWARD}{GOLD_ICON}的比率兑换为第纳尔。你接受这些条件吗？" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}提出愿意作为雇佣兵效力。只要契约得到履行，王国将为其获得的每点影响力支付{MERCENARY_AWARD}{GOLD_ICON}金币。你接受吗？" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="和平" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="无法加载{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="无法加载位于{LOCATION}的{NAME} {VERSION}。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop 无法应用其补丁。" /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coop 无法应用其补丁。详情请查看 Coop 日志。" /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="详情请查看 Coop 日志。" /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="无法从{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="无法从位于{LOCATION}的{NAME} {VERSION}加载类型。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="正在准备主机存档数据……" /> <!-- Preparing host save data... -->

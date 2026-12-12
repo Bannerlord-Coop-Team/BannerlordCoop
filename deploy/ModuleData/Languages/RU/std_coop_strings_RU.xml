@@ -40,7 +40,6 @@
     <string id="coop_player_party_hostile_yield" text="Сдаюсь! Отзовите своих людей." /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="Этот вариант недоступен." /> <!-- This option is not available. -->
     <string id="coop_player_party_interaction_hostile_disabled" text="Недоступно при враждебности" /> <!-- Not available while hostile -->
-    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="Ваш клан уже служит наемником этому королевству" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="Чтобы наняться наемником, нужно покинуть текущее королевство." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="Вы воюете с фракцией, с которой королевство другого игрока не воюет." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
@@ -51,13 +50,10 @@
     <string id="coop_player_party_interaction_mercenary_requires_relation" text="Необходимое отношение с игроком: {RELATION}" /> <!-- You need {RELATION} relation with player -->
     <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="Чтобы стать наемником, ваш клан должен быть не ниже 1-го класса." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
     <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="Другой игрок должен состоять в королевстве." /> <!-- The other player must be in a kingdom. -->
-    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
-    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="Сначала нужно покинуть текущее королевство." /> <!-- You must leave your current kingdom first. -->
     <string id="coop_player_party_interaction_vassal_requires_clan" text="Чтобы принести клятву верности, нужно возглавлять клан." /> <!-- You must lead a clan to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_requires_tier_two" text="Чтобы принести клятву верности, ваш клан должен быть не ниже 2-го класса." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
     <string id="coop_player_party_interaction_vassal_target_not_ruler" text="Другой игрок должен править королевством." /> <!-- The other player must rule a kingdom. -->
-    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
     <string id="coop_player_party_mercenary_confirm" text="Наемники, как и вассалы, получают влияние за участие в сражениях, но в конце каждого дня оно обменивается на динары по курсу {MERCENARY_AWARD}{GOLD_ICON} за очко влияния. Вы принимаете эти условия?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME} предлагает служить вам наемником. Королевство будет платить {MERCENARY_AWARD}{GOLD_ICON} золотом за каждое заработанное очко влияния при выплате по договору. Вы согласны?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="Мир" /> <!-- Peace -->
@@ -362,7 +358,7 @@ Reason: {REASON} -->
     <string id="str_coop_connection_patch_assembly_load_failed" text="Не удалось загрузить {NAME} {VERSION}." /> <!-- Could not load {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_assembly_load_failed_at" text="Не удалось загрузить {NAME} {VERSION} из {LOCATION}." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_patch_failed" text="Coop не удалось применить свои патчи." /> <!-- Coop could not apply its patches. -->
-    <string id="str_coop_connection_patch_failed_see_log" text="Coop не удалось применить свои патчи. Подробности в журнале Coop." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_see_log" text="Подробности в журнале Coop." /> <!-- See the coop log for details. -->
     <string id="str_coop_connection_patch_type_load_failed" text="Не удалось загрузить тип из {NAME} {VERSION}." /> <!-- Could not load a type from {NAME} {VERSION}. -->
     <string id="str_coop_connection_patch_type_load_failed_at" text="Не удалось загрузить тип из {NAME} {VERSION} ({LOCATION})." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
     <string id="str_coop_connection_preparing_save_data" text="Подготовка данных сохранения хоста..." /> <!-- Preparing host save data... -->

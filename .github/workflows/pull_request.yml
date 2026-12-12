@@ -45,6 +45,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Test translation sync
+        shell: pwsh
+        run: ./.github/scripts/test-sync-translations.ps1
+
       - name: Check translation files
         shell: pwsh
         run: ./tools/localization/Sync-Translations.ps1 -Check
