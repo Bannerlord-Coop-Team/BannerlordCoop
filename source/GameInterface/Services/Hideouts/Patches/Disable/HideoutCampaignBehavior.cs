@@ -4,7 +4,6 @@ using Common.Messaging;
 using GameInterface.Services.Hideouts.Handlers;
 using GameInterface.Services.Hideouts.Messages;
 using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using HarmonyLib;
@@ -117,7 +116,7 @@ internal class HideoutCampaignBehaviorPatch
         var encounter = PlayerEncounter.Current;
         if (encounter?._mapEvent?.IsHideoutBattle == true &&
             (encounter._mapEvent.BattleState != BattleState.None ||
-             MapEventInitializationBarrier.IsBattleResultEncounter(encounter))) return;
+             encounter.IsBattleResultEncounter())) return;
         var current = context.GameMenu?.StringId;
         if (current != "hideout_place" && current != "hideout_after_wait" && current != "hideout_wait" &&
             current != WaitingMenu && current != JoinMenu) return;
@@ -169,7 +168,7 @@ internal class HideoutCampaignBehaviorPatch
 
         // The server already cleared the hideout; native init would enter it again before showing loot.
         if (ModInformation.IsClient && encounter._mapEvent?.IsHideoutBattle == true &&
-            MapEventInitializationBarrier.IsBattleResultEncounter(encounter)) return false;
+            encounter.IsBattleResultEncounter()) return false;
 
         var battle = PlayerEncounter.Battle;
         if (battle != null && battle.WinningSide == encounter.PlayerSide)

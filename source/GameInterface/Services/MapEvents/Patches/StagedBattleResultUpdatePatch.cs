@@ -1,6 +1,5 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents.Extensions;
-using GameInterface.Services.MapEvents.Initialization;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -39,9 +38,9 @@ internal static class StagedBattleResultUpdatePatch
     internal static bool HoldsBattleResultEncounter(PlayerEncounter encounter) =>
         encounter?._mapEvent is MapEvent mapEvent &&
         (mapEvent.WaitsForServerResults() ||
-         MapEventInitializationBarrier.KeepsStagedResultBattle(encounter) ||
+         encounter.KeepsStagedResultBattle() ||
          (mapEvent.IsSiegeAssault && encounter.PlayerSide == BattleSideEnum.Defender)) &&
-        MapEventInitializationBarrier.IsBattleResultEncounter(encounter);
+        encounter.IsBattleResultEncounter();
 
     // A held send troops encounter waits on its result menu, because the server commits no loot for it.
     private static bool HasLootToResume(PlayerEncounter encounter) =>

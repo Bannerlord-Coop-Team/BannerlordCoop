@@ -1,6 +1,6 @@
 ﻿using Common.Logging;
 using Common.Util;
-using GameInterface.Services.MapEvents.Initialization;
+using GameInterface.Services.MapEvents.Extensions;
 using SandBox.Missions.MissionLogics.Hideout;
 using Serilog;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -61,7 +61,7 @@ internal class HideoutEncounterHold : IHideoutEncounterHold
 
     internal static bool IsHoldingResults(PlayerEncounter encounter) =>
         encounter?._mapEvent?.IsHideoutBattle == true &&
-        MapEventInitializationBarrier.IsBattleResultEncounter(encounter);
+        encounter.IsBattleResultEncounter();
 
     internal static bool IsFightingInMission(PlayerEncounter encounter, MobileParty mainParty, Mission mission)
     {
