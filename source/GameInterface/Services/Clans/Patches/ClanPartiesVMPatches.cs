@@ -23,7 +23,7 @@ internal class ClanPartiesVMPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ClanPartiesVMPatches>();
 
-    private const string PlayerHeroRejectedMessage = "Failed to change clan party leader because hero is a player.";
+    private static string PlayerHeroRejectedMessage => new TextObject("{=str_coop_clan_party_leader_player_rejected}Failed to change clan party leader because hero is a player.").ToString();
 
     [HarmonyPatch(nameof(ClanPartiesVM.GetCanCreateNewParty))]
     [HarmonyPrefix]

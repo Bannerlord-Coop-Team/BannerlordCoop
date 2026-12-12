@@ -1,0 +1,710 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<base xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" type="string">
+  <tags>
+    <tag language="Türkçe" />
+  </tags>
+  <strings>
+    <string id="coop_activity_battle" text="Savaşta" /> <!-- In Battle -->
+    <string id="coop_activity_castle" text="Kalede" /> <!-- In Castle -->
+    <string id="coop_activity_connecting" text="Bağlanıyor" /> <!-- Connecting -->
+    <string id="coop_activity_hideout" text="Sığınakta" /> <!-- In Hideout -->
+    <string id="coop_activity_idle" text="Boşta" /> <!-- Idle -->
+    <string id="coop_activity_siege" text="Kuşatmada" /> <!-- In Siege -->
+    <string id="coop_activity_town" text="Kentte" /> <!-- In Town -->
+    <string id="coop_activity_travelling" text="Yolculukta" /> <!-- Travelling -->
+    <string id="coop_activity_village" text="Köyde" /> <!-- In Village -->
+    <string id="coop_alley_income" text="Sokaklar" /> <!-- Alleys -->
+    <string id="coop_break_in_pending" text="İçeri sızma girişimin için sunucunun yanıtı bekleniyor. Yeniden sormak için &quot;Bununla devam et.&quot; seçeneğini seç." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
+    <string id="coop_break_out_army_losses" text=" Ordundaki diğer birlikler {COUNT} asker kaybediyor." /> <!--  Other parties in your army lose {COUNT} troops. -->
+    <string id="coop_break_out_debrief" text="Kapılardan sıvışıp kuşatanların arasından yarıp geçiyorsun. Çıkarken {CASUALTIES} kayıp veriyorsun." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
+    <string id="coop_hero_name" text="Kahraman Adı" /> <!-- Hero Name -->
+    <string id="coop_hero_unassigned" text="Kahraman atanmadı" /> <!-- Hero not assigned -->
+    <string id="coop_hideout_started" text="{COOP_HIDEOUT_HERO} sığınak saldırısını başlattı." /> <!-- {COOP_HIDEOUT_HERO} has started the hideout attack. -->
+    <string id="coop_hideout_waiting" text="{COOP_HIDEOUT_HERO} saldırısını hazırlarken bekleniyor." /> <!-- Waiting for {COOP_HIDEOUT_HERO} to set up their attack. -->
+    <string id="coop_kingdom_full" text="{KINGDOM}, bu sunucunun izin verdiği en fazla klan sayısına zaten ulaştı ({MAX})." /> <!-- {KINGDOM} already has the most clans this server allows ({MAX}). -->
+    <string id="coop_kingdom_full_other" text="O krallık" /> <!-- That kingdom -->
+    <string id="coop_platform_name" text="Platform Adı" /> <!-- Platform Name -->
+    <string id="coop_platform_unknown" text="Bilinmeyen platform adı" /> <!-- Unknown platform name -->
+    <string id="coop_player_list_close_label" text="Kapat" /> <!-- Close -->
+    <string id="coop_player_list_online_count" text="Çevrimiçi Oyuncular: {COUNT}" /> <!-- Players Online: {COUNT} -->
+    <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
+{PLATFORM}
+{HERO} -->
+    <string id="coop_player_list_title" text="Sunucudaki Oyuncular" /> <!-- Players in Server -->
+    <string id="coop_player_offline" text="Çevrimdışı" /> <!-- Offline -->
+    <string id="coop_player_online" text="Çevrimiçi" /> <!-- Online -->
+    <string id="coop_player_party_hostile_cancel" text="Affet beni. Önemli bir şey değil." /> <!-- Forgive me. It's nothing. -->
+    <string id="coop_player_party_hostile_offer" text="Sana teslim olman ya da ölmen için tek bir şans veriyorum." /> <!-- I offer you one chance to surrender or die. -->
+    <string id="coop_player_party_hostile_offer_bubble" text="Sana teslim olman ya da ölmen için tek bir şans veriyorum" /> <!-- I offer you one chance to surrender or die -->
+    <string id="coop_player_party_hostile_prompt" text="Ha? Ne istiyorsun?" /> <!-- Eh? What do you want? -->
+    <string id="coop_player_party_hostile_yield" text="Teslim oluyorum! Adamlarını geri çek." /> <!-- I yield! Call your men off. -->
+    <string id="coop_player_party_interaction_disabled" text="Bu seçenek kullanılamıyor." /> <!-- This option is not available. -->
+    <string id="coop_player_party_interaction_hostile_disabled" text="Düşmanken kullanılamaz" /> <!-- Not available while hostile -->
+    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_mercenary_already_mercenary" text="Klanın bu krallık için zaten paralı asker olarak hizmet ediyor" /> <!-- Your clan is already a mercenary for this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="Paralı asker olarak başvurmak için mevcut krallığından ayrılmalısın." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="Diğer oyuncunun krallığının savaşta olmadığı bir tarafla savaştasın." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
+    <string id="coop_player_party_interaction_mercenary_is_at_war_with_target" text="Bu krallıkla savaştasın" /> <!-- You are at war with this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_is_not_clan_leader" text="Paralı asker olarak katılmak için bir klana liderlik etmelisin." /> <!-- You must lead a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_clan" text="Paralı asker olarak katılmak için bir klanın olmalı." /> <!-- You must have a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_no_settlement" text="Yerleşke sahibi olan klanlar paralı asker sayılmaz." /> <!-- Clans that own a settlement are not considered as mercenaries. -->
+    <string id="coop_player_party_interaction_mercenary_requires_relation" text="Oyuncuyla {RELATION} ilişkiye ihtiyacın var" /> <!-- You need {RELATION} relation with player -->
+    <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="Paralı asker olarak katılmak için klanın en az 1. kademede olmalı." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="Diğer oyuncu bir krallıkta olmalı." /> <!-- The other player must be in a kingdom. -->
+    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="Önce mevcut krallığından ayrılmalısın." /> <!-- You must leave your current kingdom first. -->
+    <string id="coop_player_party_interaction_vassal_requires_clan" text="Bağlılık yemini etmek için bir klana liderlik etmelisin." /> <!-- You must lead a clan to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_requires_tier_two" text="Bağlılık yemini etmek için klanın en az 2. kademede olmalı." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_target_not_ruler" text="Diğer oyuncu bir krallığın hükümdarı olmalı." /> <!-- The other player must rule a kingdom. -->
+    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_mercenary_confirm" text="Paralı askerler savaştıkları için vasallar gibi nüfuz kazanır, ancak bu nüfuz her günün sonunda nüfuz puanı başına {MERCENARY_AWARD}{GOLD_ICON} oranında dinara çevrilir. Bu şartları kabul ediyor musun?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
+    <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME} paralı asker olarak hizmet etmeyi teklif ediyor. Sözleşmeye uyulduğu sürece krallık, kazanılan her nüfuz puanı için {MERCENARY_AWARD}{GOLD_ICON} altın ödeyecek. Kabul ediyor musun?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
+    <string id="coop_player_party_peace_barterable" text="Barış" /> <!-- Peace -->
+    <string id="coop_player_status" text="Durum" /> <!-- Status -->
+    <string id="coop_temporary_wanderer_backstory_a" text="Para ve ileri giden bir yol olan her yerde izci, kervan muhafızı ve kiralık kılıç olarak çalıştım." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
+    <string id="coop_temporary_wanderer_backstory_b" text="Bu iş bana iz sürmeyi, nöbet tutmayı ve planlar suya düştüğünde soğukkanlı kalmayı öğretti." /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
+    <string id="coop_temporary_wanderer_backstory_c" text="Son bölüğüm bir iş ters gidince dağıldı. Teçhizatımı aldım ve bir sonraki işverenimi daha dikkatli seçmeye karar verdim." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
+    <string id="coop_temporary_wanderer_backstory_d" text="Benden ne istediğini sor. Şartlar adilse, bölüğündeki yerimi hak edeceğim." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
+    <string id="coop_temporary_wanderer_generic_backstory" text="Yetenekli bir bölük arayan, tecrübeli bir gezgin ve kiralık kılıcım." /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
+    <string id="coop_temporary_wanderer_prebackstory" text="Zorlu bir yolun üstesinden gelebilecek birini mi arıyorsun? O halde konuşmalıyız." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
+    <string id="coop_temporary_wanderer_response_1" text="Yol tecrübesi işe yarar." /> <!-- Experience on the road is useful. -->
+    <string id="coop_temporary_wanderer_response_2" text="Bu hikâye pek çok şeyi atlıyor." /> <!-- That story leaves out a great deal. -->
+    <string id="coop_tournament_active_description" text="Turnuva şu anda devam ediyor." /> <!-- The tournament is currently in progress. -->
+    <string id="coop_tournament_active_title" text="Aktif Turnuva" /> <!-- Active Tournament -->
+    <string id="coop_tournament_back_to_town" text="Turnuvadan ayrıl" /> <!-- Leave tournament -->
+    <string id="coop_tournament_bet_accepted" text="Bahis kabul edildi: {BETTED} dinar, beklenen kazanç {PAYOUT}." /> <!-- Bet accepted: {BETTED} denars, expected payout {PAYOUT}. -->
+    <string id="coop_tournament_bet_rejected" text="Bahis reddedildi: {REASON}" /> <!-- Bet rejected: {REASON} -->
+    <string id="coop_tournament_bet_rejected_unknown" text="Bu bahis artık geçerli değil." /> <!-- The wager is no longer available. -->
+    <string id="coop_tournament_bet_settled" text="Turnuva bahsi sonuçlandı." /> <!-- Tournament bet settled. -->
+    <string id="coop_tournament_disconnect_loss" text="Sen yokken turnuva maçını kaybettin." /> <!-- You lost your tournament match while you were away. -->
+    <string id="coop_tournament_join_match" text="Katıl" /> <!-- Join -->
+    <string id="coop_tournament_leave_active" text="Ayrıl" /> <!-- Leave -->
+    <string id="coop_tournament_leave_preparation" text="Turnuvadan ayrıl" /> <!-- Leave tournament -->
+    <string id="coop_tournament_no_competitors" text="Kayıtlı oyuncu yok" /> <!-- No players enrolled -->
+    <string id="coop_tournament_no_prize" text="Ödül yok" /> <!-- No prize -->
+    <string id="coop_tournament_preparation_description" text="Turnuvadaki lordlar: {TOURNAMENT_LORD_COUNT}&#xA;&#xA;Turnuva ödülü: {TOURNAMENT_PRIZE}&#xA;&#xA;Kayıtlı yarışmacılar:&#xA;{TOURNAMENT_PLAYERS}" /> <!-- Lords in tournament: {TOURNAMENT_LORD_COUNT}
+
+Tournament prize: {TOURNAMENT_PRIZE}
+
+Enrolled competitors:
+{TOURNAMENT_PLAYERS} -->
+    <string id="coop_tournament_preparation_title" text="Turnuva Hazırlığı" /> <!-- Tournament Preparation -->
+    <string id="coop_tournament_ready_count" text="{READY}/{TOTAL} oyuncu hazır" /> <!-- {READY}/{TOTAL} players ready -->
+    <string id="coop_tournament_resume" text="Turnuvaya devam et" /> <!-- Continue tournament -->
+    <string id="coop_tournament_selected_join" text="Seçilen: Katıl" /> <!-- Selected: Join -->
+    <string id="coop_tournament_selected_none" text="Seçim yapılmadı" /> <!-- No choice selected -->
+    <string id="coop_tournament_selected_skip" text="Seçilen: Atla" /> <!-- Selected: Skip -->
+    <string id="coop_tournament_selected_watch" text="Seçilen: İzle" /> <!-- Selected: Watch -->
+    <string id="coop_tournament_skip_count" text="{SKIP}/{TOTAL} oyuncu atlamaya oy verdi" /> <!-- {SKIP}/{TOTAL} players vote skip -->
+    <string id="coop_tournament_skip_match" text="Atla" /> <!-- Skip -->
+    <string id="coop_tournament_spectate" text="Turnuvayı izle" /> <!-- Spectate tournament -->
+    <string id="coop_tournament_start" text="Turnuvayı başlat" /> <!-- Start tournament -->
+    <string id="coop_tournament_unknown_prize" text="Bilinmeyen ödül" /> <!-- Unknown prize -->
+    <string id="coop_tournament_unsupported" text="Ortak turnuvalar, Bannerlord v1.4.7'deki yalnızca standart Dövüş Turnuvası'nı destekler." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
+    <string id="coop_tournament_watch_match" text="İzle" /> <!-- Watch -->
+    <string id="coop_vassalage_rejected" text="Vasallık anlaşması tamamlanamadı." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_arena_coming_soon" text="YAKINDA" /> <!-- COMING SOON -->
+    <string id="str_coop_army_cannot_invite_player" text="Ordunda bir oyuncuyu davet edemezsin." /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_art_of_trade_purchase_refused" text="Malları satın alacak altının kalmadığı için anlaşma iptal edildi." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
+    <string id="str_coop_barter_bandit_invalid_terms" text="Co-op'ta güvenli geçiş teklifleri haydutlara yalnızca altın, eşya veya tutsak aktarabilir." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
+    <string id="str_coop_barter_bandit_server_rejected" text="Sunucu haydut takasını reddetti." /> <!-- The server rejected the bandit barter. -->
+    <string id="str_coop_barter_bandit_unsendable" text="Haydut takası sunucuya gönderilemedi." /> <!-- Unable to send the bandit barter to the server. -->
+    <string id="str_coop_barter_lord_conversation_unidentified" text="Bu lordla yapılan konuşma tanımlanamadı." /> <!-- The conversation with this lord could not be identified. -->
+    <string id="str_coop_barter_lord_kingdom_unidentified" text="Bu lordun katılacağı krallık tanımlanamadı." /> <!-- The kingdom this lord would join could not be identified. -->
+    <string id="str_coop_barter_lord_server_rejected" text="Sunucu lord takasını reddetti." /> <!-- The server rejected the lord barter. -->
+    <string id="str_coop_barter_lord_unidentified" text="Bu lord tanımlanamadı." /> <!-- This lord could not be identified. -->
+    <string id="str_coop_barter_lord_unsendable" text="Lord takası sunucuya gönderilemedi." /> <!-- Unable to send the lord barter to the server. -->
+    <string id="str_coop_barter_marriage_invalid_term" text="Bu evlilik teklifi, co-op'un doğrulayamadığı bir takas şartı içeriyor." /> <!-- This marriage offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_marriage_server_rejected" text="Sunucu evlilik takasını reddetti." /> <!-- The server rejected the marriage barter. -->
+    <string id="str_coop_barter_marriage_unsendable" text="Evlilik teklifi sunucuya gönderilemedi." /> <!-- Unable to send the marriage offer to the server. -->
+    <string id="str_coop_barter_peace_counterparty_unavailable" text="Barışın karşı tarafı artık mevcut değil." /> <!-- The peace counterparty is no longer available. -->
+    <string id="str_coop_barter_peace_invalid_term" text="Bu barış teklifi, co-op'un doğrulayamadığı bir takas şartı içeriyor." /> <!-- This peace offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_peace_server_rejected" text="Sunucu barış takasını reddetti." /> <!-- The server rejected the peace barter. -->
+    <string id="str_coop_barter_peace_unsendable" text="Barış takası sunucuya gönderilemedi." /> <!-- Unable to send the peace barter to the server. -->
+    <string id="str_coop_barter_term_cannot_be_sent" text="Teklif edilen {TERM} gönderilemiyor." /> <!-- The offered {TERM} cannot be sent. -->
+    <string id="str_coop_barter_term_fief" text="tımar" /> <!-- fief -->
+    <string id="str_coop_barter_term_generic" text="şart" /> <!-- term -->
+    <string id="str_coop_barter_term_gold" text="altın" /> <!-- gold -->
+    <string id="str_coop_barter_term_item" text="eşya" /> <!-- item -->
+    <string id="str_coop_barter_term_prisoner" text="tutsak" /> <!-- prisoner -->
+    <string id="str_coop_barter_term_set_to_zero" text="Teklif edilen {TERM} 0 olarak ayarlandı." /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="Asker" /> <!-- Troop -->
+    <string id="str_coop_battle_ended_returning_to_map" text="Bu savaş sona erdi. Haritaya dönülüyor." /> <!-- This battle has ended. Returning to the map. -->
+    <string id="str_coop_battle_fast_forward_disabled" text="Ortak savaşlarda hızlı ileri sarma devre dışıdır." /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_reserve_not_received" text="Birliğinin asker yedeği alınamadığı için savaş başlatılamıyor. Sefer haritasına dönülüyor." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
+    <string id="str_coop_battle_ship_capture_already_captured" text="önce başkası ele geçirdi" /> <!-- someone captured it first -->
+    <string id="str_coop_battle_ship_capture_busy" text="el değiştiriyor, tekrar dene" /> <!-- it is changing hands, try again -->
+    <string id="str_coop_battle_ship_capture_cannot_be_taken" text="ele geçirilemez" /> <!-- it can't be taken over -->
+    <string id="str_coop_battle_ship_capture_captor_hull_invalid" text="kendi gemin onu ele geçiremez" /> <!-- your own ship can't take it -->
+    <string id="str_coop_battle_ship_capture_failed" text="Gemi ele geçirilemedi: {REASON}." /> <!-- The ship could not be captured: {REASON}. -->
+    <string id="str_coop_battle_ship_capture_no_answer" text="kimse yanıt vermedi, tekrar dene" /> <!-- nobody answered, try again -->
+    <string id="str_coop_battle_ship_capture_not_authority" text="el değiştirdi, tekrar dene" /> <!-- it changed hands, try again -->
+    <string id="str_coop_battle_ship_capture_not_enemy" text="bu bir düşman gemisi değil" /> <!-- it is not an enemy ship -->
+    <string id="str_coop_battle_ship_capture_not_in_battle" text="savaşta değilsin" /> <!-- you are not in the battle -->
+    <string id="str_coop_battle_ship_capture_not_vacant" text="mürettebatı hâlâ gemiyi tutuyor" /> <!-- its crew still holds it -->
+    <string id="str_coop_battle_ship_capture_swap_unavailable" text="gemiler burada el değiştiremez" /> <!-- the ships can't change hands here -->
+    <string id="str_coop_battle_wreckage_in_use" text="Başka bir oyuncu bu enkazı incelerken sen inceleyemezsin." /> <!-- You cannot investigate this wreckage while another player is investigating it. -->
+    <string id="str_coop_blood_feud_blood_money_changed" text="{CLAN} ile kan davanı sona erdirmek için gereken kan parası artık {BLOOD_MONEY} altın, bu yüzden kan davası sona ermedi." /> <!-- The blood money to end your blood feud with the {CLAN} is now {BLOOD_MONEY} gold, so the feud hasn't ended. -->
+    <string id="str_coop_blood_feud_ended_by_agreement" text="{CLAN} ile olan kan davan anlaşmayla sona erdi." /> <!-- Your blood feud with the {CLAN} has ended by agreement. -->
+    <string id="str_coop_blood_feud_execution_risk_ended" text="{RELATION} {CLAN_MEMBER.NAME}, {FEUDED_CLAN} ile olan kan davan kapsamında artık infaz edilme tehlikesinde değil." /> <!-- Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}. -->
+    <string id="str_coop_blood_feud_not_enough_gold" text="Kan parasını ödemeye yetecek altının artık yok, bu yüzden {CLAN} ile kan davan sona ermedi." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
+    <string id="str_coop_blood_feud_player_clan_agreement_only" text="Başka bir oyuncunun klanıyla olan kan davası, ancak o klana liderlik eden oyuncuyla bir takasta anlaşarak sona erdirilebilir." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
+    <string id="str_coop_boardgame_already_playing" text="Zaten bir masa oyunu oynuyorsun." /> <!-- You are already playing a board game. -->
+    <string id="str_coop_boardgame_challenge_accept" text="Kabul Et" /> <!-- Accept -->
+    <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}, {GAME_NAME} oynamak istiyor." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
+    <string id="str_coop_boardgame_challenge_decline" text="Reddet" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_sent" text="Masa oyunu daveti gönderildi." /> <!-- Board game challenge sent. -->
+    <string id="str_coop_boardgame_challenge_title" text="Masa Oyunu Daveti" /> <!-- Board Game Challenge -->
+    <string id="str_coop_boardgame_needs_player_in_location" text="Oyuncularla masa oyunu yalnızca bu konumda başka bir oyuncu varken oynanabilir." /> <!-- Player board games are only available with another player in this location. -->
+    <string id="str_coop_boardgame_other_player_left" text="Diğer oyuncu masa oyunundan ayrıldı." /> <!-- The other player left the board game. -->
+    <string id="str_coop_boardgame_player_not_ready" text="O oyuncu masa oyununa hazır değil." /> <!-- That player is not ready for a board game. -->
+    <string id="str_coop_boardgame_tablut_only" text="Oyuncularla masa oyunu şu anda yalnızca Tablut'u destekliyor." /> <!-- Player board games currently support Tablut only. -->
+    <string id="str_coop_boardgame_won_opponent_disconnected" text="Kazandın! Rakibinin bağlantısı koptu" /> <!-- You won! Your opponent has disconnected -->
+    <string id="str_coop_boardgame_won_opponent_surrendered" text="Kazandın! Rakibin teslim oldu" /> <!-- You won! Your opponent has surrendered -->
+    <string id="str_coop_bugreport_description" text="Açıklama" /> <!-- Description -->
+    <string id="str_coop_bugreport_disclosure" text="Ağ kimliğiniz, özetiniz ve açıklamanız herkese açık bir GitHub issue'sunda yayınlanacaktır. Eklenen günlüklere herkese açık bağlantılar üzerinden erişilebilir ve uzak sunucuda süresinin dolacağı garanti edilmez." /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
+    <string id="str_coop_bugreport_enter_description" text="Bir açıklama gir." /> <!-- Enter a description. -->
+    <string id="str_coop_bugreport_enter_summary" text="Bir özet gir." /> <!-- Enter a summary. -->
+    <string id="str_coop_bugreport_logsharing_body" text="Özel sunucu bir tanılama hata raporu oluşturduğunda, bu istemcinin mevcut BannerlordCoop günlüğünün özel sunucuya gönderilmesine, onay veren diğer istemcilerin günlükleriyle birlikte paketlenmesine ve BannerlordCoop'un hata raporu hizmetine iletilmesine izin verilsin mi? Raporlar, bildiren oyuncunun ağ kimliğini içeren herkese açık bir GitHub issue'su oluşturur. Sunucu ayrıca her rapor için mevcut sefer kaydını ve buna eşlik eden co-op oturum verilerini oluşturup yükler. Kayıt verileri ile eklenen sunucu ve istemci günlükleri herkese açık bağlantılara yüklenir ve uzak sunucuda silinme ya da süresinin dolması garanti edilmez. Raporlar, coop unstuck komutu gibi kurtarma eylemleriyle otomatik olarak tetiklenebilir. Sunucu kaydı ve günlükler oyuncu adları, Steam kimlikleri, IP adresleri, dosya yolları ve oynanış ya da ağ ayrıntıları içerebilir. Çalışma zamanı komut argümanları ve yaygın kimlik bilgisi değerleri günlüklerden gizlenir. İstemci kayıtları, yapılandırma dosyaları ve bellek dökümleri dahil edilmez. Bu istemcinin günlüğünü yerelde tutmak için Hayır, teşekkürler seçeneğini seçin; sunucunun sefer kaydı ve eşlik eden co-op oturum verileri yine de dahil edilir. Bunu daha sonra coop.bug_report_log_sharing enable veya disable ile değiştirebilirsiniz." /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_logsharing_title" text="Co-op Tanılama Kayıtları Paylaşılsın mı?" /> <!-- Share Co-op Diagnostic Logs? -->
+    <string id="str_coop_bugreport_report_bug" text="Coop Hatası Bildir" /> <!-- Report Coop Bug -->
+    <string id="str_coop_bugreport_send_failed" text="Hata raporu gönderilemedi." /> <!-- The bug report could not be sent. -->
+    <string id="str_coop_bugreport_submit_consent_body" text="Bu raporu göndermek ağ kimliğinizi, özetinizi ve açıklamanızı özel sunucuya ve BannerlordCoop'un hata raporu hizmetine iletir. Bildirenin ağ kimliği herkese açık bir GitHub issue'sunda yayınlanır. Sunucu, mevcut sefer kaydını ve buna eşlik eden co-op oturum verilerini oluşturup raporla birlikte yükler. Kayıt verileri ile eklenen sunucu ve istemci günlükleri herkese açık bağlantılara yüklenir ve uzak sunucuda silinme ya da süresinin dolması garanti edilmez. İzin Vermek ayrıca bu istemcinin mevcut BannerlordCoop günlüğünün raporla birlikte paylaşılmasını da etkinleştirir. Sunucu kaydı ve günlükler oyuncu adları, Steam kimlikleri, IP adresleri, dosya yolları ve oynanış ya da ağ ayrıntıları içerebilir. Çalışma zamanı komut argümanları ve yaygın kimlik bilgisi değerleri günlüklerden gizlenir. İstemci kayıtları, yapılandırma dosyaları ve bellek dökümleri dahil edilmez. Tanılama günlüğü paylaşımını etkinleştirip bu raporu göndermek için İzin Ver seçeneğini seçin. Bu hata raporunu iptal etmek için Hayır, teşekkürler seçeneğini seçin. Günlük paylaşımını daha sonra coop.bug_report_log_sharing enable veya disable ile değiştirebilirsiniz." /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_submit_consent_title" text="Tanılama Paylaşılsın ve Hata Raporu Gönderilsin mi?" /> <!-- Share Diagnostics and Submit Bug Report? -->
+    <string id="str_coop_bugreport_submitted" text="[Hata Raporu] Sunucuya gönderildi. Onay veren istemcilerin kayıtları toplanıyor." /> <!-- [Bug Report] Submitted to the server. Collecting consenting client logs. -->
+    <string id="str_coop_bugreport_summary" text="Özet" /> <!-- Summary -->
+    <string id="str_coop_campaign_cheats_disabled_on_clients" text="Hileler istemcilerde devre dışıdır. Bunun yerine sunucuda çalıştır." /> <!-- Cheats are disabled on clients. Run on the server instead. -->
+    <string id="str_coop_cannot_execute_heroes" text="Kahramanları infaz etmek sunucu tarafından devre dışı bırakıldı." /> <!-- Executing heroes has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_player_clan_members" text="Diğer oyuncuların klan üyelerini infaz etmek sunucu tarafından devre dışı bırakıldı." /> <!-- Executing members of other players' clans has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_players" text="Oyuncu kahramanlarını infaz etmek sunucu tarafından devre dışı bırakıldı." /> <!-- Executing player heroes has been disabled by the host. -->
+    <string id="str_coop_caravan_hostile_actions_disabled" text="Kervanlara karşı düşmanca eylemler geçici olarak devre dışı." /> <!-- Hostile actions against caravans are temporarily disabled. -->
+    <string id="str_coop_caravan_looted_recently" text="Bu kervan yakın zamanda yağmalandı." /> <!-- This caravan has been looted recently. -->
+    <string id="str_coop_character_creation_join_coop" text="Coop'a Katıl" /> <!-- Join Coop -->
+    <string id="str_coop_chat_channel_all" text="Tümü" /> <!-- All -->
+    <string id="str_coop_chat_channel_clan" text="Klan" /> <!-- Clan -->
+    <string id="str_coop_chat_channel_events" text="Olaylar" /> <!-- Events -->
+    <string id="str_coop_chat_channel_global" text="Genel" /> <!-- Global -->
+    <string id="str_coop_chat_channel_kingdom" text="Krallık" /> <!-- Kingdom -->
+    <string id="str_coop_chat_channel_muted" text="{NAME} (Susturuldu)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_clan_chat" text="Klan sohbeti" /> <!-- Clan chat -->
+    <string id="str_coop_chat_direct_from" text="Gönderen: {NAME}" /> <!-- From {NAME} -->
+    <string id="str_coop_chat_direct_message" text="Özel mesaj: {NAME}" /> <!-- Direct message: {NAME} -->
+    <string id="str_coop_chat_direct_to" text="Alıcı: {NAME}" /> <!-- To {NAME} -->
+    <string id="str_coop_chat_global_chat" text="Genel sohbet" /> <!-- Global chat -->
+    <string id="str_coop_chat_kingdom_chat" text="Krallık sohbeti" /> <!-- Kingdom chat -->
+    <string id="str_coop_chat_mute" text="Sustur" /> <!-- Mute -->
+    <string id="str_coop_chat_player" text="Oyuncu" /> <!-- Player -->
+    <string id="str_coop_chat_tag_chat" text="Sohbet" /> <!-- Chat -->
+    <string id="str_coop_chat_unmute" text="Susturmayı Kaldır" /> <!-- Unmute -->
+    <string id="str_coop_chat_you" text="Sen" /> <!-- You -->
+    <string id="str_coop_clan_assets_leader_only" text="Klan varlıklarını yalnızca klan lideri yönetebilir." /> <!-- Only the clan leader can manage clan assets. -->
+    <string id="str_coop_clan_assign_player_governor" text="{HERO}, {SETTLEMENT} valisi olarak atansın mı? Birliğini koruyacak ve vali bonusları yolculuk sırasında da etkin kalacak." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
+    <string id="str_coop_clan_blood_feud_leader_only" text="Klanın kan davalarını yalnızca klan lideri sona erdirebilir." /> <!-- Only the clan leader can end the clan's blood feuds. -->
+    <string id="str_coop_clan_caravans_leader_only" text="Kervanları yalnızca klan lideri oluşturabilir." /> <!-- Only the clan leader can form caravans. -->
+    <string id="str_coop_clan_daily_payment" text="Günlük Ödeme" /> <!-- Daily Payment -->
+    <string id="str_coop_clan_daily_payment_amount" text="Günlük Ödeme: {AMOUNT}" /> <!-- Daily Payment: {AMOUNT} -->
+    <string id="str_coop_clan_divorce" text="Boşan" /> <!-- Divorce -->
+    <string id="str_coop_clan_divorce_confirm_description" text="İkiniz de {CLAN_NAME} klanında kalacaksınız. Boşandıktan sonra klandan ayrılabilirsin ya da {SPOUSE} seni klandan çıkarabilir." /> <!-- You will both remain in {CLAN_NAME}. Once divorced, you can leave the clan or {SPOUSE} can remove you from it. -->
+    <string id="str_coop_clan_divorce_description" text="{HERO} ile evliliğini sonlandır. Klanda kalır; boşandıktan sonra onu klandan çıkarabilirsin." /> <!-- End your marriage to {HERO}. They stay in the clan, and once divorced you can remove them from it. -->
+    <string id="str_coop_clan_governor_leader_only" text="Valileri yalnızca klan lideri atayabilir veya görevden alabilir." /> <!-- Only the clan leader can assign or remove governors. -->
+    <string id="str_coop_clan_hero_recall_restricted" text="Bir birliğe veya valiliğe atanmış kahramanları yalnızca klan lideri geri çağırabilir." /> <!-- Only the clan leader can recall heroes assigned to a party or governorship. -->
+    <string id="str_coop_clan_identity_leader_only" text="Klanın adını veya sancağını yalnızca klan lideri değiştirebilir." /> <!-- Only the clan leader can change the clan's name or banner. -->
+    <string id="str_coop_clan_invalid_payment" text="{MIN} ile {MAX} arasında bir tam sayı gir." /> <!-- Enter a whole number from {MIN} to {MAX}. -->
+    <string id="str_coop_clan_join_alleys" text="Sokaklar: {COUNT}" /> <!-- Alleys: {COUNT} -->
+    <string id="str_coop_clan_join_caravans" text="Kervanlar: {COUNT}" /> <!-- Caravans: {COUNT} -->
+    <string id="str_coop_clan_join_companions" text="Yoldaşlar: {COUNT}" /> <!-- Companions: {COUNT} -->
+    <string id="str_coop_clan_join_confirm" text="Katılma isteği gönder" /> <!-- Send join request -->
+    <string id="str_coop_clan_join_description" text="{LEADER_NAME} liderliğindeki {CLAN_NAME} klanına katılmak istiyorsun. Coop klanını ve varlıklarını klan lideri yönetecek." /> <!-- You are asking to join {CLAN_NAME}, led by {LEADER_NAME}. The clan leader will manage the Coop clan and its assets. -->
+    <string id="str_coop_clan_join_forfeit_warning" text="Klana katıldığında, yukarıda listelenen yoldaşların, varlıkların ve destekçilerin sahipliğini ve kontrolünü yeni klan liderine devredersin. Daha sonra klandan ayrılsan bile bunlar sana geri verilmez." /> <!-- On joining the clan, you give up ownership and control of the companions, assets and supporters listed above to the new clan leader. They will not be returned to you if you leave the clan later. -->
+    <string id="str_coop_clan_join_incompatible_wars" text="Klanın, diğer klanın savaşta olmadığı bir tarafla savaşta. Önce barış yap." /> <!-- Your clan is at war with a faction that the other clan is not at war with. Make peace first. -->
+    <string id="str_coop_clan_join_mercenary" text="Başka bir klana katılmadan önce paralı asker sözleşmeni sonlandırmalısın." /> <!-- You must end your mercenary contract before joining another clan. -->
+    <string id="str_coop_clan_join_other_players" text="Klanında başka oyuncular varken başka bir klana katılamazsın." /> <!-- You cannot join another clan while other players belong to your clan. -->
+    <string id="str_coop_clan_join_owns_fiefs" text="Klanın herhangi bir tımara sahipken başka bir klana katılamazsın." /> <!-- You cannot join another clan while your clan owns any fiefs. -->
+    <string id="str_coop_clan_join_parties" text="NPC klan birlikleri: {COUNT}" /> <!-- NPC clan parties: {COUNT} -->
+    <string id="str_coop_clan_join_rules_kingdom" text="Bir krallığı yönetirken başka bir klana katılamazsın." /> <!-- You cannot join another clan while ruling a kingdom. -->
+    <string id="str_coop_clan_join_supporters" text="Destekçiler: {COUNT}" /> <!-- Supporters: {COUNT} -->
+    <string id="str_coop_clan_join_target_not_leader" text="Üyelik istemek için klan lideriyle konuşmalısın." /> <!-- You must speak to the clan leader to request membership. -->
+    <string id="str_coop_clan_join_title" text="{CLAN_NAME} klanına katılınsın mı?" /> <!-- Join {CLAN_NAME}? -->
+    <string id="str_coop_clan_join_too_many_companions" text="Katılmak bu klanın yoldaş sınırını aşar. Katılmadan önce yoldaşlarını gönder." /> <!-- Joining would exceed this clan's companion limit. Dismiss companions before joining. -->
+    <string id="str_coop_clan_join_too_many_parties" text="Katılmak bu klanın birlik sınırını aşar. Katılmadan önce klan birliklerini dağıt ve dağılmanın tamamlanmasını bekle." /> <!-- Joining would exceed this clan's party limit. Disband clan parties and wait for disbanding to finish before joining. -->
+    <string id="str_coop_clan_join_too_many_workshops" text="Katılmak bu klanın atölye sınırını aşar. Katılmadan önce atölyelerini sat." /> <!-- Joining would exceed this clan's workshop limit. Sell workshops before joining. -->
+    <string id="str_coop_clan_join_vassal" text="Başka bir klana katılmadan önce mevcut krallığından ayrılmalısın." /> <!-- You must leave your current kingdom before joining another clan. -->
+    <string id="str_coop_clan_join_workshops" text="Atölyeler: {COUNT}" /> <!-- Workshops: {COUNT} -->
+    <string id="str_coop_clan_kingdom_leader_only" text="Krallık işlerini yalnızca klan lideri yönetebilir." /> <!-- Only the clan leader can manage kingdom affairs. -->
+    <string id="str_coop_clan_leave" text="Klandan Ayrıl" /> <!-- Leave Clan -->
+    <string id="str_coop_clan_leave_dialogue" text="Klandan ayrılıyorum." /> <!-- I am leaving the clan. -->
+    <string id="str_coop_clan_leave_expecting_child" text="Çocuğun doğana kadar ebeveynlerden hiçbiri klandan ayrılamaz veya klandan çıkarılamaz." /> <!-- Neither parent can leave the clan or be removed from it until your child is born. -->
+    <string id="str_coop_clan_manage_player" text="Oyuncuyu Yönet" /> <!-- Manage Player -->
+    <string id="str_coop_clan_manage_player_confirm" text="Onayla" /> <!-- Confirm -->
+    <string id="str_coop_clan_manage_player_description" text="Bu oyuncu için bir eylem seç. Ayrıntılar için bir seçeneğin üzerine gel." /> <!-- Choose an action for this player. Hover over an option for details. -->
+    <string id="str_coop_clan_manage_player_title" text="Yönet: {HERO}" /> <!-- Manage {HERO} -->
+    <string id="str_coop_clan_member_cannot_leave" text="Başka bir oyuncuyla evli olan bir oyuncu önce boşanmalıdır. Klan liderinin diğer akrabaları klandan ayrılamaz veya klandan çıkarılamaz." /> <!-- A player married to another player must divorce first. The clan leader's other relatives cannot leave or be removed from the clan. -->
+    <string id="str_coop_clan_no_tribute_gold" text="Gönderebileceğin altının yok." /> <!-- You have no gold available to send. -->
+    <string id="str_coop_clan_other_families" text="Diğer Aileler" /> <!-- Other Families -->
+    <string id="str_coop_clan_party_leader_only" text="Klan birliklerini yalnızca klan lideri yönetebilir." /> <!-- Only the clan leader can manage clan parties. -->
+    <string id="str_coop_clan_party_leader_player_rejected" text="Kahraman bir oyuncu olduğu için klan birliğinin lideri değiştirilemedi." /> <!-- Failed to change clan party leader because hero is a player. -->
+    <string id="str_coop_clan_party_roles_owner_only" text="Bu birliğin rollerini yalnızca birliğin lideri atayabilir." /> <!-- Only this party's leader can assign its roles. -->
+    <string id="str_coop_clan_payment_description" text="Klan giderlerinden sonra her gün {HERO} adlı kahramana gönderilecek altın. Kendi birlik ücretlerini kendisi öder. Ödemeleri durdurmak için 0 gir. Para yetersizse yalnızca mevcut altın gönderilir." /> <!-- Gold to send to {HERO} each day, after clan expenses. They pay their own party wages. Enter 0 to stop payments. If funds are insufficient, only the available gold is sent. -->
+    <string id="str_coop_clan_payment_from_leader" text="Klan Liderinden Günlük Ödeme" /> <!-- Daily Payment From Clan Leader -->
+    <string id="str_coop_clan_payment_to" text="Günlük Ödeme Alıcısı: {HERO}" /> <!-- Daily Payment To {HERO} -->
+    <string id="str_coop_clan_player" text="Oyuncu" /> <!-- Player -->
+    <string id="str_coop_clan_player_governor_effects" text="Oyuncu vali" /> <!-- Player governor -->
+    <string id="str_coop_clan_player_governor_unavailable" text="Yalnızca klan lideri, henüz vali olmayan ve müsait olan yetişkin bir oyuncu üyeyi atayabilir." /> <!-- Only the clan leader can appoint an available adult player member who is not already a governor. -->
+    <string id="str_coop_clan_player_leader" text="Oyuncu · Klan lideri" /> <!-- Player · Clan leader -->
+    <string id="str_coop_clan_player_left" text="{HERO} klandan ayrıldı." /> <!-- {HERO} has left the clan. -->
+    <string id="str_coop_clan_player_party_protected" text="Oyuncu birlikleri dağıtılamaz ve liderleri değiştirilemez." /> <!-- Player parties cannot be disbanded or have their leaders replaced. -->
+    <string id="str_coop_clan_player_party_wages_disabled" text="Oyuncu birlikleri için ücret limiti belirlenemez." /> <!-- Wage limits cannot be set for player parties. -->
+    <string id="str_coop_clan_player_removed" text="{HERO} klandan çıkarıldı." /> <!-- {HERO} has been removed from the clan. -->
+    <string id="str_coop_clan_player_self" text="{ROLE} (Sen)" /> <!-- {ROLE} (You) -->
+    <string id="str_coop_clan_player_spouse" text="{ROLE} · Eşin" /> <!-- {ROLE} · Your spouse -->
+    <string id="str_coop_clan_players" text="Oyuncular" /> <!-- Players -->
+    <string id="str_coop_clan_remove_player" text="Klandan Çıkar" /> <!-- Remove from Clan -->
+    <string id="str_coop_clan_remove_player_description" text="Bu oyuncuyu çıkarmak onu uygun aile üyeleriyle birlikte kendi klanına geri gönderir. Yoldaşlar ve ortak varlıklar bu klanda kalır. Oyuncunun onayı gerekmez." /> <!-- Removing this player returns them to their own clan with their eligible family. Companions and shared assets stay with this clan. The player's approval is not required. -->
+    <string id="str_coop_clan_remove_player_dialogue" text="Artık bu klanın bir üyesi değilsin." /> <!-- You are no longer a member of this clan. -->
+    <string id="str_coop_clan_send_tribute" text="Haraç Gönder" /> <!-- Send Tribute -->
+    <string id="str_coop_clan_set_daily_payment" text="Günlük Ödemeyi Ayarla" /> <!-- Set Daily Payment -->
+    <string id="str_coop_clan_settlement_menu_in_use" text="Bu yerleşkede başka bir oyuncu bu menüyü kullanıyor." /> <!-- Another player is using this menu at this settlement. -->
+    <string id="str_coop_clan_status" text="Klan Durumu" /> <!-- Clan Status -->
+    <string id="str_coop_clan_tribute_description" text="Klan lideri {HERO} için tek seferlik bir ödeme gönder. Mevcut altın: {GOLD}. Bu ödeme tekrarlanmaz. Aktarımdan önce altının değişirse yalnızca mevcut miktar gönderilir." /> <!-- Send a one-time payment to clan leader {HERO}. Available gold: {GOLD}. This payment does not repeat. If your gold changes before the transfer, only the available amount is sent. -->
+    <string id="str_coop_clan_tribute_received" text="Klan üyesi {HERO} sana haraç olarak {AMOUNT} altın gönderdi." /> <!-- You received {AMOUNT} gold in tribute from clan member {HERO}. -->
+    <string id="str_coop_clan_workshops_leader_only" text="Atölyeleri yalnızca klan lideri satın alabilir." /> <!-- Only the clan leader can buy workshops. -->
+    <string id="str_coop_clanless" text="Klansız" /> <!-- Clanless -->
+    <string id="str_coop_common_allow" text="İzin Ver" /> <!-- Allow -->
+    <string id="str_coop_common_close" text="Kapat" /> <!-- Close -->
+    <string id="str_coop_common_credits" text="Emeği Geçenler" /> <!-- Credits -->
+    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_common_donate" text="Bağış Yap" /> <!-- Donate -->
+    <string id="str_coop_common_join_community" text="Topluluğa Katıl" /> <!-- Join the Community -->
+    <string id="str_coop_common_no_thanks" text="Hayır, teşekkürler" /> <!-- No thanks -->
+    <string id="str_coop_common_rent_server" text="Sunucu Kirala" /> <!-- Rent a Server -->
+    <string id="str_coop_common_submit" text="Gönder" /> <!-- Submit -->
+    <string id="str_coop_connect_access" text="Erişim" /> <!-- Access -->
+    <string id="str_coop_connect_compatible" text="Uyumlu" /> <!-- Compatible -->
+    <string id="str_coop_connect_connected_players" text="Bağlı Oyuncular" /> <!-- Connected Players -->
+    <string id="str_coop_connect_direct_header" text="Doğrudan Bağlantı" /> <!-- Direct Connection -->
+    <string id="str_coop_connect_discovery_unavailable" text="Steam lobi keşfi kullanılamıyor." /> <!-- Steam lobby discovery is unavailable. -->
+    <string id="str_coop_connect_filter_any_password" text="Parola Fark Etmez" /> <!-- Any Password -->
+    <string id="str_coop_connect_filter_no_password" text="Parolasız" /> <!-- No Password -->
+    <string id="str_coop_connect_filter_password_required" text="Parola Gerekli" /> <!-- Password Required -->
+    <string id="str_coop_connect_header" text="Co-op Sandbox'a Katıl" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_connect_hide" text="Gizle" /> <!-- Hide -->
+    <string id="str_coop_connect_host_name" text="Sunucu Adı" /> <!-- Host Name -->
+    <string id="str_coop_connect_host_search_placeholder" text="Bir sunucu adı yaz..." /> <!-- Type a host name... -->
+    <string id="str_coop_connect_incompatible" text="Uyumsuz" /> <!-- Incompatible -->
+    <string id="str_coop_connect_invalid_address" text="HATA: İsteğe bağlı port ile geçerli bir sunucu adresi gir" /> <!-- ERROR: Enter a valid server address with an optional port -->
+    <string id="str_coop_connect_join" text="Katıl" /> <!-- Join -->
+    <string id="str_coop_connect_lobbies_header" text="Steam Sunucuları ({SERVER_COUNT} sunucu; {PLAYER_COUNT} oyuncu)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
+    <string id="str_coop_connect_lobby_page" text="Sayfa {CURRENT_PAGE}/{PAGE_COUNT}" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
+    <string id="str_coop_connect_minimum_players" text="En Az Oyuncu" /> <!-- Minimum Players -->
+    <string id="str_coop_connect_next_page" text="Sonraki" /> <!-- Next -->
+    <string id="str_coop_connect_no_ipv4" text="HATA: Sunucu için IPv4 adresi bulunamadı" /> <!-- ERROR: No IPv4 address found for host -->
+    <string id="str_coop_connect_no_lobbies" text="Hiç Steam lobisi bulunamadı." /> <!-- No hosted Steam lobbies were found. -->
+    <string id="str_coop_connect_no_matching_lobbies" text="Mevcut filtrelere uyan Steam lobisi yok." /> <!-- No hosted Steam lobbies match the current filters. -->
+    <string id="str_coop_connect_no_password" text="Parola yok" /> <!-- No password -->
+    <string id="str_coop_connect_password_filter" text="Parola" /> <!-- Password -->
+    <string id="str_coop_connect_password_hint" text="Sunucuyu açan kişinin belirlediği oturum parolası. Parola belirlenmediyse boş bırak." /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
+    <string id="str_coop_connect_password_label" text="Parola:" /> <!-- Password: -->
+    <string id="str_coop_connect_password_required" text="Parola gerekli" /> <!-- Password required -->
+    <string id="str_coop_connect_password_too_long" text="HATA: Parola {MAX_LENGTH} karakteri aşamaz" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_connect_previous_page" text="Önceki" /> <!-- Previous -->
+    <string id="str_coop_connect_protocol_mismatch" text="Sunucunun protokol sürümü {HOST_VERSION}, senin protokol sürümün ise {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connect_refresh" text="Yenile" /> <!-- Refresh -->
+    <string id="str_coop_connect_resolve_failed" text="HATA: Bağlantı adresi çözümlenemedi: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search" text="Ara" /> <!-- Search -->
+    <string id="str_coop_connect_search_failed" text="Steam lobileri aranamadı: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_searching_lobbies" text="Steam lobileri aranıyor..." /> <!-- Searching for hosted Steam lobbies... -->
+    <string id="str_coop_connect_server_address" text="Sunucu Adresi:" /> <!-- Server Address: -->
+    <string id="str_coop_connect_server_address_hint" text="Co-op sunucusunun IP adresi veya ana bilgisayar adı. Özel bir port için iki nokta üst üsteden sonra ekle, örneğin localhost:4300. Belirtilmezse port 4200 kullanılır." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
+    <string id="str_coop_connect_show" text="Göster" /> <!-- Show -->
+    <string id="str_coop_connect_status" text="Durum" /> <!-- Status -->
+    <string id="str_coop_connect_tab_direct" text="Doğrudan" /> <!-- Direct -->
+    <string id="str_coop_connect_tab_steam_lobbies" text="Steam Lobileri" /> <!-- Steam Lobbies -->
+    <string id="str_coop_connect_unknown_host" text="Bilinmeyen sunucu" /> <!-- Unknown host -->
+    <string id="str_coop_connect_unknown_version" text="bilinmiyor" /> <!-- unknown -->
+    <string id="str_coop_connect_version_mismatch" text="Sunucunun sürümü {HOST_VERSION}, senin sürümün ise {LOCAL_VERSION}." /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_applying_object_lifetimes" text="Eşitlenen nesne ömürleri uygulanıyor..." /> <!-- Applying synced object lifetimes... -->
+    <string id="str_coop_connection_applying_patches" text="Yamalar uygulanıyor..." /> <!-- Applying patches... -->
+    <string id="str_coop_connection_attempt_cancelled" text="Bağlantı girişimi iptal edildi" /> <!-- Connection attempt cancelled -->
+    <string id="str_coop_connection_battle_host_unresponsive" text="Sen bir savaşa ev sahipliği yaparken sunucu seninle bağlantıyı kaybetti, bu yüzden savaşı başka bir oyuncu devraldı.&#xA;Devam etmek için sefere yeniden katıl." /> <!-- The server lost contact with you while you were hosting a battle, so another player took it over.
+Rejoin the campaign to continue. -->
+    <string id="str_coop_connection_catching_up" text="Sunucuya yetişiliyor..." /> <!-- Catching up to the host... -->
+    <string id="str_coop_connection_catching_up_remaining" text="Sunucuya yetişiliyor... {COUNT} paket kaldı" /> <!-- Catching up to the host... {COUNT} packets remaining -->
+    <string id="str_coop_connection_character_creation_failed" text="Karakter oluşturma başlatılamadı." /> <!-- Failed to start character creation. -->
+    <string id="str_coop_connection_client_stopped" text="İstemci durduruldu" /> <!-- Client has been stopped -->
+    <string id="str_coop_connection_connected_wait_transfer" text="Bağlandı! Lütfen aktarımı bekle" /> <!-- Connected! Please wait for transfer -->
+    <string id="str_coop_connection_connecting" text="Bağlanıyor..." /> <!-- Connecting... -->
+    <string id="str_coop_connection_connecting_title" text="Coop Sunucusuna Bağlanılıyor" /> <!-- Connecting to Coop Server -->
+    <string id="str_coop_connection_contacting_host_steam" text="Steam üzerinden sunucuyla iletişim kuruluyor..." /> <!-- Contacting the host through Steam... -->
+    <string id="str_coop_connection_contacting_server" text="Sunucuyla iletişim kuruluyor..." /> <!-- Contacting the server... -->
+    <string id="str_coop_connection_creating_remote_heroes" text="Uzak oyuncu kahramanları oluşturuluyor..." /> <!-- Creating remote player heroes... -->
+    <string id="str_coop_connection_disconnected" text="Bağlantın Kesildi" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_entering_campaign" text="Sefere giriliyor..." /> <!-- Entering campaign... -->
+    <string id="str_coop_connection_finishing_sync" text="Eşitleme tamamlanıyor..." /> <!-- Finishing synchronization... -->
+    <string id="str_coop_connection_hosting_title" text="Coop Sunucusu Barındırılıyor" /> <!-- Hosting Coop Server -->
+    <string id="str_coop_connection_incompatible_build" text="Uyumsuz co-op mod yapısı. Bu istemci '{CLIENT_BUILD}' kullanıyor, ancak sunucu '{SERVER_BUILD}' kullanıyor. Co-op modunu her iki tarafta da güncelle." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_build_unknown_server" text="Uyumsuz co-op mod yapısı. Bu istemci '{CLIENT_BUILD}' kullanıyor, ancak sunucu tam yapı bilgisini bildirmedi. Co-op modunu her iki tarafta da güncelle." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_litenetlib" text="Bannerlord, Coop'un kullanamadığı bir LiteNetLib.dll yükledi. Oyunu kapat, yüklenen dosyanın yolunu Coop_client.log içinde kontrol et, ardından o kopyayı kaldır veya güncelle ve Coop'u yeniden yükle. Katılım yine başarısız olursa yeni kaydı desteğe gönder." /> <!-- Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support. -->
+    <string id="str_coop_connection_join_baseline_limit" text="Tekrarlanan denemelere rağmen eşitlenemediği için sefere katılım başarısız oldu.&#xA;Modlarının ve kayıt dosyanın sunucununkiyle eşleştiğinden emin ol, sonra tekrar dene." /> <!-- Joining the campaign failed because it could not be synchronized after repeated attempts.
+Make sure your mods and save match the server's, then try again. -->
+    <string id="str_coop_connection_join_entry_timeout" text="Aktarılan kayıt yüklenirken sefere katılım zaman aşımına uğradı.&#xA;Sunucu, seferin yanıt verebilir kalması için bu katılımı durdurdu. Lütfen tekrar dene." /> <!-- Joining the campaign timed out while loading the transferred save.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_join_queue_limit" text="Eşitleme kuyruğu güvenlik sınırını aştığı için sefere katılım durduruldu.&#xA;Lütfen tekrar dene." /> <!-- Joining the campaign stopped because its synchronization queue exceeded the safety limit.
+Please try again. -->
+    <string id="str_coop_connection_join_replay_timeout" text="Eşitleme sırasında sefere katılım zaman aşımına uğradı.&#xA;Sunucu, seferin yanıt verebilir kalması için bu katılımı durdurdu. Lütfen tekrar dene." /> <!-- Joining the campaign timed out while synchronizing.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_joining_campaign" text="Coop Seferine Katılınıyor" /> <!-- Joining Coop Campaign -->
+    <string id="str_coop_connection_loading_campaign_save" text="Sefer kaydı yükleniyor..." /> <!-- Loading campaign save... -->
+    <string id="str_coop_connection_loading_host_campaign" text="Sunucu Seferi Yükleniyor" /> <!-- Loading Host Campaign -->
+    <string id="str_coop_connection_loading_save_data" text="Sunucu kayıt verileri yükleniyor..." /> <!-- Loading host save data... -->
+    <string id="str_coop_connection_module_validation_failed" text="Modül doğrulaması başarısız!&#xA;Sebep: {REASON}" /> <!-- Module validation failed!
+Reason: {REASON} -->
+    <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION} yüklenemedi." /> <!-- Could not load {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_assembly_load_failed_at" text="{NAME} {VERSION}, {LOCATION} konumundan yüklenemedi." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_patch_failed" text="Coop yamalarını uygulayamadı." /> <!-- Coop could not apply its patches. -->
+    <string id="str_coop_connection_patch_failed_see_log" text="Coop yamalarını uygulayamadı. Ayrıntılar için coop kaydına bak." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION} içinden bir tür yüklenemedi." /> <!-- Could not load a type from {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION} konumundaki {NAME} {VERSION} içinden bir tür yüklenemedi." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_preparing_save_data" text="Sunucu kayıt verileri hazırlanıyor..." /> <!-- Preparing host save data... -->
+    <string id="str_coop_connection_registering_campaign_objects" text="Sefer nesneleri kaydediliyor..." /> <!-- Registering campaign objects... -->
+    <string id="str_coop_connection_registering_player_control" text="Oyuncu kontrolü kaydediliyor..." /> <!-- Registering player control... -->
+    <string id="str_coop_connection_rejected" text="Sunucu bağlantıyı reddetti." /> <!-- The server rejected the connection. -->
+    <string id="str_coop_connection_rejected_incorrect_password" text="Sunucu parolası yanlış." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_retrying" text="Sunucuya yeniden bağlanılmaya çalışılıyor..." /> <!-- Retrying connection to server... -->
+    <string id="str_coop_connection_save_data_received" text="Sunucu kayıt verileri alındı." /> <!-- Host save data received. -->
+    <string id="str_coop_connection_sending_character" text="Karakterin sunucuya gönderiliyor..." /> <!-- Sending your character to the host... -->
+    <string id="str_coop_connection_server_needs_unsupported_dlc" text="Sunucu, bu co-op yapısının çalıştıramadığı bir DLC gerektiriyor. Ayrıntılar co-op kaydında." /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
+    <string id="str_coop_connection_server_restarting" text="Sunucu yeniden başlatılıyor. Birkaç dakika sonra tekrar dene." /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_stop_waiting" text="Beklemeyi Bırak" /> <!-- Stop Waiting -->
+    <string id="str_coop_connection_stopped_waiting" text="Co-op sunucusunu beklemek bırakıldı. Sunucu penceresi sen kapatana kadar açık kalır." /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
+    <string id="str_coop_connection_switching_to_hero" text="Kahramanına geçiliyor..." /> <!-- Switching to your hero... -->
+    <string id="str_coop_connection_timed_out" text="Co-op sunucusuyla bağlantı zaman aşımına uğradı.&#xA;İnternet bağlantını kontrol et ve tekrar katılmayı dene." /> <!-- Connection to the co-op server timed out.
+Check your internet connection and try joining again. -->
+    <string id="str_coop_connection_validating_modules" text="Modüller doğrulanıyor..." /> <!-- Validating modules... -->
+    <string id="str_coop_connection_validation_start_failed" text="Coop modül doğrulamasını başlatamadı. Ayrıntılar için coop kaydına bak." /> <!-- Coop could not start validating modules. See the coop log for details. -->
+    <string id="str_coop_connection_validation_timed_out" text="Sunucunun bağlantıyı doğrulaması beklenirken zaman aşımı oldu.&#xA;Sunucu, modun uyumsuz bir sürümünü çalıştırıyor olabilir." /> <!-- Timed out waiting for the server to validate the connection.
+The server may be running an incompatible version of the mod. -->
+    <string id="str_coop_connection_waiting_for_save_data" text="Sunucu kayıt verileri bekleniyor..." /> <!-- Waiting for host save data... -->
+    <string id="str_coop_connection_waiting_for_save_data_remaining" text="Sunucu kayıt verileri bekleniyor... {COUNT} kayıt paketi kaldı" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
+    <string id="str_coop_connection_waiting_for_server_load" text="Sunucunun sefer kaydını yüklemesi bekleniyor..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_crashreport_body" text="Bannerlord'un otomatik çökme raporu modu etkinleştirilsin mi? Tam bir rapor işlem belleğini, günlükleri, yapılandırma dosyalarını ve en yeni kaydınızı içerebilir. BannerlordCoop yerel çökme tanılamalarını ayrıca saklar ve bunları asla yüklemez. BannerlordCoop'un paylaşılabilir ZIP dosyası, Bannerlord bir bellek dökümü oluşturduğunda bunu içerir ancak kayıtları ve yapılandırma dosyalarını içermez." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
+    <string id="str_coop_crashreport_enable" text="Etkinleştir" /> <!-- Enable -->
+    <string id="str_coop_crashreport_title" text="Otomatik Çökme Raporları" /> <!-- Automatic Crash Reports -->
+    <string id="str_coop_credits_coming_soon" text="Yakında" /> <!-- Coming soon -->
+    <string id="str_coop_credits_community" text="Topluluk" /> <!-- Community -->
+    <string id="str_coop_credits_contributors" text="Katkıda Bulunanlar" /> <!-- Contributors -->
+    <string id="str_coop_credits_sponsors" text="Sponsorlar" /> <!-- Sponsors -->
+    <string id="str_coop_credits_supporters" text="Destekçiler" /> <!-- Supporters -->
+    <string id="str_coop_divorce_children_leave_warning" text="{SPOUSE} ile olan çocukların {CLAN_NAME} klanında kalacak. Sen ayrıldıktan sonra onları yalnızca {SPOUSE} varis olarak belirleyebilecek." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once you leave, only {SPOUSE} will be able to name them as heirs. -->
+    <string id="str_coop_divorce_children_remove_warning" text="{SPOUSE} ile olan çocukların {CLAN_NAME} klanında kalacak. {SPOUSE} ayrıldıktan sonra onları yalnızca sen varis olarak belirleyebileceksin." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once {SPOUSE} leaves, only you will be able to name them as heirs. -->
+    <string id="str_coop_divorce_choose" text="Peki klanımızın hali ne olacak?" /> <!-- And what will become of our clan? -->
+    <string id="str_coop_divorce_completed" text="Artık {SPOUSE} ile evli değilsin." /> <!-- You are no longer married to {SPOUSE}. -->
+    <string id="str_coop_divorce_confirm" text="Boşan" /> <!-- Divorce -->
+    <string id="str_coop_divorce_confirm_title" text="{SPOUSE} ile evliliğin sona ersin mi?" /> <!-- End your marriage to {SPOUSE}? -->
+    <string id="str_coop_divorce_keep_in_clan" text="Klanda kalabilirsin." /> <!-- You may remain in the clan. -->
+    <string id="str_coop_divorce_leave_clan" text="Klandan ayrılıp kendi klanıma döneceğim." /> <!-- I will leave the clan and return to my own. -->
+    <string id="str_coop_divorce_leave_failed" text="{HERO} klandan ayrılamadı ve üye olarak kalmaya devam ediyor." /> <!-- {HERO} could not leave the clan and remains a member. -->
+    <string id="str_coop_divorce_propose" text="Evliliğimizi sona erdirmek istiyorum." /> <!-- I wish to end our marriage. -->
+    <string id="str_coop_divorce_remove_from_clan" text="Klandan ayrılıp kendi klanına döneceksin." /> <!-- You will leave the clan and return to your own. -->
+    <string id="str_coop_divorce_stay_in_clan" text="Klanda kalacağım." /> <!-- I will remain in the clan. -->
+    <string id="str_coop_donate_buy_coffee" text="Bir Kahve Ismarla" /> <!-- Buy a Coffee -->
+    <string id="str_coop_donate_prompt" text="Bannerlord Coop ücretsizdir ve gönüllüler tarafından geliştirilmektedir.&#xA;&#xA;Bağışlar; sunucuları, geliştirme araçlarını ve diğer proje masraflarını karşılamaya yardımcı olur, böylece modu geliştirmeye devam edebiliriz.&#xA;&#xA;Projeyi beğeniyor ve geliştirilmesini desteklemek istiyorsanız bağış yapmayı düşünebilirsiniz." /> <!-- Bannerlord Coop is free and developed by volunteers.
+
+Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
+
+If you enjoy the project and would like to support its development, consider donating. -->
+    <string id="str_coop_education_stage_rejected" text="Bu aşama artık geçerli olmadığı için {CHILD} adlı çocuğun eğitim seçimleri uygulanmadı." /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_encounter_battle_not_ready" text="Sunucunun savaşı hazırlaması bekleniyor." /> <!-- Waiting for the server to set up the battle. -->
+    <string id="str_coop_encounter_battle_underway" text="Zaten devam eden bir savaş var." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_no_longer_available" text="Bu savaş karşılaşması artık mevcut değil." /> <!-- The battle encounter is no longer available. -->
+    <string id="str_coop_encounter_party_busy_with_player" text="Başka bir oyuncu bu birlikle etkileşimdeyken sen etkileşime giremezsin" /> <!-- You cannot interact with the party while another player is interacting with it -->
+    <string id="str_coop_encounter_player_unavailable" text="Şu anda bu oyuncuyla konuşamazsın" /> <!-- You cannot speak to this player right now -->
+    <string id="str_coop_encounter_simulation_underway" text="Zaten devam eden bir savaş simülasyonu var." /> <!-- A battle simulation is already underway. -->
+    <string id="str_coop_encounter_wounded_can_fight" text="Yaralısın - ama hâlâ savaşabilirsin." /> <!-- You are wounded - but you can still fight. -->
+    <string id="str_coop_encyclopedia_online_count" text="({COUNT} çevrimiçi)" /> <!-- ({COUNT} online) -->
+    <string id="str_coop_escmenu_bug_report_unavailable" text="Konuşmalar sırasında hata bildirimi yapılamaz." /> <!-- Bug reporting is unavailable during conversations. -->
+    <string id="str_coop_escmenu_invite_friends" text="Arkadaşlarını Davet Et" /> <!-- Invite Friends -->
+    <string id="str_coop_escmenu_unstuck" text="Sıkıştım" /> <!-- I'm stuck -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Birliğin her türlü tutsaklıktan, savaştan, kuşatma kampından, yerleşkeden veya takip edilen ordudan zorla çıkarılsın mı?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_gamemenu_campaign_options_disabled" text="Sefer ayarlarını yönetmek istemcilerde devre dışıdır; bunu sunucu yapar." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_hideout_battle_not_synchronized" text="Sığınak savaşının eşitlenmesi tamamlanmadı. Tekrar katılmayı dene." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
+    <string id="str_coop_hideout_join_attack" text="Sığınak saldırısına katıl" /> <!-- Join hideout attack -->
+    <string id="str_coop_hideout_join_failed" text="Bu sığınak saldırısına katılınamadı." /> <!-- Unable to join this hideout attack. -->
+    <string id="str_coop_hideout_mission_open_failed" text="Sığınak görevi açılamadı. Saldırıya tekrar katılmayı deneyebilirsin." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
+    <string id="str_coop_hideout_server_no_answer" text="Sunucu sığınak isteğine yanıt vermedi. Tekrar dene." /> <!-- The server has not answered the hideout request. Try again. -->
+    <string id="str_coop_host_continue" text="Devam Et" /> <!-- Continue -->
+    <string id="str_coop_host_host" text="Sunucu Aç" /> <!-- Host -->
+    <string id="str_coop_host_password_body" text="Bu sunucu için isteğe bağlı bir parola belirle. Herkesin katılabilmesi için boş bırak." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
+    <string id="str_coop_host_visibility_body" text="Bu sunucuyu kimlerin bulabileceğini seç." /> <!-- Choose who can discover this server. -->
+    <string id="str_coop_host_visibility_friends" text="Yalnızca Arkadaşlar" /> <!-- Friends Only -->
+    <string id="str_coop_host_visibility_friends_hint" text="Sunucu Keşfi'nde yalnızca Steam arkadaşlarına listelenir." /> <!-- Listed in Server Discovery for your Steam friends only. -->
+    <string id="str_coop_host_visibility_none" text="Hiçbiri" /> <!-- None -->
+    <string id="str_coop_host_visibility_none_hint" text="Sunucu Keşfi'nde gizlenir; Steam üzerinden katılım, doğrudan bağlantılar ve sahibin yerel bağlantısı çalışmaya devam eder." /> <!-- Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work. -->
+    <string id="str_coop_host_visibility_public" text="Herkese Açık" /> <!-- Public -->
+    <string id="str_coop_host_visibility_public_hint" text="Sunucu Keşfi'nde herkese listelenir." /> <!-- Listed in Server Discovery for everyone. -->
+    <string id="str_coop_host_visibility_title" text="Sunucu görünürlüğü" /> <!-- Server visibility -->
+    <string id="str_coop_in_clan" text="Klanda" /> <!-- In Clan -->
+    <string id="str_coop_interaction_accept" text="Kabul ediyorum." /> <!-- I accept. -->
+    <string id="str_coop_interaction_accept_terms" text="Bu şartları kabul ediyorum." /> <!-- I accept these terms. -->
+    <string id="str_coop_interaction_another_player" text="Başka bir oyuncu" /> <!-- Another player -->
+    <string id="str_coop_interaction_awaiting_proposal" text="{PLAYER_NAME} oyuncusundan teklif bekleniyor..." /> <!-- Awaiting proposal from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_awaiting_response" text="{PLAYER_NAME} oyuncusundan yanıt bekleniyor..." /> <!-- Awaiting response from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_barter_accepted" text="Takas teklifi kabul edildi." /> <!-- Barter offer accepted. -->
+    <string id="str_coop_interaction_being_interacted" text="{PLAYER_NAME} seninle etkileşimde, bekle..." /> <!-- {PLAYER_NAME} is interacting with you, hold on... -->
+    <string id="str_coop_interaction_clan_service_accepted" text="Klan hizmeti teklifi kabul edildi." /> <!-- Clan service proposal accepted. -->
+    <string id="str_coop_interaction_clan_service_declined" text="Klan hizmeti teklifi reddedildi." /> <!-- Clan service proposal declined. -->
+    <string id="str_coop_interaction_decline" text="Reddediyorum." /> <!-- I decline. -->
+    <string id="str_coop_interaction_join_clan" text="Klanında hizmet etmek istiyorum." /> <!-- I wish to offer my services in your clan. -->
+    <string id="str_coop_interaction_join_mercenary" text="Paralı asker olarak katılmak istiyorum." /> <!-- I wish to join as a mercenary. -->
+    <string id="str_coop_interaction_leave_now" text="Artık gitmeliyim." /> <!-- I must leave now. -->
+    <string id="str_coop_interaction_mercenary_accepted" text="Paralı askerlik teklifi kabul edildi." /> <!-- Mercenary offer accepted. -->
+    <string id="str_coop_interaction_mercenary_declined" text="Paralı askerlik teklifi reddedildi." /> <!-- Mercenary offer declined. -->
+    <string id="str_coop_interaction_never_mind" text="Bir daha düşündüm de, boş ver." /> <!-- On second thought, never mind. -->
+    <string id="str_coop_interaction_nevermind" text="Boş ver." /> <!-- Nevermind. -->
+    <string id="str_coop_interaction_offer_services" text="Hizmetlerimi sunmak istiyorum." /> <!-- I wish to offer my services. -->
+    <string id="str_coop_interaction_proposal_made" text="{PLAYER_NAME} bir teklifte bulundu." /> <!-- {PLAYER_NAME} has made a proposal. -->
+    <string id="str_coop_interaction_review_trade" text="Takası gözden geçirelim." /> <!-- Let us review the trade. -->
+    <string id="str_coop_interaction_swear_allegiance" text="Majestelerine bağlılık yemini etmek istiyorum." /> <!-- I wish to swear my allegiance to your majesty. -->
+    <string id="str_coop_interaction_the_other_player" text="diğer oyuncu" /> <!-- the other player -->
+    <string id="str_coop_interaction_title" text="Etkileşim" /> <!-- Interaction -->
+    <string id="str_coop_interaction_trade_declined" text="Takas teklifi reddedildi." /> <!-- Trade proposal declined. -->
+    <string id="str_coop_interaction_trade_other_accepted" text="{PLAYER_NAME} kabul etti" /> <!-- {PLAYER_NAME} has accepted -->
+    <string id="str_coop_interaction_trade_other_not_accepted" text="{PLAYER_NAME} kabul etmedi" /> <!-- {PLAYER_NAME} has not accepted -->
+    <string id="str_coop_interaction_trade_proposal" text="İkimizin de yararına olabilecek bir teklifim var." /> <!-- I have a proposal that may benefit us both. -->
+    <string id="str_coop_interaction_trade_you_accepted" text="Kabul ettin" /> <!-- You have accepted -->
+    <string id="str_coop_interaction_trade_you_not_accepted" text="Kabul etmedin" /> <!-- You have not accepted -->
+    <string id="str_coop_interaction_vassalage_accepted" text="Vasallık teklifi kabul edildi." /> <!-- Vassalage offer accepted. -->
+    <string id="str_coop_interaction_vassalage_declined" text="Vasallık teklifi reddedildi." /> <!-- Vassalage offer declined. -->
+    <string id="str_coop_interaction_what_to_discuss" text="Ne konuşmak istersin?" /> <!-- What would you like to discuss? -->
+    <string id="str_coop_interaction_which_service" text="Ne tür bir hizmet sunmak istiyorsun?" /> <!-- What service do you wish to offer? -->
+    <string id="str_coop_inventory_pending_changes_reset" text="Envanter güncellendi. Bekleyen değişiklikler sıfırlandı." /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="Birliğin artık mevcut olmadığı için kervan refakatin sona erdi." /> <!-- Your caravan escort ended because your party is no longer available. -->
+    <string id="str_coop_issue_no_longer_needed" text="Boş ver, artık bu konuda yardıma ihtiyacım yok." /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="Kaçak avcıların birliği bekleniyor." /> <!-- Waiting for the poachers party. -->
+    <string id="str_coop_issue_quest_unavailable" text="Bu sorun artık görev olarak alınamaz." /> <!-- This issue is no longer available as a quest. -->
+    <string id="str_coop_kingdom_all_votes_received" text="Tüm oylar alındı. Sonuçlandırılıyor..." /> <!-- All votes received. Resolving... -->
+    <string id="str_coop_kingdom_alliance_already_offered" text="Bu krallığa zaten ittifak teklif ettin." /> <!-- You have already offered an alliance to this kingdom. -->
+    <string id="str_coop_kingdom_created_for_clan" text="{CLAN_ID} klanı için {KINGDOM_NAME} krallığı kuruldu" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
+    <string id="str_coop_kingdom_decision_type_not_synced" text="Bu krallık kararı türü eşitlenmediği için Coop'ta önerilemez." /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
+    <string id="str_coop_kingdom_disconnected" text="bağlantısı kesildi" /> <!-- disconnected -->
+    <string id="str_coop_kingdom_gift_fief_failed" text="Tımar {CLAN_NAME} klanına hediye edilemedi." /> <!-- Failed to gift fief to {CLAN_NAME}. -->
+    <string id="str_coop_kingdom_peace_already_offered" text="Bu krallığa zaten barış teklif ettin." /> <!-- You have already offered peace to this kingdom. -->
+    <string id="str_coop_kingdom_vote_submitted" text="Oy gönderildi." /> <!-- Vote submitted. -->
+    <string id="str_coop_kingdom_vote_submitted_close_hint" text="Oyun gönderildi. Bu ekranı kapat; sonuç oylama bittiğinde duyurulacak." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_voting_ends_in" text="Oylamanın bitmesine {SECONDS} sn" /> <!-- Voting ends in {SECONDS}s -->
+    <string id="str_coop_kingdom_voting_ends_in_suffix" text="(Oylamanın bitmesine {SECONDS} sn)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_for_remaining_players" text="Kalan oyuncular bekleniyor:" /> <!-- Waiting for remaining players: -->
+    <string id="str_coop_lesser_noble_revolt_canceled" text="İsyan başka bir birlik tarafından bastırıldı. Anlaşman iptal edildi." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
+    <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
+    <string id="str_coop_location_awaiting_proposal" text="{NAME} oyuncusundan teklif bekleniyor..." /> <!-- Awaiting proposal from {NAME}... -->
+    <string id="str_coop_location_character_busy" text="Başka bir oyuncu bu karakterle konuşurken sen konuşamazsın" /> <!-- You cannot talk to this character while another player is talking to them -->
+    <string id="str_coop_location_fixed_npc_farewell" text="Hoşça kal." /> <!-- Farewell. -->
+    <string id="str_coop_location_interaction_title" text="ETKİLEŞİM" /> <!-- INTERACTION -->
+    <string id="str_coop_map_tracking_accepted" text="Artık haritada birbirinizi izliyorsunuz." /> <!-- You are now tracking each other on the map. -->
+    <string id="str_coop_map_tracking_declined" text="Harita izleme isteği reddedildi." /> <!-- Map tracking request declined. -->
+    <string id="str_coop_map_tracking_request" text="Birbirimizi gözden kaybetmemeliyiz." /> <!-- We should keep track of each other. -->
+    <string id="str_coop_map_tracking_stop" text="Artık birbirimizi izlemek istemiyorum." /> <!-- I no longer wish to keep track of each other. -->
+    <string id="str_coop_map_tracking_stopped" text="Artık haritada birbirinizi izlemiyorsunuz." /> <!-- You are no longer tracking each other on the map. -->
+    <string id="str_coop_mapevent_fast_forward_blocked" text="{PLAYER_COUNT} oyuncu bir harita olayında. Oyun ileri alınamaz" /> <!-- {PLAYER_COUNT} player(s) are in a map event. The game cannot be fast forwarded -->
+    <string id="str_coop_mapevent_fast_forward_disabled" text="Bir oyuncu bir Harita Olayında. Oyun artık ileri alınamaz." /> <!-- A player is in a Map Event. The game can no longer be fast forwarded. -->
+    <string id="str_coop_mapevent_fast_forward_enabled" text="Harita olaylarında hiç oyuncu kalmadı. Oyun artık ileri alınabilir." /> <!-- No more players are in map events. The game can now be fast forwarded. -->
+    <string id="str_coop_mapevent_raid_ai_intervention_disabled" text="Baskınlara yapay zekâ müdahalesi devre dışı" /> <!-- Raid AI intervention is disabled -->
+    <string id="str_coop_mapevent_raid_ai_intervention_enabled" text="Baskınlara yapay zekâ müdahalesi etkin" /> <!-- Raid AI intervention is enabled -->
+    <string id="str_coop_marriage_accept" text="Teklifi kabul et" /> <!-- Accept proposal -->
+    <string id="str_coop_marriage_acceptance_description" text="{LEADER_NAME} adlı kahramanın evlilik teklifini kabul edersen onunla evlenip {CLAN_NAME} klanına katılacaksın. Klan lideri olarak kalacak ve klanın ortak varlıklarını yönetecek." /> <!-- If you accept {LEADER_NAME}'s marriage proposal, you will marry them and join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_acceptance_title" text="Evlilik teklifi kabul edilsin mi?" /> <!-- Accept marriage proposal? -->
+    <string id="str_coop_marriage_accepted" text="Evlilik teklifi kabul edildi." /> <!-- Marriage proposal accepted. -->
+    <string id="str_coop_marriage_choose" text="Nasıl bir evlilik teklif ediyorsun?" /> <!-- What kind of marriage do you propose? -->
+    <string id="str_coop_marriage_clan_commitment" text="Başka bir oyuncuyla evliyken klandan ayrılamaz veya klandan çıkarılamazsın. Ayrılmak için önce boşanmalısın; boşanmanın bir parçası olarak ya da sonrasında ayrılmayı seçebilirsin." /> <!-- While married to another player, you cannot leave the clan or be removed from it. To leave, you must divorce first, and you can choose to leave as part of the divorce or afterwards. -->
+    <string id="str_coop_marriage_clan_unavailable" text="Belirlenen lider zaten kendi klanının lideri olmalı ve katılan eş klana katılma şartlarını karşılamalıdır. Her iki kahraman da evlenmeye uygun kalmalıdır." /> <!-- The designated leader must already lead their clan, and the joining spouse must meet the clan-joining requirements. Both heroes must remain eligible for marriage. -->
+    <string id="str_coop_marriage_declined" text="Evlilik teklifi reddedildi." /> <!-- Marriage proposal declined. -->
+    <string id="str_coop_marriage_forfeit_warning" text="Evlilik yoluyla klana katıldığında, yukarıda listelenen yoldaşların, varlıkların ve destekçilerin sahipliğini ve kontrolünü kalıcı olarak klan liderine devredersin. Daha sonra boşanıp klandan ayrılsan bile bunlar sana geri verilmez." /> <!-- On joining the clan through marriage, you permanently give up ownership and control of the companions, assets and supporters listed above to the clan leader. They will not be returned to you if you divorce and leave the clan later. -->
+    <string id="str_coop_marriage_hostile" text="Düşmanken evlilik teklif edemezsin." /> <!-- You cannot propose marriage while hostile. -->
+    <string id="str_coop_marriage_ineligible" text="Bu kahramanlar şu anda evlenmeye uygun değil. İkisi de bekâr, evlilik çağında, karşı cinsten olmalı ve yakın akraba olmamalıdır." /> <!-- These heroes are not currently eligible for marriage. Both must be unmarried, of marriageable age, of opposite sexes and not close relatives. -->
+    <string id="str_coop_marriage_matrilineal" text="Anasoylu: kadın liderdir ve koca onun klanına katılır." /> <!-- Matrilineal: the wife leads and the husband joins her clan. -->
+    <string id="str_coop_marriage_matrilineal_request" text="Anasoylu bir evlilik teklif ediyorum. (Koca, karısının klanına katılır ve kadın klanın lideri olarak kalır)" /> <!-- I propose a matrilineal marriage. (The husband joins the wife's clan, and she remains its leader) -->
+    <string id="str_coop_marriage_missing_clan" text="Her iki kahraman da bir klana mensup olmalı." /> <!-- Both heroes must belong to a clan. -->
+    <string id="str_coop_marriage_not_leader" text="Klanına bir eş getirmek için klanının lideri olmalısın." /> <!-- You must lead your clan to bring a spouse into it. -->
+    <string id="str_coop_marriage_patrilineal" text="Atasoylu: koca liderdir ve kadın onun klanına katılır." /> <!-- Patrilineal: the husband leads and the wife joins his clan. -->
+    <string id="str_coop_marriage_patrilineal_request" text="Atasoylu bir evlilik teklif ediyorum. (Kadın, kocasının klanına katılır ve koca klanın lideri olarak kalır)" /> <!-- I propose a patrilineal marriage. (The wife joins the husband's clan, and he remains its leader) -->
+    <string id="str_coop_marriage_proposal_description" text="{LEADER_NAME} adlı kahramana evlilik teklif ediyorsun. Kabul ederse {CLAN_NAME} klanına katılacaksın. Klan lideri olarak kalacak ve klanın ortak varlıklarını yönetecek." /> <!-- You are proposing marriage to {LEADER_NAME}. If they accept, you will join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_proposal_title" text="{LEADER_NAME} adlı kahramana evlilik teklif edilsin mi?" /> <!-- Propose marriage to {LEADER_NAME}? -->
+    <string id="str_coop_marriage_propose" text="Evlilik teklif etmek istiyorum." /> <!-- I would like to propose marriage. -->
+    <string id="str_coop_marriage_send" text="Teklif Et" /> <!-- Propose -->
+    <string id="str_coop_marriage_spouse_incompatible_wars" text="{SPOUSE} adlı kahramanın klanı, senin klanının savaşta olmadığı bir tarafla savaşta. Önce barış yapmalı." /> <!-- {SPOUSE}'s clan is at war with a faction that your clan is not at war with. They must make peace first. -->
+    <string id="str_coop_marriage_spouse_mercenary" text="{SPOUSE}, klanına katılmadan önce paralı asker sözleşmesini sonlandırmalı." /> <!-- {SPOUSE} must end their mercenary contract before joining your clan. -->
+    <string id="str_coop_marriage_spouse_not_leader" text="{SPOUSE}, seni klanına alabilmek için klanının lideri olmalı." /> <!-- {SPOUSE} must lead their clan to bring you into it. -->
+    <string id="str_coop_marriage_spouse_other_players" text="{SPOUSE}, kendi klanında başka oyuncular varken senin klanına katılamaz." /> <!-- {SPOUSE} cannot join your clan while other players belong to their clan. -->
+    <string id="str_coop_marriage_spouse_owns_fiefs" text="{SPOUSE}, klanı herhangi bir tımara sahipken senin klanına katılamaz." /> <!-- {SPOUSE} cannot join your clan while their clan owns any fiefs. -->
+    <string id="str_coop_marriage_spouse_rules_kingdom" text="{SPOUSE}, bir krallığı yönetirken senin klanına katılamaz." /> <!-- {SPOUSE} cannot join your clan while ruling a kingdom. -->
+    <string id="str_coop_marriage_spouse_too_many_companions" text="{SPOUSE} katılırsa klanının yoldaş sınırı aşılır. Önce yoldaşlarını göndermeli." /> <!-- {SPOUSE} joining would exceed your clan's companion limit. They must dismiss companions first. -->
+    <string id="str_coop_marriage_spouse_too_many_parties" text="{SPOUSE} katılırsa klanının birlik sınırı aşılır. Önce klan birliklerini dağıtmalı." /> <!-- {SPOUSE} joining would exceed your clan's party limit. They must disband clan parties first. -->
+    <string id="str_coop_marriage_spouse_too_many_workshops" text="{SPOUSE} katılırsa klanının atölye sınırı aşılır. Önce atölyelerini satmalı." /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
+    <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE}, klanına katılmadan önce krallığından ayrılmalı." /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
+    <string id="str_coop_menu_cannot_delete_saves" text="Kayıtlar buradan silinemez" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_host_sandbox" text="Co-op Sandbox Sunucusu Aç" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_join_sandbox" text="Co-op Sandbox'a Katıl" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_modules_save_has_naval" text="'{SAVE_NAME}' kaydı NavalDLC ile oluşturulmuş; War Sails kapalıyken bu kayıt yüklenemez. NavalDLC olmadan oluşturulmuş bir kayıtla sunucu aç ya da War Sails'i aç." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
+    <string id="str_coop_modules_save_missing_naval" text="'{SAVE_NAME}' kaydı NavalDLC olmadan oluşturulmuş ve bir sefere bu sonradan eklenemez. NavalDLC ile oluşturulmuş bir kayıtla sunucu aç ya da War Sails'i kapat." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
+    <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop ek modüllerle kullanıldığında kararsız olabilir. Aşağıdaki etkin modüller desteklenmemektedir:&#xA;&#xA;{MODULES}&#xA;&#xA;Devam etmenin riski size aittir." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
+
+{MODULES}
+
+Continue at your own risk. -->
+    <string id="str_coop_modules_unsupported_continue" text="Devam Et" /> <!-- Continue -->
+    <string id="str_coop_modules_unsupported_dont_show_again" text="Bir Daha Gösterme" /> <!-- Don't Show Again -->
+    <string id="str_coop_modules_unsupported_title" text="Ek Modüller Algılandı" /> <!-- Additional Modules Detected -->
+    <string id="str_coop_naval_setup_failed" text="Deniz savaşı başlatılamadı." /> <!-- Unable to start the naval battle. -->
+    <string id="str_coop_notice_ok" text="Tamam" /> <!-- Ok -->
+    <string id="str_coop_notice_title" text="Bildirim" /> <!-- Notice -->
+    <string id="str_coop_options_apply" text="Uygula" /> <!-- Apply -->
+    <string id="str_coop_options_apply_failed" text="Coop ayarları güncellenemedi." /> <!-- Coop options unsuccessfully updated. -->
+    <string id="str_coop_options_apply_succeeded" text="Coop ayarları başarıyla güncellendi." /> <!-- Coop options successfully updated. -->
+    <string id="str_coop_options_bug_report_description" text="Co-op hata bildirimi kaçış menüsü seçeneğini yapılandır." /> <!-- Configure the co-op bug-report escape-menu option. -->
+    <string id="str_coop_options_chat_description" text="Co-op oyuncu sohbetini yapılandır. Oyun olayı satırları yine sol alttaki kayıtta görünür." /> <!-- Configure co-op player chat. Game event lines still show in the bottom-left log. -->
+    <string id="str_coop_options_color_blue" text="Mavi" /> <!-- Blue -->
+    <string id="str_coop_options_color_green" text="Yeşil" /> <!-- Green -->
+    <string id="str_coop_options_color_red" text="Kırmızı" /> <!-- Red -->
+    <string id="str_coop_options_header" text="Coop Ayarları" /> <!-- Coop Options -->
+    <string id="str_coop_options_kill_feed_description" text="Senin ve kendi askerlerinin öldürmeleri, öldürme akışında tüm oyunculara bu renkte gösterilir" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
+    <string id="str_coop_options_map_time_description" text="Görevlerin içindeyken gösterilen harita zamanı göstergesini yapılandır." /> <!-- Configure the map time display shown while inside missions. -->
+    <string id="str_coop_options_nameplates_always" text="Her Zaman" /> <!-- Always -->
+    <string id="str_coop_options_nameplates_description" text="Co-op görevlerinde müttefik oyuncuların üzerinde isimleri göster." /> <!-- Show names above allied players in co-op missions. -->
+    <string id="str_coop_options_nameplates_display_mode" text="Gösterim Modu" /> <!-- Display Mode -->
+    <string id="str_coop_options_nameplates_hold_indicators" text="Göstergeler Tuşuna Basılıyken" /> <!-- Hold Indicators -->
+    <string id="str_coop_options_nameplates_never" text="Asla" /> <!-- Never -->
+    <string id="str_coop_options_nameplates_title" text="Oyuncu İsim Etiketleri" /> <!-- Player Nameplates -->
+    <string id="str_coop_options_network_description" text="Bu istemcinin gönderdiği ve aldığı sıkıştırılmış hareket verisini sınırlar. Değişiklikler bir sonraki görev açıldığında uygulanır." /> <!-- Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens. -->
+    <string id="str_coop_options_network_download_limit" text="İndirme sınırı" /> <!-- Download limit -->
+    <string id="str_coop_options_network_movement_bandwidth" text="Hareket Bant Genişliği" /> <!-- Movement Bandwidth -->
+    <string id="str_coop_options_network_unit" text="MiB/s" /> <!-- MiB/s -->
+    <string id="str_coop_options_network_upload_limit" text="Yükleme sınırı" /> <!-- Upload limit -->
+    <string id="str_coop_options_player_list_key" text="Oyuncu listesi" /> <!-- Player list -->
+    <string id="str_coop_options_player_list_key_description" text="Sefer haritasında oyuncu listesini aç/kapat." /> <!-- Toggle the player list on the campaign map. -->
+    <string id="str_coop_options_player_list_key_extra" text="Başka bir kontrolün kullanmadığı bir tuş seç. Varsayılan: O." /> <!-- Choose a key not used by another control. Default: O. -->
+    <string id="str_coop_options_show_bug_report_button" text="Hata bildirimi menü seçeneğini göster" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_map_time" text="Görevlerde Harita Zamanını Göster" /> <!-- Show Map Time in Missions -->
+    <string id="str_coop_options_show_player_chat" text="Oyuncu Sohbetini Göster" /> <!-- Show Player Chat -->
+    <string id="str_coop_options_tab_bug_report" text="Hata Bildirimi" /> <!-- Bug Report -->
+    <string id="str_coop_options_tab_chat" text="Sohbet" /> <!-- Chat -->
+    <string id="str_coop_options_tab_kill_feed" text="Öldürme Akışı Rengi" /> <!-- Kill-feed Color -->
+    <string id="str_coop_options_tab_map_time" text="Harita Zamanı" /> <!-- Map Time -->
+    <string id="str_coop_options_tab_nameplates" text="İsim Etiketleri" /> <!-- Nameplates -->
+    <string id="str_coop_options_tab_network" text="Ağ" /> <!-- Network -->
+    <string id="str_coop_options_tab_ui" text="Arayüz" /> <!-- UI -->
+    <string id="str_coop_options_tab_voice" text="Ses" /> <!-- Voice -->
+    <string id="str_coop_options_ui_description" text="Oynarken hangi arayüz öğelerinin görüneceğini seç. Değişiklikleri kaydetmek için Uygula'yı seç." /> <!-- Choose which interface elements appear while playing. Select Apply to save changes. -->
+    <string id="str_coop_options_ui_kill_feed_description" text="Senin ve askerlerinin öldürmeleri tüm oyuncular için bu rengi kullanır." /> <!-- Your kills and your troops' kills use this color for all players. -->
+    <string id="str_coop_options_ui_player_nameplates" text="Oyuncu isim etiketleri" /> <!-- Player nameplates -->
+    <string id="str_coop_options_ui_preview" text="Önizleme" /> <!-- Preview -->
+    <string id="str_coop_options_ui_title" text="Arayüz" /> <!-- Interface -->
+    <string id="str_coop_options_ui_visibility" text="Görünürlük" /> <!-- Visibility -->
+    <string id="str_coop_options_voice_activation" text="Sesle etkinleştirme" /> <!-- Voice activation -->
+    <string id="str_coop_options_voice_activation_threshold" text="Etkinleştirme eşiği" /> <!-- Activation threshold -->
+    <string id="str_coop_options_voice_deafen" text="Sağırlaştır (mikrofonu da kapatır)" /> <!-- Deafen (also mutes microphone) -->
+    <string id="str_coop_options_voice_description" text="Yakındaki oyuncularla konuş. Değişiklikler anında kaydedilir." /> <!-- Talk to nearby players. Changes are saved immediately. -->
+    <string id="str_coop_options_voice_enable" text="Sesli sohbeti etkinleştir" /> <!-- Enable voice chat -->
+    <string id="str_coop_options_voice_input" text="Giriş" /> <!-- Input -->
+    <string id="str_coop_options_voice_input_level" text="Giriş seviyesi" /> <!-- Input level -->
+    <string id="str_coop_options_voice_microphone" text="Mikrofon" /> <!-- Microphone -->
+    <string id="str_coop_options_voice_microphone_test" text="Mikrofon testi" /> <!-- Microphone test -->
+    <string id="str_coop_options_voice_microphone_unavailable" text="Kullanılamıyor" /> <!-- Unavailable -->
+    <string id="str_coop_options_voice_mute" text="Mikrofonu kapat" /> <!-- Mute microphone -->
+    <string id="str_coop_options_voice_peak" text="Tepe" /> <!-- Peak -->
+    <string id="str_coop_options_voice_playback" text="Oynatma" /> <!-- Playback -->
+    <string id="str_coop_options_voice_push_to_talk" text="Bas konuş" /> <!-- Push to talk -->
+    <string id="str_coop_options_voice_push_to_talk_description" text="Yakınlık sesli sohbeti için klavye / fare ataması" /> <!-- Keyboard / mouse binding for proximity voice -->
+    <string id="str_coop_options_voice_push_to_talk_extra" text="Kumandada bas konuş, D-pad sağ olarak kalır." /> <!-- Controller push-to-talk remains D-pad right. -->
+    <string id="str_coop_options_voice_reset_key" text="Varsayılana Sıfırla" /> <!-- Reset to Default -->
+    <string id="str_coop_options_voice_retry" text="Yeniden Dene / Yenile" /> <!-- Retry / Refresh -->
+    <string id="str_coop_options_voice_save_failed" text="Ses ayarları kaydedilemedi. Yeniden denemek için bir ayarı değiştir." /> <!-- Voice settings could not be saved. Change a setting to retry. -->
+    <string id="str_coop_options_voice_show_talking" text="Konuşan oyuncuları göster" /> <!-- Show talking players -->
+    <string id="str_coop_options_voice_speaking_mode" text="Konuşma modu" /> <!-- Speaking mode -->
+    <string id="str_coop_options_voice_stop_test" text="Durdur" /> <!-- Stop -->
+    <string id="str_coop_options_voice_test_microphone" text="Mikrofonu test et" /> <!-- Test microphone -->
+    <string id="str_coop_options_voice_title" text="Yakınlık sesli sohbeti" /> <!-- Proximity voice -->
+    <string id="str_coop_options_voice_volume" text="Ses düzeyi" /> <!-- Voice volume -->
+    <string id="str_coop_party_parley_unavailable" text="Ortak bir seferde bir birlikle henüz müzakere başlatamazsın." /> <!-- You can't start a parley with a party in a shared campaign yet. -->
+    <string id="str_coop_party_pending_changes_reset" text="Birlik güncellendi. Bekleyen değişiklikler sıfırlandı." /> <!-- Party updated. Pending changes reset. -->
+    <string id="str_coop_player_delete_denied" text="Sunucu silme isteğini reddetti." /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_interaction_waiting_cancel" text="{NAME} oyuncusundan yanıt bekleniyor... (İptal için Esc)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
+    <string id="str_coop_player_interaction_withdrawn" text="İstek geri çekildi." /> <!-- The request was withdrawn. -->
+    <string id="str_coop_player_party_blood_feud_barterable" text="Kan davasını bitir" /> <!-- End blood feud -->
+    <string id="str_coop_prison_break_in_progress" text="Başka bir oyuncu bu zindandan bir tutsağı kaçırıyor." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
+    <string id="str_coop_prison_break_not_enough_gold" text="Gardiyana ödeyecek kadar altının artık yok." /> <!-- You no longer have enough gold to pay the guard. -->
+    <string id="str_coop_prison_break_player_prisoner" text="Oyuncular zindandan kaçırılamaz." /> <!-- Players can't be broken out of prison. -->
+    <string id="str_coop_prison_break_prisoner_lost" text="{PRISONER.NAME} artık bu zindanda tutulmuyor." /> <!-- {PRISONER.NAME} is no longer held in this prison. -->
+    <string id="str_coop_prison_break_prisoner_unavailable" text="Tutsak artık burada tutulmuyor." /> <!-- The prisoner is no longer held here. -->
+    <string id="str_coop_ransom_no_longer_enough_gold" text="Fidyeyi ödeyecek kadar altının artık yok." /> <!-- You no longer have enough gold to pay the ransom. -->
+    <string id="str_coop_romance_server_rejected" text="Sunucu flört isteğini reddetti." /> <!-- The server rejected the romance request. -->
+    <string id="str_coop_server_managed_player_received_damage" text="Bu seçeneği yönetmek istemcilerde devre dışıdır; bunu sunucu yapar." /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_session_advertised_address_failed" text="Duyurulan '{ADDRESS}:{PORT}' adresine bağlanılamadı" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
+    <string id="str_coop_session_already_in_session" text="Zaten bir co-op oturumundasın; başka birine katılmadan önce ondan ayrıl" /> <!-- Already in a co-op session; leave it before joining another -->
+    <string id="str_coop_session_host_client_start_failed" text="Co-op istemcisi başlatılamadı; bağımsız sunucu sen kapatana kadar açık kalır" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
+    <string id="str_coop_session_host_unreachable_direct" text="{ADDRESS}:{PORT} adresindeki co-op sunucusuna ulaşılamadı. Sunucuyu açan kişi UDP {PORT} portunu yönlendirmeli ve co-op ekranında genel adresini ayarlamalı." /> <!-- Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen. -->
+    <string id="str_coop_session_host_unreachable_steam" text="Steam üzerinden co-op sunucusuna ulaşılamadı. Sunucuyu açan kişinin hâlâ oturumda olduğundan emin ol, sonra daveti tekrar dene." /> <!-- Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again. -->
+    <string id="str_coop_session_hosted_server_start_timeout" text="Co-op sunucusu başlatmayı tamamlamadı. Kaydın tek oyunculu modda yüklendiğini kontrol et. Bağımsız sunucu sen kapatana kadar açık kalır." /> <!-- The co-op server did not finish starting. Check that the save loads in singleplayer. The standalone server remains open until you close it. -->
+    <string id="str_coop_session_hosted_server_still_running" text="Barındırılan bir co-op sunucusu hâlâ çalışıyor; tekrar sunucu açmadan önce bağımsız sunucu penceresini kapat" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
+    <string id="str_coop_session_invalid_visibility" text="Geçerli bir sunucu görünürlüğü ayarı seç" /> <!-- Choose a valid server visibility setting -->
+    <string id="str_coop_session_invites_unreachable" text="Steam davetleri açık, ancak genel bir adres veya Steam aktarıcısı yok; arkadaşların bağlanamaz" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_password_required" text="Bu sunucu parola gerektiriyor." /> <!-- This server requires a password. -->
+    <string id="str_coop_session_password_title" text="Sunucu Parolası" /> <!-- Server Password -->
+    <string id="str_coop_session_password_too_long" text="Parola {MAX_LENGTH} karakteri aşamaz" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_return_to_menu_to_host" text="Co-op oturumu açmak için ana menüye dön" /> <!-- Return to the main menu to host a co-op session -->
+    <string id="str_coop_session_return_to_menu_to_join" text="Co-op oturumuna katılmak için ana menüye dön" /> <!-- Return to the main menu to join a co-op session -->
+    <string id="str_coop_session_server_closed_before_start" text="Co-op sunucusu oturum başlamadan kapandı" /> <!-- The co-op server closed before the session could start -->
+    <string id="str_coop_session_server_password_too_long" text="Sunucu parolası {MAX_LENGTH} karakteri aşamaz" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_server_process_start_failed" text="Co-op sunucu işlemi başlatılamadı" /> <!-- Could not start the co-op server process -->
+    <string id="str_coop_session_start_refused" text="Başka bir co-op oturumu hâlâ başlatılıyor; kısa süre sonra tekrar katılmayı dene" /> <!-- Another co-op session is still starting; try joining again shortly -->
+    <string id="str_coop_session_starting_server" text="Co-op sunucusu başlatılıyor; hazır olduğunda otomatik olarak katılacaksın" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
+    <string id="str_coop_session_steam_connection_no_address" text="Sunucuyla Steam bağlantısı kurulamadı ve sunucu yedek olarak kullanılabilecek genel bir adres paylaşmadı" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
+    <string id="str_coop_siege_break_in_changed_losses" text="İçeri sızma girişimin gerçekleşmeden kuşatma değişti. Oraya varırken zaten {LOST} asker kaybedildi." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_keep_assault_not_started" text="İç kale saldırısı başlamadı. Tekrar denemek için Saldır'a bas." /> <!-- The keep assault did not start. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_assault_starting" text="İç kale saldırısı başlıyor." /> <!-- The keep assault is starting. -->
+    <string id="str_coop_siege_keep_battle_started" text="İç kale savaşı başladı. Sonucu göreceksin." /> <!-- The keep battle has started. You will see the result. -->
+    <string id="str_coop_siege_keep_choose_troops" text="İç kale için en fazla {TROOP_COUNT} asker seç. Saldırı {SECONDS} saniye içinde başlıyor." /> <!-- Choose up to {TROOP_COUNT} troops for the keep. The assault starts in {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_join_failed" text="İç kale savaşına katılınamadı." /> <!-- Unable to join the keep battle. -->
+    <string id="str_coop_siege_keep_open_failed" text="İç kale savaşı açılamadı. Tekrar denemek için Saldır'a bas." /> <!-- Unable to open the keep battle. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_request_timeout" text="Sunucu iç kale isteğine yanıt vermedi. Tekrar dene." /> <!-- The server has not answered the keep request. Try again. -->
+    <string id="str_coop_siege_keep_troops_ready" text="İç kale askerlerin hazır. Diğer oyuncular bekleniyor." /> <!-- Your keep troops are ready. Waiting for the other players. -->
+    <string id="str_coop_siege_keep_walls_taken_choose" text="Surlar ele geçirildi. Savunmacılar iç kaleye çekildi. {SECONDS} saniye içinde en fazla {TROOP_COUNT} asker seçmek için saldır." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_walls_taken_no_place" text="Surlar ele geçirildi. Savunmacılar iç kaleye çekildi. İç kalede sana yer kalmadı, sonucu göreceksin." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_only_leader_commands_assault" text="Saldırıyı yalnızca kuşatma lideri yönetebilir." /> <!-- Only the siege leader can command the assault. -->
+    <string id="str_coop_siege_player_involved" text="Bu kuşatmada bir oyuncu yer alırken kullanılamaz." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_succession_appoint_button" text="Klan Lideri Ata" /> <!-- Appoint Clan Leader -->
+    <string id="str_coop_succession_appoint_description" text="Soyunun uygun bir varisi yok. {HERO} kendi karakterini koruyarak klanının liderliğini üstlenecek. Yolculuğun sona erecek ve yeniden katıldığında yeni bir karakter oluşturacaksın." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
+    <string id="str_coop_succession_appoint_title" text="Yeni Bir Klan Lideri Ata" /> <!-- Appoint a New Clan Leader -->
+    <string id="str_coop_succession_choice_unavailable" text="Bu seçenek artık mevcut değil. Mevcut halefler güncellendi." /> <!-- That choice is no longer available. The available successors have been updated. -->
+    <string id="str_coop_succession_disconnect" text="Bağlantıyı Kes" /> <!-- Disconnect -->
+    <string id="str_coop_succession_game_over_title" text="Soyun Sona Erdi" /> <!-- Your Lineage Has Ended -->
+    <string id="str_coop_succession_heir_title" text="Varisini Seç" /> <!-- Select Your Heir -->
+    <string id="str_coop_succession_leader_game_over" text="Soyun sona erdi. {HERO}, {CLAN} klanının liderliğini üstlendi. Yeniden katıldığında yeni bir karakter oluşturacaksın." /> <!-- Your lineage has come to an end. {HERO} has taken leadership of {CLAN}. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_member_game_over" text="Uygun bir varisin yok. Yolculuğun sona erdi, ancak klan kalan üyeleriyle devam edecek. Yeniden katıldığında yeni bir karakter oluşturacaksın." /> <!-- You have no eligible heirs. Your journey has ended, but the clan will continue under its remaining members. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_wait_description" text="Devam edebilmen için başka bir oyuncunun varis seçimini tamamlaması gerekiyor. Bu ekran otomatik olarak güncellenecek. Bağlantını kesip daha sonra dönebilirsin." /> <!-- Another player's heir selection must finish before you can continue. This screen will update automatically. You may disconnect and return later. -->
+    <string id="str_coop_succession_wait_title" text="Veraset Bekleniyor" /> <!-- Inheritance Pending -->
+    <string id="str_coop_time_host_only_controls" text="Bu sunucuda oyunu yalnızca sunucu duraklatabilir veya oyun hızını değiştirebilir." /> <!-- Only the host can pause or change the game speed on this server. -->
+    <string id="str_coop_time_map_mode_fast_forward" text="İleri Al" /> <!-- Fast Forward -->
+    <string id="str_coop_time_map_mode_normal" text="Normal" /> <!-- Normal -->
+    <string id="str_coop_time_map_mode_paused" text="Duraklatıldı" /> <!-- Paused -->
+    <string id="str_coop_time_map_time_label" text="Harita Zamanı: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_unstuck_awaiting_captivity_release" text="Sunucunun tutsaklıktan serbest bırakması bekleniyor; yerel durum serbest bırakma sürecinde geri yüklenecek." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_cleared_local_encounter" text="Yerel yerleşke/karşılaşma durumu temizlendi." /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_exited_menu" text="Takılı kalan oyun menüsünden çıkıldı." /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_report_line" text="[Kurtar] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_village_denied_cooldown" text="Düşmanca eylem başlatılamıyor: köy yakın zamanda yapılan bir düşmanca eylemden toparlanıyor." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_denied_generic" text="Düşmanca eylem başlatılamıyor." /> <!-- Unable to start hostile action. -->
+    <string id="str_coop_village_denied_hearth_too_low" text="Gönüllüler zorla toplanamıyor: köyün ocak sayısı çok düşük." /> <!-- Unable to force volunteers: the village hearth is too low. -->
+    <string id="str_coop_village_denied_in_encounter" text="Düşmanca eylem başlatılamıyor: birlik veya köy zaten bir karşılaşmada." /> <!-- Unable to start hostile action: the party or village is already in an encounter. -->
+    <string id="str_coop_village_denied_invalid_requester" text="Düşmanca eylem başlatılamıyor: seçilen birlik senin kontrolünde değil." /> <!-- Unable to start hostile action: the selected party is not controlled by you. -->
+    <string id="str_coop_village_denied_invalid_state" text="Düşmanca eylem başlatılamıyor: köy geçerli bir durumda değil." /> <!-- Unable to start hostile action: the village is not in a valid state. -->
+    <string id="str_coop_village_denied_not_approved" text="Düşmanca eylem başlatılamıyor: sunucu onaylamadı." /> <!-- Unable to start hostile action: the server has not approved it. -->
+    <string id="str_coop_village_denied_not_village" text="Düşmanca eylem başlatılamıyor: hedef bir köy değil." /> <!-- Unable to start hostile action: the target is not a village. -->
+    <string id="str_coop_village_denied_own_faction" text="Kendi krallığına karşı düşmanca eylem başlatamazsın." /> <!-- Unable to start hostile action against your own faction. -->
+    <string id="str_coop_village_no_recruits_left_to_give" text="Köyün verecek acemisi kalmadı." /> <!-- The village has no recruits left to give. -->
+    <string id="str_coop_village_nothing_left_to_give" text="Köyün verecek hiçbir şeyi kalmadı." /> <!-- The village has nothing left to give. -->
+    <string id="str_coop_village_recovering_hostile_action" text="Köy yakın zamanda yapılan bir düşmanca eylemden toparlanıyor." /> <!-- The village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_villager_hostile_actions_disabled" text=" Köylülere karşı düşmanca eylemler geçici olarak devre dışı." /> <!--  Hostile actions against villagers are temporarily disabled. -->
+    <string id="str_coop_village_villagers_looted_recently" text="Bu köylüler yakın zamanda yağmalandı." /> <!-- These villagers have been looted recently. -->
+    <string id="str_coop_wanderer_alley_orders" text="Sokağın için emirlerin var mı, {?PLAYER.GENDER}hanımım{?}beyim{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+  </strings>
+</base>

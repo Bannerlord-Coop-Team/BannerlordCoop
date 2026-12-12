@@ -60,7 +60,7 @@ namespace Missions.BoardGames
             if(payload.What.Agent.Equals(_boardGameLogic.OpposingAgent))
             {
                 _boardGameLogic.AIForfeitGame();
-                MBInformationManager.AddQuickInformation(new TextObject("You won! Your opponent has disconnected"));
+                MBInformationManager.AddQuickInformation(new TextObject("{=str_coop_boardgame_won_opponent_disconnected}You won! Your opponent has disconnected"));
                 Dispose();
             }
         }
@@ -221,7 +221,7 @@ namespace Missions.BoardGames
             if(payload.What.GameId == GameId)
             {
                 _boardGameLogic.AIForfeitGame();
-                MBInformationManager.AddQuickInformation(new TextObject("You won! Your opponent has surrendered"));
+                MBInformationManager.AddQuickInformation(new TextObject("{=str_coop_boardgame_won_opponent_surrendered}You won! Your opponent has surrendered"));
                 Dispose();
             }
         }

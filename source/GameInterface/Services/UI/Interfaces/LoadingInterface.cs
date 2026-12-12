@@ -3,6 +3,7 @@ using HarmonyLib;
 using System.Reflection;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade.GauntletUI;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.Interfaces;
 
@@ -17,7 +18,7 @@ public interface ILoadingInterface : IGameAbstraction
 
 internal class LoadingInterface : ILoadingInterface
 {
-    private const string GameModeText = "Coop";
+    private static string GameModeText => new TextObject("{=str_coop_loading_game_mode}Coop").ToString();
     private static string currentTitleText = string.Empty;
     private static string currentDescriptionText = string.Empty;
 

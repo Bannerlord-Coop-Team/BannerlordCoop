@@ -1,4 +1,4 @@
-using Common.Logging;
+﻿using Common.Logging;
 using GameInterface.Services.Modules;
 using Serilog;
 using System;
@@ -40,11 +40,12 @@ public sealed class FixedTownNpcConversationBehavior : CampaignBehaviorBase
             if (string.IsNullOrWhiteSpace(definition.Dialogue)) continue;
 
             string dialogueToken = $"coop_fixed_town_npc_{definition.CharacterId}";
+            // A coop_dialogue that carries its own {=id} stays translatable
             starter.AddDialogLine(
                 dialogueToken + "_greeting",
                 RootToken,
                 dialogueToken,
-                "{=!}" + definition.Dialogue,
+                definition.Dialogue.StartsWith("{=", StringComparison.Ordinal) ? definition.Dialogue : "{=!}" + definition.Dialogue,
                 () => IsConversationCharacter(
                     definition.CharacterId,
                     CharacterObject.OneToOneConversationCharacter),
@@ -56,7 +57,7 @@ public sealed class FixedTownNpcConversationBehavior : CampaignBehaviorBase
                 dialogueToken + "_farewell",
                 dialogueToken,
                 CloseToken,
-                "{=!}Farewell.",
+                "{=str_coop_location_fixed_npc_farewell}Farewell.",
                 null,
                 null,
                 DialoguePriority,

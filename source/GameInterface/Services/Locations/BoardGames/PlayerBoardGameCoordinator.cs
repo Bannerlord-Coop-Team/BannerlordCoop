@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
@@ -28,6 +28,7 @@ using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.View.MissionViews;
 using TaleWorlds.MountAndBlade.View.Screens;
 using TaleWorlds.ScreenSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Locations.BoardGames;
 
@@ -191,19 +192,19 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             completedGames.Remove(logic);
             if (opposingAgent.Controller != AgentControllerType.None) return false;
 
-            ShowMessage("That player is not ready for a board game.");
+            ShowMessage(new TextObject("{=str_coop_boardgame_player_not_ready}That player is not ready for a board game.").ToString());
             return true;
         }
 
         if (!IsSupportedPlayerBoardGame((int)logic.CurrentBoardGame))
         {
-            ShowMessage("Player board games currently support Tablut only.");
+            ShowMessage(new TextObject("{=str_coop_boardgame_tablut_only}Player board games currently support Tablut only.").ToString());
             return true;
         }
 
         if (activeGame != null)
         {
-            ShowMessage("You are already playing a board game.");
+            ShowMessage(new TextObject("{=str_coop_boardgame_already_playing}You are already playing a board game.").ToString());
             return true;
         }
 
@@ -211,14 +212,14 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             string.IsNullOrEmpty(controlled.ObjectControllerId) ||
             controlled.ObjectControllerId == controllerIdProvider.ControllerId)
         {
-            ShowMessage("Player board games are only available with another player in this location.");
+            ShowMessage(new TextObject("{=str_coop_boardgame_needs_player_in_location}Player board games are only available with another player in this location.").ToString());
             return true;
         }
 
         network.SendAll(new NetworkRequestPlayerBoardGame(
             controlled.ObjectControllerId,
             (int)logic.CurrentBoardGame));
-        ShowMessage("Board game challenge sent.");
+        ShowMessage(new TextObject("{=str_coop_boardgame_challenge_sent}Board game challenge sent.").ToString());
         return true;
     }
 
@@ -286,12 +287,15 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         LocationPlayerInteractionWaitingOverlay.Instance.Hide();
         var gameName = ((CultureObject.BoardGameType)challenge.BoardGameType).ToString();
         InformationManager.ShowInquiry(new InquiryData(
-            "Board Game Challenge",
-            $"{challenge.InitiatorName} wants to play {gameName}.",
+            new TextObject("{=str_coop_boardgame_challenge_title}Board Game Challenge").ToString(),
+            new TextObject("{=str_coop_boardgame_challenge_body}{PLAYER_NAME} wants to play {GAME_NAME}.")
+                .SetTextVariable("PLAYER_NAME", challenge.InitiatorName)
+                .SetTextVariable("GAME_NAME", gameName)
+                .ToString(),
             true,
             true,
-            "Accept",
-            "Decline",
+            new TextObject("{=str_coop_boardgame_challenge_accept}Accept").ToString(),
+            new TextObject("{=str_coop_boardgame_challenge_decline}Decline").ToString(),
             () => network.SendAll(new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: true)),
             () => network.SendAll(new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: false)),
             string.Empty),
@@ -423,7 +427,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         {
             if (activeGame == null) return;
             CompleteLocalGame(activeGame.Logic, GameOverEnum.PlayerCanceledTheGame);
-            ShowMessage("The other player left the board game.");
+            ShowMessage(new TextObject("{=str_coop_boardgame_other_player_left}The other player left the board game.").ToString());
         }, context: nameof(Handle_NetworkPlayerBoardGameCancelled));
     }
 

@@ -1,0 +1,710 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<base xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" type="string">
+  <tags>
+    <tag language="日本語" />
+  </tags>
+  <strings>
+    <string id="coop_activity_battle" text="戦闘中" /> <!-- In Battle -->
+    <string id="coop_activity_castle" text="城に滞在中" /> <!-- In Castle -->
+    <string id="coop_activity_connecting" text="接続中" /> <!-- Connecting -->
+    <string id="coop_activity_hideout" text="隠れ家にいます" /> <!-- In Hideout -->
+    <string id="coop_activity_idle" text="待機中" /> <!-- Idle -->
+    <string id="coop_activity_siege" text="攻城戦中" /> <!-- In Siege -->
+    <string id="coop_activity_town" text="町に滞在中" /> <!-- In Town -->
+    <string id="coop_activity_travelling" text="移動中" /> <!-- Travelling -->
+    <string id="coop_activity_village" text="村に滞在中" /> <!-- In Village -->
+    <string id="coop_alley_income" text="路地" /> <!-- Alleys -->
+    <string id="coop_break_in_pending" text="乱入へのサーバーの応答を待っています。再度要求するには「進めてもらってかまわない。」を選択してください。" /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
+    <string id="coop_break_out_army_losses" text=" 軍隊の他の部隊は兵士ユニットを{COUNT}人失いました。" /> <!--  Other parties in your army lose {COUNT} troops. -->
+    <string id="coop_break_out_debrief" text="あなたは門から抜け出し、包囲軍を突破しました。脱出の途中で{CASUALTIES}を失いました。" /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
+    <string id="coop_hero_name" text="英雄名" /> <!-- Hero Name -->
+    <string id="coop_hero_unassigned" text="英雄が割り当てられていません" /> <!-- Hero not assigned -->
+    <string id="coop_hideout_started" text="{COOP_HIDEOUT_HERO}が隠れ家への攻撃を開始しました。" /> <!-- {COOP_HIDEOUT_HERO} has started the hideout attack. -->
+    <string id="coop_hideout_waiting" text="{COOP_HIDEOUT_HERO}が攻撃の準備を整えるのを待っています。" /> <!-- Waiting for {COOP_HIDEOUT_HERO} to set up their attack. -->
+    <string id="coop_kingdom_full" text="{KINGDOM}にはすでにこのサーバーで許可されている最大数のクランが所属しています（{MAX}）。" /> <!-- {KINGDOM} already has the most clans this server allows ({MAX}). -->
+    <string id="coop_kingdom_full_other" text="その王国" /> <!-- That kingdom -->
+    <string id="coop_platform_name" text="プラットフォーム名" /> <!-- Platform Name -->
+    <string id="coop_platform_unknown" text="不明なプラットフォーム名" /> <!-- Unknown platform name -->
+    <string id="coop_player_list_close_label" text="閉じる" /> <!-- Close -->
+    <string id="coop_player_list_online_count" text="オンラインのプレイヤー：{COUNT}" /> <!-- Players Online: {COUNT} -->
+    <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
+{PLATFORM}
+{HERO} -->
+    <string id="coop_player_list_title" text="サーバー内のプレイヤー" /> <!-- Players in Server -->
+    <string id="coop_player_offline" text="オフライン" /> <!-- Offline -->
+    <string id="coop_player_online" text="オンライン" /> <!-- Online -->
+    <string id="coop_player_party_hostile_cancel" text="許せ。何でもない。" /> <!-- Forgive me. It's nothing. -->
+    <string id="coop_player_party_hostile_offer" text="降伏するか死ぬか、一度だけ選ばせてやる。" /> <!-- I offer you one chance to surrender or die. -->
+    <string id="coop_player_party_hostile_offer_bubble" text="降伏するか死ぬか、一度だけ選ばせてやる" /> <!-- I offer you one chance to surrender or die -->
+    <string id="coop_player_party_hostile_prompt" text="ん？何の用だ？" /> <!-- Eh? What do you want? -->
+    <string id="coop_player_party_hostile_yield" text="降参だ！部下を下がらせてくれ。" /> <!-- I yield! Call your men off. -->
+    <string id="coop_player_party_interaction_disabled" text="この選択肢は利用できません。" /> <!-- This option is not available. -->
+    <string id="coop_player_party_interaction_hostile_disabled" text="敵対中は利用できません" /> <!-- Not available while hostile -->
+    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_mercenary_already_mercenary" text="あなたのクランはすでにこの王国の傭兵です" /> <!-- Your clan is already a mercenary for this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="傭兵として志願するには、現在の王国を離脱する必要があります。" /> <!-- You must leave your current kingdom to apply as a mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="相手プレイヤーの王国が戦争していない勢力と、あなたは戦争中です。" /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
+    <string id="coop_player_party_interaction_mercenary_is_at_war_with_target" text="あなたはこの王国と戦争中です" /> <!-- You are at war with this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_is_not_clan_leader" text="傭兵として参加するには、クランを率いている必要があります。" /> <!-- You must lead a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_clan" text="傭兵として参加するには、クランが必要です。" /> <!-- You must have a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_no_settlement" text="集落を持つクランは傭兵とはみなされない。" /> <!-- Clans that own a settlement are not considered as mercenaries. -->
+    <string id="coop_player_party_interaction_mercenary_requires_relation" text="プレイヤーとの関係が{RELATION}必要です" /> <!-- You need {RELATION} relation with player -->
+    <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="傭兵として参加するには、クランのティアが1以上である必要があります。" /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="相手プレイヤーが王国に所属している必要があります。" /> <!-- The other player must be in a kingdom. -->
+    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="まず現在の王国を離脱する必要があります。" /> <!-- You must leave your current kingdom first. -->
+    <string id="coop_player_party_interaction_vassal_requires_clan" text="忠誠を誓うには、クランを率いている必要があります。" /> <!-- You must lead a clan to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_requires_tier_two" text="忠誠を誓うには、クランのティアが2以上である必要があります。" /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_target_not_ruler" text="相手プレイヤーが王国を支配している必要があります。" /> <!-- The other player must rule a kingdom. -->
+    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_mercenary_confirm" text="傭兵は戦闘によって家臣と同様に影響力を得ますが、毎日の終わりに影響力1ポイントあたり{MERCENARY_AWARD}{GOLD_ICON}のレートでデナールに交換されます。この条件を受け入れますか？" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
+    <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}が傭兵として仕えることを申し出ています。契約が履行されるたびに、王国は獲得した影響力1ポイントあたり{MERCENARY_AWARD}{GOLD_ICON}ゴールドを支払います。受け入れますか？" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
+    <string id="coop_player_party_peace_barterable" text="和平" /> <!-- Peace -->
+    <string id="coop_player_status" text="ステータス" /> <!-- Status -->
+    <string id="coop_temporary_wanderer_backstory_a" text="斥候、隊商の護衛、雇われの剣として、金と先へ続く道があればどこででも働いてきた。" /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
+    <string id="coop_temporary_wanderer_backstory_b" text="その仕事で、足跡を読み、見張りを続け、計画が崩れても冷静でいることを学んだ。" /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
+    <string id="coop_temporary_wanderer_backstory_c" text="前にいた一団は、仕事がうまくいかなかったせいでバラバラになった。装備は手元に残ったから、次の雇い主はもっと慎重に選ぶことにしたんだ。" /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
+    <string id="coop_temporary_wanderer_backstory_d" text="何が必要か言ってくれ。条件が公正なら、あんたの一団での居場所を自分の力で勝ち取ってみせる。" /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
+    <string id="coop_temporary_wanderer_generic_backstory" text="私は旅慣れた雇われの剣で、腕の立つ一団を探している。" /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
+    <string id="coop_temporary_wanderer_prebackstory" text="険しい道のりに耐えられる者を探しているのか？それなら話をしよう。" /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
+    <string id="coop_temporary_wanderer_response_1" text="旅の経験は役に立つ。" /> <!-- Experience on the road is useful. -->
+    <string id="coop_temporary_wanderer_response_2" text="その話には、かなり省かれている部分があるな。" /> <!-- That story leaves out a great deal. -->
+    <string id="coop_tournament_active_description" text="競技会は現在進行中です。" /> <!-- The tournament is currently in progress. -->
+    <string id="coop_tournament_active_title" text="開催中の競技会" /> <!-- Active Tournament -->
+    <string id="coop_tournament_back_to_town" text="競技会を去る" /> <!-- Leave tournament -->
+    <string id="coop_tournament_bet_accepted" text="賭けが受け付けられました：{BETTED}デナール、予想配当{PAYOUT}。" /> <!-- Bet accepted: {BETTED} denars, expected payout {PAYOUT}. -->
+    <string id="coop_tournament_bet_rejected" text="賭けが拒否されました：{REASON}" /> <!-- Bet rejected: {REASON} -->
+    <string id="coop_tournament_bet_rejected_unknown" text="この賭けはもう利用できません。" /> <!-- The wager is no longer available. -->
+    <string id="coop_tournament_bet_settled" text="競技会の賭けが清算されました。" /> <!-- Tournament bet settled. -->
+    <string id="coop_tournament_disconnect_loss" text="不在の間に競技会の試合に敗北しました。" /> <!-- You lost your tournament match while you were away. -->
+    <string id="coop_tournament_join_match" text="参加" /> <!-- Join -->
+    <string id="coop_tournament_leave_active" text="この場を去る" /> <!-- Leave -->
+    <string id="coop_tournament_leave_preparation" text="競技会を去る" /> <!-- Leave tournament -->
+    <string id="coop_tournament_no_competitors" text="参加登録したプレイヤーはいません" /> <!-- No players enrolled -->
+    <string id="coop_tournament_no_prize" text="賞品なし" /> <!-- No prize -->
+    <string id="coop_tournament_preparation_description" text="競技会に参加する領主：{TOURNAMENT_LORD_COUNT}&#xA;&#xA;競技会の賞品：{TOURNAMENT_PRIZE}&#xA;&#xA;参加登録した競技者：&#xA;{TOURNAMENT_PLAYERS}" /> <!-- Lords in tournament: {TOURNAMENT_LORD_COUNT}
+
+Tournament prize: {TOURNAMENT_PRIZE}
+
+Enrolled competitors:
+{TOURNAMENT_PLAYERS} -->
+    <string id="coop_tournament_preparation_title" text="競技会の準備" /> <!-- Tournament Preparation -->
+    <string id="coop_tournament_ready_count" text="{READY}/{TOTAL}人のプレイヤーが準備完了" /> <!-- {READY}/{TOTAL} players ready -->
+    <string id="coop_tournament_resume" text="競技会を続ける" /> <!-- Continue tournament -->
+    <string id="coop_tournament_selected_join" text="選択中：参加" /> <!-- Selected: Join -->
+    <string id="coop_tournament_selected_none" text="未選択" /> <!-- No choice selected -->
+    <string id="coop_tournament_selected_skip" text="選択中：スキップ" /> <!-- Selected: Skip -->
+    <string id="coop_tournament_selected_watch" text="選択中：観戦" /> <!-- Selected: Watch -->
+    <string id="coop_tournament_skip_count" text="{SKIP}/{TOTAL}人のプレイヤーがスキップに投票" /> <!-- {SKIP}/{TOTAL} players vote skip -->
+    <string id="coop_tournament_skip_match" text="スキップ" /> <!-- Skip -->
+    <string id="coop_tournament_spectate" text="競技会を観戦" /> <!-- Spectate tournament -->
+    <string id="coop_tournament_start" text="競技会を開始" /> <!-- Start tournament -->
+    <string id="coop_tournament_unknown_prize" text="不明な賞品" /> <!-- Unknown prize -->
+    <string id="coop_tournament_unsupported" text="協力プレイの競技会は、Bannerlord v1.4.7の標準的な格闘競技会のみに対応しています。" /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
+    <string id="coop_tournament_watch_match" text="観戦" /> <!-- Watch -->
+    <string id="coop_vassalage_rejected" text="臣従の合意を完了できませんでした。" /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_arena_coming_soon" text="近日公開" /> <!-- COMING SOON -->
+    <string id="str_coop_army_cannot_invite_player" text="プレイヤーを自分の軍隊に招待することはできません。" /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_art_of_trade_purchase_refused" text="品物を買うゴールドがもうなかったため、取引は中止されました。" /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
+    <string id="str_coop_barter_bandit_invalid_terms" text="協力プレイでは、安全な通行の申し出で盗賊に渡せるのはゴールド、アイテム、囚人のみです。" /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
+    <string id="str_coop_barter_bandit_server_rejected" text="サーバーが盗賊との物々交換を拒否しました。" /> <!-- The server rejected the bandit barter. -->
+    <string id="str_coop_barter_bandit_unsendable" text="盗賊との物々交換をサーバーに送信できません。" /> <!-- Unable to send the bandit barter to the server. -->
+    <string id="str_coop_barter_lord_conversation_unidentified" text="この領主との会話を特定できませんでした。" /> <!-- The conversation with this lord could not be identified. -->
+    <string id="str_coop_barter_lord_kingdom_unidentified" text="この領主が加わる王国を特定できませんでした。" /> <!-- The kingdom this lord would join could not be identified. -->
+    <string id="str_coop_barter_lord_server_rejected" text="サーバーが領主との物々交換を拒否しました。" /> <!-- The server rejected the lord barter. -->
+    <string id="str_coop_barter_lord_unidentified" text="この領主を特定できませんでした。" /> <!-- This lord could not be identified. -->
+    <string id="str_coop_barter_lord_unsendable" text="領主との物々交換をサーバーに送信できません。" /> <!-- Unable to send the lord barter to the server. -->
+    <string id="str_coop_barter_marriage_invalid_term" text="この結婚の申し出には、協力プレイで検証できない物々交換の条件が含まれています。" /> <!-- This marriage offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_marriage_server_rejected" text="サーバーが結婚の物々交換を拒否しました。" /> <!-- The server rejected the marriage barter. -->
+    <string id="str_coop_barter_marriage_unsendable" text="結婚の申し出をサーバーに送信できません。" /> <!-- Unable to send the marriage offer to the server. -->
+    <string id="str_coop_barter_peace_counterparty_unavailable" text="和平の交渉相手はもう存在しません。" /> <!-- The peace counterparty is no longer available. -->
+    <string id="str_coop_barter_peace_invalid_term" text="この和平の申し出には、協力プレイで検証できない物々交換の条件が含まれています。" /> <!-- This peace offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_peace_server_rejected" text="サーバーが和平の物々交換を拒否しました。" /> <!-- The server rejected the peace barter. -->
+    <string id="str_coop_barter_peace_unsendable" text="和平の物々交換をサーバーに送信できません。" /> <!-- Unable to send the peace barter to the server. -->
+    <string id="str_coop_barter_term_cannot_be_sent" text="提示された{TERM}は送信できません。" /> <!-- The offered {TERM} cannot be sent. -->
+    <string id="str_coop_barter_term_fief" text="領地" /> <!-- fief -->
+    <string id="str_coop_barter_term_generic" text="条件" /> <!-- term -->
+    <string id="str_coop_barter_term_gold" text="ゴールド" /> <!-- gold -->
+    <string id="str_coop_barter_term_item" text="アイテム" /> <!-- item -->
+    <string id="str_coop_barter_term_prisoner" text="囚人" /> <!-- prisoner -->
+    <string id="str_coop_barter_term_set_to_zero" text="提示された{TERM}は0に設定されています。" /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="兵士" /> <!-- Troop -->
+    <string id="str_coop_battle_ended_returning_to_map" text="このバトルは終了しました。マップに戻ります。" /> <!-- This battle has ended. Returning to the map. -->
+    <string id="str_coop_battle_fast_forward_disabled" text="協力プレイのバトル中は早送りが無効になります。" /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_reserve_not_received" text="部隊の予備兵士ユニットを受信できなかったため、バトルを開始できません。キャンペーンマップに戻ります。" /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
+    <string id="str_coop_battle_ship_capture_already_captured" text="他の誰かが先に拿捕しました" /> <!-- someone captured it first -->
+    <string id="str_coop_battle_ship_capture_busy" text="所有者が変更中です。もう一度お試しください" /> <!-- it is changing hands, try again -->
+    <string id="str_coop_battle_ship_capture_cannot_be_taken" text="この船は奪取できません" /> <!-- it can't be taken over -->
+    <string id="str_coop_battle_ship_capture_captor_hull_invalid" text="あなたの船ではこの船を奪取できません" /> <!-- your own ship can't take it -->
+    <string id="str_coop_battle_ship_capture_failed" text="船を拿捕できませんでした：{REASON}。" /> <!-- The ship could not be captured: {REASON}. -->
+    <string id="str_coop_battle_ship_capture_no_answer" text="応答がありませんでした。もう一度お試しください" /> <!-- nobody answered, try again -->
+    <string id="str_coop_battle_ship_capture_not_authority" text="所有者が変わりました。もう一度お試しください" /> <!-- it changed hands, try again -->
+    <string id="str_coop_battle_ship_capture_not_enemy" text="敵の船ではありません" /> <!-- it is not an enemy ship -->
+    <string id="str_coop_battle_ship_capture_not_in_battle" text="あなたはバトルに参加していません" /> <!-- you are not in the battle -->
+    <string id="str_coop_battle_ship_capture_not_vacant" text="まだ船員が船を守っています" /> <!-- its crew still holds it -->
+    <string id="str_coop_battle_ship_capture_swap_unavailable" text="ここでは船の所有者を変更できません" /> <!-- the ships can't change hands here -->
+    <string id="str_coop_battle_wreckage_in_use" text="別のプレイヤーが調べている間は、この残骸を調べることはできません。" /> <!-- You cannot investigate this wreckage while another player is investigating it. -->
+    <string id="str_coop_blood_feud_blood_money_changed" text="{CLAN}との血の復讐を終わらせるための血塗られた報酬が{BLOOD_MONEY}ゴールドに変わったため、血の復讐は終了していません。" /> <!-- The blood money to end your blood feud with the {CLAN} is now {BLOOD_MONEY} gold, so the feud hasn't ended. -->
+    <string id="str_coop_blood_feud_ended_by_agreement" text="{CLAN}との血の復讐は合意により終了しました。" /> <!-- Your blood feud with the {CLAN} has ended by agreement. -->
+    <string id="str_coop_blood_feud_execution_risk_ended" text="あなたの{RELATION}である{CLAN_MEMBER.NAME}は、{FEUDED_CLAN}との血の復讐によって処刑される危険がなくなりました。" /> <!-- Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}. -->
+    <string id="str_coop_blood_feud_not_enough_gold" text="血塗られた報酬を支払うゴールドが足りなくなったため、{CLAN}との血の復讐は終了していません。" /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
+    <string id="str_coop_blood_feud_player_clan_agreement_only" text="他のプレイヤーのクランとの血の復讐は、そのクランを率いるプレイヤーとの取引で合意することでのみ終わらせられます。" /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
+    <string id="str_coop_boardgame_already_playing" text="あなたはすでにボードゲームをプレイしています。" /> <!-- You are already playing a board game. -->
+    <string id="str_coop_boardgame_challenge_accept" text="承認" /> <!-- Accept -->
+    <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}が{GAME_NAME}で遊びたがっています。" /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
+    <string id="str_coop_boardgame_challenge_decline" text="拒否する" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_sent" text="ボードゲームの挑戦を送信しました。" /> <!-- Board game challenge sent. -->
+    <string id="str_coop_boardgame_challenge_title" text="ボードゲームの挑戦" /> <!-- Board Game Challenge -->
+    <string id="str_coop_boardgame_needs_player_in_location" text="プレイヤー同士のボードゲームは、この場所に別のプレイヤーがいる場合のみ利用できます。" /> <!-- Player board games are only available with another player in this location. -->
+    <string id="str_coop_boardgame_other_player_left" text="相手のプレイヤーがボードゲームから退出しました。" /> <!-- The other player left the board game. -->
+    <string id="str_coop_boardgame_player_not_ready" text="そのプレイヤーはボードゲームの準備ができていません。" /> <!-- That player is not ready for a board game. -->
+    <string id="str_coop_boardgame_tablut_only" text="プレイヤー同士のボードゲームは現在、タフルのみに対応しています。" /> <!-- Player board games currently support Tablut only. -->
+    <string id="str_coop_boardgame_won_opponent_disconnected" text="勝利しました！対戦相手の接続が切断されました" /> <!-- You won! Your opponent has disconnected -->
+    <string id="str_coop_boardgame_won_opponent_surrendered" text="勝利しました！対戦相手が降参しました" /> <!-- You won! Your opponent has surrendered -->
+    <string id="str_coop_bugreport_description" text="説明" /> <!-- Description -->
+    <string id="str_coop_bugreport_disclosure" text="あなたのネットワークID、概要、説明は公開のGitHub Issueに掲載されます。添付されたログは公開リンクから閲覧でき、リモート側での有効期限切れは保証されません。" /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
+    <string id="str_coop_bugreport_enter_description" text="説明を入力してください。" /> <!-- Enter a description. -->
+    <string id="str_coop_bugreport_enter_summary" text="概要を入力してください。" /> <!-- Enter a summary. -->
+    <string id="str_coop_bugreport_logsharing_body" text="専用サーバーが診断用のバグレポートを作成する際、このクライアントの現在のBannerlordCoopログを専用サーバーに送信し、同意した他のクライアントのログとまとめて、BannerlordCoopのバグレポートサービスに提出することを許可しますか？レポートは、報告したプレイヤーのネットワークIDを含む公開のGitHub Issueを作成します。サーバーはレポートごとに、現在のキャンペーンのセーブデータと対応する協力プレイのセッションデータも作成してアップロードします。セーブデータと、添付されたサーバーおよびクライアントのログは公開アクセス可能なリンクにアップロードされ、リモート側での削除や有効期限切れは保証されません。レポートは coop unstuck コマンドなどの復旧操作によって自動的に送信される場合があります。サーバーのセーブデータとログには、プレイヤー名、Steam ID、IPアドレス、ファイルパス、ゲームプレイやネットワークの詳細が含まれる可能性があります。実行時のコマンド引数と一般的な認証情報の値はログから伏せられます。クライアントのセーブデータ、設定ファイル、メモリダンプは含まれません。このクライアントのログをローカルに留めるには「いいえ、結構です」を選択してください。その場合でも、サーバーのキャンペーンのセーブデータと対応する協力プレイのセッションデータは含まれます。この設定は後から coop.bug_report_log_sharing enable または disable で変更できます。" /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_logsharing_title" text="協力プレイの診断ログを共有しますか？" /> <!-- Share Co-op Diagnostic Logs? -->
+    <string id="str_coop_bugreport_report_bug" text="Coopのバグを報告" /> <!-- Report Coop Bug -->
+    <string id="str_coop_bugreport_send_failed" text="バグレポートを送信できませんでした。" /> <!-- The bug report could not be sent. -->
+    <string id="str_coop_bugreport_submit_consent_body" text="このレポートを送信すると、あなたのネットワークID、概要、説明が専用サーバーとBannerlordCoopのバグレポートサービスに送られます。報告者のネットワークIDは公開のGitHub Issueに掲載されます。サーバーは現在のキャンペーンのセーブデータと対応する協力プレイのセッションデータを作成し、レポートと一緒にアップロードします。セーブデータと、添付されたサーバーおよびクライアントのログは公開アクセス可能なリンクにアップロードされ、リモート側での削除や有効期限切れは保証されません。許可すると、このクライアントの現在のBannerlordCoopログをレポートと一緒に共有する設定も有効になります。サーバーのセーブデータとログには、プレイヤー名、Steam ID、IPアドレス、ファイルパス、ゲームプレイやネットワークの詳細が含まれる可能性があります。実行時のコマンド引数と一般的な認証情報の値はログから伏せられます。クライアントのセーブデータ、設定ファイル、メモリダンプは含まれません。診断ログの共有を有効にしてこのレポートを送信するには「許可」を選択してください。このバグレポートを取り消すには「いいえ、結構です」を選択してください。ログ共有の設定は後から coop.bug_report_log_sharing enable または disable で変更できます。" /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_submit_consent_title" text="診断情報を共有してバグレポートを送信しますか？" /> <!-- Share Diagnostics and Submit Bug Report? -->
+    <string id="str_coop_bugreport_submitted" text="[バグレポート] サーバーに送信しました。同意したクライアントのログを収集しています。" /> <!-- [Bug Report] Submitted to the server. Collecting consenting client logs. -->
+    <string id="str_coop_bugreport_summary" text="概要" /> <!-- Summary -->
+    <string id="str_coop_campaign_cheats_disabled_on_clients" text="クライアントではチートが無効です。代わりにサーバーで実行してください。" /> <!-- Cheats are disabled on clients. Run on the server instead. -->
+    <string id="str_coop_cannot_execute_heroes" text="英雄の処刑はホストによって無効にされています。" /> <!-- Executing heroes has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_player_clan_members" text="他のプレイヤーのクランメンバーの処刑はホストによって無効にされています。" /> <!-- Executing members of other players' clans has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_players" text="プレイヤーの英雄の処刑はホストによって無効にされています。" /> <!-- Executing player heroes has been disabled by the host. -->
+    <string id="str_coop_caravan_hostile_actions_disabled" text="隊商への敵対的な行動は一時的に無効になっています。" /> <!-- Hostile actions against caravans are temporarily disabled. -->
+    <string id="str_coop_caravan_looted_recently" text="この隊商は最近略奪されたばかりです。" /> <!-- This caravan has been looted recently. -->
+    <string id="str_coop_character_creation_join_coop" text="Coopに参加" /> <!-- Join Coop -->
+    <string id="str_coop_chat_channel_all" text="すべて" /> <!-- All -->
+    <string id="str_coop_chat_channel_clan" text="クラン" /> <!-- Clan -->
+    <string id="str_coop_chat_channel_events" text="イベント" /> <!-- Events -->
+    <string id="str_coop_chat_channel_global" text="全体" /> <!-- Global -->
+    <string id="str_coop_chat_channel_kingdom" text="王国" /> <!-- Kingdom -->
+    <string id="str_coop_chat_channel_muted" text="{NAME}（ミュート中）" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_clan_chat" text="クランチャット" /> <!-- Clan chat -->
+    <string id="str_coop_chat_direct_from" text="{NAME}から" /> <!-- From {NAME} -->
+    <string id="str_coop_chat_direct_message" text="ダイレクトメッセージ：{NAME}" /> <!-- Direct message: {NAME} -->
+    <string id="str_coop_chat_direct_to" text="{NAME}へ" /> <!-- To {NAME} -->
+    <string id="str_coop_chat_global_chat" text="全体チャット" /> <!-- Global chat -->
+    <string id="str_coop_chat_kingdom_chat" text="王国チャット" /> <!-- Kingdom chat -->
+    <string id="str_coop_chat_mute" text="ミュート" /> <!-- Mute -->
+    <string id="str_coop_chat_player" text="プレイヤー" /> <!-- Player -->
+    <string id="str_coop_chat_tag_chat" text="チャット" /> <!-- Chat -->
+    <string id="str_coop_chat_unmute" text="ミュート解除" /> <!-- Unmute -->
+    <string id="str_coop_chat_you" text="あなた" /> <!-- You -->
+    <string id="str_coop_clan_assets_leader_only" text="クランの資産を管理できるのはクランリーダーのみです。" /> <!-- Only the clan leader can manage clan assets. -->
+    <string id="str_coop_clan_assign_player_governor" text="{HERO}を{SETTLEMENT}の統治者に任命しますか？部隊はそのまま維持され、移動中も統治者のボーナスは有効なままです。" /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
+    <string id="str_coop_clan_blood_feud_leader_only" text="クランの血の復讐を終わらせられるのはクランリーダーのみです。" /> <!-- Only the clan leader can end the clan's blood feuds. -->
+    <string id="str_coop_clan_caravans_leader_only" text="隊商を編成できるのはクランリーダーのみです。" /> <!-- Only the clan leader can form caravans. -->
+    <string id="str_coop_clan_daily_payment" text="毎日の支払い" /> <!-- Daily Payment -->
+    <string id="str_coop_clan_daily_payment_amount" text="毎日の支払い：{AMOUNT}" /> <!-- Daily Payment: {AMOUNT} -->
+    <string id="str_coop_clan_divorce" text="離婚" /> <!-- Divorce -->
+    <string id="str_coop_clan_divorce_confirm_description" text="2人とも{CLAN_NAME}に残ります。離婚後、あなたはクランを離脱するか、{SPOUSE}によってクランから除名されることがあります。" /> <!-- You will both remain in {CLAN_NAME}. Once divorced, you can leave the clan or {SPOUSE} can remove you from it. -->
+    <string id="str_coop_clan_divorce_description" text="{HERO}との結婚を解消します。相手はクランに残り、離婚後はクランから除名できます。" /> <!-- End your marriage to {HERO}. They stay in the clan, and once divorced you can remove them from it. -->
+    <string id="str_coop_clan_governor_leader_only" text="統治者を任命または解任できるのはクランリーダーのみです。" /> <!-- Only the clan leader can assign or remove governors. -->
+    <string id="str_coop_clan_hero_recall_restricted" text="部隊や統治職に割り当てられた英雄を呼び戻せるのはクランリーダーのみです。" /> <!-- Only the clan leader can recall heroes assigned to a party or governorship. -->
+    <string id="str_coop_clan_identity_leader_only" text="クランの名前や旗を変更できるのはクランリーダーのみです。" /> <!-- Only the clan leader can change the clan's name or banner. -->
+    <string id="str_coop_clan_invalid_payment" text="{MIN}から{MAX}までの整数を入力してください。" /> <!-- Enter a whole number from {MIN} to {MAX}. -->
+    <string id="str_coop_clan_join_alleys" text="路地：{COUNT}" /> <!-- Alleys: {COUNT} -->
+    <string id="str_coop_clan_join_caravans" text="隊商：{COUNT}" /> <!-- Caravans: {COUNT} -->
+    <string id="str_coop_clan_join_companions" text="仲間：{COUNT}" /> <!-- Companions: {COUNT} -->
+    <string id="str_coop_clan_join_confirm" text="参加リクエストを送信" /> <!-- Send join request -->
+    <string id="str_coop_clan_join_description" text="あなたは{LEADER_NAME}が率いる{CLAN_NAME}への参加を求めています。Coopのクランとその資産はクランリーダーが管理します。" /> <!-- You are asking to join {CLAN_NAME}, led by {LEADER_NAME}. The clan leader will manage the Coop clan and its assets. -->
+    <string id="str_coop_clan_join_forfeit_warning" text="クランに参加すると、上記の仲間、資産、支持者の所有権と管理権を新しいクランリーダーに譲渡することになります。後でクランを離脱しても、それらは返還されません。" /> <!-- On joining the clan, you give up ownership and control of the companions, assets and supporters listed above to the new clan leader. They will not be returned to you if you leave the clan later. -->
+    <string id="str_coop_clan_join_incompatible_wars" text="あなたのクランは、相手のクランが戦争していない勢力と戦争中です。先に和平を結んでください。" /> <!-- Your clan is at war with a faction that the other clan is not at war with. Make peace first. -->
+    <string id="str_coop_clan_join_mercenary" text="別のクランに参加する前に、傭兵契約を終了する必要があります。" /> <!-- You must end your mercenary contract before joining another clan. -->
+    <string id="str_coop_clan_join_other_players" text="他のプレイヤーがあなたのクランに所属している間は、別のクランに参加できません。" /> <!-- You cannot join another clan while other players belong to your clan. -->
+    <string id="str_coop_clan_join_owns_fiefs" text="あなたのクランが領地を所有している間は、別のクランに参加できません。" /> <!-- You cannot join another clan while your clan owns any fiefs. -->
+    <string id="str_coop_clan_join_parties" text="NPCのクラン部隊：{COUNT}" /> <!-- NPC clan parties: {COUNT} -->
+    <string id="str_coop_clan_join_rules_kingdom" text="王国を支配している間は、別のクランに参加できません。" /> <!-- You cannot join another clan while ruling a kingdom. -->
+    <string id="str_coop_clan_join_supporters" text="支持者：{COUNT}" /> <!-- Supporters: {COUNT} -->
+    <string id="str_coop_clan_join_target_not_leader" text="加入を申し込むには、クランリーダーに話しかける必要があります。" /> <!-- You must speak to the clan leader to request membership. -->
+    <string id="str_coop_clan_join_title" text="{CLAN_NAME}に参加しますか？" /> <!-- Join {CLAN_NAME}? -->
+    <string id="str_coop_clan_join_too_many_companions" text="参加するとこのクランの仲間の上限を超えます。参加する前に仲間を解雇してください。" /> <!-- Joining would exceed this clan's companion limit. Dismiss companions before joining. -->
+    <string id="str_coop_clan_join_too_many_parties" text="参加するとこのクランの部隊の上限を超えます。参加する前にクラン部隊を解散し、解散が完了するまで待ってください。" /> <!-- Joining would exceed this clan's party limit. Disband clan parties and wait for disbanding to finish before joining. -->
+    <string id="str_coop_clan_join_too_many_workshops" text="参加するとこのクランの作業場の上限を超えます。参加する前に作業場を売却してください。" /> <!-- Joining would exceed this clan's workshop limit. Sell workshops before joining. -->
+    <string id="str_coop_clan_join_vassal" text="別のクランに参加する前に、現在の王国を離脱する必要があります。" /> <!-- You must leave your current kingdom before joining another clan. -->
+    <string id="str_coop_clan_join_workshops" text="作業場：{COUNT}" /> <!-- Workshops: {COUNT} -->
+    <string id="str_coop_clan_kingdom_leader_only" text="王国の事柄を管理できるのはクランリーダーのみです。" /> <!-- Only the clan leader can manage kingdom affairs. -->
+    <string id="str_coop_clan_leave" text="クランを離脱" /> <!-- Leave Clan -->
+    <string id="str_coop_clan_leave_dialogue" text="私はクランを離れる。" /> <!-- I am leaving the clan. -->
+    <string id="str_coop_clan_leave_expecting_child" text="子供が生まれるまで、両親のどちらもクランを離脱したり、除名されたりすることはできません。" /> <!-- Neither parent can leave the clan or be removed from it until your child is born. -->
+    <string id="str_coop_clan_manage_player" text="プレイヤーを管理" /> <!-- Manage Player -->
+    <string id="str_coop_clan_manage_player_confirm" text="確認" /> <!-- Confirm -->
+    <string id="str_coop_clan_manage_player_description" text="このプレイヤーに対する行動を選択してください。詳細は各選択肢にカーソルを合わせて確認できます。" /> <!-- Choose an action for this player. Hover over an option for details. -->
+    <string id="str_coop_clan_manage_player_title" text="{HERO}を管理" /> <!-- Manage {HERO} -->
+    <string id="str_coop_clan_member_cannot_leave" text="他のプレイヤーと結婚しているプレイヤーは、先に離婚する必要があります。クランリーダーのその他の親族は、クランを離脱することも除名されることもできません。" /> <!-- A player married to another player must divorce first. The clan leader's other relatives cannot leave or be removed from the clan. -->
+    <string id="str_coop_clan_no_tribute_gold" text="送れるゴールドがありません。" /> <!-- You have no gold available to send. -->
+    <string id="str_coop_clan_other_families" text="その他の家族" /> <!-- Other Families -->
+    <string id="str_coop_clan_party_leader_only" text="クラン部隊を管理できるのはクランリーダーのみです。" /> <!-- Only the clan leader can manage clan parties. -->
+    <string id="str_coop_clan_party_leader_player_rejected" text="英雄がプレイヤーであるため、クラン部隊のリーダーを変更できませんでした。" /> <!-- Failed to change clan party leader because hero is a player. -->
+    <string id="str_coop_clan_party_roles_owner_only" text="この部隊の役割を割り当てられるのは、部隊のリーダーのみです。" /> <!-- Only this party's leader can assign its roles. -->
+    <string id="str_coop_clan_payment_description" text="クランの支出を差し引いた後、毎日{HERO}に送るゴールドです。部隊の賃金は本人が支払います。支払いを止めるには0を入力してください。資金が足りない場合は、利用可能なゴールドのみが送られます。" /> <!-- Gold to send to {HERO} each day, after clan expenses. They pay their own party wages. Enter 0 to stop payments. If funds are insufficient, only the available gold is sent. -->
+    <string id="str_coop_clan_payment_from_leader" text="クランリーダーからの毎日の支払い" /> <!-- Daily Payment From Clan Leader -->
+    <string id="str_coop_clan_payment_to" text="{HERO}への毎日の支払い" /> <!-- Daily Payment To {HERO} -->
+    <string id="str_coop_clan_player" text="プレイヤー" /> <!-- Player -->
+    <string id="str_coop_clan_player_governor_effects" text="プレイヤーの統治者" /> <!-- Player governor -->
+    <string id="str_coop_clan_player_governor_unavailable" text="クランリーダーが任命できるのは、まだ統治者ではない、任命可能な成人のプレイヤーメンバーのみです。" /> <!-- Only the clan leader can appoint an available adult player member who is not already a governor. -->
+    <string id="str_coop_clan_player_leader" text="プレイヤー・クランリーダー" /> <!-- Player · Clan leader -->
+    <string id="str_coop_clan_player_left" text="{HERO}がクランを離脱しました。" /> <!-- {HERO} has left the clan. -->
+    <string id="str_coop_clan_player_party_protected" text="プレイヤーの部隊は解散したり、リーダーを交代したりすることはできません。" /> <!-- Player parties cannot be disbanded or have their leaders replaced. -->
+    <string id="str_coop_clan_player_party_wages_disabled" text="プレイヤーの部隊には賃金の上限を設定できません。" /> <!-- Wage limits cannot be set for player parties. -->
+    <string id="str_coop_clan_player_removed" text="{HERO}はクランから除名されました。" /> <!-- {HERO} has been removed from the clan. -->
+    <string id="str_coop_clan_player_self" text="{ROLE}（あなた）" /> <!-- {ROLE} (You) -->
+    <string id="str_coop_clan_player_spouse" text="{ROLE}・あなたの配偶者" /> <!-- {ROLE} · Your spouse -->
+    <string id="str_coop_clan_players" text="プレイヤー" /> <!-- Players -->
+    <string id="str_coop_clan_remove_player" text="クランから除名" /> <!-- Remove from Clan -->
+    <string id="str_coop_clan_remove_player_description" text="このプレイヤーを除名すると、条件を満たす家族とともに本人のクランに戻ります。仲間と共有資産はこのクランに残ります。プレイヤーの承認は必要ありません。" /> <!-- Removing this player returns them to their own clan with their eligible family. Companions and shared assets stay with this clan. The player's approval is not required. -->
+    <string id="str_coop_clan_remove_player_dialogue" text="お前はもはやこのクランの一員ではない。" /> <!-- You are no longer a member of this clan. -->
+    <string id="str_coop_clan_send_tribute" text="献上金を送る" /> <!-- Send Tribute -->
+    <string id="str_coop_clan_set_daily_payment" text="毎日の支払いを設定" /> <!-- Set Daily Payment -->
+    <string id="str_coop_clan_settlement_menu_in_use" text="この集落では別のプレイヤーがこのメニューを使用しています。" /> <!-- Another player is using this menu at this settlement. -->
+    <string id="str_coop_clan_status" text="クランの状況" /> <!-- Clan Status -->
+    <string id="str_coop_clan_tribute_description" text="クランリーダーの{HERO}に一度限りの支払いを送ります。利用可能なゴールド：{GOLD}。この支払いは繰り返されません。送金前にゴールドが変動した場合は、利用可能な額のみが送られます。" /> <!-- Send a one-time payment to clan leader {HERO}. Available gold: {GOLD}. This payment does not repeat. If your gold changes before the transfer, only the available amount is sent. -->
+    <string id="str_coop_clan_tribute_received" text="クランメンバーの{HERO}から献上金として{AMOUNT}ゴールドを受け取りました。" /> <!-- You received {AMOUNT} gold in tribute from clan member {HERO}. -->
+    <string id="str_coop_clan_workshops_leader_only" text="作業場を購入できるのはクランリーダーのみです。" /> <!-- Only the clan leader can buy workshops. -->
+    <string id="str_coop_clanless" text="クランなし" /> <!-- Clanless -->
+    <string id="str_coop_common_allow" text="許可" /> <!-- Allow -->
+    <string id="str_coop_common_close" text="閉じる" /> <!-- Close -->
+    <string id="str_coop_common_credits" text="クレジット" /> <!-- Credits -->
+    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_common_donate" text="寄付" /> <!-- Donate -->
+    <string id="str_coop_common_join_community" text="コミュニティに参加" /> <!-- Join the Community -->
+    <string id="str_coop_common_no_thanks" text="いいえ、結構です" /> <!-- No thanks -->
+    <string id="str_coop_common_rent_server" text="サーバーをレンタル" /> <!-- Rent a Server -->
+    <string id="str_coop_common_submit" text="送信" /> <!-- Submit -->
+    <string id="str_coop_connect_access" text="アクセス" /> <!-- Access -->
+    <string id="str_coop_connect_compatible" text="互換性あり" /> <!-- Compatible -->
+    <string id="str_coop_connect_connected_players" text="接続中のプレイヤー" /> <!-- Connected Players -->
+    <string id="str_coop_connect_direct_header" text="直接接続" /> <!-- Direct Connection -->
+    <string id="str_coop_connect_discovery_unavailable" text="Steamロビーの検索は利用できません。" /> <!-- Steam lobby discovery is unavailable. -->
+    <string id="str_coop_connect_filter_any_password" text="パスワード指定なし" /> <!-- Any Password -->
+    <string id="str_coop_connect_filter_no_password" text="パスワードなし" /> <!-- No Password -->
+    <string id="str_coop_connect_filter_password_required" text="パスワードが必要です" /> <!-- Password Required -->
+    <string id="str_coop_connect_header" text="協力プレイのサンドボックスに参加" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_connect_hide" text="非表示" /> <!-- Hide -->
+    <string id="str_coop_connect_host_name" text="ホスト名" /> <!-- Host Name -->
+    <string id="str_coop_connect_host_search_placeholder" text="ホスト名を入力..." /> <!-- Type a host name... -->
+    <string id="str_coop_connect_incompatible" text="互換性なし" /> <!-- Incompatible -->
+    <string id="str_coop_connect_invalid_address" text="エラー：有効なサーバーアドレスを入力してください（ポートは任意）" /> <!-- ERROR: Enter a valid server address with an optional port -->
+    <string id="str_coop_connect_join" text="参加" /> <!-- Join -->
+    <string id="str_coop_connect_lobbies_header" text="ホストされているSteamサーバー（{SERVER_COUNT}サーバー、{PLAYER_COUNT}プレイヤー）" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
+    <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT}ページ" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
+    <string id="str_coop_connect_minimum_players" text="最小プレイヤー数" /> <!-- Minimum Players -->
+    <string id="str_coop_connect_next_page" text="次へ" /> <!-- Next -->
+    <string id="str_coop_connect_no_ipv4" text="エラー：ホストのIPv4アドレスが見つかりません" /> <!-- ERROR: No IPv4 address found for host -->
+    <string id="str_coop_connect_no_lobbies" text="ホストされているSteamロビーが見つかりませんでした。" /> <!-- No hosted Steam lobbies were found. -->
+    <string id="str_coop_connect_no_matching_lobbies" text="現在のフィルターに一致するホストされたSteamロビーはありません。" /> <!-- No hosted Steam lobbies match the current filters. -->
+    <string id="str_coop_connect_no_password" text="パスワードなし" /> <!-- No password -->
+    <string id="str_coop_connect_password_filter" text="パスワード" /> <!-- Password -->
+    <string id="str_coop_connect_password_hint" text="ホストが設定したセッションのパスワードです。ホストが設定していない場合は空欄のままにしてください。" /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
+    <string id="str_coop_connect_password_label" text="パスワード：" /> <!-- Password: -->
+    <string id="str_coop_connect_password_required" text="パスワードが必要です" /> <!-- Password required -->
+    <string id="str_coop_connect_password_too_long" text="エラー：パスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_connect_previous_page" text="前へ" /> <!-- Previous -->
+    <string id="str_coop_connect_protocol_mismatch" text="ホストのプロトコルバージョンは{HOST_VERSION}ですが、あなたのプロトコルバージョンは{LOCAL_VERSION}です。" /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connect_refresh" text="更新" /> <!-- Refresh -->
+    <string id="str_coop_connect_resolve_failed" text="エラー：接続先アドレスを解決できませんでした：{ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search" text="検索" /> <!-- Search -->
+    <string id="str_coop_connect_search_failed" text="Steamロビーを検索できませんでした：{ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_searching_lobbies" text="ホストされているSteamロビーを検索しています..." /> <!-- Searching for hosted Steam lobbies... -->
+    <string id="str_coop_connect_server_address" text="サーバーアドレス：" /> <!-- Server Address: -->
+    <string id="str_coop_connect_server_address_hint" text="協力プレイサーバーのIPアドレスまたはホスト名です。独自のポートを使う場合は、localhost:4300のようにコロンの後に追加してください。省略した場合はポート4200が使用されます。" /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
+    <string id="str_coop_connect_show" text="表示" /> <!-- Show -->
+    <string id="str_coop_connect_status" text="ステータス" /> <!-- Status -->
+    <string id="str_coop_connect_tab_direct" text="直接" /> <!-- Direct -->
+    <string id="str_coop_connect_tab_steam_lobbies" text="Steamロビー" /> <!-- Steam Lobbies -->
+    <string id="str_coop_connect_unknown_host" text="不明なホスト" /> <!-- Unknown host -->
+    <string id="str_coop_connect_unknown_version" text="不明" /> <!-- unknown -->
+    <string id="str_coop_connect_version_mismatch" text="ホストのバージョンは{HOST_VERSION}ですが、あなたのバージョンは{LOCAL_VERSION}です。" /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_applying_object_lifetimes" text="同期したオブジェクトのライフタイムを適用しています..." /> <!-- Applying synced object lifetimes... -->
+    <string id="str_coop_connection_applying_patches" text="パッチを適用しています..." /> <!-- Applying patches... -->
+    <string id="str_coop_connection_attempt_cancelled" text="接続の試行がキャンセルされました" /> <!-- Connection attempt cancelled -->
+    <string id="str_coop_connection_battle_host_unresponsive" text="あなたがバトルをホストしている間にサーバーとの接続が途絶えたため、別のプレイヤーがホストを引き継ぎました。&#xA;続けるにはキャンペーンに再参加してください。" /> <!-- The server lost contact with you while you were hosting a battle, so another player took it over.
+Rejoin the campaign to continue. -->
+    <string id="str_coop_connection_catching_up" text="ホストに追いついています..." /> <!-- Catching up to the host... -->
+    <string id="str_coop_connection_catching_up_remaining" text="ホストに追いついています... 残り{COUNT}パケット" /> <!-- Catching up to the host... {COUNT} packets remaining -->
+    <string id="str_coop_connection_character_creation_failed" text="キャラクター作成を開始できませんでした。" /> <!-- Failed to start character creation. -->
+    <string id="str_coop_connection_client_stopped" text="クライアントが停止しました" /> <!-- Client has been stopped -->
+    <string id="str_coop_connection_connected_wait_transfer" text="接続しました！転送が完了するまでお待ちください" /> <!-- Connected! Please wait for transfer -->
+    <string id="str_coop_connection_connecting" text="接続中..." /> <!-- Connecting... -->
+    <string id="str_coop_connection_connecting_title" text="Coopサーバーに接続中" /> <!-- Connecting to Coop Server -->
+    <string id="str_coop_connection_contacting_host_steam" text="Steam経由でホストに接続しています..." /> <!-- Contacting the host through Steam... -->
+    <string id="str_coop_connection_contacting_server" text="サーバーに接続しています..." /> <!-- Contacting the server... -->
+    <string id="str_coop_connection_creating_remote_heroes" text="リモートプレイヤーの英雄を作成しています..." /> <!-- Creating remote player heroes... -->
+    <string id="str_coop_connection_disconnected" text="切断されました" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_entering_campaign" text="キャンペーンに入っています..." /> <!-- Entering campaign... -->
+    <string id="str_coop_connection_finishing_sync" text="同期を完了しています..." /> <!-- Finishing synchronization... -->
+    <string id="str_coop_connection_hosting_title" text="Coopサーバーをホスト中" /> <!-- Hosting Coop Server -->
+    <string id="str_coop_connection_incompatible_build" text="協力プレイModのビルドに互換性がありません。このクライアントは「{CLIENT_BUILD}」を使用していますが、サーバーは「{SERVER_BUILD}」を使用しています。両方の協力プレイModを更新してください。" /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_build_unknown_server" text="協力プレイModのビルドに互換性がありません。このクライアントは「{CLIENT_BUILD}」を使用していますが、サーバーは正確なビルドを報告しませんでした。両方の協力プレイModを更新してください。" /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_litenetlib" text="BannerlordがCoopで使用できないLiteNetLib.dllを読み込みました。ゲームを終了し、Coop_client.logで読み込まれたパスを確認してから、そのファイルを削除または更新し、Coopを再インストールしてください。それでも参加に失敗する場合は、新しいログをサポートに送ってください。" /> <!-- Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support. -->
+    <string id="str_coop_connection_join_baseline_limit" text="繰り返し試行しても同期できなかったため、キャンペーンへの参加に失敗しました。&#xA;Modとセーブデータがサーバーと一致していることを確認してから、もう一度お試しください。" /> <!-- Joining the campaign failed because it could not be synchronized after repeated attempts.
+Make sure your mods and save match the server's, then try again. -->
+    <string id="str_coop_connection_join_entry_timeout" text="転送されたセーブデータの読み込み中に、キャンペーンへの参加がタイムアウトしました。&#xA;キャンペーンの応答性を保つため、サーバーはこの参加を中止しました。もう一度お試しください。" /> <!-- Joining the campaign timed out while loading the transferred save.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_join_queue_limit" text="同期キューが安全上の上限を超えたため、キャンペーンへの参加が中止されました。&#xA;もう一度お試しください。" /> <!-- Joining the campaign stopped because its synchronization queue exceeded the safety limit.
+Please try again. -->
+    <string id="str_coop_connection_join_replay_timeout" text="同期中にキャンペーンへの参加がタイムアウトしました。&#xA;キャンペーンの応答性を保つため、サーバーはこの参加を中止しました。もう一度お試しください。" /> <!-- Joining the campaign timed out while synchronizing.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_joining_campaign" text="Coopキャンペーンに参加中" /> <!-- Joining Coop Campaign -->
+    <string id="str_coop_connection_loading_campaign_save" text="キャンペーンのセーブデータを読み込んでいます..." /> <!-- Loading campaign save... -->
+    <string id="str_coop_connection_loading_host_campaign" text="ホストのキャンペーンを読み込み中" /> <!-- Loading Host Campaign -->
+    <string id="str_coop_connection_loading_save_data" text="ホストのセーブデータを読み込んでいます..." /> <!-- Loading host save data... -->
+    <string id="str_coop_connection_module_validation_failed" text="モジュールの検証に失敗しました！&#xA;理由：{REASON}" /> <!-- Module validation failed!
+Reason: {REASON} -->
+    <string id="str_coop_connection_patch_assembly_load_failed" text="{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_assembly_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}を読み込めませんでした。" /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_patch_failed" text="Coopはパッチを適用できませんでした。" /> <!-- Coop could not apply its patches. -->
+    <string id="str_coop_connection_patch_failed_see_log" text="Coopはパッチを適用できませんでした。詳細はCoopのログを確認してください。" /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_type_load_failed" text="{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_type_load_failed_at" text="{LOCATION}にある{NAME} {VERSION}から型を読み込めませんでした。" /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_preparing_save_data" text="ホストのセーブデータを準備しています..." /> <!-- Preparing host save data... -->
+    <string id="str_coop_connection_registering_campaign_objects" text="キャンペーンのオブジェクトを登録しています..." /> <!-- Registering campaign objects... -->
+    <string id="str_coop_connection_registering_player_control" text="プレイヤーの操作を登録しています..." /> <!-- Registering player control... -->
+    <string id="str_coop_connection_rejected" text="サーバーが接続を拒否しました。" /> <!-- The server rejected the connection. -->
+    <string id="str_coop_connection_rejected_incorrect_password" text="サーバーのパスワードが正しくありません。" /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_retrying" text="サーバーへの接続を再試行しています..." /> <!-- Retrying connection to server... -->
+    <string id="str_coop_connection_save_data_received" text="ホストのセーブデータを受信しました。" /> <!-- Host save data received. -->
+    <string id="str_coop_connection_sending_character" text="キャラクターをホストに送信しています..." /> <!-- Sending your character to the host... -->
+    <string id="str_coop_connection_server_needs_unsupported_dlc" text="サーバーには、この協力プレイのビルドでは実行できないDLCが必要です。詳細は協力プレイのログを確認してください。" /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
+    <string id="str_coop_connection_server_restarting" text="サーバーは再起動中です。数分後にもう一度お試しください。" /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_stop_waiting" text="待機を中止" /> <!-- Stop Waiting -->
+    <string id="str_coop_connection_stopped_waiting" text="協力プレイサーバーの待機を中止しました。サーバーのウィンドウは閉じるまで開いたままになります。" /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
+    <string id="str_coop_connection_switching_to_hero" text="あなたの英雄に切り替えています..." /> <!-- Switching to your hero... -->
+    <string id="str_coop_connection_timed_out" text="協力プレイサーバーへの接続がタイムアウトしました。&#xA;インターネット接続を確認してから、もう一度参加してください。" /> <!-- Connection to the co-op server timed out.
+Check your internet connection and try joining again. -->
+    <string id="str_coop_connection_validating_modules" text="モジュールを検証しています..." /> <!-- Validating modules... -->
+    <string id="str_coop_connection_validation_start_failed" text="Coopはモジュールの検証を開始できませんでした。詳細はCoopのログを確認してください。" /> <!-- Coop could not start validating modules. See the coop log for details. -->
+    <string id="str_coop_connection_validation_timed_out" text="サーバーによる接続の検証を待機中にタイムアウトしました。&#xA;サーバーが互換性のないバージョンのModを実行している可能性があります。" /> <!-- Timed out waiting for the server to validate the connection.
+The server may be running an incompatible version of the mod. -->
+    <string id="str_coop_connection_waiting_for_save_data" text="ホストのセーブデータを待っています..." /> <!-- Waiting for host save data... -->
+    <string id="str_coop_connection_waiting_for_save_data_remaining" text="ホストのセーブデータを待っています... 残り{COUNT}個のセーブパケット" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
+    <string id="str_coop_connection_waiting_for_server_load" text="サーバーがキャンペーンのセーブデータを読み込むのを待っています..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_crashreport_body" text="Bannerlordの自動クラッシュレポートモードを有効にしますか？完全なレポートには、プロセスのメモリ、ログ、設定ファイル、最新のセーブデータが含まれる場合があります。BannerlordCoopはこれとは別にクラッシュ診断情報をローカルに保存し、決してアップロードしません。BannerlordCoopの共有用ZIPには、Bannerlordがメモリダンプを作成した場合はそれが含まれますが、セーブデータと設定ファイルは含まれません。" /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
+    <string id="str_coop_crashreport_enable" text="有効にする" /> <!-- Enable -->
+    <string id="str_coop_crashreport_title" text="自動クラッシュレポート" /> <!-- Automatic Crash Reports -->
+    <string id="str_coop_credits_coming_soon" text="近日公開" /> <!-- Coming soon -->
+    <string id="str_coop_credits_community" text="コミュニティ" /> <!-- Community -->
+    <string id="str_coop_credits_contributors" text="貢献者" /> <!-- Contributors -->
+    <string id="str_coop_credits_sponsors" text="スポンサー" /> <!-- Sponsors -->
+    <string id="str_coop_credits_supporters" text="支援者" /> <!-- Supporters -->
+    <string id="str_coop_divorce_children_leave_warning" text="{SPOUSE}との子供は{CLAN_NAME}に残ります。あなたが離脱すると、子供を跡継ぎに指名できるのは{SPOUSE}のみになります。" /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once you leave, only {SPOUSE} will be able to name them as heirs. -->
+    <string id="str_coop_divorce_children_remove_warning" text="{SPOUSE}との子供は{CLAN_NAME}に残ります。{SPOUSE}が離脱すると、子供を跡継ぎに指名できるのはあなたのみになります。" /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once {SPOUSE} leaves, only you will be able to name them as heirs. -->
+    <string id="str_coop_divorce_choose" text="それで、我々のクランはどうなるのだ？" /> <!-- And what will become of our clan? -->
+    <string id="str_coop_divorce_completed" text="あなたはもう{SPOUSE}と結婚していません。" /> <!-- You are no longer married to {SPOUSE}. -->
+    <string id="str_coop_divorce_confirm" text="離婚" /> <!-- Divorce -->
+    <string id="str_coop_divorce_confirm_title" text="{SPOUSE}との結婚を解消しますか？" /> <!-- End your marriage to {SPOUSE}? -->
+    <string id="str_coop_divorce_keep_in_clan" text="クランに残ってもかまわない。" /> <!-- You may remain in the clan. -->
+    <string id="str_coop_divorce_leave_clan" text="私はクランを離れ、自分のクランに戻る。" /> <!-- I will leave the clan and return to my own. -->
+    <string id="str_coop_divorce_leave_failed" text="{HERO}はクランを離脱できず、メンバーのままです。" /> <!-- {HERO} could not leave the clan and remains a member. -->
+    <string id="str_coop_divorce_propose" text="我々の結婚を終わりにしたい。" /> <!-- I wish to end our marriage. -->
+    <string id="str_coop_divorce_remove_from_clan" text="お前はクランを離れ、自分のクランに戻るのだ。" /> <!-- You will leave the clan and return to your own. -->
+    <string id="str_coop_divorce_stay_in_clan" text="私はクランに残る。" /> <!-- I will remain in the clan. -->
+    <string id="str_coop_donate_buy_coffee" text="コーヒーをおごる" /> <!-- Buy a Coffee -->
+    <string id="str_coop_donate_prompt" text="Bannerlord Coopは無料で、ボランティアによって開発されています。&#xA;&#xA;寄付はサーバー、開発ツール、その他のプロジェクト費用に充てられ、MODの改善を続ける助けになります。&#xA;&#xA;プロジェクトを気に入っていただけて、開発を支援したいとお考えでしたら、ぜひ寄付をご検討ください。" /> <!-- Bannerlord Coop is free and developed by volunteers.
+
+Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
+
+If you enjoy the project and would like to support its development, consider donating. -->
+    <string id="str_coop_education_stage_rejected" text="この段階はもう有効ではないため、{CHILD}の教育の選択は適用されませんでした。" /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_encounter_battle_not_ready" text="サーバーがバトルを準備するのを待っています。" /> <!-- Waiting for the server to set up the battle. -->
+    <string id="str_coop_encounter_battle_underway" text="すでにバトルが進行中です。" /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_no_longer_available" text="このバトルの遭遇はもう利用できません。" /> <!-- The battle encounter is no longer available. -->
+    <string id="str_coop_encounter_party_busy_with_player" text="別のプレイヤーがこの部隊とやり取りしている間は、やり取りできません" /> <!-- You cannot interact with the party while another player is interacting with it -->
+    <string id="str_coop_encounter_player_unavailable" text="今はこのプレイヤーと話すことができません" /> <!-- You cannot speak to this player right now -->
+    <string id="str_coop_encounter_simulation_underway" text="すでにバトルのシミュレーションが進行中です。" /> <!-- A battle simulation is already underway. -->
+    <string id="str_coop_encounter_wounded_can_fight" text="あなたは負傷していますが、まだ戦えます。" /> <!-- You are wounded - but you can still fight. -->
+    <string id="str_coop_encyclopedia_online_count" text="（{COUNT}人オンライン）" /> <!-- ({COUNT} online) -->
+    <string id="str_coop_escmenu_bug_report_unavailable" text="会話中はバグを報告できません。" /> <!-- Bug reporting is unavailable during conversations. -->
+    <string id="str_coop_escmenu_invite_friends" text="フレンドを招待" /> <!-- Invite Friends -->
+    <string id="str_coop_escmenu_unstuck" text="動けなくなった" /> <!-- I'm stuck -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="捕虜状態、バトル、攻城キャンプ、集落、追従中の軍隊から部隊を強制的に離脱させますか？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_gamemenu_campaign_options_disabled" text="クライアントではキャンペーンオプションを管理できません。ホストが管理します。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_hideout_battle_not_synchronized" text="隠れ家のバトルの同期が完了していません。もう一度参加してみてください。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
+    <string id="str_coop_hideout_join_attack" text="隠れ家への攻撃に参加" /> <!-- Join hideout attack -->
+    <string id="str_coop_hideout_join_failed" text="この隠れ家への攻撃に参加できません。" /> <!-- Unable to join this hideout attack. -->
+    <string id="str_coop_hideout_mission_open_failed" text="隠れ家のミッションを開けません。もう一度攻撃への参加を試すことができます。" /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
+    <string id="str_coop_hideout_server_no_answer" text="サーバーが隠れ家のリクエストに応答していません。もう一度お試しください。" /> <!-- The server has not answered the hideout request. Try again. -->
+    <string id="str_coop_host_continue" text="続ける" /> <!-- Continue -->
+    <string id="str_coop_host_host" text="ホスト" /> <!-- Host -->
+    <string id="str_coop_host_password_body" text="このサーバーのパスワードを任意で設定できます。誰でも参加できるようにするには空欄のままにしてください。" /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
+    <string id="str_coop_host_visibility_body" text="このサーバーを見つけられるユーザーを選択してください。" /> <!-- Choose who can discover this server. -->
+    <string id="str_coop_host_visibility_friends" text="フレンドのみ" /> <!-- Friends Only -->
+    <string id="str_coop_host_visibility_friends_hint" text="Steamのフレンドにのみ、サーバー検索に表示されます。" /> <!-- Listed in Server Discovery for your Steam friends only. -->
+    <string id="str_coop_host_visibility_none" text="なし" /> <!-- None -->
+    <string id="str_coop_host_visibility_none_hint" text="サーバー検索には表示されません。Steamからの参加、直接接続、オーナーのループバックは引き続き使用できます。" /> <!-- Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work. -->
+    <string id="str_coop_host_visibility_public" text="公開" /> <!-- Public -->
+    <string id="str_coop_host_visibility_public_hint" text="すべてのユーザーのサーバー検索に表示されます。" /> <!-- Listed in Server Discovery for everyone. -->
+    <string id="str_coop_host_visibility_title" text="サーバーの公開設定" /> <!-- Server visibility -->
+    <string id="str_coop_in_clan" text="クランに所属" /> <!-- In Clan -->
+    <string id="str_coop_interaction_accept" text="受け入れよう。" /> <!-- I accept. -->
+    <string id="str_coop_interaction_accept_terms" text="その条件を受け入れよう。" /> <!-- I accept these terms. -->
+    <string id="str_coop_interaction_another_player" text="別のプレイヤー" /> <!-- Another player -->
+    <string id="str_coop_interaction_awaiting_proposal" text="{PLAYER_NAME}からの提案を待っています..." /> <!-- Awaiting proposal from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_awaiting_response" text="{PLAYER_NAME}からの応答を待っています..." /> <!-- Awaiting response from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_barter_accepted" text="物々交換の申し出が受け入れられました。" /> <!-- Barter offer accepted. -->
+    <string id="str_coop_interaction_being_interacted" text="{PLAYER_NAME}があなたとやり取りしています。お待ちください..." /> <!-- {PLAYER_NAME} is interacting with you, hold on... -->
+    <string id="str_coop_interaction_clan_service_accepted" text="クランへの奉仕の提案が受け入れられました。" /> <!-- Clan service proposal accepted. -->
+    <string id="str_coop_interaction_clan_service_declined" text="クランへの奉仕の提案が拒否されました。" /> <!-- Clan service proposal declined. -->
+    <string id="str_coop_interaction_decline" text="断る。" /> <!-- I decline. -->
+    <string id="str_coop_interaction_join_clan" text="あなたのクランに仕えたい。" /> <!-- I wish to offer my services in your clan. -->
+    <string id="str_coop_interaction_join_mercenary" text="傭兵として加わりたい。" /> <!-- I wish to join as a mercenary. -->
+    <string id="str_coop_interaction_leave_now" text="すぐにここを出なくては。" /> <!-- I must leave now. -->
+    <string id="str_coop_interaction_mercenary_accepted" text="傭兵の申し出が受け入れられました。" /> <!-- Mercenary offer accepted. -->
+    <string id="str_coop_interaction_mercenary_declined" text="傭兵の申し出が拒否されました。" /> <!-- Mercenary offer declined. -->
+    <string id="str_coop_interaction_never_mind" text="いや、やはり何でもない。" /> <!-- On second thought, never mind. -->
+    <string id="str_coop_interaction_nevermind" text="何でもない。" /> <!-- Nevermind. -->
+    <string id="str_coop_interaction_offer_services" text="あなたに仕えたい。" /> <!-- I wish to offer my services. -->
+    <string id="str_coop_interaction_proposal_made" text="{PLAYER_NAME}が提案をしました。" /> <!-- {PLAYER_NAME} has made a proposal. -->
+    <string id="str_coop_interaction_review_trade" text="取引の内容を確認しよう。" /> <!-- Let us review the trade. -->
+    <string id="str_coop_interaction_swear_allegiance" text="陛下に忠誠を誓いたい。" /> <!-- I wish to swear my allegiance to your majesty. -->
+    <string id="str_coop_interaction_the_other_player" text="相手のプレイヤー" /> <!-- the other player -->
+    <string id="str_coop_interaction_title" text="やり取り" /> <!-- Interaction -->
+    <string id="str_coop_interaction_trade_declined" text="取引の提案が拒否されました。" /> <!-- Trade proposal declined. -->
+    <string id="str_coop_interaction_trade_other_accepted" text="{PLAYER_NAME}は承認しました" /> <!-- {PLAYER_NAME} has accepted -->
+    <string id="str_coop_interaction_trade_other_not_accepted" text="{PLAYER_NAME}はまだ承認していません" /> <!-- {PLAYER_NAME} has not accepted -->
+    <string id="str_coop_interaction_trade_proposal" text="双方の利益になり得る提案がある。" /> <!-- I have a proposal that may benefit us both. -->
+    <string id="str_coop_interaction_trade_you_accepted" text="あなたは承認しました" /> <!-- You have accepted -->
+    <string id="str_coop_interaction_trade_you_not_accepted" text="あなたはまだ承認していません" /> <!-- You have not accepted -->
+    <string id="str_coop_interaction_vassalage_accepted" text="臣従の申し出が受け入れられました。" /> <!-- Vassalage offer accepted. -->
+    <string id="str_coop_interaction_vassalage_declined" text="臣従の申し出が拒否されました。" /> <!-- Vassalage offer declined. -->
+    <string id="str_coop_interaction_what_to_discuss" text="何について話したい？" /> <!-- What would you like to discuss? -->
+    <string id="str_coop_interaction_which_service" text="どのような形で仕えたいのだ？" /> <!-- What service do you wish to offer? -->
+    <string id="str_coop_inventory_pending_changes_reset" text="インベントリが更新されました。保留中の変更はリセットされました。" /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="あなたの部隊が存在しなくなったため、隊商の護衛は終了しました。" /> <!-- Your caravan escort ended because your party is no longer available. -->
+    <string id="str_coop_issue_no_longer_needed" text="いや、もうその件で助けは必要ない。" /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="密猟者の部隊を待っています。" /> <!-- Waiting for the poachers party. -->
+    <string id="str_coop_issue_quest_unavailable" text="この問題はもうクエストとして利用できません。" /> <!-- This issue is no longer available as a quest. -->
+    <string id="str_coop_kingdom_all_votes_received" text="すべての票が集まりました。決定しています..." /> <!-- All votes received. Resolving... -->
+    <string id="str_coop_kingdom_alliance_already_offered" text="この王国にはすでに同盟を申し出ています。" /> <!-- You have already offered an alliance to this kingdom. -->
+    <string id="str_coop_kingdom_created_for_clan" text="クラン{CLAN_ID}のために王国{KINGDOM_NAME}が創設されました" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
+    <string id="str_coop_kingdom_decision_type_not_synced" text="この王国の決定は種類が同期されていないため、Coopでは提案できません。" /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
+    <string id="str_coop_kingdom_disconnected" text="切断" /> <!-- disconnected -->
+    <string id="str_coop_kingdom_gift_fief_failed" text="{CLAN_NAME}に領地を贈与できませんでした。" /> <!-- Failed to gift fief to {CLAN_NAME}. -->
+    <string id="str_coop_kingdom_peace_already_offered" text="この王国にはすでに和平を申し出ています。" /> <!-- You have already offered peace to this kingdom. -->
+    <string id="str_coop_kingdom_vote_submitted" text="投票しました。" /> <!-- Vote submitted. -->
+    <string id="str_coop_kingdom_vote_submitted_close_hint" text="投票が完了しました。この画面を閉じてください。結果は投票終了時に発表されます。" /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_voting_ends_in" text="投票終了まで{SECONDS}秒" /> <!-- Voting ends in {SECONDS}s -->
+    <string id="str_coop_kingdom_voting_ends_in_suffix" text="（投票終了まで{SECONDS}秒）" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_for_remaining_players" text="残りのプレイヤーを待っています：" /> <!-- Waiting for remaining players: -->
+    <string id="str_coop_lesser_noble_revolt_canceled" text="反乱は別の部隊によって鎮圧されました。あなたとの合意は取り消されました。" /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
+    <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
+    <string id="str_coop_location_awaiting_proposal" text="{NAME}からの提案を待っています..." /> <!-- Awaiting proposal from {NAME}... -->
+    <string id="str_coop_location_character_busy" text="別のプレイヤーが話している間は、このキャラクターと話すことはできません" /> <!-- You cannot talk to this character while another player is talking to them -->
+    <string id="str_coop_location_fixed_npc_farewell" text="さらばだ。" /> <!-- Farewell. -->
+    <string id="str_coop_location_interaction_title" text="やり取り" /> <!-- INTERACTION -->
+    <string id="str_coop_map_tracking_accepted" text="マップ上でお互いの位置を追跡するようになりました。" /> <!-- You are now tracking each other on the map. -->
+    <string id="str_coop_map_tracking_declined" text="マップ追跡のリクエストが拒否されました。" /> <!-- Map tracking request declined. -->
+    <string id="str_coop_map_tracking_request" text="お互いの居場所を把握しておくべきだな。" /> <!-- We should keep track of each other. -->
+    <string id="str_coop_map_tracking_stop" text="もうお互いの居場所を把握しておく必要はない。" /> <!-- I no longer wish to keep track of each other. -->
+    <string id="str_coop_map_tracking_stopped" text="マップ上でお互いの位置を追跡しなくなりました。" /> <!-- You are no longer tracking each other on the map. -->
+    <string id="str_coop_mapevent_fast_forward_blocked" text="{PLAYER_COUNT}人のプレイヤーがマップイベントに参加しています。ゲームを早送りできません" /> <!-- {PLAYER_COUNT} player(s) are in a map event. The game cannot be fast forwarded -->
+    <string id="str_coop_mapevent_fast_forward_disabled" text="プレイヤーがマップイベントに参加しています。ゲームを早送りできなくなりました。" /> <!-- A player is in a Map Event. The game can no longer be fast forwarded. -->
+    <string id="str_coop_mapevent_fast_forward_enabled" text="マップイベントに参加しているプレイヤーがいなくなりました。ゲームを早送りできるようになりました。" /> <!-- No more players are in map events. The game can now be fast forwarded. -->
+    <string id="str_coop_mapevent_raid_ai_intervention_disabled" text="襲撃へのAIの介入は無効です" /> <!-- Raid AI intervention is disabled -->
+    <string id="str_coop_mapevent_raid_ai_intervention_enabled" text="襲撃へのAIの介入は有効です" /> <!-- Raid AI intervention is enabled -->
+    <string id="str_coop_marriage_accept" text="求婚を受け入れる" /> <!-- Accept proposal -->
+    <string id="str_coop_marriage_acceptance_description" text="{LEADER_NAME}の求婚を受け入れると、相手と結婚して{CLAN_NAME}に参加します。相手は引き続きクランリーダーとして、クランの共有資産を管理します。" /> <!-- If you accept {LEADER_NAME}'s marriage proposal, you will marry them and join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_acceptance_title" text="求婚を受け入れますか？" /> <!-- Accept marriage proposal? -->
+    <string id="str_coop_marriage_accepted" text="求婚が受け入れられました。" /> <!-- Marriage proposal accepted. -->
+    <string id="str_coop_marriage_choose" text="どのような結婚を望むのだ？" /> <!-- What kind of marriage do you propose? -->
+    <string id="str_coop_marriage_clan_commitment" text="他のプレイヤーと結婚している間は、クランを離脱することも除名されることもできません。離脱するには先に離婚する必要があり、離婚と同時に離脱するか、その後に離脱するかを選べます。" /> <!-- While married to another player, you cannot leave the clan or be removed from it. To leave, you must divorce first, and you can choose to leave as part of the divorce or afterwards. -->
+    <string id="str_coop_marriage_clan_unavailable" text="指定されたリーダーはすでに自分のクランを率いている必要があり、加わる配偶者はクラン参加の条件を満たしている必要があります。また、両方の英雄が結婚の条件を満たし続けている必要があります。" /> <!-- The designated leader must already lead their clan, and the joining spouse must meet the clan-joining requirements. Both heroes must remain eligible for marriage. -->
+    <string id="str_coop_marriage_declined" text="求婚が拒否されました。" /> <!-- Marriage proposal declined. -->
+    <string id="str_coop_marriage_forfeit_warning" text="結婚によってクランに参加すると、上記の仲間、資産、支持者の所有権と管理権をクランリーダーに永久に譲渡することになります。後で離婚してクランを離脱しても、それらは返還されません。" /> <!-- On joining the clan through marriage, you permanently give up ownership and control of the companions, assets and supporters listed above to the clan leader. They will not be returned to you if you divorce and leave the clan later. -->
+    <string id="str_coop_marriage_hostile" text="敵対中は求婚できません。" /> <!-- You cannot propose marriage while hostile. -->
+    <string id="str_coop_marriage_ineligible" text="これらの英雄は現在、結婚の条件を満たしていません。両者とも未婚で、結婚可能な年齢であり、異性で、近親者でない必要があります。" /> <!-- These heroes are not currently eligible for marriage. Both must be unmarried, of marriageable age, of opposite sexes and not close relatives. -->
+    <string id="str_coop_marriage_matrilineal" text="母系：妻がクランを率い、夫が妻のクランに加わります。" /> <!-- Matrilineal: the wife leads and the husband joins her clan. -->
+    <string id="str_coop_marriage_matrilineal_request" text="母系の結婚を提案したい。（夫が妻のクランに加わり、妻が引き続きリーダーを務める）" /> <!-- I propose a matrilineal marriage. (The husband joins the wife's clan, and she remains its leader) -->
+    <string id="str_coop_marriage_missing_clan" text="両方の英雄がクランに所属している必要があります。" /> <!-- Both heroes must belong to a clan. -->
+    <string id="str_coop_marriage_not_leader" text="配偶者を自分のクランに迎えるには、クランを率いている必要があります。" /> <!-- You must lead your clan to bring a spouse into it. -->
+    <string id="str_coop_marriage_patrilineal" text="父系：夫がクランを率い、妻が夫のクランに加わります。" /> <!-- Patrilineal: the husband leads and the wife joins his clan. -->
+    <string id="str_coop_marriage_patrilineal_request" text="父系の結婚を提案したい。（妻が夫のクランに加わり、夫が引き続きリーダーを務める）" /> <!-- I propose a patrilineal marriage. (The wife joins the husband's clan, and he remains its leader) -->
+    <string id="str_coop_marriage_proposal_description" text="あなたは{LEADER_NAME}に求婚しようとしています。相手が受け入れると、あなたは{CLAN_NAME}に参加します。相手は引き続きクランリーダーとして、クランの共有資産を管理します。" /> <!-- You are proposing marriage to {LEADER_NAME}. If they accept, you will join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_proposal_title" text="{LEADER_NAME}に求婚しますか？" /> <!-- Propose marriage to {LEADER_NAME}? -->
+    <string id="str_coop_marriage_propose" text="結婚を申し込みたい。" /> <!-- I would like to propose marriage. -->
+    <string id="str_coop_marriage_send" text="求婚する" /> <!-- Propose -->
+    <string id="str_coop_marriage_spouse_incompatible_wars" text="{SPOUSE}のクランは、あなたのクランが戦争していない勢力と戦争中です。先に和平を結ぶ必要があります。" /> <!-- {SPOUSE}'s clan is at war with a faction that your clan is not at war with. They must make peace first. -->
+    <string id="str_coop_marriage_spouse_mercenary" text="あなたのクランに参加する前に、{SPOUSE}は傭兵契約を終了する必要があります。" /> <!-- {SPOUSE} must end their mercenary contract before joining your clan. -->
+    <string id="str_coop_marriage_spouse_not_leader" text="あなたを迎えるには、{SPOUSE}が自分のクランを率いている必要があります。" /> <!-- {SPOUSE} must lead their clan to bring you into it. -->
+    <string id="str_coop_marriage_spouse_other_players" text="{SPOUSE}は、自分のクランに他のプレイヤーが所属している間はあなたのクランに参加できません。" /> <!-- {SPOUSE} cannot join your clan while other players belong to their clan. -->
+    <string id="str_coop_marriage_spouse_owns_fiefs" text="{SPOUSE}は、自分のクランが領地を所有している間はあなたのクランに参加できません。" /> <!-- {SPOUSE} cannot join your clan while their clan owns any fiefs. -->
+    <string id="str_coop_marriage_spouse_rules_kingdom" text="王国を支配している間は、{SPOUSE}はあなたのクランに参加できません。" /> <!-- {SPOUSE} cannot join your clan while ruling a kingdom. -->
+    <string id="str_coop_marriage_spouse_too_many_companions" text="{SPOUSE}が参加すると、あなたのクランの仲間の上限を超えます。先に仲間を解雇してもらう必要があります。" /> <!-- {SPOUSE} joining would exceed your clan's companion limit. They must dismiss companions first. -->
+    <string id="str_coop_marriage_spouse_too_many_parties" text="{SPOUSE}が参加すると、あなたのクランの部隊の上限を超えます。先にクラン部隊を解散してもらう必要があります。" /> <!-- {SPOUSE} joining would exceed your clan's party limit. They must disband clan parties first. -->
+    <string id="str_coop_marriage_spouse_too_many_workshops" text="{SPOUSE}が参加すると、あなたのクランの作業場の上限を超えます。先に作業場を売却してもらう必要があります。" /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
+    <string id="str_coop_marriage_spouse_vassal" text="あなたのクランに参加する前に、{SPOUSE}は自分の王国を離脱する必要があります。" /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
+    <string id="str_coop_menu_cannot_delete_saves" text="ここからセーブデータを削除することはできません" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_host_sandbox" text="協力プレイのサンドボックスをホスト" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_join_sandbox" text="協力プレイのサンドボックスに参加" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_modules_save_has_naval" text="セーブデータ「{SAVE_NAME}」はNavalDLCを使用して作成されたため、War Sailsが無効の状態では読み込めません。NavalDLCなしで作成したセーブデータをホストするか、War Sailsを有効にしてください。" /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
+    <string id="str_coop_modules_save_missing_naval" text="セーブデータ「{SAVE_NAME}」はNavalDLCなしで作成されており、キャンペーンに後から追加することはできません。NavalDLCを使用して作成したセーブデータをホストするか、War Sailsを無効にしてください。" /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
+    <string id="str_coop_modules_unsupported_body" text="Bannerlord Coopは追加のモジュールと併用すると不安定になる場合があります。以下の有効なモジュールはサポートされていません：&#xA;&#xA;{MODULES}&#xA;&#xA;続行する場合は自己責任でお願いします。" /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
+
+{MODULES}
+
+Continue at your own risk. -->
+    <string id="str_coop_modules_unsupported_continue" text="続ける" /> <!-- Continue -->
+    <string id="str_coop_modules_unsupported_dont_show_again" text="二度と表示しない" /> <!-- Don't Show Again -->
+    <string id="str_coop_modules_unsupported_title" text="追加のモジュールが検出されました" /> <!-- Additional Modules Detected -->
+    <string id="str_coop_naval_setup_failed" text="海戦を開始できません。" /> <!-- Unable to start the naval battle. -->
+    <string id="str_coop_notice_ok" text="OK" /> <!-- Ok -->
+    <string id="str_coop_notice_title" text="お知らせ" /> <!-- Notice -->
+    <string id="str_coop_options_apply" text="適用" /> <!-- Apply -->
+    <string id="str_coop_options_apply_failed" text="Coopのオプションを更新できませんでした。" /> <!-- Coop options unsuccessfully updated. -->
+    <string id="str_coop_options_apply_succeeded" text="Coopのオプションを更新しました。" /> <!-- Coop options successfully updated. -->
+    <string id="str_coop_options_bug_report_description" text="ESCメニューの協力プレイのバグレポート項目を設定します。" /> <!-- Configure the co-op bug-report escape-menu option. -->
+    <string id="str_coop_options_chat_description" text="協力プレイのプレイヤーチャットを設定します。ゲームのイベントは引き続き左下のログに表示されます。" /> <!-- Configure co-op player chat. Game event lines still show in the bottom-left log. -->
+    <string id="str_coop_options_color_blue" text="青" /> <!-- Blue -->
+    <string id="str_coop_options_color_green" text="緑" /> <!-- Green -->
+    <string id="str_coop_options_color_red" text="赤" /> <!-- Red -->
+    <string id="str_coop_options_header" text="Coopオプション" /> <!-- Coop Options -->
+    <string id="str_coop_options_kill_feed_description" text="あなたと自軍の兵士によるキルは、すべてのプレイヤーのキルフィードにこの色で表示されます" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
+    <string id="str_coop_options_map_time_description" text="ミッション中に表示されるマップ時間の表示を設定します。" /> <!-- Configure the map time display shown while inside missions. -->
+    <string id="str_coop_options_nameplates_always" text="常に" /> <!-- Always -->
+    <string id="str_coop_options_nameplates_description" text="協力プレイのミッションで、味方プレイヤーの頭上に名前を表示します。" /> <!-- Show names above allied players in co-op missions. -->
+    <string id="str_coop_options_nameplates_display_mode" text="表示モード" /> <!-- Display Mode -->
+    <string id="str_coop_options_nameplates_hold_indicators" text="インジケーター表示キーの長押し時" /> <!-- Hold Indicators -->
+    <string id="str_coop_options_nameplates_never" text="表示しない" /> <!-- Never -->
+    <string id="str_coop_options_nameplates_title" text="プレイヤーのネームプレート" /> <!-- Player Nameplates -->
+    <string id="str_coop_options_network_description" text="このクライアントがアップロード・ダウンロードする圧縮された移動データを制限します。変更は次のミッション開始時に適用されます。" /> <!-- Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens. -->
+    <string id="str_coop_options_network_download_limit" text="ダウンロード制限" /> <!-- Download limit -->
+    <string id="str_coop_options_network_movement_bandwidth" text="移動データの帯域幅" /> <!-- Movement Bandwidth -->
+    <string id="str_coop_options_network_unit" text="MiB/s" /> <!-- MiB/s -->
+    <string id="str_coop_options_network_upload_limit" text="アップロード制限" /> <!-- Upload limit -->
+    <string id="str_coop_options_player_list_key" text="プレイヤーリスト" /> <!-- Player list -->
+    <string id="str_coop_options_player_list_key_description" text="キャンペーンマップ上のプレイヤーリストの表示を切り替えます。" /> <!-- Toggle the player list on the campaign map. -->
+    <string id="str_coop_options_player_list_key_extra" text="他の操作に使われていないキーを選択してください。デフォルト：O" /> <!-- Choose a key not used by another control. Default: O. -->
+    <string id="str_coop_options_show_bug_report_button" text="バグレポートのメニュー項目を表示" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_map_time" text="ミッション中にマップ時間を表示" /> <!-- Show Map Time in Missions -->
+    <string id="str_coop_options_show_player_chat" text="プレイヤーチャットを表示" /> <!-- Show Player Chat -->
+    <string id="str_coop_options_tab_bug_report" text="バグレポート" /> <!-- Bug Report -->
+    <string id="str_coop_options_tab_chat" text="チャット" /> <!-- Chat -->
+    <string id="str_coop_options_tab_kill_feed" text="キルフィードの色" /> <!-- Kill-feed Color -->
+    <string id="str_coop_options_tab_map_time" text="マップ時間" /> <!-- Map Time -->
+    <string id="str_coop_options_tab_nameplates" text="ネームプレート" /> <!-- Nameplates -->
+    <string id="str_coop_options_tab_network" text="ネットワーク" /> <!-- Network -->
+    <string id="str_coop_options_tab_ui" text="UI" /> <!-- UI -->
+    <string id="str_coop_options_tab_voice" text="ボイス" /> <!-- Voice -->
+    <string id="str_coop_options_ui_description" text="プレイ中に表示するインターフェース要素を選択してください。変更を保存するには「適用」を選択してください。" /> <!-- Choose which interface elements appear while playing. Select Apply to save changes. -->
+    <string id="str_coop_options_ui_kill_feed_description" text="あなたと自軍の兵士によるキルは、すべてのプレイヤーにこの色で表示されます。" /> <!-- Your kills and your troops' kills use this color for all players. -->
+    <string id="str_coop_options_ui_player_nameplates" text="プレイヤーのネームプレート" /> <!-- Player nameplates -->
+    <string id="str_coop_options_ui_preview" text="プレビュー" /> <!-- Preview -->
+    <string id="str_coop_options_ui_title" text="インターフェース" /> <!-- Interface -->
+    <string id="str_coop_options_ui_visibility" text="表示" /> <!-- Visibility -->
+    <string id="str_coop_options_voice_activation" text="音声検出" /> <!-- Voice activation -->
+    <string id="str_coop_options_voice_activation_threshold" text="検出しきい値" /> <!-- Activation threshold -->
+    <string id="str_coop_options_voice_deafen" text="スピーカーミュート（マイクもミュート）" /> <!-- Deafen (also mutes microphone) -->
+    <string id="str_coop_options_voice_description" text="近くのプレイヤーと会話します。変更はすぐに保存されます。" /> <!-- Talk to nearby players. Changes are saved immediately. -->
+    <string id="str_coop_options_voice_enable" text="ボイスチャットを有効にする" /> <!-- Enable voice chat -->
+    <string id="str_coop_options_voice_input" text="入力" /> <!-- Input -->
+    <string id="str_coop_options_voice_input_level" text="入力レベル" /> <!-- Input level -->
+    <string id="str_coop_options_voice_microphone" text="マイク" /> <!-- Microphone -->
+    <string id="str_coop_options_voice_microphone_test" text="マイクテスト" /> <!-- Microphone test -->
+    <string id="str_coop_options_voice_microphone_unavailable" text="利用不可" /> <!-- Unavailable -->
+    <string id="str_coop_options_voice_mute" text="マイクをミュート" /> <!-- Mute microphone -->
+    <string id="str_coop_options_voice_peak" text="ピーク" /> <!-- Peak -->
+    <string id="str_coop_options_voice_playback" text="再生" /> <!-- Playback -->
+    <string id="str_coop_options_voice_push_to_talk" text="押して話す" /> <!-- Push to talk -->
+    <string id="str_coop_options_voice_push_to_talk_description" text="近接ボイス用のキーボード／マウスの割り当て" /> <!-- Keyboard / mouse binding for proximity voice -->
+    <string id="str_coop_options_voice_push_to_talk_extra" text="コントローラーの「押して話す」は引き続き十字キー右です。" /> <!-- Controller push-to-talk remains D-pad right. -->
+    <string id="str_coop_options_voice_reset_key" text="デフォルトに戻す" /> <!-- Reset to Default -->
+    <string id="str_coop_options_voice_retry" text="再試行／更新" /> <!-- Retry / Refresh -->
+    <string id="str_coop_options_voice_save_failed" text="ボイス設定を保存できませんでした。再試行するには設定を変更してください。" /> <!-- Voice settings could not be saved. Change a setting to retry. -->
+    <string id="str_coop_options_voice_show_talking" text="話しているプレイヤーを表示" /> <!-- Show talking players -->
+    <string id="str_coop_options_voice_speaking_mode" text="発話モード" /> <!-- Speaking mode -->
+    <string id="str_coop_options_voice_stop_test" text="停止" /> <!-- Stop -->
+    <string id="str_coop_options_voice_test_microphone" text="マイクをテスト" /> <!-- Test microphone -->
+    <string id="str_coop_options_voice_title" text="近接ボイス" /> <!-- Proximity voice -->
+    <string id="str_coop_options_voice_volume" text="ボイスの音量" /> <!-- Voice volume -->
+    <string id="str_coop_party_parley_unavailable" text="共有キャンペーンでは、まだ部隊と交渉を始めることはできません。" /> <!-- You can't start a parley with a party in a shared campaign yet. -->
+    <string id="str_coop_party_pending_changes_reset" text="部隊が更新されました。保留中の変更はリセットされました。" /> <!-- Party updated. Pending changes reset. -->
+    <string id="str_coop_player_delete_denied" text="サーバーが削除リクエストを拒否しました。" /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_interaction_waiting_cancel" text="{NAME}からの応答を待っています...（Escでキャンセル）" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
+    <string id="str_coop_player_interaction_withdrawn" text="リクエストは取り下げられました。" /> <!-- The request was withdrawn. -->
+    <string id="str_coop_player_party_blood_feud_barterable" text="血の復讐を終わらせる" /> <!-- End blood feud -->
+    <string id="str_coop_prison_break_in_progress" text="別のプレイヤーがこの地下牢から囚人を脱獄させています。" /> <!-- Another player is breaking a prisoner out of this dungeon. -->
+    <string id="str_coop_prison_break_not_enough_gold" text="看守に支払うゴールドが足りなくなりました。" /> <!-- You no longer have enough gold to pay the guard. -->
+    <string id="str_coop_prison_break_player_prisoner" text="プレイヤーを監獄から脱獄させることはできません。" /> <!-- Players can't be broken out of prison. -->
+    <string id="str_coop_prison_break_prisoner_lost" text="{PRISONER.NAME}はもうこの監獄に囚われていません。" /> <!-- {PRISONER.NAME} is no longer held in this prison. -->
+    <string id="str_coop_prison_break_prisoner_unavailable" text="その囚人はもうここに囚われていません。" /> <!-- The prisoner is no longer held here. -->
+    <string id="str_coop_ransom_no_longer_enough_gold" text="身代金を支払うゴールドが足りなくなりました。" /> <!-- You no longer have enough gold to pay the ransom. -->
+    <string id="str_coop_romance_server_rejected" text="サーバーが求愛のリクエストを拒否しました。" /> <!-- The server rejected the romance request. -->
+    <string id="str_coop_server_managed_player_received_damage" text="クライアントではこのオプションを管理できません。サーバーが管理します。" /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_session_advertised_address_failed" text="公開されたアドレス「{ADDRESS}:{PORT}」に接続できませんでした" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
+    <string id="str_coop_session_already_in_session" text="すでに協力プレイのセッションに参加しています。別のセッションに参加する前に退出してください" /> <!-- Already in a co-op session; leave it before joining another -->
+    <string id="str_coop_session_host_client_start_failed" text="協力プレイのクライアントを起動できませんでした。スタンドアロンサーバーは閉じるまで開いたままになります" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
+    <string id="str_coop_session_host_unreachable_direct" text="{ADDRESS}:{PORT}の協力プレイのホストに接続できませんでした。ホストはUDP {PORT}をポート開放し、協力プレイの画面で公開アドレスを設定する必要があります。" /> <!-- Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen. -->
+    <string id="str_coop_session_host_unreachable_steam" text="Steam経由で協力プレイのホストに接続できませんでした。ホストがまだセッション中であることを確認してから、もう一度招待を試してください。" /> <!-- Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again. -->
+    <string id="str_coop_session_hosted_server_start_timeout" text="協力プレイサーバーの起動が完了しませんでした。セーブデータがシングルプレイで読み込めることを確認してください。スタンドアロンサーバーは閉じるまで開いたままになります。" /> <!-- The co-op server did not finish starting. Check that the save loads in singleplayer. The standalone server remains open until you close it. -->
+    <string id="str_coop_session_hosted_server_still_running" text="ホストした協力プレイサーバーがまだ実行中です。再度ホストする前に、スタンドアロンサーバーのウィンドウを閉じてください" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
+    <string id="str_coop_session_invalid_visibility" text="有効なサーバーの公開設定を選択してください" /> <!-- Choose a valid server visibility setting -->
+    <string id="str_coop_session_invites_unreachable" text="Steamの招待は有効ですが、公開アドレスもSteamリレーも利用できないため、フレンドは接続できません" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_password_required" text="このサーバーにはパスワードが必要です。" /> <!-- This server requires a password. -->
+    <string id="str_coop_session_password_title" text="サーバーのパスワード" /> <!-- Server Password -->
+    <string id="str_coop_session_password_too_long" text="パスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_return_to_menu_to_host" text="協力プレイのセッションをホストするには、メインメニューに戻ってください" /> <!-- Return to the main menu to host a co-op session -->
+    <string id="str_coop_session_return_to_menu_to_join" text="協力プレイのセッションに参加するには、メインメニューに戻ってください" /> <!-- Return to the main menu to join a co-op session -->
+    <string id="str_coop_session_server_closed_before_start" text="セッションが開始される前に協力プレイサーバーが閉じられました" /> <!-- The co-op server closed before the session could start -->
+    <string id="str_coop_session_server_password_too_long" text="サーバーのパスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_server_process_start_failed" text="協力プレイサーバーのプロセスを起動できませんでした" /> <!-- Could not start the co-op server process -->
+    <string id="str_coop_session_start_refused" text="別の協力プレイのセッションがまだ起動中です。しばらくしてからもう一度参加してください" /> <!-- Another co-op session is still starting; try joining again shortly -->
+    <string id="str_coop_session_starting_server" text="協力プレイサーバーを起動しています。起動が完了すると自動的に参加します" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
+    <string id="str_coop_session_steam_connection_no_address" text="ホストへのSteam接続を設定できず、ホストは代替となる公開アドレスを共有していません" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
+    <string id="str_coop_siege_break_in_changed_losses" text="乱入が完了する前に攻城戦の状況が変わりました。到達するまでにすでに{LOST}人の兵士ユニットを失っています。" /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_keep_assault_not_started" text="要塞への攻撃が開始されませんでした。もう一度試すには「攻撃」を押してください。" /> <!-- The keep assault did not start. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_assault_starting" text="要塞への攻撃を開始します。" /> <!-- The keep assault is starting. -->
+    <string id="str_coop_siege_keep_battle_started" text="要塞でのバトルが始まりました。結果が表示されます。" /> <!-- The keep battle has started. You will see the result. -->
+    <string id="str_coop_siege_keep_choose_troops" text="要塞に向かう兵士ユニットを最大{TROOP_COUNT}人選択してください。攻撃は{SECONDS}秒後に始まります。" /> <!-- Choose up to {TROOP_COUNT} troops for the keep. The assault starts in {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_join_failed" text="要塞でのバトルに参加できません。" /> <!-- Unable to join the keep battle. -->
+    <string id="str_coop_siege_keep_open_failed" text="要塞でのバトルを開けません。もう一度試すには「攻撃」を押してください。" /> <!-- Unable to open the keep battle. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_request_timeout" text="サーバーが要塞のリクエストに応答していません。もう一度お試しください。" /> <!-- The server has not answered the keep request. Try again. -->
+    <string id="str_coop_siege_keep_troops_ready" text="要塞に向かう兵士ユニットの準備ができました。他のプレイヤーを待っています。" /> <!-- Your keep troops are ready. Waiting for the other players. -->
+    <string id="str_coop_siege_keep_walls_taken_choose" text="防壁を制圧しました。防衛側は要塞へ後退しました。「攻撃」を押して、{SECONDS}秒以内に兵士ユニットを最大{TROOP_COUNT}人選択してください。" /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_walls_taken_no_place" text="防壁を制圧しました。防衛側は要塞へ後退しました。要塞にはあなたが入る余地がないため、結果が表示されます。" /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_only_leader_commands_assault" text="攻撃を指揮できるのは攻城戦の指揮官のみです。" /> <!-- Only the siege leader can command the assault. -->
+    <string id="str_coop_siege_player_involved" text="この攻城戦にプレイヤーが関わっている間は利用できません。" /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_succession_appoint_button" text="クランリーダーを任命" /> <!-- Appoint Clan Leader -->
+    <string id="str_coop_succession_appoint_description" text="あなたの家系には条件を満たす跡継ぎがいません。{HERO}は自分のキャラクターのまま、あなたのクランを率いることになります。あなたの旅は終わり、再参加時に新しいキャラクターを作成します。" /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
+    <string id="str_coop_succession_appoint_title" text="新しいクランリーダーを任命" /> <!-- Appoint a New Clan Leader -->
+    <string id="str_coop_succession_choice_unavailable" text="その選択肢はもう利用できません。選択可能な後継者が更新されました。" /> <!-- That choice is no longer available. The available successors have been updated. -->
+    <string id="str_coop_succession_disconnect" text="切断" /> <!-- Disconnect -->
+    <string id="str_coop_succession_game_over_title" text="あなたの家系は途絶えました" /> <!-- Your Lineage Has Ended -->
+    <string id="str_coop_succession_heir_title" text="跡継ぎを選択" /> <!-- Select Your Heir -->
+    <string id="str_coop_succession_leader_game_over" text="あなたの家系は途絶えました。{HERO}が{CLAN}を率いることになりました。再参加時に新しいキャラクターを作成します。" /> <!-- Your lineage has come to an end. {HERO} has taken leadership of {CLAN}. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_member_game_over" text="条件を満たす跡継ぎがいません。あなたの旅は終わりましたが、クランは残りのメンバーのもとで存続します。再参加時に新しいキャラクターを作成します。" /> <!-- You have no eligible heirs. Your journey has ended, but the clan will continue under its remaining members. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_wait_description" text="続行するには、別のプレイヤーの跡継ぎの選択が完了するまで待つ必要があります。この画面は自動的に更新されます。一度切断して、後で戻ってくることもできます。" /> <!-- Another player's heir selection must finish before you can continue. This screen will update automatically. You may disconnect and return later. -->
+    <string id="str_coop_succession_wait_title" text="相続待ち" /> <!-- Inheritance Pending -->
+    <string id="str_coop_time_host_only_controls" text="このサーバーでは、ホストのみがゲームを一時停止したり速度を変更したりできます。" /> <!-- Only the host can pause or change the game speed on this server. -->
+    <string id="str_coop_time_map_mode_fast_forward" text="早送り" /> <!-- Fast Forward -->
+    <string id="str_coop_time_map_mode_normal" text="通常" /> <!-- Normal -->
+    <string id="str_coop_time_map_mode_paused" text="一時停止中" /> <!-- Paused -->
+    <string id="str_coop_time_map_time_label" text="マップ時間：{MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_unstuck_awaiting_captivity_release" text="サーバーによる捕虜状態の解除を待っています。ローカルの状態は解除処理によって復元されます。" /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_cleared_local_encounter" text="ローカルの集落／遭遇の状態をクリアしました。" /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_exited_menu" text="動けなくなったゲームメニューを終了しました。" /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_report_line" text="[脱出] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_village_denied_cooldown" text="敵対的な行動を開始できません：この村は最近の敵対行為から回復中です。" /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_denied_generic" text="敵対的な行動を開始できません。" /> <!-- Unable to start hostile action. -->
+    <string id="str_coop_village_denied_hearth_too_low" text="志願兵を強制徴募できません：村の暖炉（世帯数）が少なすぎます。" /> <!-- Unable to force volunteers: the village hearth is too low. -->
+    <string id="str_coop_village_denied_in_encounter" text="敵対的な行動を開始できません：部隊または村はすでに遭遇中です。" /> <!-- Unable to start hostile action: the party or village is already in an encounter. -->
+    <string id="str_coop_village_denied_invalid_requester" text="敵対的な行動を開始できません：選択した部隊はあなたが操作しているものではありません。" /> <!-- Unable to start hostile action: the selected party is not controlled by you. -->
+    <string id="str_coop_village_denied_invalid_state" text="敵対的な行動を開始できません：村が有効な状態ではありません。" /> <!-- Unable to start hostile action: the village is not in a valid state. -->
+    <string id="str_coop_village_denied_not_approved" text="敵対的な行動を開始できません：サーバーが承認していません。" /> <!-- Unable to start hostile action: the server has not approved it. -->
+    <string id="str_coop_village_denied_not_village" text="敵対的な行動を開始できません：対象が村ではありません。" /> <!-- Unable to start hostile action: the target is not a village. -->
+    <string id="str_coop_village_denied_own_faction" text="自分の勢力に対して敵対的な行動を開始することはできません。" /> <!-- Unable to start hostile action against your own faction. -->
+    <string id="str_coop_village_no_recruits_left_to_give" text="この村には差し出せる新兵が残っていません。" /> <!-- The village has no recruits left to give. -->
+    <string id="str_coop_village_nothing_left_to_give" text="この村には差し出せるものが何も残っていません。" /> <!-- The village has nothing left to give. -->
+    <string id="str_coop_village_recovering_hostile_action" text="この村は最近の敵対行為から回復中です。" /> <!-- The village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_villager_hostile_actions_disabled" text=" 村人への敵対的な行動は一時的に無効になっています。" /> <!--  Hostile actions against villagers are temporarily disabled. -->
+    <string id="str_coop_village_villagers_looted_recently" text="この村人たちは最近略奪されたばかりです。" /> <!-- These villagers have been looted recently. -->
+    <string id="str_coop_wanderer_alley_orders" text="路地について何かご命令はありますか、{?PLAYER.GENDER}奥様{?}旦那様{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+  </strings>
+</base>

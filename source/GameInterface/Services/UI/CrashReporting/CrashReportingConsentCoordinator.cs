@@ -2,6 +2,7 @@
 using System;
 using System.Text.Json.Serialization;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CrashReporting;
 
@@ -9,12 +10,12 @@ public class CrashReportingConsentCoordinator
 {
     public const string TabId = "CrashReporting";
     public const string SectionId = "Consent";
-    public const string PromptTitle = "Automatic Crash Reports";
-    public const string PromptText =
-        "Enable Bannerlord's automatic crash-report mode? " +
+    public static string PromptTitle => new TextObject("{=str_coop_crashreport_title}Automatic Crash Reports").ToString();
+    public static string PromptText => new TextObject(
+        "{=str_coop_crashreport_body}Enable Bannerlord's automatic crash-report mode? " +
         "A full report may include process memory, logs, configuration files, and your newest save. " +
         "BannerlordCoop separately keeps local crash diagnostics and never uploads them. " +
-        "Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.";
+        "Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files.").ToString();
 
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action requestAutoreport;
@@ -58,8 +59,8 @@ public class CrashReportingConsentCoordinator
             PromptText,
             true,
             true,
-            "Enable",
-            "No thanks",
+            new TextObject("{=str_coop_crashreport_enable}Enable").ToString(),
+            new TextObject("{=str_coop_common_no_thanks}No thanks").ToString(),
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

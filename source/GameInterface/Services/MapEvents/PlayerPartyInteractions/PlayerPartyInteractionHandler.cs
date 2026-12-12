@@ -38,6 +38,7 @@ using TaleWorlds.Core;
 using TaleWorlds.ScreenSystem;
 using Helpers;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using GameInterface.Services.Clans.Data;
 
 namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
@@ -1371,27 +1372,27 @@ internal class PlayerPartyInteractionHandler : IHandler
         switch (outcomeType)
         {
             case PlayerPartyInteractionOutcomeType.TradeAccepted:
-                return "Barter offer accepted.";
+                return new TextObject("{=str_coop_interaction_barter_accepted}Barter offer accepted.").ToString();
             case PlayerPartyInteractionOutcomeType.TradeDeclined:
-                return "Trade proposal declined.";
+                return new TextObject("{=str_coop_interaction_trade_declined}Trade proposal declined.").ToString();
             case PlayerPartyInteractionOutcomeType.ProposalWithdrawn:
                 return GameTexts.FindText("str_coop_player_interaction_withdrawn").ToString();
             case PlayerPartyInteractionOutcomeType.ClanJoinAccepted:
-                return "Clan service proposal accepted.";
+                return new TextObject("{=str_coop_interaction_clan_service_accepted}Clan service proposal accepted.").ToString();
             case PlayerPartyInteractionOutcomeType.ClanJoinDeclined:
-                return "Clan service proposal declined.";
+                return new TextObject("{=str_coop_interaction_clan_service_declined}Clan service proposal declined.").ToString();
             case PlayerPartyInteractionOutcomeType.MarriageAccepted:
                 return GameTexts.FindText("str_coop_marriage_accepted").ToString();
             case PlayerPartyInteractionOutcomeType.MarriageDeclined:
                 return GameTexts.FindText("str_coop_marriage_declined").ToString();
             case PlayerPartyInteractionOutcomeType.VassalAccepted:
-                return "Vassalage offer accepted.";
+                return new TextObject("{=str_coop_interaction_vassalage_accepted}Vassalage offer accepted.").ToString();
             case PlayerPartyInteractionOutcomeType.VassalDeclined:
-                return "Vassalage offer declined.";
+                return new TextObject("{=str_coop_interaction_vassalage_declined}Vassalage offer declined.").ToString();
             case PlayerPartyInteractionOutcomeType.MercenaryAccepted:
-                return "Mercenary offer accepted.";
+                return new TextObject("{=str_coop_interaction_mercenary_accepted}Mercenary offer accepted.").ToString();
             case PlayerPartyInteractionOutcomeType.MercenaryDeclined:
-                return "Mercenary offer declined.";
+                return new TextObject("{=str_coop_interaction_mercenary_declined}Mercenary offer declined.").ToString();
             case PlayerPartyInteractionOutcomeType.MapTrackingAccepted:
                 return GameTexts.FindText("str_coop_map_tracking_accepted").ToString();
             case PlayerPartyInteractionOutcomeType.MapTrackingDeclined:

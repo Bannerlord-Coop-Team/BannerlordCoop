@@ -2,6 +2,7 @@
 using HarmonyLib;
 using SandBox.ViewModelCollection;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.Patches;
 
@@ -19,7 +20,7 @@ internal static class DeadPlayerFastForwardPatch
 
         __instance.IsFastForwarding = false;
         InformationManager.DisplayMessage(new InformationMessage(
-            "Fast forwarding is disabled during cooperative battles."));
+            new TextObject("{=str_coop_battle_fast_forward_disabled}Fast forwarding is disabled during cooperative battles.").ToString()));
         return false;
     }
 }

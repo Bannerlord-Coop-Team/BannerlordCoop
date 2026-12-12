@@ -1,6 +1,7 @@
 ﻿using Common;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.CampaignService.Patches;
 
@@ -14,7 +15,7 @@ internal class CheatsOnClientsPatch
         // Server guard to prevent clients using basegame's cheats
         if (ModInformation.IsClient)
         {
-            ErrorType = "Cheats are disabled on clients. Run on the server instead.";
+            ErrorType = new TextObject("{=str_coop_campaign_cheats_disabled_on_clients}Cheats are disabled on clients. Run on the server instead.").ToString();
             return false;
         }
 

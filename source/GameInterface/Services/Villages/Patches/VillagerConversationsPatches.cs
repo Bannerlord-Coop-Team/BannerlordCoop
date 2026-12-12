@@ -28,7 +28,7 @@ internal class VillagerConversationsPatches
         if (!villagerHostileActionsEnabled)
         {
             __result = false;
-            explanation = new TextObject("{=!} Hostile actions against villagers are temporarily disabled.");
+            explanation = new TextObject("{=str_coop_village_villager_hostile_actions_disabled} Hostile actions against villagers are temporarily disabled.");
             return false;
         }
 
@@ -36,7 +36,7 @@ internal class VillagerConversationsPatches
         explanation = new TextObject("");
         if (__instance._lootedVillagers.ContainsKey(MobileParty.ConversationParty))
         {
-            explanation = new TextObject("{=!}These villagers have been looted recently.", null);
+            explanation = new TextObject("{=str_coop_village_villagers_looted_recently}These villagers have been looted recently.", null);
             __result = false;
             return false;
         }

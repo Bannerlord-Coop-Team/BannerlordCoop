@@ -1,5 +1,6 @@
 ﻿using Common.Messaging;
 using Coop.Core.Common;
+using Coop.Core.Common.Session;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 
@@ -45,7 +46,7 @@ public class MissionState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize("Client has been stopped");
+        coopFinalizer.Finalize(JoinAttemptPresentation.ClientStoppedReason);
 
         Logic.SetState<MainMenuState>();
     }

@@ -2,6 +2,7 @@
 using GameInterface.Configuration;
 using GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab.Sections;
 using System;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 
@@ -9,7 +10,7 @@ namespace GameInterface.Services.UI.CoopOptions.Providers.PlayerNameplatesTab;
 public class PlayerNameplatesOptionsTabProvider : ICoopOptionsTabProvider
 {
     public const string TabId = "PlayerNameplatesTab";
-    public const string TabName = "Nameplates";
+    public static string TabName => new TextObject("{=str_coop_options_tab_nameplates}Nameplates").ToString();
 
     public string Id => TabId;
     public bool IsAvailable(ModOptions modOptions) => modOptions.ShowPlayerNameplates;

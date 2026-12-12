@@ -32,7 +32,7 @@ internal class DisableArenaMasterCampaignBehavior
         args.optionLeaveType = GameMenuOption.LeaveType.PracticeFight;
         if (ArenasDisabled)
         {
-            args.Tooltip = new TextObject("COMING SOON");
+            args.Tooltip = new TextObject("{=str_coop_arena_coming_soon}COMING SOON");
             args.IsEnabled = false;
             __result = true;
             return false;
@@ -72,7 +72,7 @@ internal class DisableArenaMasterCampaignBehavior
         hint = new TextObject("");
         if (ArenasDisabled)
         {
-            hint = new TextObject("COMING SOON");
+            hint = new TextObject("{=str_coop_arena_coming_soon}COMING SOON");
             return false;
         }
 

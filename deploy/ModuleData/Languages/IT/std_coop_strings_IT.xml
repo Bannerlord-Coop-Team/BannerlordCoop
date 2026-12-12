@@ -1,0 +1,710 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<base xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" type="string">
+  <tags>
+    <tag language="Italiano" />
+  </tags>
+  <strings>
+    <string id="coop_activity_battle" text="In battaglia" /> <!-- In Battle -->
+    <string id="coop_activity_castle" text="In un castello" /> <!-- In Castle -->
+    <string id="coop_activity_connecting" text="Connessione" /> <!-- Connecting -->
+    <string id="coop_activity_hideout" text="In un rifugio" /> <!-- In Hideout -->
+    <string id="coop_activity_idle" text="Inattivo" /> <!-- Idle -->
+    <string id="coop_activity_siege" text="In assedio" /> <!-- In Siege -->
+    <string id="coop_activity_town" text="In città" /> <!-- In Town -->
+    <string id="coop_activity_travelling" text="In viaggio" /> <!-- Travelling -->
+    <string id="coop_activity_village" text="In un villaggio" /> <!-- In Village -->
+    <string id="coop_alley_income" text="Vicoli" /> <!-- Alleys -->
+    <string id="coop_break_in_pending" text="In attesa della risposta del server alla tua irruzione. Scegli &quot;Procedi pure.&quot; per chiedere di nuovo." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
+    <string id="coop_break_out_army_losses" text=" Gli altri gruppi del tuo esercito perdono {COUNT} truppe." /> <!--  Other parties in your army lose {COUNT} troops. -->
+    <string id="coop_break_out_debrief" text="Sgattaioli fuori dalle porte e sfondi le linee degli assedianti. Perdi {CASUALTIES} durante la fuga." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
+    <string id="coop_hero_name" text="Nome eroe" /> <!-- Hero Name -->
+    <string id="coop_hero_unassigned" text="Eroe non assegnato" /> <!-- Hero not assigned -->
+    <string id="coop_hideout_started" text="{COOP_HIDEOUT_HERO} ha iniziato l'attacco al rifugio." /> <!-- {COOP_HIDEOUT_HERO} has started the hideout attack. -->
+    <string id="coop_hideout_waiting" text="In attesa che {COOP_HIDEOUT_HERO} prepari l'attacco." /> <!-- Waiting for {COOP_HIDEOUT_HERO} to set up their attack. -->
+    <string id="coop_kingdom_full" text="{KINGDOM} ha già il numero massimo di clan consentito da questo server ({MAX})." /> <!-- {KINGDOM} already has the most clans this server allows ({MAX}). -->
+    <string id="coop_kingdom_full_other" text="Quel regno" /> <!-- That kingdom -->
+    <string id="coop_platform_name" text="Nome piattaforma" /> <!-- Platform Name -->
+    <string id="coop_platform_unknown" text="Nome piattaforma sconosciuto" /> <!-- Unknown platform name -->
+    <string id="coop_player_list_close_label" text="Chiudi" /> <!-- Close -->
+    <string id="coop_player_list_online_count" text="Giocatori online: {COUNT}" /> <!-- Players Online: {COUNT} -->
+    <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
+{PLATFORM}
+{HERO} -->
+    <string id="coop_player_list_title" text="Giocatori nel server" /> <!-- Players in Server -->
+    <string id="coop_player_offline" text="Offline" /> <!-- Offline -->
+    <string id="coop_player_online" text="Online" /> <!-- Online -->
+    <string id="coop_player_party_hostile_cancel" text="Perdonami. Non è niente." /> <!-- Forgive me. It's nothing. -->
+    <string id="coop_player_party_hostile_offer" text="Ti offro un'unica possibilità: arrenditi o muori." /> <!-- I offer you one chance to surrender or die. -->
+    <string id="coop_player_party_hostile_offer_bubble" text="Ti offro un'unica possibilità: arrenditi o muori" /> <!-- I offer you one chance to surrender or die -->
+    <string id="coop_player_party_hostile_prompt" text="Eh? Che cosa vuoi?" /> <!-- Eh? What do you want? -->
+    <string id="coop_player_party_hostile_yield" text="Mi arrendo! Richiama i tuoi uomini." /> <!-- I yield! Call your men off. -->
+    <string id="coop_player_party_interaction_disabled" text="Questa opzione non è disponibile." /> <!-- This option is not available. -->
+    <string id="coop_player_party_interaction_hostile_disabled" text="Non disponibile in caso di ostilità" /> <!-- Not available while hostile -->
+    <string id="coop_player_party_interaction_initial" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_mercenary_already_mercenary" text="Il tuo clan è già mercenario per questo regno" /> <!-- Your clan is already a mercenary for this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="Devi lasciare il tuo regno attuale per offrirti come mercenario." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="Sei in guerra con una fazione con cui il regno dell'altro giocatore non è in guerra." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
+    <string id="coop_player_party_interaction_mercenary_is_at_war_with_target" text="Sei in guerra con questo regno" /> <!-- You are at war with this kingdom -->
+    <string id="coop_player_party_interaction_mercenary_is_not_clan_leader" text="Devi guidare un clan per unirti come mercenario." /> <!-- You must lead a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_clan" text="Devi avere un clan per unirti come mercenario." /> <!-- You must have a clan to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_requires_no_settlement" text="I clan che possiedono un insediamento non sono considerati mercenari." /> <!-- Clans that own a settlement are not considered as mercenaries. -->
+    <string id="coop_player_party_interaction_mercenary_requires_relation" text="Ti serve un rapporto di {RELATION} con il giocatore" /> <!-- You need {RELATION} relation with player -->
+    <string id="coop_player_party_interaction_mercenary_requires_tier_one" text="Il tuo clan deve essere almeno di grado 1 per unirsi come mercenario." /> <!-- Your clan must be at least tier 1 to join as mercenary. -->
+    <string id="coop_player_party_interaction_mercenary_target_has_no_kingdom" text="L'altro giocatore deve far parte di un regno." /> <!-- The other player must be in a kingdom. -->
+    <string id="coop_player_party_interaction_responder" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_services" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_interaction_vassal_already_in_kingdom" text="Devi prima lasciare il tuo regno attuale." /> <!-- You must leave your current kingdom first. -->
+    <string id="coop_player_party_interaction_vassal_requires_clan" text="Devi guidare un clan per giurare fedeltà." /> <!-- You must lead a clan to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_requires_tier_two" text="Il tuo clan deve essere almeno di grado 2 per giurare fedeltà." /> <!-- Your clan must be at least tier 2 to swear allegiance. -->
+    <string id="coop_player_party_interaction_vassal_target_not_ruler" text="L'altro giocatore deve governare un regno." /> <!-- The other player must rule a kingdom. -->
+    <string id="coop_player_party_interaction_wait" text="{COOP_PLAYER_PARTY_INTERACTION_TEXT}" /> <!-- {COOP_PLAYER_PARTY_INTERACTION_TEXT} -->
+    <string id="coop_player_party_mercenary_confirm" text="I mercenari ricevono influenza come i vassalli quando combattono, ma alla fine di ogni giorno questa viene convertita in denari al tasso di {MERCENARY_AWARD}{GOLD_ICON} per punto influenza. Accetti queste condizioni?" /> <!-- Mercenaries receive influence like vassals for fighting, but it is exchanged at the end of each day for denars at the rate of {MERCENARY_AWARD}{GOLD_ICON} per influence point. Do you accept these terms? -->
+    <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME} si offre di servire come mercenario. Il regno pagherà {MERCENARY_AWARD}{GOLD_ICON} oro per ogni punto influenza guadagnato, ogni volta che il contratto viene onorato. Accetti?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
+    <string id="coop_player_party_peace_barterable" text="Pace" /> <!-- Peace -->
+    <string id="coop_player_status" text="Stato" /> <!-- Status -->
+    <string id="coop_temporary_wanderer_backstory_a" text="Ho lavorato come esploratore, guardia carovaniera e lama a pagamento ovunque ci fossero monete e una strada da percorrere." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
+    <string id="coop_temporary_wanderer_backstory_b" text="Quel lavoro mi ha insegnato a leggere le tracce, a fare la guardia e a restare calmo quando i piani vanno in fumo." /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
+    <string id="coop_temporary_wanderer_backstory_c" text="La mia ultima compagnia si è sciolta dopo un lavoro andato storto. Ho tenuto il mio equipaggiamento e ho deciso di scegliere con più cura il mio prossimo datore di lavoro." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
+    <string id="coop_temporary_wanderer_backstory_d" text="Chiedimi ciò che ti serve. Se le condizioni sono giuste, mi guadagnerò il mio posto nella tua compagnia." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
+    <string id="coop_temporary_wanderer_generic_backstory" text="Sono un viaggiatore esperto e una lama a pagamento in cerca di una compagnia capace." /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
+    <string id="coop_temporary_wanderer_prebackstory" text="Cerchi qualcuno che sappia affrontare una strada difficile? Allora dovremmo parlare." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
+    <string id="coop_temporary_wanderer_response_1" text="L'esperienza sulla strada è utile." /> <!-- Experience on the road is useful. -->
+    <string id="coop_temporary_wanderer_response_2" text="Quella storia tralascia parecchie cose." /> <!-- That story leaves out a great deal. -->
+    <string id="coop_tournament_active_description" text="Il torneo è attualmente in corso." /> <!-- The tournament is currently in progress. -->
+    <string id="coop_tournament_active_title" text="Torneo in corso" /> <!-- Active Tournament -->
+    <string id="coop_tournament_back_to_town" text="Lascia il torneo" /> <!-- Leave tournament -->
+    <string id="coop_tournament_bet_accepted" text="Scommessa accettata: {BETTED} denari, vincita prevista {PAYOUT}." /> <!-- Bet accepted: {BETTED} denars, expected payout {PAYOUT}. -->
+    <string id="coop_tournament_bet_rejected" text="Scommessa rifiutata: {REASON}" /> <!-- Bet rejected: {REASON} -->
+    <string id="coop_tournament_bet_rejected_unknown" text="La scommessa non è più disponibile." /> <!-- The wager is no longer available. -->
+    <string id="coop_tournament_bet_settled" text="Scommessa del torneo saldata." /> <!-- Tournament bet settled. -->
+    <string id="coop_tournament_disconnect_loss" text="Hai perso il tuo incontro del torneo mentre eri assente." /> <!-- You lost your tournament match while you were away. -->
+    <string id="coop_tournament_join_match" text="Partecipa" /> <!-- Join -->
+    <string id="coop_tournament_leave_active" text="Abbandona" /> <!-- Leave -->
+    <string id="coop_tournament_leave_preparation" text="Lascia il torneo" /> <!-- Leave tournament -->
+    <string id="coop_tournament_no_competitors" text="Nessun giocatore iscritto" /> <!-- No players enrolled -->
+    <string id="coop_tournament_no_prize" text="Nessun premio" /> <!-- No prize -->
+    <string id="coop_tournament_preparation_description" text="Signori nel torneo: {TOURNAMENT_LORD_COUNT}&#xA;&#xA;Premio del torneo: {TOURNAMENT_PRIZE}&#xA;&#xA;Partecipanti iscritti:&#xA;{TOURNAMENT_PLAYERS}" /> <!-- Lords in tournament: {TOURNAMENT_LORD_COUNT}
+
+Tournament prize: {TOURNAMENT_PRIZE}
+
+Enrolled competitors:
+{TOURNAMENT_PLAYERS} -->
+    <string id="coop_tournament_preparation_title" text="Preparazione del torneo" /> <!-- Tournament Preparation -->
+    <string id="coop_tournament_ready_count" text="{READY}/{TOTAL} giocatori pronti" /> <!-- {READY}/{TOTAL} players ready -->
+    <string id="coop_tournament_resume" text="Continua il torneo" /> <!-- Continue tournament -->
+    <string id="coop_tournament_selected_join" text="Scelta: Partecipa" /> <!-- Selected: Join -->
+    <string id="coop_tournament_selected_none" text="Nessuna scelta effettuata" /> <!-- No choice selected -->
+    <string id="coop_tournament_selected_skip" text="Scelta: Salta" /> <!-- Selected: Skip -->
+    <string id="coop_tournament_selected_watch" text="Scelta: Guarda" /> <!-- Selected: Watch -->
+    <string id="coop_tournament_skip_count" text="{SKIP}/{TOTAL} giocatori votano per saltare" /> <!-- {SKIP}/{TOTAL} players vote skip -->
+    <string id="coop_tournament_skip_match" text="Salta" /> <!-- Skip -->
+    <string id="coop_tournament_spectate" text="Assisti al torneo" /> <!-- Spectate tournament -->
+    <string id="coop_tournament_start" text="Inizia il torneo" /> <!-- Start tournament -->
+    <string id="coop_tournament_unknown_prize" text="Premio sconosciuto" /> <!-- Unknown prize -->
+    <string id="coop_tournament_unsupported" text="I tornei cooperativi supportano solo il torneo di combattimento standard di Bannerlord v1.4.7." /> <!-- Cooperative tournaments support only the standard Fight Tournament in Bannerlord v1.4.7. -->
+    <string id="coop_tournament_watch_match" text="Guarda" /> <!-- Watch -->
+    <string id="coop_vassalage_rejected" text="Non è stato possibile completare l'accordo di vassallaggio." /> <!-- The vassalage agreement could not be completed. -->
+    <string id="str_coop_arena_coming_soon" text="PROSSIMAMENTE" /> <!-- COMING SOON -->
+    <string id="str_coop_army_cannot_invite_player" text="Non puoi invitare un giocatore nel tuo esercito." /> <!-- You cannot invite a player to your army. -->
+    <string id="str_coop_art_of_trade_purchase_refused" text="Non avevi più l'oro per acquistare le merci, quindi l'affare è saltato." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
+    <string id="str_coop_barter_bandit_invalid_terms" text="In co-op, le offerte per il passaggio sicuro possono trasferire ai banditi solo oro, oggetti o prigionieri." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
+    <string id="str_coop_barter_bandit_server_rejected" text="Il server ha rifiutato il baratto con i banditi." /> <!-- The server rejected the bandit barter. -->
+    <string id="str_coop_barter_bandit_unsendable" text="Impossibile inviare al server il baratto con i banditi." /> <!-- Unable to send the bandit barter to the server. -->
+    <string id="str_coop_barter_lord_conversation_unidentified" text="Non è stato possibile identificare la conversazione con questo signore." /> <!-- The conversation with this lord could not be identified. -->
+    <string id="str_coop_barter_lord_kingdom_unidentified" text="Non è stato possibile identificare il regno a cui si unirebbe questo signore." /> <!-- The kingdom this lord would join could not be identified. -->
+    <string id="str_coop_barter_lord_server_rejected" text="Il server ha rifiutato il baratto con il signore." /> <!-- The server rejected the lord barter. -->
+    <string id="str_coop_barter_lord_unidentified" text="Non è stato possibile identificare questo signore." /> <!-- This lord could not be identified. -->
+    <string id="str_coop_barter_lord_unsendable" text="Impossibile inviare al server il baratto con il signore." /> <!-- Unable to send the lord barter to the server. -->
+    <string id="str_coop_barter_marriage_invalid_term" text="Questa offerta di matrimonio contiene una condizione di baratto che la co-op non può convalidare." /> <!-- This marriage offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_marriage_server_rejected" text="Il server ha rifiutato il baratto per il matrimonio." /> <!-- The server rejected the marriage barter. -->
+    <string id="str_coop_barter_marriage_unsendable" text="Impossibile inviare al server l'offerta di matrimonio." /> <!-- Unable to send the marriage offer to the server. -->
+    <string id="str_coop_barter_peace_counterparty_unavailable" text="La controparte della pace non è più disponibile." /> <!-- The peace counterparty is no longer available. -->
+    <string id="str_coop_barter_peace_invalid_term" text="Questa offerta di pace contiene una condizione di baratto che la co-op non può convalidare." /> <!-- This peace offer contains a barter term that co-op cannot validate. -->
+    <string id="str_coop_barter_peace_server_rejected" text="Il server ha rifiutato il baratto per la pace." /> <!-- The server rejected the peace barter. -->
+    <string id="str_coop_barter_peace_unsendable" text="Impossibile inviare al server il baratto per la pace." /> <!-- Unable to send the peace barter to the server. -->
+    <string id="str_coop_barter_term_cannot_be_sent" text="Impossibile inviare quanto offerto ({TERM})." /> <!-- The offered {TERM} cannot be sent. -->
+    <string id="str_coop_barter_term_fief" text="feudo" /> <!-- fief -->
+    <string id="str_coop_barter_term_generic" text="condizione" /> <!-- term -->
+    <string id="str_coop_barter_term_gold" text="oro" /> <!-- gold -->
+    <string id="str_coop_barter_term_item" text="oggetto" /> <!-- item -->
+    <string id="str_coop_barter_term_prisoner" text="prigioniero" /> <!-- prisoner -->
+    <string id="str_coop_barter_term_set_to_zero" text="Quanto offerto ({TERM}) è stato impostato a 0." /> <!-- The offered {TERM} is set to 0. -->
+    <string id="str_coop_barter_troop" text="Truppa" /> <!-- Troop -->
+    <string id="str_coop_battle_ended_returning_to_map" text="La battaglia è terminata. Ritorno alla mappa." /> <!-- This battle has ended. Returning to the map. -->
+    <string id="str_coop_battle_fast_forward_disabled" text="L'avanzamento veloce è disattivato durante le battaglie cooperative." /> <!-- Fast forwarding is disabled during cooperative battles. -->
+    <string id="str_coop_battle_reserve_not_received" text="Impossibile iniziare la battaglia perché la riserva di truppe del tuo gruppo non è stata ricevuta. Ritorno alla mappa della campagna." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
+    <string id="str_coop_battle_ship_capture_already_captured" text="qualcuno l'ha catturata prima" /> <!-- someone captured it first -->
+    <string id="str_coop_battle_ship_capture_busy" text="sta cambiando proprietario, riprova" /> <!-- it is changing hands, try again -->
+    <string id="str_coop_battle_ship_capture_cannot_be_taken" text="non può essere presa" /> <!-- it can't be taken over -->
+    <string id="str_coop_battle_ship_capture_captor_hull_invalid" text="la tua nave non può prenderla" /> <!-- your own ship can't take it -->
+    <string id="str_coop_battle_ship_capture_failed" text="Impossibile catturare la nave: {REASON}." /> <!-- The ship could not be captured: {REASON}. -->
+    <string id="str_coop_battle_ship_capture_no_answer" text="nessuno ha risposto, riprova" /> <!-- nobody answered, try again -->
+    <string id="str_coop_battle_ship_capture_not_authority" text="ha cambiato proprietario, riprova" /> <!-- it changed hands, try again -->
+    <string id="str_coop_battle_ship_capture_not_enemy" text="non è una nave nemica" /> <!-- it is not an enemy ship -->
+    <string id="str_coop_battle_ship_capture_not_in_battle" text="non sei nella battaglia" /> <!-- you are not in the battle -->
+    <string id="str_coop_battle_ship_capture_not_vacant" text="il suo equipaggio la controlla ancora" /> <!-- its crew still holds it -->
+    <string id="str_coop_battle_ship_capture_swap_unavailable" text="le navi non possono cambiare proprietario qui" /> <!-- the ships can't change hands here -->
+    <string id="str_coop_battle_wreckage_in_use" text="Non puoi esaminare questi resti mentre un altro giocatore li sta esaminando." /> <!-- You cannot investigate this wreckage while another player is investigating it. -->
+    <string id="str_coop_blood_feud_blood_money_changed" text="Il prezzo del sangue per porre fine alla tua faida di sangue con il clan {CLAN} è ora di {BLOOD_MONEY} oro, quindi la faida non è terminata." /> <!-- The blood money to end your blood feud with the {CLAN} is now {BLOOD_MONEY} gold, so the feud hasn't ended. -->
+    <string id="str_coop_blood_feud_ended_by_agreement" text="La tua faida di sangue con il clan {CLAN} è terminata di comune accordo." /> <!-- Your blood feud with the {CLAN} has ended by agreement. -->
+    <string id="str_coop_blood_feud_execution_risk_ended" text="{CLAN_MEMBER.NAME} ({RELATION}) non rischia più di essere giustiziato a causa della tua faida di sangue con {FEUDED_CLAN}." /> <!-- Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}. -->
+    <string id="str_coop_blood_feud_not_enough_gold" text="Non hai più abbastanza oro per pagare il prezzo del sangue, quindi la tua faida di sangue con il clan {CLAN} non è terminata." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
+    <string id="str_coop_blood_feud_player_clan_agreement_only" text="Una faida di sangue con il clan di un altro giocatore può terminare solo accettandone la fine in uno scambio con il giocatore che guida quel clan." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
+    <string id="str_coop_boardgame_already_playing" text="Stai già giocando a un gioco da tavolo." /> <!-- You are already playing a board game. -->
+    <string id="str_coop_boardgame_challenge_accept" text="Accetta" /> <!-- Accept -->
+    <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} vuole giocare a {GAME_NAME}." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
+    <string id="str_coop_boardgame_challenge_decline" text="Rifiuta" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_sent" text="Sfida al gioco da tavolo inviata." /> <!-- Board game challenge sent. -->
+    <string id="str_coop_boardgame_challenge_title" text="Sfida al gioco da tavolo" /> <!-- Board Game Challenge -->
+    <string id="str_coop_boardgame_needs_player_in_location" text="I giochi da tavolo tra giocatori sono disponibili solo con un altro giocatore in questo luogo." /> <!-- Player board games are only available with another player in this location. -->
+    <string id="str_coop_boardgame_other_player_left" text="L'altro giocatore ha abbandonato il gioco da tavolo." /> <!-- The other player left the board game. -->
+    <string id="str_coop_boardgame_player_not_ready" text="Quel giocatore non è pronto per un gioco da tavolo." /> <!-- That player is not ready for a board game. -->
+    <string id="str_coop_boardgame_tablut_only" text="Al momento i giochi da tavolo tra giocatori supportano solo il Tablut." /> <!-- Player board games currently support Tablut only. -->
+    <string id="str_coop_boardgame_won_opponent_disconnected" text="Hai vinto! Il tuo avversario si è disconnesso" /> <!-- You won! Your opponent has disconnected -->
+    <string id="str_coop_boardgame_won_opponent_surrendered" text="Hai vinto! Il tuo avversario si è arreso" /> <!-- You won! Your opponent has surrendered -->
+    <string id="str_coop_bugreport_description" text="Descrizione" /> <!-- Description -->
+    <string id="str_coop_bugreport_disclosure" text="Il tuo ID di rete, il riepilogo e la descrizione verranno pubblicati in una segnalazione pubblica su GitHub. I log inclusi sono disponibili tramite link pubblici, senza garanzia di scadenza remota." /> <!-- Your network ID, summary, and description will be published in a public GitHub issue. Included logs are available through public links, with no guaranteed remote expiry. -->
+    <string id="str_coop_bugreport_enter_description" text="Inserisci una descrizione." /> <!-- Enter a description. -->
+    <string id="str_coop_bugreport_enter_summary" text="Inserisci un riepilogo." /> <!-- Enter a summary. -->
+    <string id="str_coop_bugreport_logsharing_body" text="Quando il server dedicato crea una segnalazione di bug diagnostica, consentire l'invio dell'attuale log BannerlordCoop di questo client al server dedicato, il suo raggruppamento con i log di altri client consenzienti e l'inoltro al servizio di segnalazione bug di BannerlordCoop? Le segnalazioni creano una segnalazione pubblica su GitHub contenente l'ID di rete del giocatore che segnala. Il server crea e carica inoltre, per ogni segnalazione, il salvataggio attuale della campagna e i dati della sessione co-op associati. I dati di salvataggio e i log inclusi del server e dei client vengono caricati su link accessibili pubblicamente, e la cancellazione o la scadenza remota non è garantita. Le segnalazioni possono essere attivate automaticamente da azioni di ripristino come il comando coop unstuck. Il salvataggio e i log del server possono contenere nomi dei giocatori, ID Steam, indirizzi IP, percorsi di file e dettagli di gioco o di rete. Gli argomenti dei comandi in fase di esecuzione e i valori comuni delle credenziali vengono oscurati nei log. I salvataggi dei client, i file di configurazione e i dump di memoria non sono inclusi. Scegli No, grazie per mantenere il log di questo client in locale; il salvataggio della campagna del server e i dati della sessione co-op associati vengono comunque inclusi. Puoi cambiare questa impostazione in seguito con coop.bug_report_log_sharing enable o disable." /> <!-- When the dedicated server creates a diagnostic bug report, allow this client's current BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub issue containing the reporting player's network ID. The server also creates and uploads its current campaign save and paired co-op session data for every report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Reports may be triggered automatically by recovery actions such as the coop unstuck command. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server campaign save and paired co-op session data are still included. Change this later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_logsharing_title" text="Condividere i log diagnostici della co-op?" /> <!-- Share Co-op Diagnostic Logs? -->
+    <string id="str_coop_bugreport_report_bug" text="Segnala un bug della co-op" /> <!-- Report Coop Bug -->
+    <string id="str_coop_bugreport_send_failed" text="Impossibile inviare la segnalazione di bug." /> <!-- The bug report could not be sent. -->
+    <string id="str_coop_bugreport_submit_consent_body" text="L'invio di questa segnalazione trasmette il tuo ID di rete, il riepilogo e la descrizione al server dedicato e al servizio di segnalazione bug di BannerlordCoop. L'ID di rete di chi segnala viene pubblicato in una segnalazione pubblica su GitHub. Il server crea e carica con la segnalazione il salvataggio attuale della campagna e i dati della sessione co-op associati. I dati di salvataggio e i log inclusi del server e dei client vengono caricati su link accessibili pubblicamente, e la cancellazione o la scadenza remota non è garantita. Consentire abilita anche la condivisione dell'attuale log BannerlordCoop di questo client con la segnalazione. Il salvataggio e i log del server possono contenere nomi dei giocatori, ID Steam, indirizzi IP, percorsi di file e dettagli di gioco o di rete. Gli argomenti dei comandi in fase di esecuzione e i valori comuni delle credenziali vengono oscurati nei log. I salvataggi dei client, i file di configurazione e i dump di memoria non sono inclusi. Scegli Consenti per abilitare la condivisione dei log diagnostici e inviare questa segnalazione. Scegli No, grazie per annullare questa segnalazione di bug. Puoi cambiare la condivisione dei log in seguito con coop.bug_report_log_sharing enable o disable." /> <!-- Submitting this report sends your network ID, summary, and description to the dedicated server and BannerlordCoop's bug-report service. The reporting network ID is published in a public GitHub issue. The server creates and uploads its current campaign save and paired co-op session data with the report. The save data and included server and client logs are uploaded to publicly accessible links, and remote deletion or expiry is not guaranteed. Allowing also enables sharing this client's current BannerlordCoop log with the report. The server save and logs may contain player names, Steam IDs, IP addresses, file paths, and gameplay or network details. Runtime command arguments and common credential values are redacted from logs. Client saves, configuration files, and memory dumps are not included. Choose Allow to enable diagnostic log sharing and submit this report. Choose No thanks to cancel this bug report. Change log sharing later with coop.bug_report_log_sharing enable or disable. -->
+    <string id="str_coop_bugreport_submit_consent_title" text="Condividere la diagnostica e inviare la segnalazione?" /> <!-- Share Diagnostics and Submit Bug Report? -->
+    <string id="str_coop_bugreport_submitted" text="[Segnalazione bug] Inviata al server. Raccolta dei log dei client che hanno dato il consenso." /> <!-- [Bug Report] Submitted to the server. Collecting consenting client logs. -->
+    <string id="str_coop_bugreport_summary" text="Riepilogo" /> <!-- Summary -->
+    <string id="str_coop_campaign_cheats_disabled_on_clients" text="I trucchi sono disattivati sui client. Eseguili sul server." /> <!-- Cheats are disabled on clients. Run on the server instead. -->
+    <string id="str_coop_cannot_execute_heroes" text="L'host ha disattivato l'esecuzione degli eroi." /> <!-- Executing heroes has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_player_clan_members" text="L'host ha disattivato l'esecuzione dei membri dei clan di altri giocatori." /> <!-- Executing members of other players' clans has been disabled by the host. -->
+    <string id="str_coop_cannot_execute_players" text="L'host ha disattivato l'esecuzione degli eroi dei giocatori." /> <!-- Executing player heroes has been disabled by the host. -->
+    <string id="str_coop_caravan_hostile_actions_disabled" text="Le azioni ostili contro le carovane sono temporaneamente disattivate." /> <!-- Hostile actions against caravans are temporarily disabled. -->
+    <string id="str_coop_caravan_looted_recently" text="Questa carovana è stata saccheggiata di recente." /> <!-- This caravan has been looted recently. -->
+    <string id="str_coop_character_creation_join_coop" text="Unisciti alla co-op" /> <!-- Join Coop -->
+    <string id="str_coop_chat_channel_all" text="Tutti" /> <!-- All -->
+    <string id="str_coop_chat_channel_clan" text="Clan" /> <!-- Clan -->
+    <string id="str_coop_chat_channel_events" text="Eventi" /> <!-- Events -->
+    <string id="str_coop_chat_channel_global" text="Globale" /> <!-- Global -->
+    <string id="str_coop_chat_channel_kingdom" text="Regno" /> <!-- Kingdom -->
+    <string id="str_coop_chat_channel_muted" text="{NAME} (silenziato)" /> <!-- {NAME} (Muted) -->
+    <string id="str_coop_chat_clan_chat" text="Chat del clan" /> <!-- Clan chat -->
+    <string id="str_coop_chat_direct_from" text="Da {NAME}" /> <!-- From {NAME} -->
+    <string id="str_coop_chat_direct_message" text="Messaggio diretto: {NAME}" /> <!-- Direct message: {NAME} -->
+    <string id="str_coop_chat_direct_to" text="A {NAME}" /> <!-- To {NAME} -->
+    <string id="str_coop_chat_global_chat" text="Chat globale" /> <!-- Global chat -->
+    <string id="str_coop_chat_kingdom_chat" text="Chat del regno" /> <!-- Kingdom chat -->
+    <string id="str_coop_chat_mute" text="Silenzia" /> <!-- Mute -->
+    <string id="str_coop_chat_player" text="Giocatore" /> <!-- Player -->
+    <string id="str_coop_chat_tag_chat" text="Chat" /> <!-- Chat -->
+    <string id="str_coop_chat_unmute" text="Riattiva audio" /> <!-- Unmute -->
+    <string id="str_coop_chat_you" text="Tu" /> <!-- You -->
+    <string id="str_coop_clan_assets_leader_only" text="Solo il capo del clan può gestire i beni del clan." /> <!-- Only the clan leader can manage clan assets. -->
+    <string id="str_coop_clan_assign_player_governor" text="Nominare {HERO} governatore di {SETTLEMENT}? Manterrà il suo gruppo e i suoi bonus da governatore resteranno attivi anche durante i viaggi." /> <!-- Assign {HERO} as governor of {SETTLEMENT}? They will keep their party, and their governor bonuses will remain active while travelling. -->
+    <string id="str_coop_clan_blood_feud_leader_only" text="Solo il capo del clan può porre fine alle faide di sangue del clan." /> <!-- Only the clan leader can end the clan's blood feuds. -->
+    <string id="str_coop_clan_caravans_leader_only" text="Solo il capo del clan può formare carovane." /> <!-- Only the clan leader can form caravans. -->
+    <string id="str_coop_clan_daily_payment" text="Pagamento giornaliero" /> <!-- Daily Payment -->
+    <string id="str_coop_clan_daily_payment_amount" text="Pagamento giornaliero: {AMOUNT}" /> <!-- Daily Payment: {AMOUNT} -->
+    <string id="str_coop_clan_divorce" text="Divorzio" /> <!-- Divorce -->
+    <string id="str_coop_clan_divorce_confirm_description" text="Resterete entrambi in {CLAN_NAME}. Dopo il divorzio, potrai lasciare il clan oppure {SPOUSE} potrà rimuoverti." /> <!-- You will both remain in {CLAN_NAME}. Once divorced, you can leave the clan or {SPOUSE} can remove you from it. -->
+    <string id="str_coop_clan_divorce_description" text="Poni fine al tuo matrimonio con {HERO}. Resterà nel clan e, dopo il divorzio, potrai rimuoverlo dal clan." /> <!-- End your marriage to {HERO}. They stay in the clan, and once divorced you can remove them from it. -->
+    <string id="str_coop_clan_governor_leader_only" text="Solo il capo del clan può nominare o rimuovere i governatori." /> <!-- Only the clan leader can assign or remove governors. -->
+    <string id="str_coop_clan_hero_recall_restricted" text="Solo il capo del clan può richiamare gli eroi assegnati a un gruppo o a un governatorato." /> <!-- Only the clan leader can recall heroes assigned to a party or governorship. -->
+    <string id="str_coop_clan_identity_leader_only" text="Solo il capo del clan può cambiare il nome o lo stendardo del clan." /> <!-- Only the clan leader can change the clan's name or banner. -->
+    <string id="str_coop_clan_invalid_payment" text="Inserisci un numero intero da {MIN} a {MAX}." /> <!-- Enter a whole number from {MIN} to {MAX}. -->
+    <string id="str_coop_clan_join_alleys" text="Vicoli: {COUNT}" /> <!-- Alleys: {COUNT} -->
+    <string id="str_coop_clan_join_caravans" text="Carovane: {COUNT}" /> <!-- Caravans: {COUNT} -->
+    <string id="str_coop_clan_join_companions" text="Compagni: {COUNT}" /> <!-- Companions: {COUNT} -->
+    <string id="str_coop_clan_join_confirm" text="Invia richiesta di adesione" /> <!-- Send join request -->
+    <string id="str_coop_clan_join_description" text="Stai chiedendo di unirti a {CLAN_NAME}, guidato da {LEADER_NAME}. Il capo del clan gestirà il clan co-op e i suoi beni." /> <!-- You are asking to join {CLAN_NAME}, led by {LEADER_NAME}. The clan leader will manage the Coop clan and its assets. -->
+    <string id="str_coop_clan_join_forfeit_warning" text="Unendoti al clan, cedi al nuovo capo del clan la proprietà e il controllo dei compagni, dei beni e dei simpatizzanti elencati sopra. Non ti verranno restituiti se in seguito lascerai il clan." /> <!-- On joining the clan, you give up ownership and control of the companions, assets and supporters listed above to the new clan leader. They will not be returned to you if you leave the clan later. -->
+    <string id="str_coop_clan_join_incompatible_wars" text="Il tuo clan è in guerra con una fazione con cui l'altro clan non è in guerra. Fai prima la pace." /> <!-- Your clan is at war with a faction that the other clan is not at war with. Make peace first. -->
+    <string id="str_coop_clan_join_mercenary" text="Devi porre fine al tuo contratto mercenario prima di unirti a un altro clan." /> <!-- You must end your mercenary contract before joining another clan. -->
+    <string id="str_coop_clan_join_other_players" text="Non puoi unirti a un altro clan mentre altri giocatori fanno parte del tuo clan." /> <!-- You cannot join another clan while other players belong to your clan. -->
+    <string id="str_coop_clan_join_owns_fiefs" text="Non puoi unirti a un altro clan mentre il tuo clan possiede dei feudi." /> <!-- You cannot join another clan while your clan owns any fiefs. -->
+    <string id="str_coop_clan_join_parties" text="Gruppi del clan non giocanti: {COUNT}" /> <!-- NPC clan parties: {COUNT} -->
+    <string id="str_coop_clan_join_rules_kingdom" text="Non puoi unirti a un altro clan mentre governi un regno." /> <!-- You cannot join another clan while ruling a kingdom. -->
+    <string id="str_coop_clan_join_supporters" text="Simpatizzanti: {COUNT}" /> <!-- Supporters: {COUNT} -->
+    <string id="str_coop_clan_join_target_not_leader" text="Devi parlare con il capo del clan per chiedere di entrarvi." /> <!-- You must speak to the clan leader to request membership. -->
+    <string id="str_coop_clan_join_title" text="Unirti a {CLAN_NAME}?" /> <!-- Join {CLAN_NAME}? -->
+    <string id="str_coop_clan_join_too_many_companions" text="Unendoti supereresti il limite di compagni di questo clan. Congeda dei compagni prima di unirti." /> <!-- Joining would exceed this clan's companion limit. Dismiss companions before joining. -->
+    <string id="str_coop_clan_join_too_many_parties" text="Unendoti supereresti il limite di gruppi di questo clan. Sciogli dei gruppi del clan e attendi che lo scioglimento sia completato prima di unirti." /> <!-- Joining would exceed this clan's party limit. Disband clan parties and wait for disbanding to finish before joining. -->
+    <string id="str_coop_clan_join_too_many_workshops" text="Unendoti supereresti il limite di laboratori di questo clan. Vendi dei laboratori prima di unirti." /> <!-- Joining would exceed this clan's workshop limit. Sell workshops before joining. -->
+    <string id="str_coop_clan_join_vassal" text="Devi lasciare il tuo regno attuale prima di unirti a un altro clan." /> <!-- You must leave your current kingdom before joining another clan. -->
+    <string id="str_coop_clan_join_workshops" text="Laboratori: {COUNT}" /> <!-- Workshops: {COUNT} -->
+    <string id="str_coop_clan_kingdom_leader_only" text="Solo il capo del clan può gestire gli affari del regno." /> <!-- Only the clan leader can manage kingdom affairs. -->
+    <string id="str_coop_clan_leave" text="Lascia il clan" /> <!-- Leave Clan -->
+    <string id="str_coop_clan_leave_dialogue" text="Lascio il clan." /> <!-- I am leaving the clan. -->
+    <string id="str_coop_clan_leave_expecting_child" text="Nessuno dei due genitori può lasciare il clan o esserne rimosso finché vostro figlio non sarà nato." /> <!-- Neither parent can leave the clan or be removed from it until your child is born. -->
+    <string id="str_coop_clan_manage_player" text="Gestisci giocatore" /> <!-- Manage Player -->
+    <string id="str_coop_clan_manage_player_confirm" text="Conferma" /> <!-- Confirm -->
+    <string id="str_coop_clan_manage_player_description" text="Scegli un'azione per questo giocatore. Passa il cursore su un'opzione per i dettagli." /> <!-- Choose an action for this player. Hover over an option for details. -->
+    <string id="str_coop_clan_manage_player_title" text="Gestisci {HERO}" /> <!-- Manage {HERO} -->
+    <string id="str_coop_clan_member_cannot_leave" text="Un giocatore sposato con un altro giocatore deve prima divorziare. Gli altri parenti del capo del clan non possono lasciare il clan né esserne rimossi." /> <!-- A player married to another player must divorce first. The clan leader's other relatives cannot leave or be removed from the clan. -->
+    <string id="str_coop_clan_no_tribute_gold" text="Non hai oro disponibile da inviare." /> <!-- You have no gold available to send. -->
+    <string id="str_coop_clan_other_families" text="Altre famiglie" /> <!-- Other Families -->
+    <string id="str_coop_clan_party_leader_only" text="Solo il capo del clan può gestire i gruppi del clan." /> <!-- Only the clan leader can manage clan parties. -->
+    <string id="str_coop_clan_party_leader_player_rejected" text="Impossibile cambiare il capo del gruppo del clan perché l'eroe è un giocatore." /> <!-- Failed to change clan party leader because hero is a player. -->
+    <string id="str_coop_clan_party_roles_owner_only" text="Solo il capo di questo gruppo può assegnarne i ruoli." /> <!-- Only this party's leader can assign its roles. -->
+    <string id="str_coop_clan_payment_description" text="Oro da inviare ogni giorno a {HERO}, al netto delle spese del clan. Pagherà da sé i salari del proprio gruppo. Inserisci 0 per interrompere i pagamenti. Se i fondi non bastano, viene inviato solo l'oro disponibile." /> <!-- Gold to send to {HERO} each day, after clan expenses. They pay their own party wages. Enter 0 to stop payments. If funds are insufficient, only the available gold is sent. -->
+    <string id="str_coop_clan_payment_from_leader" text="Pagamento giornaliero dal capo del clan" /> <!-- Daily Payment From Clan Leader -->
+    <string id="str_coop_clan_payment_to" text="Pagamento giornaliero a {HERO}" /> <!-- Daily Payment To {HERO} -->
+    <string id="str_coop_clan_player" text="Giocatore" /> <!-- Player -->
+    <string id="str_coop_clan_player_governor_effects" text="Governatore giocatore" /> <!-- Player governor -->
+    <string id="str_coop_clan_player_governor_unavailable" text="Solo il capo del clan può nominare un membro giocatore adulto e disponibile che non sia già governatore." /> <!-- Only the clan leader can appoint an available adult player member who is not already a governor. -->
+    <string id="str_coop_clan_player_leader" text="Giocatore · Capo del clan" /> <!-- Player · Clan leader -->
+    <string id="str_coop_clan_player_left" text="{HERO} ha lasciato il clan." /> <!-- {HERO} has left the clan. -->
+    <string id="str_coop_clan_player_party_protected" text="I gruppi dei giocatori non possono essere sciolti né cambiare capo." /> <!-- Player parties cannot be disbanded or have their leaders replaced. -->
+    <string id="str_coop_clan_player_party_wages_disabled" text="Non è possibile impostare limiti salariali per i gruppi dei giocatori." /> <!-- Wage limits cannot be set for player parties. -->
+    <string id="str_coop_clan_player_removed" text="{HERO} è stato rimosso dal clan." /> <!-- {HERO} has been removed from the clan. -->
+    <string id="str_coop_clan_player_self" text="{ROLE} (tu)" /> <!-- {ROLE} (You) -->
+    <string id="str_coop_clan_player_spouse" text="{ROLE} · Coniuge" /> <!-- {ROLE} · Your spouse -->
+    <string id="str_coop_clan_players" text="Giocatori" /> <!-- Players -->
+    <string id="str_coop_clan_remove_player" text="Rimuovi dal clan" /> <!-- Remove from Clan -->
+    <string id="str_coop_clan_remove_player_description" text="Rimuovendo questo giocatore, tornerà al proprio clan insieme ai familiari idonei. I compagni e i beni condivisi restano a questo clan. Non è richiesta l'approvazione del giocatore." /> <!-- Removing this player returns them to their own clan with their eligible family. Companions and shared assets stay with this clan. The player's approval is not required. -->
+    <string id="str_coop_clan_remove_player_dialogue" text="Non sei più un membro di questo clan." /> <!-- You are no longer a member of this clan. -->
+    <string id="str_coop_clan_send_tribute" text="Invia tributo" /> <!-- Send Tribute -->
+    <string id="str_coop_clan_set_daily_payment" text="Imposta pagamento giornaliero" /> <!-- Set Daily Payment -->
+    <string id="str_coop_clan_settlement_menu_in_use" text="Un altro giocatore sta usando questo menu in questo insediamento." /> <!-- Another player is using this menu at this settlement. -->
+    <string id="str_coop_clan_status" text="Stato del clan" /> <!-- Clan Status -->
+    <string id="str_coop_clan_tribute_description" text="Invia un pagamento una tantum al capo del clan {HERO}. Oro disponibile: {GOLD}. Questo pagamento non si ripete. Se il tuo oro cambia prima del trasferimento, viene inviata solo la somma disponibile." /> <!-- Send a one-time payment to clan leader {HERO}. Available gold: {GOLD}. This payment does not repeat. If your gold changes before the transfer, only the available amount is sent. -->
+    <string id="str_coop_clan_tribute_received" text="Hai ricevuto {AMOUNT} oro come tributo dal membro del clan {HERO}." /> <!-- You received {AMOUNT} gold in tribute from clan member {HERO}. -->
+    <string id="str_coop_clan_workshops_leader_only" text="Solo il capo del clan può acquistare laboratori." /> <!-- Only the clan leader can buy workshops. -->
+    <string id="str_coop_clanless" text="Senza clan" /> <!-- Clanless -->
+    <string id="str_coop_common_allow" text="Consenti" /> <!-- Allow -->
+    <string id="str_coop_common_close" text="Chiudi" /> <!-- Close -->
+    <string id="str_coop_common_credits" text="Riconoscimenti" /> <!-- Credits -->
+    <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
+    <string id="str_coop_common_donate" text="Dona" /> <!-- Donate -->
+    <string id="str_coop_common_join_community" text="Unisciti alla community" /> <!-- Join the Community -->
+    <string id="str_coop_common_no_thanks" text="No, grazie" /> <!-- No thanks -->
+    <string id="str_coop_common_rent_server" text="Noleggia un server" /> <!-- Rent a Server -->
+    <string id="str_coop_common_submit" text="Invia" /> <!-- Submit -->
+    <string id="str_coop_connect_access" text="Accesso" /> <!-- Access -->
+    <string id="str_coop_connect_compatible" text="Compatibile" /> <!-- Compatible -->
+    <string id="str_coop_connect_connected_players" text="Giocatori connessi" /> <!-- Connected Players -->
+    <string id="str_coop_connect_direct_header" text="Connessione diretta" /> <!-- Direct Connection -->
+    <string id="str_coop_connect_discovery_unavailable" text="La ricerca delle lobby di Steam non è disponibile." /> <!-- Steam lobby discovery is unavailable. -->
+    <string id="str_coop_connect_filter_any_password" text="Qualsiasi password" /> <!-- Any Password -->
+    <string id="str_coop_connect_filter_no_password" text="Senza password" /> <!-- No Password -->
+    <string id="str_coop_connect_filter_password_required" text="Password richiesta" /> <!-- Password Required -->
+    <string id="str_coop_connect_header" text="Unisciti a sandbox co-op" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_connect_hide" text="Nascondi" /> <!-- Hide -->
+    <string id="str_coop_connect_host_name" text="Nome host" /> <!-- Host Name -->
+    <string id="str_coop_connect_host_search_placeholder" text="Digita il nome di un host..." /> <!-- Type a host name... -->
+    <string id="str_coop_connect_incompatible" text="Incompatibile" /> <!-- Incompatible -->
+    <string id="str_coop_connect_invalid_address" text="ERRORE: inserisci un indirizzo del server valido con una porta facoltativa" /> <!-- ERROR: Enter a valid server address with an optional port -->
+    <string id="str_coop_connect_join" text="Unisciti" /> <!-- Join -->
+    <string id="str_coop_connect_lobbies_header" text="Server Steam ospitati ({SERVER_COUNT} server; {PLAYER_COUNT} giocatori)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
+    <string id="str_coop_connect_lobby_page" text="Pagina {CURRENT_PAGE} di {PAGE_COUNT}" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
+    <string id="str_coop_connect_minimum_players" text="Giocatori minimi" /> <!-- Minimum Players -->
+    <string id="str_coop_connect_next_page" text="Avanti" /> <!-- Next -->
+    <string id="str_coop_connect_no_ipv4" text="ERRORE: nessun indirizzo IPv4 trovato per l'host" /> <!-- ERROR: No IPv4 address found for host -->
+    <string id="str_coop_connect_no_lobbies" text="Nessuna lobby Steam ospitata trovata." /> <!-- No hosted Steam lobbies were found. -->
+    <string id="str_coop_connect_no_matching_lobbies" text="Nessuna lobby Steam ospitata corrisponde ai filtri attuali." /> <!-- No hosted Steam lobbies match the current filters. -->
+    <string id="str_coop_connect_no_password" text="Nessuna password" /> <!-- No password -->
+    <string id="str_coop_connect_password_filter" text="Password" /> <!-- Password -->
+    <string id="str_coop_connect_password_hint" text="La password della sessione impostata dall'host. Lascia vuoto se l'host non ne ha impostata una." /> <!-- The session password set by the host. Leave empty if the host has not set one. -->
+    <string id="str_coop_connect_password_label" text="Password:" /> <!-- Password: -->
+    <string id="str_coop_connect_password_required" text="Password richiesta" /> <!-- Password required -->
+    <string id="str_coop_connect_password_too_long" text="ERRORE: la password non può superare i {MAX_LENGTH} caratteri" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_connect_previous_page" text="Indietro" /> <!-- Previous -->
+    <string id="str_coop_connect_protocol_mismatch" text="La versione del protocollo dell'host è {HOST_VERSION}, mentre la tua è {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connect_refresh" text="Aggiorna" /> <!-- Refresh -->
+    <string id="str_coop_connect_resolve_failed" text="ERRORE: impossibile risolvere l'indirizzo di connessione: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
+    <string id="str_coop_connect_search" text="Cerca" /> <!-- Search -->
+    <string id="str_coop_connect_search_failed" text="Impossibile cercare le lobby di Steam: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_searching_lobbies" text="Ricerca delle lobby Steam ospitate..." /> <!-- Searching for hosted Steam lobbies... -->
+    <string id="str_coop_connect_server_address" text="Indirizzo del server:" /> <!-- Server Address: -->
+    <string id="str_coop_connect_server_address_hint" text="L'indirizzo IP o il nome host del server co-op. Aggiungi una porta personalizzata dopo i due punti, ad esempio localhost:4300. Se omessa, viene usata la porta 4200." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
+    <string id="str_coop_connect_show" text="Mostra" /> <!-- Show -->
+    <string id="str_coop_connect_status" text="Stato" /> <!-- Status -->
+    <string id="str_coop_connect_tab_direct" text="Diretta" /> <!-- Direct -->
+    <string id="str_coop_connect_tab_steam_lobbies" text="Lobby Steam" /> <!-- Steam Lobbies -->
+    <string id="str_coop_connect_unknown_host" text="Host sconosciuto" /> <!-- Unknown host -->
+    <string id="str_coop_connect_unknown_version" text="sconosciuta" /> <!-- unknown -->
+    <string id="str_coop_connect_version_mismatch" text="La versione dell'host è {HOST_VERSION}, mentre la tua è {LOCAL_VERSION}." /> <!-- The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}. -->
+    <string id="str_coop_connection_applying_object_lifetimes" text="Applicazione dei cicli di vita degli oggetti sincronizzati..." /> <!-- Applying synced object lifetimes... -->
+    <string id="str_coop_connection_applying_patches" text="Applicazione delle patch..." /> <!-- Applying patches... -->
+    <string id="str_coop_connection_attempt_cancelled" text="Tentativo di connessione annullato" /> <!-- Connection attempt cancelled -->
+    <string id="str_coop_connection_battle_host_unresponsive" text="Il server ha perso il contatto con te mentre ospitavi una battaglia, quindi un altro giocatore l'ha presa in carico.&#xA;Rientra nella campagna per continuare." /> <!-- The server lost contact with you while you were hosting a battle, so another player took it over.
+Rejoin the campaign to continue. -->
+    <string id="str_coop_connection_catching_up" text="Sincronizzazione con l'host..." /> <!-- Catching up to the host... -->
+    <string id="str_coop_connection_catching_up_remaining" text="Sincronizzazione con l'host... {COUNT} pacchetti rimanenti" /> <!-- Catching up to the host... {COUNT} packets remaining -->
+    <string id="str_coop_connection_character_creation_failed" text="Impossibile avviare la creazione del personaggio." /> <!-- Failed to start character creation. -->
+    <string id="str_coop_connection_client_stopped" text="Il client è stato arrestato" /> <!-- Client has been stopped -->
+    <string id="str_coop_connection_connected_wait_transfer" text="Connesso! Attendi il trasferimento" /> <!-- Connected! Please wait for transfer -->
+    <string id="str_coop_connection_connecting" text="Connessione in corso..." /> <!-- Connecting... -->
+    <string id="str_coop_connection_connecting_title" text="Connessione al server co-op" /> <!-- Connecting to Coop Server -->
+    <string id="str_coop_connection_contacting_host_steam" text="Contatto con l'host tramite Steam..." /> <!-- Contacting the host through Steam... -->
+    <string id="str_coop_connection_contacting_server" text="Contatto con il server..." /> <!-- Contacting the server... -->
+    <string id="str_coop_connection_creating_remote_heroes" text="Creazione degli eroi dei giocatori remoti..." /> <!-- Creating remote player heroes... -->
+    <string id="str_coop_connection_disconnected" text="Sei stato disconnesso" /> <!-- You have been Disconnected -->
+    <string id="str_coop_connection_entering_campaign" text="Accesso alla campagna..." /> <!-- Entering campaign... -->
+    <string id="str_coop_connection_finishing_sync" text="Completamento della sincronizzazione..." /> <!-- Finishing synchronization... -->
+    <string id="str_coop_connection_hosting_title" text="Hosting del server co-op" /> <!-- Hosting Coop Server -->
+    <string id="str_coop_connection_incompatible_build" text="Build della mod co-op incompatibile. Questo client usa '{CLIENT_BUILD}', ma il server usa '{SERVER_BUILD}'. Aggiorna la mod co-op su entrambi i lati." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server uses '{SERVER_BUILD}'. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_build_unknown_server" text="Build della mod co-op incompatibile. Questo client usa '{CLIENT_BUILD}', ma il server non ha indicato una build esatta. Aggiorna la mod co-op su entrambi i lati." /> <!-- Incompatible co-op mod build. This client uses '{CLIENT_BUILD}', but the server did not report an exact build. Update the co-op mod on both sides. -->
+    <string id="str_coop_connection_incompatible_litenetlib" text="Bannerlord ha caricato un LiteNetLib.dll che Coop non può usare. Chiudi il gioco, controlla in Coop_client.log il percorso da cui è stato caricato, poi rimuovi o aggiorna quella copia e reinstalla Coop. Se l'accesso continua a non riuscire, invia il nuovo log al supporto." /> <!-- Bannerlord loaded a LiteNetLib.dll that Coop cannot use. Close the game, check Coop_client.log for its loaded path, then remove or update that copy and reinstall Coop. If joining still fails, send the new log to support. -->
+    <string id="str_coop_connection_join_baseline_limit" text="Accesso alla campagna non riuscito perché non è stato possibile sincronizzarla dopo ripetuti tentativi.&#xA;Assicurati che le tue mod e il salvataggio corrispondano a quelli del server, poi riprova." /> <!-- Joining the campaign failed because it could not be synchronized after repeated attempts.
+Make sure your mods and save match the server's, then try again. -->
+    <string id="str_coop_connection_join_entry_timeout" text="Tempo scaduto per l'accesso alla campagna durante il caricamento del salvataggio trasferito.&#xA;Il server ha interrotto questo accesso per mantenere reattiva la campagna. Riprova." /> <!-- Joining the campaign timed out while loading the transferred save.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_join_queue_limit" text="L'accesso alla campagna è stato interrotto perché la coda di sincronizzazione ha superato il limite di sicurezza.&#xA;Riprova." /> <!-- Joining the campaign stopped because its synchronization queue exceeded the safety limit.
+Please try again. -->
+    <string id="str_coop_connection_join_replay_timeout" text="Tempo scaduto per l'accesso alla campagna durante la sincronizzazione.&#xA;Il server ha interrotto questo accesso per mantenere reattiva la campagna. Riprova." /> <!-- Joining the campaign timed out while synchronizing.
+The server stopped this join to keep the campaign responsive. Please try again. -->
+    <string id="str_coop_connection_joining_campaign" text="Accesso alla campagna co-op" /> <!-- Joining Coop Campaign -->
+    <string id="str_coop_connection_loading_campaign_save" text="Caricamento del salvataggio della campagna..." /> <!-- Loading campaign save... -->
+    <string id="str_coop_connection_loading_host_campaign" text="Caricamento della campagna dell'host" /> <!-- Loading Host Campaign -->
+    <string id="str_coop_connection_loading_save_data" text="Caricamento dei dati di salvataggio dell'host..." /> <!-- Loading host save data... -->
+    <string id="str_coop_connection_module_validation_failed" text="Convalida dei moduli non riuscita!&#xA;Motivo: {REASON}" /> <!-- Module validation failed!
+Reason: {REASON} -->
+    <string id="str_coop_connection_patch_assembly_load_failed" text="Impossibile caricare {NAME} {VERSION}." /> <!-- Could not load {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_assembly_load_failed_at" text="Impossibile caricare {NAME} {VERSION} in {LOCATION}." /> <!-- Could not load {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_patch_failed" text="Coop non è riuscita ad applicare le sue patch." /> <!-- Coop could not apply its patches. -->
+    <string id="str_coop_connection_patch_failed_see_log" text="Coop non è riuscita ad applicare le sue patch. Consulta il log della co-op per i dettagli." /> <!-- Coop could not apply its patches. See the coop log for details. -->
+    <string id="str_coop_connection_patch_type_load_failed" text="Impossibile caricare un tipo da {NAME} {VERSION}." /> <!-- Could not load a type from {NAME} {VERSION}. -->
+    <string id="str_coop_connection_patch_type_load_failed_at" text="Impossibile caricare un tipo da {NAME} {VERSION} in {LOCATION}." /> <!-- Could not load a type from {NAME} {VERSION} at {LOCATION}. -->
+    <string id="str_coop_connection_preparing_save_data" text="Preparazione dei dati di salvataggio dell'host..." /> <!-- Preparing host save data... -->
+    <string id="str_coop_connection_registering_campaign_objects" text="Registrazione degli oggetti della campagna..." /> <!-- Registering campaign objects... -->
+    <string id="str_coop_connection_registering_player_control" text="Registrazione del controllo del giocatore..." /> <!-- Registering player control... -->
+    <string id="str_coop_connection_rejected" text="Il server ha rifiutato la connessione." /> <!-- The server rejected the connection. -->
+    <string id="str_coop_connection_rejected_incorrect_password" text="La password del server non è corretta." /> <!-- The server password is incorrect. -->
+    <string id="str_coop_connection_retrying" text="Nuovo tentativo di connessione al server..." /> <!-- Retrying connection to server... -->
+    <string id="str_coop_connection_save_data_received" text="Dati di salvataggio dell'host ricevuti." /> <!-- Host save data received. -->
+    <string id="str_coop_connection_sending_character" text="Invio del tuo personaggio all'host..." /> <!-- Sending your character to the host... -->
+    <string id="str_coop_connection_server_needs_unsupported_dlc" text="Il server richiede un DLC che questa build della co-op non può eseguire. Il log della co-op contiene i dettagli." /> <!-- The server needs a DLC this co-op build can't run. The co-op log has the details. -->
+    <string id="str_coop_connection_server_restarting" text="Il server si sta riavviando. Riprova tra qualche minuto." /> <!-- The server is restarting. Try again in a few minutes. -->
+    <string id="str_coop_connection_stop_waiting" text="Smetti di attendere" /> <!-- Stop Waiting -->
+    <string id="str_coop_connection_stopped_waiting" text="Attesa del server co-op interrotta. La sua finestra resta aperta finché non la chiudi." /> <!-- Stopped waiting for the co-op server. Its window stays open until you close it. -->
+    <string id="str_coop_connection_switching_to_hero" text="Passaggio al tuo eroe..." /> <!-- Switching to your hero... -->
+    <string id="str_coop_connection_timed_out" text="Tempo scaduto per la connessione al server co-op.&#xA;Controlla la tua connessione a Internet e prova di nuovo ad accedere." /> <!-- Connection to the co-op server timed out.
+Check your internet connection and try joining again. -->
+    <string id="str_coop_connection_validating_modules" text="Convalida dei moduli..." /> <!-- Validating modules... -->
+    <string id="str_coop_connection_validation_start_failed" text="Coop non è riuscita ad avviare la convalida dei moduli. Consulta il log della co-op per i dettagli." /> <!-- Coop could not start validating modules. See the coop log for details. -->
+    <string id="str_coop_connection_validation_timed_out" text="Tempo scaduto in attesa che il server convalidasse la connessione.&#xA;Il server potrebbe eseguire una versione incompatibile della mod." /> <!-- Timed out waiting for the server to validate the connection.
+The server may be running an incompatible version of the mod. -->
+    <string id="str_coop_connection_waiting_for_save_data" text="In attesa dei dati di salvataggio dell'host..." /> <!-- Waiting for host save data... -->
+    <string id="str_coop_connection_waiting_for_save_data_remaining" text="In attesa dei dati di salvataggio dell'host... {COUNT} pacchetti di salvataggio rimanenti" /> <!-- Waiting for host save data... {COUNT} save packets remaining -->
+    <string id="str_coop_connection_waiting_for_server_load" text="In attesa che il server carichi il salvataggio della campagna..." /> <!-- Waiting for the server to load the campaign save... -->
+    <string id="str_coop_crashreport_body" text="Attivare la modalità di segnalazione automatica degli arresti anomali di Bannerlord? Una segnalazione completa può includere la memoria del processo, i log, i file di configurazione e il tuo salvataggio più recente. BannerlordCoop conserva separatamente diagnostiche locali degli arresti anomali e non le carica mai. Il suo ZIP condivisibile include un dump di memoria quando Bannerlord ne crea uno, ma esclude salvataggi e file di configurazione." /> <!-- Enable Bannerlord's automatic crash-report mode? A full report may include process memory, logs, configuration files, and your newest save. BannerlordCoop separately keeps local crash diagnostics and never uploads them. Its shareable ZIP includes a memory dump when Bannerlord creates one, but excludes saves and configuration files. -->
+    <string id="str_coop_crashreport_enable" text="Attiva" /> <!-- Enable -->
+    <string id="str_coop_crashreport_title" text="Segnalazioni automatiche degli arresti anomali" /> <!-- Automatic Crash Reports -->
+    <string id="str_coop_credits_coming_soon" text="Prossimamente" /> <!-- Coming soon -->
+    <string id="str_coop_credits_community" text="Community" /> <!-- Community -->
+    <string id="str_coop_credits_contributors" text="Collaboratori" /> <!-- Contributors -->
+    <string id="str_coop_credits_sponsors" text="Sponsor" /> <!-- Sponsors -->
+    <string id="str_coop_credits_supporters" text="Sostenitori" /> <!-- Supporters -->
+    <string id="str_coop_divorce_children_leave_warning" text="I figli avuti con {SPOUSE} resteranno in {CLAN_NAME}. Una volta che te ne sarai andato, solo {SPOUSE} potrà nominarli eredi." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once you leave, only {SPOUSE} will be able to name them as heirs. -->
+    <string id="str_coop_divorce_children_remove_warning" text="I figli avuti con {SPOUSE} resteranno in {CLAN_NAME}. Una volta che {SPOUSE} se ne sarà andato, solo tu potrai nominarli eredi." /> <!-- Your children with {SPOUSE} will stay in {CLAN_NAME}. Once {SPOUSE} leaves, only you will be able to name them as heirs. -->
+    <string id="str_coop_divorce_choose" text="E che ne sarà del nostro clan?" /> <!-- And what will become of our clan? -->
+    <string id="str_coop_divorce_completed" text="Non sei più sposato con {SPOUSE}." /> <!-- You are no longer married to {SPOUSE}. -->
+    <string id="str_coop_divorce_confirm" text="Divorzia" /> <!-- Divorce -->
+    <string id="str_coop_divorce_confirm_title" text="Porre fine al tuo matrimonio con {SPOUSE}?" /> <!-- End your marriage to {SPOUSE}? -->
+    <string id="str_coop_divorce_keep_in_clan" text="Puoi restare nel clan." /> <!-- You may remain in the clan. -->
+    <string id="str_coop_divorce_leave_clan" text="Lascerò il clan e tornerò al mio." /> <!-- I will leave the clan and return to my own. -->
+    <string id="str_coop_divorce_leave_failed" text="{HERO} non è riuscito a lasciare il clan e ne resta membro." /> <!-- {HERO} could not leave the clan and remains a member. -->
+    <string id="str_coop_divorce_propose" text="Desidero porre fine al nostro matrimonio." /> <!-- I wish to end our marriage. -->
+    <string id="str_coop_divorce_remove_from_clan" text="Lascerai il clan e tornerai al tuo." /> <!-- You will leave the clan and return to your own. -->
+    <string id="str_coop_divorce_stay_in_clan" text="Resterò nel clan." /> <!-- I will remain in the clan. -->
+    <string id="str_coop_donate_buy_coffee" text="Offrici un caffè" /> <!-- Buy a Coffee -->
+    <string id="str_coop_donate_prompt" text="Bannerlord Coop è gratuita e sviluppata da volontari.&#xA;&#xA;Le donazioni aiutano a coprire i server, gli strumenti di sviluppo e gli altri costi del progetto, così possiamo continuare a migliorare la mod.&#xA;&#xA;Se il progetto ti piace e vuoi sostenerne lo sviluppo, valuta una donazione." /> <!-- Bannerlord Coop is free and developed by volunteers.
+
+Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
+
+If you enjoy the project and would like to support its development, consider donating. -->
+    <string id="str_coop_education_stage_rejected" text="Le scelte educative di {CHILD} non sono state applicate perché questa fase non è più valida." /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_encounter_battle_not_ready" text="In attesa che il server prepari la battaglia." /> <!-- Waiting for the server to set up the battle. -->
+    <string id="str_coop_encounter_battle_underway" text="È già in corso una battaglia." /> <!-- A battle is already underway. -->
+    <string id="str_coop_encounter_no_longer_available" text="L'incontro di battaglia non è più disponibile." /> <!-- The battle encounter is no longer available. -->
+    <string id="str_coop_encounter_party_busy_with_player" text="Non puoi interagire con il gruppo mentre un altro giocatore sta interagendo con esso" /> <!-- You cannot interact with the party while another player is interacting with it -->
+    <string id="str_coop_encounter_player_unavailable" text="Non puoi parlare con questo giocatore in questo momento" /> <!-- You cannot speak to this player right now -->
+    <string id="str_coop_encounter_simulation_underway" text="È già in corso una simulazione di battaglia." /> <!-- A battle simulation is already underway. -->
+    <string id="str_coop_encounter_wounded_can_fight" text="Sei ferito, ma puoi ancora combattere." /> <!-- You are wounded - but you can still fight. -->
+    <string id="str_coop_encyclopedia_online_count" text="({COUNT} online)" /> <!-- ({COUNT} online) -->
+    <string id="str_coop_escmenu_bug_report_unavailable" text="La segnalazione dei bug non è disponibile durante le conversazioni." /> <!-- Bug reporting is unavailable during conversations. -->
+    <string id="str_coop_escmenu_invite_friends" text="Invita amici" /> <!-- Invite Friends -->
+    <string id="str_coop_escmenu_unstuck" text="Sono bloccato" /> <!-- I'm stuck -->
+    <string id="str_coop_escmenu_unstuck_confirm" text="Forzare l'uscita del tuo gruppo da prigionia, battaglia, campo d'assedio, insediamento o esercito seguito?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
+    <string id="str_coop_gamemenu_campaign_options_disabled" text="La gestione delle opzioni della campagna è disattivata sui client; se ne occupa l'host." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_hideout_battle_not_synchronized" text="La sincronizzazione della battaglia al rifugio non è ancora completa. Prova di nuovo a unirti." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
+    <string id="str_coop_hideout_join_attack" text="Unisciti all'attacco al rifugio" /> <!-- Join hideout attack -->
+    <string id="str_coop_hideout_join_failed" text="Impossibile unirsi a questo attacco al rifugio." /> <!-- Unable to join this hideout attack. -->
+    <string id="str_coop_hideout_mission_open_failed" text="Impossibile aprire la missione del rifugio. Puoi provare di nuovo a unirti all'attacco." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
+    <string id="str_coop_hideout_server_no_answer" text="Il server non ha risposto alla richiesta relativa al rifugio. Riprova." /> <!-- The server has not answered the hideout request. Try again. -->
+    <string id="str_coop_host_continue" text="Continua" /> <!-- Continue -->
+    <string id="str_coop_host_host" text="Ospita" /> <!-- Host -->
+    <string id="str_coop_host_password_body" text="Imposta una password facoltativa per questo server. Lasciala vuota per consentire a chiunque di unirsi." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
+    <string id="str_coop_host_visibility_body" text="Scegli chi può trovare questo server." /> <!-- Choose who can discover this server. -->
+    <string id="str_coop_host_visibility_friends" text="Solo amici" /> <!-- Friends Only -->
+    <string id="str_coop_host_visibility_friends_hint" text="Elencato nella ricerca server solo per i tuoi amici di Steam." /> <!-- Listed in Server Discovery for your Steam friends only. -->
+    <string id="str_coop_host_visibility_none" text="Nessuno" /> <!-- None -->
+    <string id="str_coop_host_visibility_none_hint" text="Nascosto dalla ricerca server; gli accessi tramite Steam, le connessioni dirette e il loopback del proprietario funzionano comunque." /> <!-- Hidden from Server Discovery; Steam joins, direct connections, and owner loopback still work. -->
+    <string id="str_coop_host_visibility_public" text="Pubblico" /> <!-- Public -->
+    <string id="str_coop_host_visibility_public_hint" text="Elencato nella ricerca server per tutti." /> <!-- Listed in Server Discovery for everyone. -->
+    <string id="str_coop_host_visibility_title" text="Visibilità del server" /> <!-- Server visibility -->
+    <string id="str_coop_in_clan" text="Nel clan" /> <!-- In Clan -->
+    <string id="str_coop_interaction_accept" text="Accetto." /> <!-- I accept. -->
+    <string id="str_coop_interaction_accept_terms" text="Accetto queste condizioni." /> <!-- I accept these terms. -->
+    <string id="str_coop_interaction_another_player" text="Un altro giocatore" /> <!-- Another player -->
+    <string id="str_coop_interaction_awaiting_proposal" text="In attesa di una proposta da {PLAYER_NAME}..." /> <!-- Awaiting proposal from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_awaiting_response" text="In attesa di una risposta da {PLAYER_NAME}..." /> <!-- Awaiting response from {PLAYER_NAME}... -->
+    <string id="str_coop_interaction_barter_accepted" text="Offerta di baratto accettata." /> <!-- Barter offer accepted. -->
+    <string id="str_coop_interaction_being_interacted" text="{PLAYER_NAME} sta interagendo con te, attendi..." /> <!-- {PLAYER_NAME} is interacting with you, hold on... -->
+    <string id="str_coop_interaction_clan_service_accepted" text="Proposta di servizio nel clan accettata." /> <!-- Clan service proposal accepted. -->
+    <string id="str_coop_interaction_clan_service_declined" text="Proposta di servizio nel clan rifiutata." /> <!-- Clan service proposal declined. -->
+    <string id="str_coop_interaction_decline" text="Rifiuto." /> <!-- I decline. -->
+    <string id="str_coop_interaction_join_clan" text="Desidero offrire i miei servigi nel tuo clan." /> <!-- I wish to offer my services in your clan. -->
+    <string id="str_coop_interaction_join_mercenary" text="Desidero unirmi come mercenario." /> <!-- I wish to join as a mercenary. -->
+    <string id="str_coop_interaction_leave_now" text="Ora devo andare." /> <!-- I must leave now. -->
+    <string id="str_coop_interaction_mercenary_accepted" text="Offerta da mercenario accettata." /> <!-- Mercenary offer accepted. -->
+    <string id="str_coop_interaction_mercenary_declined" text="Offerta da mercenario rifiutata." /> <!-- Mercenary offer declined. -->
+    <string id="str_coop_interaction_never_mind" text="Ripensandoci, lascia stare." /> <!-- On second thought, never mind. -->
+    <string id="str_coop_interaction_nevermind" text="Lascia stare." /> <!-- Nevermind. -->
+    <string id="str_coop_interaction_offer_services" text="Desidero offrire i miei servigi." /> <!-- I wish to offer my services. -->
+    <string id="str_coop_interaction_proposal_made" text="{PLAYER_NAME} ha fatto una proposta." /> <!-- {PLAYER_NAME} has made a proposal. -->
+    <string id="str_coop_interaction_review_trade" text="Esaminiamo lo scambio." /> <!-- Let us review the trade. -->
+    <string id="str_coop_interaction_swear_allegiance" text="Desidero giurare fedeltà a vostra maestà." /> <!-- I wish to swear my allegiance to your majesty. -->
+    <string id="str_coop_interaction_the_other_player" text="l'altro giocatore" /> <!-- the other player -->
+    <string id="str_coop_interaction_title" text="Interazione" /> <!-- Interaction -->
+    <string id="str_coop_interaction_trade_declined" text="Proposta di scambio rifiutata." /> <!-- Trade proposal declined. -->
+    <string id="str_coop_interaction_trade_other_accepted" text="{PLAYER_NAME} ha accettato" /> <!-- {PLAYER_NAME} has accepted -->
+    <string id="str_coop_interaction_trade_other_not_accepted" text="{PLAYER_NAME} non ha accettato" /> <!-- {PLAYER_NAME} has not accepted -->
+    <string id="str_coop_interaction_trade_proposal" text="Ho una proposta che potrebbe giovare a entrambi." /> <!-- I have a proposal that may benefit us both. -->
+    <string id="str_coop_interaction_trade_you_accepted" text="Hai accettato" /> <!-- You have accepted -->
+    <string id="str_coop_interaction_trade_you_not_accepted" text="Non hai accettato" /> <!-- You have not accepted -->
+    <string id="str_coop_interaction_vassalage_accepted" text="Offerta di vassallaggio accettata." /> <!-- Vassalage offer accepted. -->
+    <string id="str_coop_interaction_vassalage_declined" text="Offerta di vassallaggio rifiutata." /> <!-- Vassalage offer declined. -->
+    <string id="str_coop_interaction_what_to_discuss" text="Di cosa vorresti discutere?" /> <!-- What would you like to discuss? -->
+    <string id="str_coop_interaction_which_service" text="Quale servizio desideri offrire?" /> <!-- What service do you wish to offer? -->
+    <string id="str_coop_inventory_pending_changes_reset" text="Inventario aggiornato. Modifiche in sospeso annullate." /> <!-- Inventory updated. Pending changes reset. -->
+    <string id="str_coop_issue_escort_party_gone" text="La scorta della tua carovana è terminata perché il tuo gruppo non è più disponibile." /> <!-- Your caravan escort ended because your party is no longer available. -->
+    <string id="str_coop_issue_no_longer_needed" text="Lascia stare, non ho più bisogno di aiuto per questo." /> <!-- Never mind, I no longer need help with that. -->
+    <string id="str_coop_issue_poachers_preparing" text="In attesa del gruppo dei bracconieri." /> <!-- Waiting for the poachers party. -->
+    <string id="str_coop_issue_quest_unavailable" text="Questo problema non è più disponibile come missione." /> <!-- This issue is no longer available as a quest. -->
+    <string id="str_coop_kingdom_all_votes_received" text="Tutti i voti ricevuti. Risoluzione in corso..." /> <!-- All votes received. Resolving... -->
+    <string id="str_coop_kingdom_alliance_already_offered" text="Hai già offerto un'alleanza a questo regno." /> <!-- You have already offered an alliance to this kingdom. -->
+    <string id="str_coop_kingdom_created_for_clan" text="Regno {KINGDOM_NAME} creato per il clan {CLAN_ID}" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
+    <string id="str_coop_kingdom_decision_type_not_synced" text="Questa decisione del regno non può essere proposta in Coop perché il suo tipo non è sincronizzato." /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
+    <string id="str_coop_kingdom_disconnected" text="disconnesso" /> <!-- disconnected -->
+    <string id="str_coop_kingdom_gift_fief_failed" text="Impossibile donare il feudo a {CLAN_NAME}." /> <!-- Failed to gift fief to {CLAN_NAME}. -->
+    <string id="str_coop_kingdom_peace_already_offered" text="Hai già offerto la pace a questo regno." /> <!-- You have already offered peace to this kingdom. -->
+    <string id="str_coop_kingdom_vote_submitted" text="Voto inviato." /> <!-- Vote submitted. -->
+    <string id="str_coop_kingdom_vote_submitted_close_hint" text="Il tuo voto è stato inviato. Chiudi questa schermata; il risultato verrà annunciato al termine della votazione." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_voting_ends_in" text="La votazione termina tra {SECONDS} s" /> <!-- Voting ends in {SECONDS}s -->
+    <string id="str_coop_kingdom_voting_ends_in_suffix" text="(La votazione termina tra {SECONDS} s)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_for_remaining_players" text="In attesa dei giocatori rimanenti:" /> <!-- Waiting for remaining players: -->
+    <string id="str_coop_lesser_noble_revolt_canceled" text="La rivolta è stata sconfitta da un altro gruppo. Il tuo accordo è stato annullato." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
+    <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
+    <string id="str_coop_location_awaiting_proposal" text="In attesa di una proposta da {NAME}..." /> <!-- Awaiting proposal from {NAME}... -->
+    <string id="str_coop_location_character_busy" text="Non puoi parlare con questo personaggio mentre un altro giocatore ci sta parlando" /> <!-- You cannot talk to this character while another player is talking to them -->
+    <string id="str_coop_location_fixed_npc_farewell" text="Addio." /> <!-- Farewell. -->
+    <string id="str_coop_location_interaction_title" text="INTERAZIONE" /> <!-- INTERACTION -->
+    <string id="str_coop_map_tracking_accepted" text="Ora vi state seguendo a vicenda sulla mappa." /> <!-- You are now tracking each other on the map. -->
+    <string id="str_coop_map_tracking_declined" text="Richiesta di tracciamento sulla mappa rifiutata." /> <!-- Map tracking request declined. -->
+    <string id="str_coop_map_tracking_request" text="Dovremmo tenerci d'occhio a vicenda." /> <!-- We should keep track of each other. -->
+    <string id="str_coop_map_tracking_stop" text="Non desidero più che ci teniamo d'occhio a vicenda." /> <!-- I no longer wish to keep track of each other. -->
+    <string id="str_coop_map_tracking_stopped" text="Non vi state più seguendo a vicenda sulla mappa." /> <!-- You are no longer tracking each other on the map. -->
+    <string id="str_coop_mapevent_fast_forward_blocked" text="{PLAYER_COUNT} giocatore/i in un evento sulla mappa. Non è possibile accelerare il tempo" /> <!-- {PLAYER_COUNT} player(s) are in a map event. The game cannot be fast forwarded -->
+    <string id="str_coop_mapevent_fast_forward_disabled" text="Un giocatore è in un evento sulla mappa. Non è più possibile accelerare il tempo." /> <!-- A player is in a Map Event. The game can no longer be fast forwarded. -->
+    <string id="str_coop_mapevent_fast_forward_enabled" text="Nessun giocatore è più in un evento sulla mappa. Ora è possibile accelerare il tempo." /> <!-- No more players are in map events. The game can now be fast forwarded. -->
+    <string id="str_coop_mapevent_raid_ai_intervention_disabled" text="Intervento dell'IA nei saccheggi disattivato" /> <!-- Raid AI intervention is disabled -->
+    <string id="str_coop_mapevent_raid_ai_intervention_enabled" text="Intervento dell'IA nei saccheggi attivato" /> <!-- Raid AI intervention is enabled -->
+    <string id="str_coop_marriage_accept" text="Accetta la proposta" /> <!-- Accept proposal -->
+    <string id="str_coop_marriage_acceptance_description" text="Se accetti la proposta di matrimonio di {LEADER_NAME}, lo sposerai e ti unirai a {CLAN_NAME}. Resterà capo del clan e ne gestirà i beni condivisi." /> <!-- If you accept {LEADER_NAME}'s marriage proposal, you will marry them and join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_acceptance_title" text="Accettare la proposta di matrimonio?" /> <!-- Accept marriage proposal? -->
+    <string id="str_coop_marriage_accepted" text="Proposta di matrimonio accettata." /> <!-- Marriage proposal accepted. -->
+    <string id="str_coop_marriage_choose" text="Che tipo di matrimonio proponi?" /> <!-- What kind of marriage do you propose? -->
+    <string id="str_coop_marriage_clan_commitment" text="Finché sei sposato con un altro giocatore, non puoi lasciare il clan né esserne rimosso. Per andartene devi prima divorziare, e puoi scegliere di lasciare il clan durante il divorzio o in seguito." /> <!-- While married to another player, you cannot leave the clan or be removed from it. To leave, you must divorce first, and you can choose to leave as part of the divorce or afterwards. -->
+    <string id="str_coop_marriage_clan_unavailable" text="Il capo designato deve già guidare il proprio clan e il coniuge che si unisce deve soddisfare i requisiti per entrare nel clan. Entrambi gli eroi devono restare idonei al matrimonio." /> <!-- The designated leader must already lead their clan, and the joining spouse must meet the clan-joining requirements. Both heroes must remain eligible for marriage. -->
+    <string id="str_coop_marriage_declined" text="Proposta di matrimonio rifiutata." /> <!-- Marriage proposal declined. -->
+    <string id="str_coop_marriage_forfeit_warning" text="Unendoti al clan tramite il matrimonio, cedi in modo permanente al capo del clan la proprietà e il controllo dei compagni, dei beni e dei simpatizzanti elencati sopra. Non ti verranno restituiti se in seguito divorzierai e lascerai il clan." /> <!-- On joining the clan through marriage, you permanently give up ownership and control of the companions, assets and supporters listed above to the clan leader. They will not be returned to you if you divorce and leave the clan later. -->
+    <string id="str_coop_marriage_hostile" text="Non puoi proporre un matrimonio in caso di ostilità." /> <!-- You cannot propose marriage while hostile. -->
+    <string id="str_coop_marriage_ineligible" text="Al momento questi eroi non sono idonei al matrimonio. Entrambi devono essere celibi o nubili, in età da matrimonio, di sesso opposto e non parenti stretti." /> <!-- These heroes are not currently eligible for marriage. Both must be unmarried, of marriageable age, of opposite sexes and not close relatives. -->
+    <string id="str_coop_marriage_matrilineal" text="Matrilineare: la moglie è a capo e il marito si unisce al suo clan." /> <!-- Matrilineal: the wife leads and the husband joins her clan. -->
+    <string id="str_coop_marriage_matrilineal_request" text="Propongo un matrimonio matrilineare. (Il marito si unisce al clan della moglie, che ne resta a capo)" /> <!-- I propose a matrilineal marriage. (The husband joins the wife's clan, and she remains its leader) -->
+    <string id="str_coop_marriage_missing_clan" text="Entrambi gli eroi devono appartenere a un clan." /> <!-- Both heroes must belong to a clan. -->
+    <string id="str_coop_marriage_not_leader" text="Devi guidare il tuo clan per farvi entrare un coniuge." /> <!-- You must lead your clan to bring a spouse into it. -->
+    <string id="str_coop_marriage_patrilineal" text="Patrilineare: il marito è a capo e la moglie si unisce al suo clan." /> <!-- Patrilineal: the husband leads and the wife joins his clan. -->
+    <string id="str_coop_marriage_patrilineal_request" text="Propongo un matrimonio patrilineare. (La moglie si unisce al clan del marito, che ne resta a capo)" /> <!-- I propose a patrilineal marriage. (The wife joins the husband's clan, and he remains its leader) -->
+    <string id="str_coop_marriage_proposal_description" text="Stai proponendo il matrimonio a {LEADER_NAME}. Se accetta, ti unirai a {CLAN_NAME}. Resterà capo del clan e ne gestirà i beni condivisi." /> <!-- You are proposing marriage to {LEADER_NAME}. If they accept, you will join {CLAN_NAME}. They will remain clan leader and manage its shared assets. -->
+    <string id="str_coop_marriage_proposal_title" text="Proporre il matrimonio a {LEADER_NAME}?" /> <!-- Propose marriage to {LEADER_NAME}? -->
+    <string id="str_coop_marriage_propose" text="Vorrei proporti il matrimonio." /> <!-- I would like to propose marriage. -->
+    <string id="str_coop_marriage_send" text="Proponi" /> <!-- Propose -->
+    <string id="str_coop_marriage_spouse_incompatible_wars" text="Il clan di {SPOUSE} è in guerra con una fazione con cui il tuo clan non è in guerra. Deve prima fare la pace." /> <!-- {SPOUSE}'s clan is at war with a faction that your clan is not at war with. They must make peace first. -->
+    <string id="str_coop_marriage_spouse_mercenary" text="{SPOUSE} deve porre fine al proprio contratto mercenario prima di unirsi al tuo clan." /> <!-- {SPOUSE} must end their mercenary contract before joining your clan. -->
+    <string id="str_coop_marriage_spouse_not_leader" text="{SPOUSE} deve guidare il proprio clan per farti entrare." /> <!-- {SPOUSE} must lead their clan to bring you into it. -->
+    <string id="str_coop_marriage_spouse_other_players" text="{SPOUSE} non può unirsi al tuo clan mentre altri giocatori fanno parte del suo clan." /> <!-- {SPOUSE} cannot join your clan while other players belong to their clan. -->
+    <string id="str_coop_marriage_spouse_owns_fiefs" text="{SPOUSE} non può unirsi al tuo clan mentre il suo clan possiede dei feudi." /> <!-- {SPOUSE} cannot join your clan while their clan owns any fiefs. -->
+    <string id="str_coop_marriage_spouse_rules_kingdom" text="{SPOUSE} non può unirsi al tuo clan mentre governa un regno." /> <!-- {SPOUSE} cannot join your clan while ruling a kingdom. -->
+    <string id="str_coop_marriage_spouse_too_many_companions" text="L'ingresso di {SPOUSE} supererebbe il limite di compagni del tuo clan. Deve prima congedare dei compagni." /> <!-- {SPOUSE} joining would exceed your clan's companion limit. They must dismiss companions first. -->
+    <string id="str_coop_marriage_spouse_too_many_parties" text="L'ingresso di {SPOUSE} supererebbe il limite di gruppi del tuo clan. Deve prima sciogliere dei gruppi del clan." /> <!-- {SPOUSE} joining would exceed your clan's party limit. They must disband clan parties first. -->
+    <string id="str_coop_marriage_spouse_too_many_workshops" text="L'ingresso di {SPOUSE} supererebbe il limite di laboratori del tuo clan. Deve prima vendere dei laboratori." /> <!-- {SPOUSE} joining would exceed your clan's workshop limit. They must sell workshops first. -->
+    <string id="str_coop_marriage_spouse_vassal" text="{SPOUSE} deve lasciare il proprio regno prima di unirsi al tuo clan." /> <!-- {SPOUSE} must leave their kingdom before joining your clan. -->
+    <string id="str_coop_menu_cannot_delete_saves" text="Impossibile eliminare i salvataggi da qui" /> <!-- Cannot delete saves from here -->
+    <string id="str_coop_menu_host_sandbox" text="Ospita sandbox co-op" /> <!-- Host Co-op Sandbox -->
+    <string id="str_coop_menu_join_sandbox" text="Unisciti a sandbox co-op" /> <!-- Join Co-op Sandbox -->
+    <string id="str_coop_modules_save_has_naval" text="Il salvataggio '{SAVE_NAME}' è stato creato con NavalDLC, che non può essere caricato con War Sails disattivato. Ospita un salvataggio creato senza NavalDLC oppure attiva War Sails." /> <!-- Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on. -->
+    <string id="str_coop_modules_save_missing_naval" text="Il salvataggio '{SAVE_NAME}' è stato creato senza NavalDLC e una campagna non può aggiungerlo in seguito. Ospita un salvataggio creato con NavalDLC oppure disattiva War Sails." /> <!-- Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off. -->
+    <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop potrebbe essere instabile se usata con moduli aggiuntivi. I seguenti moduli attivi non sono supportati:&#xA;&#xA;{MODULES}&#xA;&#xA;Continua a tuo rischio." /> <!-- Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:
+
+{MODULES}
+
+Continue at your own risk. -->
+    <string id="str_coop_modules_unsupported_continue" text="Continua" /> <!-- Continue -->
+    <string id="str_coop_modules_unsupported_dont_show_again" text="Non mostrare più" /> <!-- Don't Show Again -->
+    <string id="str_coop_modules_unsupported_title" text="Rilevati moduli aggiuntivi" /> <!-- Additional Modules Detected -->
+    <string id="str_coop_naval_setup_failed" text="Impossibile avviare la battaglia navale." /> <!-- Unable to start the naval battle. -->
+    <string id="str_coop_notice_ok" text="Ok" /> <!-- Ok -->
+    <string id="str_coop_notice_title" text="Avviso" /> <!-- Notice -->
+    <string id="str_coop_options_apply" text="Applica" /> <!-- Apply -->
+    <string id="str_coop_options_apply_failed" text="Aggiornamento delle opzioni Coop non riuscito." /> <!-- Coop options unsuccessfully updated. -->
+    <string id="str_coop_options_apply_succeeded" text="Opzioni Coop aggiornate correttamente." /> <!-- Coop options successfully updated. -->
+    <string id="str_coop_options_bug_report_description" text="Configura l'opzione di segnalazione bug della co-op nel menu Esc." /> <!-- Configure the co-op bug-report escape-menu option. -->
+    <string id="str_coop_options_chat_description" text="Configura la chat dei giocatori della co-op. Le righe degli eventi di gioco restano visibili nel registro in basso a sinistra." /> <!-- Configure co-op player chat. Game event lines still show in the bottom-left log. -->
+    <string id="str_coop_options_color_blue" text="Blu" /> <!-- Blue -->
+    <string id="str_coop_options_color_green" text="Verde" /> <!-- Green -->
+    <string id="str_coop_options_color_red" text="Rosso" /> <!-- Red -->
+    <string id="str_coop_options_header" text="Opzioni Coop" /> <!-- Coop Options -->
+    <string id="str_coop_options_kill_feed_description" text="Le uccisioni tue e delle tue truppe appariranno con questo colore nel registro uccisioni per tutti i giocatori" /> <!-- Kills from you and your own troops will show this color in the kill-feed to all players -->
+    <string id="str_coop_options_map_time_description" text="Configura la visualizzazione dell'ora della mappa durante le missioni." /> <!-- Configure the map time display shown while inside missions. -->
+    <string id="str_coop_options_nameplates_always" text="Sempre" /> <!-- Always -->
+    <string id="str_coop_options_nameplates_description" text="Mostra i nomi sopra i giocatori alleati nelle missioni co-op." /> <!-- Show names above allied players in co-op missions. -->
+    <string id="str_coop_options_nameplates_display_mode" text="Modalità di visualizzazione" /> <!-- Display Mode -->
+    <string id="str_coop_options_nameplates_hold_indicators" text="Tieni premuto indicatori" /> <!-- Hold Indicators -->
+    <string id="str_coop_options_nameplates_never" text="Mai" /> <!-- Never -->
+    <string id="str_coop_options_nameplates_title" text="Nomi dei giocatori" /> <!-- Player Nameplates -->
+    <string id="str_coop_options_network_description" text="Limita i dati di movimento compressi caricati e scaricati da questo client. Le modifiche si applicano all'apertura della missione successiva." /> <!-- Limits compressed movement data uploaded and downloaded by this client. Changes apply when the next mission opens. -->
+    <string id="str_coop_options_network_download_limit" text="Limite download" /> <!-- Download limit -->
+    <string id="str_coop_options_network_movement_bandwidth" text="Banda per il movimento" /> <!-- Movement Bandwidth -->
+    <string id="str_coop_options_network_unit" text="MiB/s" /> <!-- MiB/s -->
+    <string id="str_coop_options_network_upload_limit" text="Limite upload" /> <!-- Upload limit -->
+    <string id="str_coop_options_player_list_key" text="Elenco giocatori" /> <!-- Player list -->
+    <string id="str_coop_options_player_list_key_description" text="Mostra/nascondi l'elenco dei giocatori sulla mappa della campagna." /> <!-- Toggle the player list on the campaign map. -->
+    <string id="str_coop_options_player_list_key_extra" text="Scegli un tasto non usato da un altro comando. Predefinito: O." /> <!-- Choose a key not used by another control. Default: O. -->
+    <string id="str_coop_options_show_bug_report_button" text="Mostra l'opzione di segnalazione bug nel menu" /> <!-- Show bug report menu option -->
+    <string id="str_coop_options_show_map_time" text="Mostra l'ora della mappa nelle missioni" /> <!-- Show Map Time in Missions -->
+    <string id="str_coop_options_show_player_chat" text="Mostra la chat dei giocatori" /> <!-- Show Player Chat -->
+    <string id="str_coop_options_tab_bug_report" text="Segnalazione bug" /> <!-- Bug Report -->
+    <string id="str_coop_options_tab_chat" text="Chat" /> <!-- Chat -->
+    <string id="str_coop_options_tab_kill_feed" text="Colore uccisioni" /> <!-- Kill-feed Color -->
+    <string id="str_coop_options_tab_map_time" text="Ora della mappa" /> <!-- Map Time -->
+    <string id="str_coop_options_tab_nameplates" text="Nomi" /> <!-- Nameplates -->
+    <string id="str_coop_options_tab_network" text="Rete" /> <!-- Network -->
+    <string id="str_coop_options_tab_ui" text="Interfaccia" /> <!-- UI -->
+    <string id="str_coop_options_tab_voice" text="Voce" /> <!-- Voice -->
+    <string id="str_coop_options_ui_description" text="Scegli quali elementi dell'interfaccia mostrare durante il gioco. Seleziona Applica per salvare le modifiche." /> <!-- Choose which interface elements appear while playing. Select Apply to save changes. -->
+    <string id="str_coop_options_ui_kill_feed_description" text="Le tue uccisioni e quelle delle tue truppe usano questo colore per tutti i giocatori." /> <!-- Your kills and your troops' kills use this color for all players. -->
+    <string id="str_coop_options_ui_player_nameplates" text="Nomi dei giocatori" /> <!-- Player nameplates -->
+    <string id="str_coop_options_ui_preview" text="Anteprima" /> <!-- Preview -->
+    <string id="str_coop_options_ui_title" text="Interfaccia" /> <!-- Interface -->
+    <string id="str_coop_options_ui_visibility" text="Visibilità" /> <!-- Visibility -->
+    <string id="str_coop_options_voice_activation" text="Attivazione vocale" /> <!-- Voice activation -->
+    <string id="str_coop_options_voice_activation_threshold" text="Soglia di attivazione" /> <!-- Activation threshold -->
+    <string id="str_coop_options_voice_deafen" text="Disattiva audio (silenzia anche il microfono)" /> <!-- Deafen (also mutes microphone) -->
+    <string id="str_coop_options_voice_description" text="Parla con i giocatori vicini. Le modifiche vengono salvate subito." /> <!-- Talk to nearby players. Changes are saved immediately. -->
+    <string id="str_coop_options_voice_enable" text="Attiva chat vocale" /> <!-- Enable voice chat -->
+    <string id="str_coop_options_voice_input" text="Ingresso" /> <!-- Input -->
+    <string id="str_coop_options_voice_input_level" text="Livello di ingresso" /> <!-- Input level -->
+    <string id="str_coop_options_voice_microphone" text="Microfono" /> <!-- Microphone -->
+    <string id="str_coop_options_voice_microphone_test" text="Test del microfono" /> <!-- Microphone test -->
+    <string id="str_coop_options_voice_microphone_unavailable" text="Non disponibile" /> <!-- Unavailable -->
+    <string id="str_coop_options_voice_mute" text="Silenzia microfono" /> <!-- Mute microphone -->
+    <string id="str_coop_options_voice_peak" text="Picco" /> <!-- Peak -->
+    <string id="str_coop_options_voice_playback" text="Riproduzione" /> <!-- Playback -->
+    <string id="str_coop_options_voice_push_to_talk" text="Premi per parlare" /> <!-- Push to talk -->
+    <string id="str_coop_options_voice_push_to_talk_description" text="Tasto di tastiera / mouse per la voce di prossimità" /> <!-- Keyboard / mouse binding for proximity voice -->
+    <string id="str_coop_options_voice_push_to_talk_extra" text="Con il controller, premi per parlare resta su croce direzionale destra." /> <!-- Controller push-to-talk remains D-pad right. -->
+    <string id="str_coop_options_voice_reset_key" text="Ripristina predefinito" /> <!-- Reset to Default -->
+    <string id="str_coop_options_voice_retry" text="Riprova / Aggiorna" /> <!-- Retry / Refresh -->
+    <string id="str_coop_options_voice_save_failed" text="Impossibile salvare le impostazioni vocali. Modifica un'impostazione per riprovare." /> <!-- Voice settings could not be saved. Change a setting to retry. -->
+    <string id="str_coop_options_voice_show_talking" text="Mostra i giocatori che parlano" /> <!-- Show talking players -->
+    <string id="str_coop_options_voice_speaking_mode" text="Modalità di conversazione" /> <!-- Speaking mode -->
+    <string id="str_coop_options_voice_stop_test" text="Ferma" /> <!-- Stop -->
+    <string id="str_coop_options_voice_test_microphone" text="Prova microfono" /> <!-- Test microphone -->
+    <string id="str_coop_options_voice_title" text="Voce di prossimità" /> <!-- Proximity voice -->
+    <string id="str_coop_options_voice_volume" text="Volume voce" /> <!-- Voice volume -->
+    <string id="str_coop_party_parley_unavailable" text="Non puoi ancora avviare una trattativa con un gruppo in una campagna condivisa." /> <!-- You can't start a parley with a party in a shared campaign yet. -->
+    <string id="str_coop_party_pending_changes_reset" text="Gruppo aggiornato. Modifiche in sospeso annullate." /> <!-- Party updated. Pending changes reset. -->
+    <string id="str_coop_player_delete_denied" text="Il server ha negato la richiesta di eliminazione." /> <!-- The server denied the delete request. -->
+    <string id="str_coop_player_interaction_waiting_cancel" text="In attesa di una risposta da {NAME}... (Esc per annullare)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
+    <string id="str_coop_player_interaction_withdrawn" text="La richiesta è stata ritirata." /> <!-- The request was withdrawn. -->
+    <string id="str_coop_player_party_blood_feud_barterable" text="Termina la faida di sangue" /> <!-- End blood feud -->
+    <string id="str_coop_prison_break_in_progress" text="Un altro giocatore sta facendo evadere un prigioniero da questa segreta." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
+    <string id="str_coop_prison_break_not_enough_gold" text="Non hai più abbastanza oro per pagare la guardia." /> <!-- You no longer have enough gold to pay the guard. -->
+    <string id="str_coop_prison_break_player_prisoner" text="Non è possibile far evadere i giocatori di prigione." /> <!-- Players can't be broken out of prison. -->
+    <string id="str_coop_prison_break_prisoner_lost" text="{PRISONER.NAME} non è più detenuto in questa prigione." /> <!-- {PRISONER.NAME} is no longer held in this prison. -->
+    <string id="str_coop_prison_break_prisoner_unavailable" text="Il prigioniero non è più detenuto qui." /> <!-- The prisoner is no longer held here. -->
+    <string id="str_coop_ransom_no_longer_enough_gold" text="Non hai più abbastanza oro per pagare il riscatto." /> <!-- You no longer have enough gold to pay the ransom. -->
+    <string id="str_coop_romance_server_rejected" text="Il server ha rifiutato la richiesta di corteggiamento." /> <!-- The server rejected the romance request. -->
+    <string id="str_coop_server_managed_player_received_damage" text="La gestione di questa opzione è disattivata sui client; se ne occupa il server." /> <!-- Managing this option is disabled on clients; the server does this. -->
+    <string id="str_coop_session_advertised_address_failed" text="Impossibile connettersi all'indirizzo pubblicizzato '{ADDRESS}:{PORT}'" /> <!-- Could not connect to the advertised address '{ADDRESS}:{PORT}' -->
+    <string id="str_coop_session_already_in_session" text="Sei già in una sessione co-op; lasciala prima di unirti a un'altra" /> <!-- Already in a co-op session; leave it before joining another -->
+    <string id="str_coop_session_host_client_start_failed" text="Impossibile avviare il client co-op; il server autonomo resta aperto finché non lo chiudi" /> <!-- Could not start the co-op client; the standalone server remains open until you close it -->
+    <string id="str_coop_session_host_unreachable_direct" text="Impossibile raggiungere l'host co-op a {ADDRESS}:{PORT}. L'host deve inoltrare la porta UDP {PORT} e impostare il proprio indirizzo pubblico nella schermata co-op." /> <!-- Could not reach the co-op host at {ADDRESS}:{PORT}. The host must port-forward UDP {PORT} and set their public address on the co-op screen. -->
+    <string id="str_coop_session_host_unreachable_steam" text="Impossibile raggiungere l'host co-op tramite Steam. Assicurati che l'host sia ancora nella sua sessione, poi riprova l'invito." /> <!-- Could not reach the co-op host through Steam. Make sure the host is still in their session, then try the invite again. -->
+    <string id="str_coop_session_hosted_server_start_timeout" text="Il server co-op non ha completato l'avvio. Verifica che il salvataggio si carichi in giocatore singolo. Il server autonomo resta aperto finché non lo chiudi." /> <!-- The co-op server did not finish starting. Check that the save loads in singleplayer. The standalone server remains open until you close it. -->
+    <string id="str_coop_session_hosted_server_still_running" text="Un server co-op ospitato è ancora in esecuzione; chiudi la finestra del server autonomo prima di ospitare di nuovo" /> <!-- A hosted co-op server is still running; close its standalone server window before hosting again -->
+    <string id="str_coop_session_invalid_visibility" text="Scegli un'impostazione di visibilità del server valida" /> <!-- Choose a valid server visibility setting -->
+    <string id="str_coop_session_invites_unreachable" text="Gli inviti di Steam sono attivi, ma non è disponibile alcun indirizzo pubblico né relay di Steam; gli amici non possono connettersi" /> <!-- Steam invites are on but no public address or Steam relay is available; friends cannot connect -->
+    <string id="str_coop_session_password_required" text="Questo server richiede una password." /> <!-- This server requires a password. -->
+    <string id="str_coop_session_password_title" text="Password del server" /> <!-- Server Password -->
+    <string id="str_coop_session_password_too_long" text="La password non può superare i {MAX_LENGTH} caratteri" /> <!-- Password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_return_to_menu_to_host" text="Torna al menu principale per ospitare una sessione co-op" /> <!-- Return to the main menu to host a co-op session -->
+    <string id="str_coop_session_return_to_menu_to_join" text="Torna al menu principale per unirti a una sessione co-op" /> <!-- Return to the main menu to join a co-op session -->
+    <string id="str_coop_session_server_closed_before_start" text="Il server co-op si è chiuso prima che la sessione potesse iniziare" /> <!-- The co-op server closed before the session could start -->
+    <string id="str_coop_session_server_password_too_long" text="La password del server non può superare i {MAX_LENGTH} caratteri" /> <!-- The server password cannot exceed {MAX_LENGTH} characters -->
+    <string id="str_coop_session_server_process_start_failed" text="Impossibile avviare il processo del server co-op" /> <!-- Could not start the co-op server process -->
+    <string id="str_coop_session_start_refused" text="Un'altra sessione co-op è ancora in fase di avvio; riprova a unirti tra poco" /> <!-- Another co-op session is still starting; try joining again shortly -->
+    <string id="str_coop_session_starting_server" text="Avvio del server co-op; ti unirai automaticamente non appena sarà attivo" /> <!-- Starting the co-op server; you will join it automatically once it is up -->
+    <string id="str_coop_session_steam_connection_no_address" text="Impossibile configurare la connessione Steam all'host, e l'host non ha condiviso un indirizzo pubblico da usare in alternativa" /> <!-- Could not set up the Steam connection to the host, and the host has not shared a public address to fall back to -->
+    <string id="str_coop_siege_break_in_changed_losses" text="L'assedio è cambiato prima che la tua irruzione andasse a buon fine. {LOST} truppe erano già state perse per arrivarci." /> <!-- The siege changed before your break in went through. {LOST} troops were already lost getting there. -->
+    <string id="str_coop_siege_keep_assault_not_started" text="L'assalto alla fortezza non è iniziato. Premi Attacca per riprovare." /> <!-- The keep assault did not start. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_assault_starting" text="L'assalto alla fortezza sta per iniziare." /> <!-- The keep assault is starting. -->
+    <string id="str_coop_siege_keep_battle_started" text="La battaglia nella fortezza è iniziata. Vedrai il risultato." /> <!-- The keep battle has started. You will see the result. -->
+    <string id="str_coop_siege_keep_choose_troops" text="Scegli fino a {TROOP_COUNT} truppe per la fortezza. L'assalto inizia tra {SECONDS} secondi." /> <!-- Choose up to {TROOP_COUNT} troops for the keep. The assault starts in {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_join_failed" text="Impossibile unirsi alla battaglia nella fortezza." /> <!-- Unable to join the keep battle. -->
+    <string id="str_coop_siege_keep_open_failed" text="Impossibile aprire la battaglia nella fortezza. Premi Attacca per riprovare." /> <!-- Unable to open the keep battle. Press Attack to try again. -->
+    <string id="str_coop_siege_keep_request_timeout" text="Il server non ha risposto alla richiesta relativa alla fortezza. Riprova." /> <!-- The server has not answered the keep request. Try again. -->
+    <string id="str_coop_siege_keep_troops_ready" text="Le tue truppe per la fortezza sono pronte. In attesa degli altri giocatori." /> <!-- Your keep troops are ready. Waiting for the other players. -->
+    <string id="str_coop_siege_keep_walls_taken_choose" text="Mura conquistate. I difensori si sono ritirati nella fortezza. Attacca per scegliere fino a {TROOP_COUNT} truppe entro {SECONDS} secondi." /> <!-- Walls taken. The defenders fell back to the keep. Attack to choose up to {TROOP_COUNT} troops within {SECONDS} seconds. -->
+    <string id="str_coop_siege_keep_walls_taken_no_place" text="Mura conquistate. I difensori si sono ritirati nella fortezza. Nella fortezza non c'è più posto per te, vedrai il risultato." /> <!-- Walls taken. The defenders fell back to the keep. The keep has no place left for you, you will see the result. -->
+    <string id="str_coop_siege_only_leader_commands_assault" text="Solo il comandante dell'assedio può ordinare l'assalto." /> <!-- Only the siege leader can command the assault. -->
+    <string id="str_coop_siege_player_involved" text="Non disponibile mentre un giocatore è coinvolto in questo assedio." /> <!-- Not available while a player is involved in this siege. -->
+    <string id="str_coop_succession_appoint_button" text="Nomina capo del clan" /> <!-- Appoint Clan Leader -->
+    <string id="str_coop_succession_appoint_description" text="La tua stirpe non ha eredi idonei. {HERO} manterrà il proprio personaggio e assumerà la guida del tuo clan. Il tuo viaggio finirà e creerai un nuovo personaggio quando rientrerai." /> <!-- Your lineage has no eligible heir. {HERO} will keep their character and take leadership of your clan. Your journey will end, and you will create a new character when you rejoin. -->
+    <string id="str_coop_succession_appoint_title" text="Nomina un nuovo capo del clan" /> <!-- Appoint a New Clan Leader -->
+    <string id="str_coop_succession_choice_unavailable" text="Quella scelta non è più disponibile. I successori disponibili sono stati aggiornati." /> <!-- That choice is no longer available. The available successors have been updated. -->
+    <string id="str_coop_succession_disconnect" text="Disconnettiti" /> <!-- Disconnect -->
+    <string id="str_coop_succession_game_over_title" text="La tua stirpe si è estinta" /> <!-- Your Lineage Has Ended -->
+    <string id="str_coop_succession_heir_title" text="Scegli il tuo erede" /> <!-- Select Your Heir -->
+    <string id="str_coop_succession_leader_game_over" text="La tua stirpe è giunta al termine. {HERO} ha assunto la guida di {CLAN}. Creerai un nuovo personaggio quando rientrerai." /> <!-- Your lineage has come to an end. {HERO} has taken leadership of {CLAN}. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_member_game_over" text="Non hai eredi idonei. Il tuo viaggio è finito, ma il clan proseguirà con i membri rimasti. Creerai un nuovo personaggio quando rientrerai." /> <!-- You have no eligible heirs. Your journey has ended, but the clan will continue under its remaining members. You will create a new character when you rejoin. -->
+    <string id="str_coop_succession_wait_description" text="La scelta dell'erede di un altro giocatore deve concludersi prima che tu possa continuare. Questa schermata si aggiornerà automaticamente. Puoi disconnetterti e tornare più tardi." /> <!-- Another player's heir selection must finish before you can continue. This screen will update automatically. You may disconnect and return later. -->
+    <string id="str_coop_succession_wait_title" text="Eredità in sospeso" /> <!-- Inheritance Pending -->
+    <string id="str_coop_time_host_only_controls" text="Solo l'host può mettere in pausa o cambiare la velocità di gioco su questo server." /> <!-- Only the host can pause or change the game speed on this server. -->
+    <string id="str_coop_time_map_mode_fast_forward" text="Avanza veloce" /> <!-- Fast Forward -->
+    <string id="str_coop_time_map_mode_normal" text="Normale" /> <!-- Normal -->
+    <string id="str_coop_time_map_mode_paused" text="In pausa" /> <!-- Paused -->
+    <string id="str_coop_time_map_time_label" text="Ora della mappa: {MODE}" /> <!-- Map Time: {MODE} -->
+    <string id="str_coop_unstuck_awaiting_captivity_release" text="In attesa del rilascio dalla prigionia da parte del server; lo stato locale verrà ripristinato dalla procedura di rilascio." /> <!-- Awaiting the server captivity release; local state is restored by the release flow. -->
+    <string id="str_coop_unstuck_cleared_local_encounter" text="Stato locale di insediamento/incontro azzerato." /> <!-- Cleared the local settlement/encounter state. -->
+    <string id="str_coop_unstuck_exited_menu" text="Uscito dal menu di gioco bloccato." /> <!-- Exited the stuck game menu. -->
+    <string id="str_coop_unstuck_report_line" text="[Sblocco] {ACTION}" /> <!-- [Unstuck] {ACTION} -->
+    <string id="str_coop_village_denied_cooldown" text="Impossibile avviare l'azione ostile: il villaggio si sta riprendendo da una recente azione ostile." /> <!-- Unable to start hostile action: the village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_denied_generic" text="Impossibile avviare l'azione ostile." /> <!-- Unable to start hostile action. -->
+    <string id="str_coop_village_denied_hearth_too_low" text="Impossibile reclutare volontari con la forza: i focolari del villaggio sono troppo pochi." /> <!-- Unable to force volunteers: the village hearth is too low. -->
+    <string id="str_coop_village_denied_in_encounter" text="Impossibile avviare l'azione ostile: il gruppo o il villaggio è già coinvolto in un incontro." /> <!-- Unable to start hostile action: the party or village is already in an encounter. -->
+    <string id="str_coop_village_denied_invalid_requester" text="Impossibile avviare l'azione ostile: il gruppo selezionato non è controllato da te." /> <!-- Unable to start hostile action: the selected party is not controlled by you. -->
+    <string id="str_coop_village_denied_invalid_state" text="Impossibile avviare l'azione ostile: il villaggio non è in uno stato valido." /> <!-- Unable to start hostile action: the village is not in a valid state. -->
+    <string id="str_coop_village_denied_not_approved" text="Impossibile avviare l'azione ostile: il server non l'ha approvata." /> <!-- Unable to start hostile action: the server has not approved it. -->
+    <string id="str_coop_village_denied_not_village" text="Impossibile avviare l'azione ostile: il bersaglio non è un villaggio." /> <!-- Unable to start hostile action: the target is not a village. -->
+    <string id="str_coop_village_denied_own_faction" text="Impossibile avviare un'azione ostile contro la tua stessa fazione." /> <!-- Unable to start hostile action against your own faction. -->
+    <string id="str_coop_village_no_recruits_left_to_give" text="Il villaggio non ha più reclute da offrire." /> <!-- The village has no recruits left to give. -->
+    <string id="str_coop_village_nothing_left_to_give" text="Il villaggio non ha più nulla da offrire." /> <!-- The village has nothing left to give. -->
+    <string id="str_coop_village_recovering_hostile_action" text="Il villaggio si sta riprendendo da una recente azione ostile." /> <!-- The village is recovering from a recent hostile action. -->
+    <string id="str_coop_village_villager_hostile_actions_disabled" text=" Le azioni ostili contro gli abitanti dei villaggi sono temporaneamente disattivate." /> <!--  Hostile actions against villagers are temporarily disabled. -->
+    <string id="str_coop_village_villagers_looted_recently" text="Questi abitanti del villaggio sono stati saccheggiati di recente." /> <!-- These villagers have been looted recently. -->
+    <string id="str_coop_wanderer_alley_orders" text="Hai ordini per il tuo vicolo, {?PLAYER.GENDER}mia signora{?}mio signore{\?}" /> <!-- Do you have any orders for your alley, {?PLAYER.GENDER}madam{?}sir{\?} -->
+  </strings>
+</base>

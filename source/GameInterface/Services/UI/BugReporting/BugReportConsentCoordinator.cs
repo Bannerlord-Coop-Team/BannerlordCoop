@@ -2,6 +2,7 @@
 using System;
 using System.Text.Json.Serialization;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.BugReporting;
 
@@ -11,9 +12,9 @@ public class BugReportConsentCoordinator
     public const string TabId = "BugReporting";
     public const string SectionId = "BugReportLogSharingConsent";
     public const int CurrentDisclosureVersion = 4;
-    public const string PromptTitle = "Share Co-op Diagnostic Logs?";
-    public const string PromptText =
-        "When the dedicated server creates a diagnostic bug report, allow this client's current " +
+    public static string PromptTitle => new TextObject("{=str_coop_bugreport_logsharing_title}Share Co-op Diagnostic Logs?").ToString();
+    public static string PromptText => new TextObject(
+        "{=str_coop_bugreport_logsharing_body}When the dedicated server creates a diagnostic bug report, allow this client's current " +
         "BannerlordCoop log to be sent to the dedicated server, packaged with logs from other consenting " +
         "clients, and submitted to BannerlordCoop's bug-report service? Reports create a public GitHub " +
         "issue containing the reporting player's network ID. The server also creates and uploads its current " +
@@ -25,7 +26,7 @@ public class BugReportConsentCoordinator
         "command arguments and common credential values are redacted from logs. Client saves, configuration " +
         "files, and memory dumps are not included. Choose No thanks to keep this client's log local; the server " +
         "campaign save and paired co-op session data are still included. " +
-        "Change this later with coop.bug_report_log_sharing enable or disable.";
+        "Change this later with coop.bug_report_log_sharing enable or disable.").ToString();
 
     private readonly ICoopOptionsStore optionsStore;
     private readonly Action<Exception> reportError;
@@ -63,8 +64,8 @@ public class BugReportConsentCoordinator
             PromptText,
             true,
             true,
-            "Allow",
-            "No thanks",
+            new TextObject("{=str_coop_common_allow}Allow").ToString(),
+            new TextObject("{=str_coop_common_no_thanks}No thanks").ToString(),
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

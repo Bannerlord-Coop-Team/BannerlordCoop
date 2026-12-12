@@ -1,4 +1,4 @@
-using Common;
+﻿using Common;
 using Common.Network.Session;
 using System;
 using TaleWorlds.Core.ViewModelCollection.Information;
@@ -36,18 +36,23 @@ public sealed class SteamLobbyListItemVM : ViewModel
         IsCompatible = isCompatible;
         this.onJoin = onJoin ?? throw new ArgumentNullException(nameof(onJoin));
 
-        string hintText;
+        TextObject hintText;
         if (!ModInformation.MatchesBuildVersion(ModVersion))
         {
-            string hostVersion = string.IsNullOrWhiteSpace(ModVersion) ? "unknown" : ModVersion;
-            hintText = $"The host's version is {hostVersion} while your version is {ModInformation.BuildVersion}.";
+            string hostVersion = string.IsNullOrWhiteSpace(ModVersion)
+                ? new TextObject("{=str_coop_connect_unknown_version}unknown").ToString()
+                : ModVersion;
+            hintText = new TextObject("{=str_coop_connect_version_mismatch}The host's version is {HOST_VERSION} while your version is {LOCAL_VERSION}.")
+                .SetTextVariable("HOST_VERSION", hostVersion)
+                .SetTextVariable("LOCAL_VERSION", ModInformation.BuildVersion);
         }
         else
         {
-            hintText = $"The host's protocol version is {ProtocolVersion} while your protocol version is " +
-                $"{Common.Network.Session.SessionJoinInfo.CurrentVersion}.";
+            hintText = new TextObject("{=str_coop_connect_protocol_mismatch}The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}.")
+                .SetTextVariable("HOST_VERSION", ProtocolVersion)
+                .SetTextVariable("LOCAL_VERSION", Common.Network.Session.SessionJoinInfo.CurrentVersion);
         }
-        StatusHint = new HintViewModel(new TextObject(hintText));
+        StatusHint = new HintViewModel(hintText);
     }
 
     public ulong LobbyId { get; }
@@ -59,19 +64,28 @@ public sealed class SteamLobbyListItemVM : ViewModel
     public bool IsCompatible { get; }
 
     [DataSourceProperty]
-    public string HostText => !string.IsNullOrWhiteSpace(OwnerName) ? OwnerName : "Unknown host";
+    public string HostText => !string.IsNullOrWhiteSpace(OwnerName)
+        ? OwnerName
+        : new TextObject("{=str_coop_connect_unknown_host}Unknown host").ToString();
 
     [DataSourceProperty]
     public string ConnectedPlayersText => ConnectedPlayers.ToString();
 
     [DataSourceProperty]
-    public string StatusText => IsCompatible ? "Compatible" : "Incompatible";
+    public string StatusText => IsCompatible
+        ? new TextObject("{=str_coop_connect_compatible}Compatible").ToString()
+        : new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString();
+
+    [DataSourceProperty]
+    public string IncompatibleHintText => new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString() + " (i)";
 
     [DataSourceProperty]
     public string StatusColor => IsCompatible ? CompatibleStatusColor : IncompatibleStatusColor;
 
     [DataSourceProperty]
-    public string PasswordText => PasswordRequired ? "Password required" : "No password";
+    public string PasswordText => PasswordRequired
+        ? new TextObject("{=str_coop_connect_password_required}Password required").ToString()
+        : new TextObject("{=str_coop_connect_no_password}No password").ToString();
 
     [DataSourceProperty]
     public bool IsCompatibleStatusVisible => IsCompatible;

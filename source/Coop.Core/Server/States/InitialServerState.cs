@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Core.Common.Session;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
@@ -12,6 +13,7 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.UI.Interfaces;
 using Serilog;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Server.States;
 
@@ -77,12 +79,16 @@ public class InitialServerState : ServerStateBase
         // Remove server party
         messageBroker.Publish(this, new RemoveMainParty());
 
-        loadingInterface.SetLoadingMessage("Hosting Coop Server", "Registering campaign objects...");
+        loadingInterface.SetLoadingMessage(
+            JoinAttemptPresentation.HostingTitle,
+            new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...").ToString());
 
         // Register all objects after main party is removed to keep order
         registryManager.RegisterAllGameObjects();
 
-        loadingInterface.SetLoadingMessage("Hosting Coop Server", "Applying synced object lifetimes...");
+        loadingInterface.SetLoadingMessage(
+            JoinAttemptPresentation.HostingTitle,
+            new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...").ToString());
         registryManager.PatchLifetimes();
         mapEventLoadCleaner.CleanUpLoadedMapEvents();
         leaderlessClanResolver.RepairLoadedClans();

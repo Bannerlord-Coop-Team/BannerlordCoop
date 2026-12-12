@@ -15,6 +15,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
 
@@ -57,7 +58,7 @@ internal static class PeaceBarterPatch
         var targetHero = barterData.OtherHero;
         if (targetHero == null)
         {
-            ShowMessage("The peace counterparty is no longer available.");
+            ShowMessage(new TextObject("{=str_coop_barter_peace_counterparty_unavailable}The peace counterparty is no longer available.").ToString());
             return false;
         }
 
@@ -66,13 +67,13 @@ internal static class PeaceBarterPatch
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
             !TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
         {
-            ShowMessage("Unable to send the peace barter to the server.");
+            ShowMessage(new TextObject("{=str_coop_barter_peace_unsendable}Unable to send the peace barter to the server.").ToString());
             return false;
         }
 
         if (!TryCreateTerms(offeredBarterables, objectManager, out var terms))
         {
-            ShowMessage("This peace offer contains a barter term that co-op cannot validate.");
+            ShowMessage(new TextObject("{=str_coop_barter_peace_invalid_term}This peace offer contains a barter term that co-op cannot validate.").ToString());
             return false;
         }
 
@@ -132,7 +133,7 @@ internal static class PeaceBarterPatch
                 ContinueConversationIfInProgress();
 
             ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? "The server rejected the peace barter."
+                ? new TextObject("{=str_coop_barter_peace_server_rejected}The server rejected the peace barter.").ToString()
                 : result.Reason);
             return;
         }

@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using TaleWorlds.Library;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.UI.CoopOptions;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Modules.Handlers;
 
@@ -15,7 +16,7 @@ namespace GameInterface.Services.Modules.Handlers;
 /// </summary>
 public class UnsupportedModuleWarningHandler
 {
-    public const string PromptTitle = "Additional Modules Detected";
+    public static string PromptTitle => new TextObject("{=str_coop_modules_unsupported_title}Additional Modules Detected").ToString();
     public const string TabId = "Warnings";
     public const string SectionId = "UnsupportedModules";
 
@@ -80,8 +81,8 @@ public class UnsupportedModuleWarningHandler
             BuildPromptText(unsupportedModuleLabels),
             true,
             true,
-            "Continue",
-            "Don't Show Again",
+            new TextObject("{=str_coop_modules_unsupported_continue}Continue").ToString(),
+            new TextObject("{=str_coop_modules_unsupported_dont_show_again}Don't Show Again").ToString(),
             null,
             SupressWarning));
     }
@@ -188,10 +189,10 @@ public class UnsupportedModuleWarningHandler
 
     private static string BuildPromptText(string[] moduleLabels)
     {
-        return "Bannerlord Coop may be unstable when used with additional modules. " +
-               "The following active modules are not supported:\n\n" +
-               string.Join("\n", moduleLabels.Select(label => "- " + label)) +
-               "\n\nContinue at your own risk.";
+        return new TextObject("{=str_coop_modules_unsupported_body}Bannerlord Coop may be unstable when used with additional modules. " +
+                              "The following active modules are not supported:\n\n{MODULES}\n\nContinue at your own risk.")
+            .SetTextVariable("MODULES", string.Join("\n", moduleLabels.Select(label => "- " + label)))
+            .ToString();
     }
 }
 /// <summary>

@@ -28,6 +28,7 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Hideouts.Handlers;
 
@@ -132,7 +133,7 @@ internal sealed class HideoutRaidHandler : IHandler
             Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent),
             DateTime.UtcNow + configuration.ObjectCreationTimeout))
         {
-            ShowFailure("The hideout battle has not finished synchronizing. Try joining again.");
+            ShowFailure(new TextObject("{=str_coop_hideout_battle_not_synchronized}The hideout battle has not finished synchronizing. Try joining again.").ToString());
             return;
         }
 
@@ -141,7 +142,7 @@ internal sealed class HideoutRaidHandler : IHandler
         if (!ContainerProvider.TryResolve<BattleStartCoordinator>(out var coordinator) ||
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||
             !coordinator.RequestBlocking(BattleStartMode.Mission, reply.MapEventId, partyId))
-            ShowFailure("Unable to open the hideout mission. You can try joining the attack again.");
+            ShowFailure(new TextObject("{=str_coop_hideout_mission_open_failed}Unable to open the hideout mission. You can try joining the attack again.").ToString());
     }
 
     private bool RequestBlocking(Settlement settlement, bool isDirectAssault, bool queryOnly,
@@ -159,11 +160,11 @@ internal sealed class HideoutRaidHandler : IHandler
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet,
                     DateTime.UtcNow + configuration.ObjectCreationTimeout))
             {
-                ShowFailure("The server has not answered the hideout request. Try again.");
+                ShowFailure(new TextObject("{=str_coop_hideout_server_no_answer}The server has not answered the hideout request. Try again.").ToString());
                 return false;
             }
             reply = pending.Reply;
-            if (!reply.Accepted) ShowFailure(reply.Reason ?? "Unable to join this hideout attack.");
+            if (!reply.Accepted) ShowFailure(reply.Reason ?? new TextObject("{=str_coop_hideout_join_failed}Unable to join this hideout attack.").ToString());
             return reply.Accepted;
         }
         finally

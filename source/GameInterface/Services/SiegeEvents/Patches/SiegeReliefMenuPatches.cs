@@ -20,7 +20,7 @@ namespace GameInterface.Services.SiegeEvents.Patches;
 [HarmonyPatch]
 internal class SiegeReliefMenuPatches
 {
-    private static readonly TextObject DisabledTooltip = new("{=!}Not available while a player is involved in this siege.");
+    private static readonly TextObject DisabledTooltip = new("{=str_coop_siege_player_involved}Not available while a player is involved in this siege.");
 
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), "attack_besieger_side_on_condition")]
     [HarmonyPostfix]

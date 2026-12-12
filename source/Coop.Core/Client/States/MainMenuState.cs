@@ -15,6 +15,7 @@ using Serilog;
 using System;
 using System.Threading;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.States;
 
@@ -26,8 +27,8 @@ public class MainMenuState : ClientStateBase
 {
     private static readonly ILogger Logger = LogManager.GetLogger<MainMenuState>();
 
-    private const string ValidationStartFailedNotice =
-        "Coop could not start validating modules. See the coop log for details.";
+    private static string ValidationStartFailedNotice =>
+        new TextObject("{=str_coop_connection_validation_start_failed}Coop could not start validating modules. See the coop log for details.").ToString();
 
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
@@ -100,7 +101,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.ShowLoadingScreen(
                 joinAttempt.Title,
-                "Applying patches...");
+                new TextObject("{=str_coop_connection_applying_patches}Applying patches...").ToString());
             gameInterface.PatchAll();
         }
         catch (Exception e)
@@ -114,7 +115,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.SetLoadingMessage(
                 joinAttempt.Title,
-                "Validating modules...");
+                new TextObject("{=str_coop_connection_validating_modules}Validating modules...").ToString());
             Logic.ValidateModules();
         }
         catch (Exception e)

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Common;
 
@@ -27,8 +28,8 @@ public interface IPatchFailureReport
 public class PatchFailureReport : IPatchFailureReport
 {
     internal const int MaxPopupLength = 300;
-    internal const string Headline = "Coop could not apply its patches.";
-    internal const string Fallback = Headline + " See the coop log for details.";
+    internal static string Headline => new TextObject("{=str_coop_connection_patch_failed}Coop could not apply its patches.").ToString();
+    internal static string Fallback => new TextObject("{=str_coop_connection_patch_failed_see_log}Coop could not apply its patches. See the coop log for details.").ToString();
 
     // Load messages are localized, but the assembly display name inside them is not.
     private static readonly Regex DisplayName = new Regex(@"(?<name>[\w.\-]+), Version=(?<version>\d+(?:\.\d+){1,3})");
@@ -89,13 +90,21 @@ public class PatchFailureReport : IPatchFailureReport
 
     private string DescribeLoadFailure(Exception cause, string name, Version version)
     {
-        string failure = cause is TypeLoadException
-            ? $"Could not load a type from {name} {version}"
-            : $"Could not load {name} {version}";
-
         string location = FindLoadedCopies(name).FirstOrDefault(copy => copy.Version == version).Location;
 
-        return string.IsNullOrEmpty(location) ? $"{failure}." : $"{failure} at {location}.";
+        TextObject text = (string.IsNullOrEmpty(location), cause is TypeLoadException) switch
+        {
+            (true, true) => new TextObject("{=str_coop_connection_patch_type_load_failed}Could not load a type from {NAME} {VERSION}."),
+            (true, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed}Could not load {NAME} {VERSION}."),
+            (false, true) => new TextObject("{=str_coop_connection_patch_type_load_failed_at}Could not load a type from {NAME} {VERSION} at {LOCATION}."),
+            (false, false) => new TextObject("{=str_coop_connection_patch_assembly_load_failed_at}Could not load {NAME} {VERSION} at {LOCATION}."),
+        };
+
+        return text
+            .SetTextVariable("NAME", name)
+            .SetTextVariable("VERSION", version.ToString())
+            .SetTextVariable("LOCATION", location ?? string.Empty)
+            .ToString();
     }
 
     private List<(Version Version, string Location)> FindLoadedCopies(string name)

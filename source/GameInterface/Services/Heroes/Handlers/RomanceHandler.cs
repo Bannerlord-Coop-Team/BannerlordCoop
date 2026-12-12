@@ -19,6 +19,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 using Romance = TaleWorlds.CampaignSystem.Romance;
 
 namespace GameInterface.Services.Heroes.Handlers;
@@ -165,7 +166,7 @@ internal class RomanceHandler : IHandler
         if (ModInformation.IsServer) return;
 
         var reason = string.IsNullOrWhiteSpace(payload.What.Reason)
-            ? "The server rejected the romance request."
+            ? new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.").ToString()
             : payload.What.Reason;
 
         GameThread.RunSafe(

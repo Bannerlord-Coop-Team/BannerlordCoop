@@ -1,6 +1,7 @@
 ﻿using GameInterface.Services.BugReporting.Messages;
 using System;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.BugReporting;
 
@@ -25,27 +26,27 @@ internal sealed class BugReportVM : ViewModel
     public event Action Submitted;
 
     [DataSourceProperty]
-    public string ButtonText => "Report Coop Bug";
+    public string ButtonText => new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug").ToString();
 
     [DataSourceProperty]
-    public string TitleText => "Report Coop Bug";
+    public string TitleText => ButtonText;
 
     [DataSourceProperty]
-    public string DisclosureText =>
-        "Your network ID, summary, and description will be published in a public GitHub issue. " +
-        "Included logs are available through public links, with no guaranteed remote expiry.";
+    public string DisclosureText => new TextObject(
+        "{=str_coop_bugreport_disclosure}Your network ID, summary, and description will be published in a public GitHub issue. " +
+        "Included logs are available through public links, with no guaranteed remote expiry.").ToString();
 
     [DataSourceProperty]
-    public string SummaryLabel => "Summary";
+    public string SummaryLabel => new TextObject("{=str_coop_bugreport_summary}Summary").ToString();
 
     [DataSourceProperty]
-    public string DescriptionLabel => "Description";
+    public string DescriptionLabel => new TextObject("{=str_coop_bugreport_description}Description").ToString();
 
     [DataSourceProperty]
-    public string SubmitButtonText => "Submit";
+    public string SubmitButtonText => new TextObject("{=str_coop_common_submit}Submit").ToString();
 
     [DataSourceProperty]
-    public string CancelButtonText => "Cancel";
+    public string CancelButtonText => new TextObject("{=3CpNUnVl}Cancel").ToString();
 
     [DataSourceProperty]
     public int MaximumSummaryLength => NetworkRequestBugReport.MaximumSummaryLength;
@@ -144,12 +145,12 @@ internal sealed class BugReportVM : ViewModel
         var normalizedDescription = (Description ?? string.Empty).Trim();
         if (normalizedSummary.Length == 0)
         {
-            ValidationMessage = "Enter a summary.";
+            ValidationMessage = new TextObject("{=str_coop_bugreport_enter_summary}Enter a summary.").ToString();
             return;
         }
         if (normalizedDescription.Length == 0)
         {
-            ValidationMessage = "Enter a description.";
+            ValidationMessage = new TextObject("{=str_coop_bugreport_enter_description}Enter a description.").ToString();
             return;
         }
 
@@ -164,7 +165,7 @@ internal sealed class BugReportVM : ViewModel
         }
         catch (Exception)
         {
-            ValidationMessage = "The bug report could not be sent.";
+            ValidationMessage = new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString();
             return;
         }
 

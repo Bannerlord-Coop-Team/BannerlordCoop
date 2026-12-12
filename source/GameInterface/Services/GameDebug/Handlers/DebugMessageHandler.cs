@@ -9,6 +9,7 @@ using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.ScreenSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.GameDebug.Handlers;
 
@@ -136,9 +137,9 @@ internal class DebugMessageHandler : IHandler
     {
         try
         {
-            var inquiry = new InquiryData("Notice", text,
+            var inquiry = new InquiryData(new TextObject("{=str_coop_notice_title}Notice").ToString(), text,
                 isAffirmativeOptionShown: true,
-                affirmativeText: "Ok",
+                affirmativeText: new TextObject("{=str_coop_notice_ok}Ok").ToString(),
                 affirmativeAction: null,
                 isNegativeOptionShown: false,
                 negativeText: string.Empty,

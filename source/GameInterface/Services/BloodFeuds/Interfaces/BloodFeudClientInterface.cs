@@ -129,7 +129,7 @@ internal class BloodFeudClientInterface : IBloodFeudClientInterface
         // Null when the feuded clan was destroyed, which leaves no clan to name
         if (feudedClan == null) return;
 
-        TextObject textObject = new TextObject("{=*}Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}.");
+        TextObject textObject = new TextObject("{=str_coop_blood_feud_execution_risk_ended}Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}.");
         StringHelpers.SetCharacterProperties("CLAN_MEMBER", clanMember.CharacterObject, textObject);
         textObject.SetTextVariable("FEUDED_CLAN", feudedClan.Name);
         textObject.SetTextVariable("RELATION", ConversationHelper.GetHeroRelationToHeroTextShort(clanMember, Hero.MainHero, uppercaseFirst: false));

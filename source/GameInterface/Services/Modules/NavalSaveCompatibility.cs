@@ -1,6 +1,7 @@
 ﻿using Common;
 using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Modules;
 
@@ -22,8 +23,9 @@ public class NavalSaveCompatibility : INavalSaveCompatibility
         bool savedWithNaval = (saveModuleIds ?? Enumerable.Empty<string>()).Contains(ModInformation.NavalDlcModuleId);
         if (savedWithNaval == ModInformation.IsNavalEnabled) return null;
 
-        return ModInformation.IsNavalEnabled
-            ? $"Save '{saveName}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off."
-            : $"Save '{saveName}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on.";
+        var text = ModInformation.IsNavalEnabled
+            ? new TextObject("{=str_coop_modules_save_missing_naval}Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off.")
+            : new TextObject("{=str_coop_modules_save_has_naval}Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on.");
+        return text.SetTextVariable("SAVE_NAME", saveName).ToString();
     }
 }

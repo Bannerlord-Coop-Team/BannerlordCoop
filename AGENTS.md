@@ -131,6 +131,17 @@ The game DLLs are the source of truth. **Decompile the real type before assertin
 
 Read @doc/CodeStyle.md before writing or reviewing code.
 
+### Localization (New Player-Facing Strings)
+
+Every new player-facing string goes into `deploy/ModuleData/global_strings.xml` and is translated for every supported language in the same change. Don't add new inline `new TextObject("{=id}English")` literals in C#, and don't leave a new string in English only.
+
+1. Add `<string id="str_coop_<area>_<name>" text="{=str_coop_<area>_<name>}English text" />` to `global_strings.xml`. The id must start with `str_coop_` (the sync script only picks up the mod's prefixes), and must not reuse an existing id for different text. Reuse a vanilla id or an existing `str_coop_*` id when the word and context are the same.
+2. Read it in code with `GameTexts.FindText("str_coop_<area>_<name>")`, then `SetTextVariable` for any `{TOKENS}`.
+3. Run `tools/localization/Sync-Translations.ps1`. It adds the new id to `deploy/ModuleData/Languages/std_coop_strings.xml` and, with English as a fallback, to each `Languages/<Lang>/std_coop_strings_<Lang>.xml`.
+4. Replace the English `text` in all 12 language files (`BR`, `CNs`, `CNt`, `DE`, `FR`, `IT`, `JP`, `KO`, `PL`, `RU`, `SP`, `TR`) with a real translation. Keep every `{TOKEN}` and `{?...}` conditional exactly as in the English, and leave the trailing `<!-- English -->` comment alone, because the script uses it to tell whether the translation is current.
+5. When you reword an existing string, retranslate it in all 12 files too; the script resets a translation to English when its English changes.
+6. Finish with `Sync-Translations.ps1 -Check` (CI runs it) and the `CoopStringsTranslationTests` in `GameInterface.Tests`, which check every language file has the reference's ids and placeholders.
+
 ## Testing
 
 Tests use xUnit. Add unit tests for logic that does not require Bannerlord to run, especially serialization, state transitions, and service behavior. Name test classes after the subject under test and keep test method names behavior-focused.

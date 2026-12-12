@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.UI.CoopOptions;
 
@@ -24,13 +25,13 @@ public class CoopOptionsVM : ViewModel
     private CoopOptionsTabVM selectedTab;
     private bool finalized;
 
-    public string MovieTextHeader => "Coop Options";
-    public string ApplyButtonText => "Apply";
-    public string CommunityText => "Join the Community";
-    public string CreditsButtonText => "Credits";
-    public string DonateButtonText => "Donate";
-    public string RentServerButtonText => "Rent a Server";
-    public string DiscordButtonText => "Discord";
+    public string MovieTextHeader => new TextObject("{=str_coop_options_header}Coop Options").ToString();
+    public string ApplyButtonText => new TextObject("{=str_coop_options_apply}Apply").ToString();
+    public string CommunityText => new TextObject("{=str_coop_common_join_community}Join the Community").ToString();
+    public string CreditsButtonText => new TextObject("{=str_coop_common_credits}Credits").ToString();
+    public string DonateButtonText => new TextObject("{=str_coop_common_donate}Donate").ToString();
+    public string RentServerButtonText => new TextObject("{=str_coop_common_rent_server}Rent a Server").ToString();
+    public string DiscordButtonText => new TextObject("{=str_coop_common_discord}Discord").ToString();
 
     public CoopOptionsVM(
         ICoopOptionsStore optionsStore,
@@ -89,7 +90,7 @@ public class CoopOptionsVM : ViewModel
         var tab = SelectedTab;
         if (tab?.CanApply != true) return;
 
-        string message = "Coop options successfully updated.";
+        string message = new TextObject("{=str_coop_options_apply_succeeded}Coop options successfully updated.").ToString();
 
         try
         {
@@ -101,7 +102,7 @@ public class CoopOptionsVM : ViewModel
         }
         catch
         {
-            message = "Coop options unsuccessfully updated.";
+            message = new TextObject("{=str_coop_options_apply_failed}Coop options unsuccessfully updated.").ToString();
         }
 
         InformationManager.DisplayMessage(new InformationMessage(message));

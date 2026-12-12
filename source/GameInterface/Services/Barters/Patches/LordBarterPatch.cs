@@ -28,7 +28,7 @@ namespace GameInterface.Services.Barters.Patches;
 [HarmonyPatch(typeof(BarterManager))]
 internal static class LordBarterPatch
 {
-    private const string UnsendableMessage = "Unable to send the lord barter to the server.";
+    private static string UnsendableMessage => new TextObject("{=str_coop_barter_lord_unsendable}Unable to send the lord barter to the server.").ToString();
     private static readonly ILogger Logger = LogManager.GetLogger(typeof(LordBarterPatch));
     private static BarterData authorizedBarter;
     private static string authorizationFailure;
@@ -177,7 +177,9 @@ internal static class LordBarterPatch
         {
             requestPending = false;
             pendingUiActive = false;
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason) ? "The server rejected the lord barter." : result.Reason);
+            ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
+                ? new TextObject("{=str_coop_barter_lord_server_rejected}The server rejected the lord barter.").ToString()
+                : result.Reason);
             return;
         }
 
@@ -319,14 +321,14 @@ internal static class LordBarterPatch
 
         if (!objectManager.TryGetId(barterData.OtherHero, out var targetHeroId))
         {
-            failure = "This lord could not be identified.";
+            failure = new TextObject("{=str_coop_barter_lord_unidentified}This lord could not be identified.").ToString();
             return false;
         }
 
         if (!TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
         {
             var otherHero = barterData.OtherHero;
-            failure = "The conversation with this lord could not be identified.";
+            failure = new TextObject("{=str_coop_barter_lord_conversation_unidentified}The conversation with this lord could not be identified.").ToString();
             Logger.Warning(
                 "Lord barter context unresolved: prisoner={IsPrisoner} captor={Captor} offererParty={OffererParty} " +
                 "otherParty={OtherParty} settlement={Settlement} lordSettlement={LordSettlement} location={Location}",
@@ -356,7 +358,7 @@ internal static class LordBarterPatch
                 !objectManager.TryGetId(joinKingdom.TargetKingdom, out targetKingdomId))
             {
                 ClearPendingRequest();
-                failure = "The kingdom this lord would join could not be identified.";
+                failure = new TextObject("{=str_coop_barter_lord_kingdom_unidentified}The kingdom this lord would join could not be identified.").ToString();
                 Logger.Warning("Lord barter target kingdom {Kingdom} has no network id", joinKingdom?.TargetKingdom?.StringId);
                 return false;
             }
@@ -468,16 +470,17 @@ internal static class LordBarterPatch
     {
         var term = barterable switch
         {
-            GoldBarterable => "gold",
-            ItemBarterable => "item",
-            FiefBarterable => "fief",
-            TransferPrisonerBarterable or SetPrisonerFreeBarterable => "prisoner",
-            _ => "term",
+            GoldBarterable => new TextObject("{=str_coop_barter_term_gold}gold"),
+            ItemBarterable => new TextObject("{=str_coop_barter_term_item}item"),
+            FiefBarterable => new TextObject("{=str_coop_barter_term_fief}fief"),
+            TransferPrisonerBarterable or SetPrisonerFreeBarterable => new TextObject("{=str_coop_barter_term_prisoner}prisoner"),
+            _ => new TextObject("{=str_coop_barter_term_generic}term"),
         };
 
-        return barterable != null && barterable.CurrentAmount <= 0
-            ? $"The offered {term} is set to 0."
-            : $"The offered {term} cannot be sent.";
+        var text = barterable != null && barterable.CurrentAmount <= 0
+            ? new TextObject("{=str_coop_barter_term_set_to_zero}The offered {TERM} is set to 0.")
+            : new TextObject("{=str_coop_barter_term_cannot_be_sent}The offered {TERM} cannot be sent.");
+        return text.SetTextVariable("TERM", term).ToString();
     }
 
     /// <summary>
