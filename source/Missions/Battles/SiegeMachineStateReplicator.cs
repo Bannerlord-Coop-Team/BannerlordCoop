@@ -410,6 +410,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             hostEpoch = session.HostEpoch, authorityEpoch = GetSnapshotAuthorityEpoch(machineId),
             authorityRevision = GetAuthorityRevision(machineId), authorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown,
             simulator = claimed ? claimant : session.HostControllerId, claimed,
+            proximityGrant = session.IsLocalHost ? (bool?)proximityGrants.Contains(machineId) : null,
             simulatedLocally = SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId),
             localUser, localMover,
             contested = machine is SiegeWeapon weapon && weapon.IsDisabledForBattleSideAI(weapon.Side),
@@ -557,7 +558,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             || machine is SiegeLadder || machine is CastleGate || machine is StonePile;
     }
 
-    private static bool IsCrewGrantableMachine(UsableMachine machine)
+    internal static bool IsCrewGrantableMachine(UsableMachine machine)
     {
         return machine is RangedSiegeWeapon || IsMovementMachine(machine);
     }
