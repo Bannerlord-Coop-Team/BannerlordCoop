@@ -8,11 +8,20 @@ public interface IServerJoinAdmission
     /// <summary>Whether new joins are currently accepted.</summary>
     bool IsOpen { get; }
 
-    /// <summary>Starts accepting new joins again.</summary>
+    /// <summary>Whether an empty stop is holding admission closed.</summary>
+    bool IsEmptyStopPending { get; }
+
+    /// <summary>Releases the restart countdown's admission closure.</summary>
     void Open();
 
-    /// <summary>Closes admission once a running <see cref="TryAdmit"/> has returned.</summary>
+    /// <summary>Closes admission for the restart countdown after a running <see cref="TryAdmit"/> returns.</summary>
     void Close();
+
+    /// <summary>Waits for an in-flight registration and holds admission closed if it was open.</summary>
+    bool TryCloseForEmptyStop();
+
+    /// <summary>Releases the empty-stop fence while preserving the countdown's admission decision.</summary>
+    void ReleaseEmptyStop();
 
     /// <summary>Runs <paramref name="register"/> only while admission is open, and holds off <see cref="Close"/> until it returns.</summary>
     bool TryAdmit(Action register);
@@ -24,17 +33,32 @@ public class ServerJoinAdmission : IServerJoinAdmission
     // Close takes this on the game thread, so a registration running under it must not wait for the game thread.
     private readonly object admission = new object();
     // Volatile because the network poll thread reads it while the game thread changes it.
-    private volatile bool isOpen = true;
+    private volatile bool countdownAllowsJoins = true;
+    private volatile bool emptyStopPending;
 
-    public bool IsOpen => isOpen;
+    public bool IsOpen => countdownAllowsJoins && !emptyStopPending;
 
-    public void Open() => isOpen = true;
+    public bool IsEmptyStopPending => emptyStopPending;
+
+    public bool TryCloseForEmptyStop()
+    {
+        lock (admission)
+        {
+            if (!IsOpen) return false;
+            emptyStopPending = true;
+            return true;
+        }
+    }
+
+    public void ReleaseEmptyStop() => emptyStopPending = false;
+
+    public void Open() => countdownAllowsJoins = true;
 
     public void Close()
     {
         lock (admission)
         {
-            isOpen = false;
+            countdownAllowsJoins = false;
         }
     }
 
@@ -42,7 +66,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
     {
         lock (admission)
         {
-            if (!isOpen) return false;
+            if (!IsOpen) return false;
 
             register();
             return true;

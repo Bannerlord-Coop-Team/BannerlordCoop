@@ -17,9 +17,18 @@ public sealed class CoopCommandResult
         ErrorCode = errorCode;
     }
 
+    public CoopCommandResult(string acknowledgement, CoopCommandCompletion completion)
+        : this(true, acknowledgement)
+    {
+        Completion = completion;
+    }
+
     public bool Succeeded { get; }
 
     public string Output { get; }
 
     public string ErrorCode { get; }
+
+    /// <summary>The final outcome for a command whose initial result acknowledges accepted work.</summary>
+    public CoopCommandCompletion Completion { get; }
 }
