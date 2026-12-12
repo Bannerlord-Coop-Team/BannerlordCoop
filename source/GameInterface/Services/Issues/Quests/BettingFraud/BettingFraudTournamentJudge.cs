@@ -119,6 +119,17 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         return GetSettledSessions(issueId).Add(sessionId);
     }
 
+    private HashSet<string> GetSettledSessions(string issueId)
+    {
+        if (!settledSessions.TryGetValue(issueId, out var settled))
+        {
+            settled = new HashSet<string>();
+            settledSessions[issueId] = settled;
+        }
+
+        return settled;
+    }
+
     // None while the owner's result is open or when the issue was already judged for this tournament
     internal ConversationState JudgeSession(string issueId, TournamentSessionSnapshot snapshot, string controllerId,
         Directives directive)
@@ -179,41 +190,6 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
             context: nameof(BettingFraudTournamentJudge));
     }
 
-    private void HandleRemoved(MessagePayload<TournamentSessionRemoved> payload)
-    {
-        if (ModInformation.IsClient)
-        {
-            return;
-        }
-
-        var sessionId = payload.What.SessionId;
-        GameThread.RunSafe(() => ForgetSession(sessionId), context: nameof(BettingFraudTournamentJudge));
-    }
-
-    private void HandleIssueEnded(MessagePayload<IssueOutcomeObserved> payload)
-    {
-        if (ModInformation.IsClient)
-        {
-            return;
-        }
-
-        var issueId = payload.What.Issue.StringId;
-        GameThread.RunSafe(() => ForgetIssue(issueId), context: nameof(BettingFraudTournamentJudge));
-    }
-
-    internal void ForgetSession(string sessionId)
-    {
-        foreach (var settled in settledSessions.Values)
-        {
-            settled.Remove(sessionId);
-        }
-    }
-
-    internal void ForgetIssue(string issueId)
-    {
-        settledSessions.Remove(issueId);
-    }
-
     // Runs as the owner, inside RunAsOwners
     private void Judge(Quest quest, TournamentSessionSnapshot snapshot)
     {
@@ -263,6 +239,41 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
         return quest._afterTournamentConversationState;
     }
 
+    private void HandleRemoved(MessagePayload<TournamentSessionRemoved> payload)
+    {
+        if (ModInformation.IsClient)
+        {
+            return;
+        }
+
+        var sessionId = payload.What.SessionId;
+        GameThread.RunSafe(() => ForgetSession(sessionId), context: nameof(BettingFraudTournamentJudge));
+    }
+
+    private void HandleIssueEnded(MessagePayload<IssueOutcomeObserved> payload)
+    {
+        if (ModInformation.IsClient)
+        {
+            return;
+        }
+
+        var issueId = payload.What.Issue.StringId;
+        GameThread.RunSafe(() => ForgetIssue(issueId), context: nameof(BettingFraudTournamentJudge));
+    }
+
+    internal void ForgetSession(string sessionId)
+    {
+        foreach (var settled in settledSessions.Values)
+        {
+            settled.Remove(sessionId);
+        }
+    }
+
+    internal void ForgetIssue(string issueId)
+    {
+        settledSessions.Remove(issueId);
+    }
+
     // The progress log is the owner's, so bind vanilla's field to its mirrored row
     internal static void BindProgressLog(Quest quest)
     {
@@ -279,16 +290,5 @@ internal class BettingFraudTournamentJudge : IBettingFraudTournamentJudge, IHand
 
         Logger.Warning("Found no mirrored progress log for betting fraud {quest}, counting on a detached one", quest.StringId);
         quest._startLog = new JournalLog(CampaignTime.Now, TextObject.GetEmpty(), null, quest._fixedTournamentCount, Quest.TournamentFixCount);
-    }
-
-    private HashSet<string> GetSettledSessions(string issueId)
-    {
-        if (!settledSessions.TryGetValue(issueId, out var settled))
-        {
-            settled = new HashSet<string>();
-            settledSessions[issueId] = settled;
-        }
-
-        return settled;
     }
 }

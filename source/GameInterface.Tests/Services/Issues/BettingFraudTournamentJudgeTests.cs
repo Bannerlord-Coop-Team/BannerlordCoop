@@ -88,6 +88,18 @@ public class BettingFraudTournamentJudgeTests
     }
 
     [Fact]
+    public void AFinishedMatchTheOwnerIsNotInIsNotTheirLoss()
+    {
+        var ownerMatch = Match("match-owner", "round-0", new List<string> { OwnerSlot, NpcSlot }, new List<string> { OwnerSlot });
+        var otherMatch = Match("match-other", "round-0", new List<string> { OtherSlot, NpcSlot }, new List<string> { NpcSlot });
+        var round = new TournamentRoundData(roundId: "round-0", roundIndex: 0, currentMatchIndex: 1,
+            matches: new[] { ownerMatch, otherMatch });
+        var snapshot = Snapshot(new[] { round }, isCompleted: false, winnerSlotId: null, ownerReplaced: false);
+
+        Assert.Equal(ConversationState.None, BettingFraudTournamentJudge.Classify(snapshot, "owner", Directives.LoseAt3RdRound));
+    }
+
+    [Fact]
     public void ATournamentIsSettledOnceAndNeverWhenMarkedAtTheBriefing()
     {
         using var broker = new MessageBroker();
@@ -206,11 +218,17 @@ public class BettingFraudTournamentJudgeTests
 
     private static TournamentRoundData Round(int index, List<string> slots, List<string> winners, TournamentMatch.MatchState state)
     {
+        var match = Match("match-" + index, "round-" + index, slots, winners, state);
+        return new TournamentRoundData(roundId: "round-" + index, roundIndex: index, currentMatchIndex: 0, matches: new[] { match });
+    }
+
+    private static TournamentMatchData Match(string matchId, string roundId, List<string> slots, List<string> winners,
+        TournamentMatch.MatchState state = TournamentMatch.MatchState.Finished)
+    {
         var teams = slots.ConvertAll(slot => new TournamentTeamData(teamId: "team-" + slot, participantSlotIds: new[] { slot },
             score: 0, isWinner: winners.Contains(slot), teamColor: 0, bannerCode: null));
-        var match = new TournamentMatchData(matchId: "match-" + index, roundId: "round-" + index,
+        return new TournamentMatchData(matchId: matchId, roundId: roundId,
             state: (int)state, teamSize: 1, numberOfWinnerParticipants: winners.Count,
             teams: teams.ToArray(), winnerSlotIds: winners.ToArray());
-        return new TournamentRoundData(roundId: "round-" + index, roundIndex: index, currentMatchIndex: 0, matches: new[] { match });
     }
 }
