@@ -178,6 +178,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
                 Assert.Equal(21, defender.SideTotalTroops);
                 engine.DuringInit(() =>
                 {
+                    Assert.Equal(21, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
                     router.ResumeLink(Server.NetPeer, host.NetPeer);
                     router.RunUntilIdle();
                 });
@@ -190,7 +191,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             }
 
             Assert.True(handler.IsSized);
-            Assert.Equal(21, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
+            Assert.Equal(42, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
             host.Call(() => handler.OnMissionTick(0.1f));
             Assert.Equal(42, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
             Assert.False(mission.EndMissionCalled);
@@ -214,6 +215,59 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         finally
         {
             LeaveFieldMission(host);
+        }
+    }
+
+    [Fact]
+    public void AllyReclaimsReserveDuringInit_HostCanSupplyItsInitialQuota()
+    {
+        var (battleId, partyIds) = SetupCoopBattle("host", "offline-defender", "returning-ally");
+        SetDefenderRoster(battleId, 21);
+        var (host, ally) = (Clients.First(), Clients.Last());
+        SetControllerId(ally, "returning-ally");
+        using var fixture = new MissionEngineFixture();
+        using var engine = new HeadlessSpawnEngine();
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        var mission = EnterFieldMission(fixture, host, "host", partyIds[0], battleId);
+        var router = host.Resolve<TestNetworkRouter>();
+        try
+        {
+            var (handler, _) = CreateHostSpawnHandler(host, mission, battleId);
+            MakeMissionReady(host, battleId);
+            var attacker = CoopTroopSupplierRegistry.GetSuppliers(battleId)
+                .Single(supplier => supplier.Side == BattleSideEnum.Attacker);
+            int combined = attacker.TotalTroops;
+            int own = attacker.GetRemainingForParty(attacker.PlayerPartyId);
+            Assert.InRange(own, 1, combined - 1);
+
+            // Hold the ally's reply too because both clients share a supplier registry in this fixture.
+            router.PauseLink(Server.NetPeer, host.NetPeer);
+            router.PauseLink(Server.NetPeer, ally.NetPeer);
+            Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("returning-ally", ally.NetPeer));
+            EnterBattle(ally, battleId, missionReady: false);
+            Assert.Equal(combined, attacker.TotalTroops);
+
+            engine.DuringInit(() =>
+            {
+                router.ResumeLink(Server.NetPeer, host.NetPeer);
+                router.RunUntilIdle();
+            });
+            host.Call(handler.AfterStart, MapEventDisabledMethods);
+            Assert.True(handler.IsSized);
+            Assert.Equal(combined, attacker.SideTotalTroops);
+            Assert.Equal(own, attacker.TotalTroops);
+            host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
+
+            var phase = handler._missionAgentSpawnLogic.AttackerActivePhase;
+            Assert.InRange(phase.InitialSpawnNumber, 1, attacker.NumTroopsNotSupplied);
+            Assert.Equal(own, phase.TotalSpawnNumber);
+        }
+        finally
+        {
+            router.ResumeLink(Server.NetPeer, host.NetPeer);
+            LeaveFieldMission(host);
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+            router.ResumeLink(Server.NetPeer, ally.NetPeer);
         }
     }
 

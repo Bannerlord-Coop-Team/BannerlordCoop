@@ -301,6 +301,9 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Defender, spawnTroops: false);
         _missionAgentSpawnLogic.SetSpawnTroops(BattleSideEnum.Attacker, spawnTroops: false);
         _appliedAllocationRevision = MatchingAllocationRevision(defender.Revision, attacker.Revision);
+
+        // An ally can reclaim its party during Init, before deployment tries to reserve the initial quota.
+        ReconcileRefreshedAllocation();
     }
 
     internal BattleSizeState CaptureBattleSizeState()
@@ -338,8 +341,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
             MatchingAllocationRevision(defenderSnapshot.Revision, attackerSnapshot.Revision));
     }
 
-    // Reserve refreshes are sent as a reliable-ordered pair. Wait until both suppliers advanced, then resize
-    // only the unspent lifetime quota; InitialSpawnNumber/InitialSpawnedNumber keep deployment one-shot.
+    // Apply a complete pair together. Each side keeps its initial quota only until its first spawn.
     private void ReconcileRefreshedAllocation()
     {
         var defenderSnapshot = _defenderSupplier.CaptureAllocationSnapshot();
@@ -356,6 +358,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         var settings = _missionAgentSpawnLogic.SpawnSettings;
         int defenderLifetimeTarget;
         int attackerLifetimeTarget;
+        int defenderInitial;
+        int attackerInitial;
         if (_isSallyOut)
         {
             var targets = CalculateSallyOutSizing(
@@ -364,6 +368,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
                 defenderSnapshot.BattleSize);
             defenderLifetimeTarget = targets.DefenderTotal;
             attackerLifetimeTarget = targets.AttackerTotal;
+            defenderInitial = targets.DefenderInitial;
+            attackerInitial = targets.AttackerInitial;
         }
         else
         {
@@ -373,6 +379,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
                 defenderSnapshot.BattleSize,
                 settings.MaximumBattleSideRatio,
                 settings.DefenderAdvantageFactor);
+            defenderInitial = targets.Defenders;
+            attackerInitial = targets.Attackers;
             defenderLifetimeTarget = CalculateLifetimeTarget(
                 defenderSnapshot.SideTotalTroops,
                 targets.Defenders,
@@ -385,8 +393,14 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
                 settings.MaximumReinforcementWaveCount);
         }
 
-        ReconcileSideLifetimeQuota(BattleSideEnum.Defender, defenderSnapshot, defenderLifetimeTarget);
-        ReconcileSideLifetimeQuota(BattleSideEnum.Attacker, attackerSnapshot, attackerLifetimeTarget);
+        bool initialPending = !_missionAgentSpawnLogic.IsInitialSpawnOver;
+        if (initialPending)
+            AdjustInitialAllocations(defenderInitial, attackerInitial, defenderLifetimeTarget, attackerLifetimeTarget,
+                defenderSnapshot.PlayerOwnedPartyCount, attackerSnapshot.PlayerOwnedPartyCount,
+                out defenderInitial, out attackerInitial);
+
+        ReconcileSideQuota(BattleSideEnum.Defender, defenderSnapshot, defenderLifetimeTarget, defenderInitial, initialPending);
+        ReconcileSideQuota(BattleSideEnum.Attacker, attackerSnapshot, attackerLifetimeTarget, attackerInitial, initialPending);
 
         _appliedAllocationRevision = allocationRevision;
         Logger.Information("[BattleSync] Reconciled refreshed native quotas: Defender={Def}, Attacker={Atk}",
@@ -397,16 +411,24 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     internal static long MatchingAllocationRevision(long defenderRevision, long attackerRevision)
         => defenderRevision > 0 && defenderRevision == attackerRevision ? defenderRevision : 0;
 
-    private void ReconcileSideLifetimeQuota(BattleSideEnum side,
-        CoopTroopSupplier.AllocationSnapshot allocationSnapshot, int sideLifetimeTarget)
+    private void ReconcileSideQuota(BattleSideEnum side, CoopTroopSupplier.AllocationSnapshot allocation,
+        int sideLifetimeTarget, int sideInitialTarget, bool initialPending)
     {
-        int ownedLifetimeTarget = allocationSnapshot.OwnedShareOf(sideLifetimeTarget);
+        var phase = _missionAgentSpawnLogic._phases[(int)side][0];
+        int ownedLifetimeTarget = allocation.OwnedShareOf(sideLifetimeTarget);
         int reserved = _missionAgentSpawnLogic._battleSideSpawnContexts[(int)side].ReservedTroopsCount;
-        ReconcilePhaseLifetimeQuota(
-            _missionAgentSpawnLogic._phases[(int)side][0],
-            ownedLifetimeTarget,
-            allocationSnapshot.SuppliedTroops,
-            reserved);
+        if (initialPending && phase.InitialSpawnedNumber == 0)
+        {
+            // Reserved origins still count toward the initial spawn. Only previously fielded troops are spent.
+            AdjustPhaseToOwnedShare(sideLifetimeTarget, sideInitialTarget, ownedLifetimeTarget,
+                allocation.OwnedShareOf(sideInitialTarget), allocation.SuppliedTroops - reserved,
+                out phase.TotalSpawnNumber, out phase.InitialSpawnNumber, out phase.RemainingSpawnNumber);
+        }
+        else
+        {
+            ReconcilePhaseLifetimeQuota(phase, ownedLifetimeTarget, allocation.SuppliedTroops, reserved);
+        }
+
         _missionAgentSpawnLogic._numberOfTroopsInTotal[(int)side] = ownedLifetimeTarget;
     }
 
