@@ -1,10 +1,15 @@
 ﻿using Autofac;
+using Common.Util;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Time.UI;
+using GameInterface.Services.Tournaments.Data;
+using GameInterface.Services.Tournaments.Messages;
 using GameInterface.Services.UI.PlayerNameplates;
 using Missions;
 using Missions.Battles;
+using Missions.Services.Network;
 using Missions.Taverns;
 using Missions.Tournaments;
 using System;
@@ -12,6 +17,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using TaleWorlds.MountAndBlade;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -47,6 +53,39 @@ public class MissionLifetimeTests : MissionTestEnvironment
         GC.Collect();
         Assert.All(references, reference => Assert.False(reference.IsAlive));
         GC.KeepAlive(client.Container);
+    }
+
+    [Fact]
+    public void IncompleteUpdateStream_RequestsAuthoritativeTournamentLeave()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.Single();
+        SetControllerId(client, "host");
+
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.Shell.CurrentState = Mission.State.Continuing;
+            using var controller = client.Resolve<CoopTournamentController>();
+            controller.Mission = mission.Shell;
+            var host = new TournamentContestantData(
+                "host-slot", "character", 1, "host", "Host", true, false, true, null);
+            var snapshot = new TournamentSessionSnapshot(
+                "session", "mission", "town", "scene", "prize", TournamentSessionPhase.LiveMatch,
+                7, 1, "match", "host", Array.Empty<string>(), new[] { host }, Array.Empty<string>(),
+                Array.Empty<TournamentPlayerChoiceData>(), Array.Empty<TournamentRoundData>(),
+                0, 0, 1, false, false, null);
+            controller.Initialize(snapshot, ObjectHelper.SkipConstructor<CoopTournamentBehavior>(),
+                new CoopTournamentFightMissionController(null), mission.Shell);
+            client.Resolve<IMissionContext>().MarkUpdateStreamIncomplete("peer");
+
+            controller.OnPreMissionTick(0f);
+            controller.OnPreMissionTick(0f);
+
+            Assert.Equal(new[] { (snapshot.SessionId, snapshot.Revision) },
+                client.NetworkSentMessages.GetMessages<NetworkRequestLeaveActiveTournament>()
+                    .Select(request => (request.SessionId, request.ExpectedRevision)));
+        });
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

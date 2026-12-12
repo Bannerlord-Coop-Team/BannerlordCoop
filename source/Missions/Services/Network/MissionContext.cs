@@ -23,6 +23,10 @@ public interface IMissionContext : IDisposable
     void RemovePeer(NetPeer peer);
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
 
+    bool HasIncompleteUpdateStreams { get; }
+    void MarkUpdateStreamIncomplete(string controllerId);
+    bool IsUpdateStreamIncomplete(string controllerId);
+
     /// <summary>
     /// Drop all mirrored membership and peer mappings for the mission we just left. The membership set
     /// mirrors server-announced instance membership and is otherwise pruned only per-controller as the
@@ -48,6 +52,7 @@ public class MissionContext : IMissionContext, IHandler
 
     private readonly Dictionary<string, NetPeer> idToPeer = new();
     private readonly Dictionary<NetPeer, string> peerToId = new();
+    private readonly HashSet<string> incompleteStreams = new();
 
     private readonly object gate = new();
     private int generation;
@@ -112,6 +117,7 @@ public class MissionContext : IMissionContext, IHandler
             controllersInMission.Clear();
             idToPeer.Clear();
             peerToId.Clear();
+            incompleteStreams.Clear();
             generation++;
         }
     }
@@ -157,6 +163,28 @@ public class MissionContext : IMissionContext, IHandler
         {
             return idToPeer.TryGetValue(controllerId, out netPeer);
         }
+    }
+
+    public bool HasIncompleteUpdateStreams
+    {
+        get
+        {
+            lock (gate) return incompleteStreams.Count > 0;
+        }
+    }
+
+    public void MarkUpdateStreamIncomplete(string controllerId)
+    {
+        lock (gate)
+        {
+            incompleteStreams.Add(controllerId);
+            RemoveControllerMapping(controllerId);
+        }
+    }
+
+    public bool IsUpdateStreamIncomplete(string controllerId)
+    {
+        lock (gate) return incompleteStreams.Contains(controllerId);
     }
 
     private void Handle_MissionPeerEntered(MessagePayload<NetworkMissionPeerEntered> payload)

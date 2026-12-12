@@ -141,6 +141,7 @@ public class CoopBattleController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Battle)
     {
         MapTimeView = mapTimeView;
@@ -716,6 +717,19 @@ public class CoopBattleController : CoopMissionController
         {
             pendingResultSnapshot = null;
         }
+    }
+
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        var result = Mission.MissionResult;
+        if (result != null && BattleResultCommitter.EndsMission(result))
+        {
+            base.LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
+        // The retreat confirmation fires OnBattleEnded before calling RetreatMission.
+        Mission.OnEndMissionResult();
     }
 
     protected override void OnLeaving()

@@ -82,6 +82,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Location)
     {
         MapTimeView = mapTimeView;
@@ -518,8 +519,8 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     {
         authorityState.EndMission();
         relayNetwork.SendAll(new NetworkMissionLeft(controllerIdProvider.ControllerId, instanceId));
-        messageBroker.Publish(this, new PlayerLeftLocation());
         network.Stop();
+        messageBroker.Publish(this, new PlayerLeftLocation());
     }
 
     protected override void HandleJoinInfo(NetPeer netPeer, NetworkMissionJoinInfo joinInfo)

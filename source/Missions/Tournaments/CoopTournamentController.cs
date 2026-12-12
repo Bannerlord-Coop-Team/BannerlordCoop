@@ -159,6 +159,7 @@ public class CoopTournamentController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Tournament)
     {
         MapTimeView = mapTimeView;
@@ -2160,6 +2161,14 @@ public class CoopTournamentController : CoopMissionController
     public bool IsSpectatorAgent(Agent agent) => spectatorAgentManager.IsSpectatorAgent(agent);
 
     public bool IsSpectatorOrange(ItemObject item) => spectatorAgentManager.IsOrange(item);
+
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        if (snapshot.IsCompleted)
+            base.LeaveAfterIncompleteUpdateStream();
+        else
+            RequestAuthoritativeLeave();
+    }
 
     private void RequestAuthoritativeLeave()
     {

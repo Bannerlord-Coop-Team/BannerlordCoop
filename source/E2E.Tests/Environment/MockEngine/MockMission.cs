@@ -112,6 +112,8 @@ public sealed class MockMission
         Shell = ObjectHelper.SkipConstructor<Mission>();
         typeof(Mission).GetField("<MissionBehaviors>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
             .SetValue(Shell, new List<MissionBehavior>());
+        typeof(Mission).GetField("<MissionLogics>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(Shell, new List<MissionLogic>());
         Teams = new Mission.TeamCollection(Shell);
         ByShell.AddOrUpdate(Shell, this);
     }
