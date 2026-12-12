@@ -45,6 +45,9 @@ public class CoopClient : CoopNetworkBase, ICoopClient
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
+#if DEBUG
+    private int transportDropRequested;
+#endif
 
     public CoopClient(
         INetworkConfig config,
@@ -215,6 +218,10 @@ public class CoopClient : CoopNetworkBase, ICoopClient
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
     public override void Start()
     {
+#if DEBUG
+        if (Volatile.Read(ref transportDropRequested) != 0) return;
+#endif
+
         messageBroker.Publish(this, new SendInformationMessage("Connecting..."));
 
         if (isConnected)
@@ -308,8 +315,25 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         return false;
     }
 
+#if DEBUG
+    internal bool TryRequestTransportDrop()
+    {
+        return netManager.ConnectedPeersCount > 0 &&
+            Interlocked.CompareExchange(ref transportDropRequested, 1, 0) == 0;
+    }
+#endif
+
     public override void Update(TimeSpan frameTime)
     {
+#if DEBUG
+        if (Volatile.Read(ref transportDropRequested) != 0)
+        {
+            // Close between polls so no local disconnect handler takes the client out of the mission.
+            netManager.Stop();
+            return;
+        }
+#endif
+
         netManager.PollEvents();
 
         // Send any sub-budget aggregated messages so nothing waits longer than one poll interval.
