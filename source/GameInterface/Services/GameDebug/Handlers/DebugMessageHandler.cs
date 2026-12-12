@@ -2,12 +2,14 @@
 using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.UI;
 using Serilog;
 using System;
 using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.GauntletUI;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.GameDebug.Handlers;
@@ -19,8 +21,6 @@ internal class DebugMessageHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<DebugMessageHandler>();
     private static readonly TimeSpan PopupHostReadyTimeout = TimeSpan.FromSeconds(30);
-    private const string InitialScreenTypeName =
-        "TaleWorlds.MountAndBlade.GauntletUI.GauntletInitialScreen";
 
     private readonly IMessageBroker messageBroker;
     private readonly Action<Action> enqueue;
@@ -32,7 +32,7 @@ internal class DebugMessageHandler : IHandler
         : this(
             messageBroker,
             EnqueueOutsideSession,
-            IsPopupHostReady,
+            () => IsPopupHostReady(GameStateManager.Current?.ActiveState, ScreenManager.TopScreen),
             () => DateTime.UtcNow,
             ShowPopup)
     {
@@ -122,14 +122,11 @@ internal class DebugMessageHandler : IHandler
         }
     }
 
-    private static bool IsPopupHostReady()
+    internal static bool IsPopupHostReady(TaleWorlds.Core.GameState activeState, ScreenBase topScreen)
     {
-        if (GameStateManager.Current?.ActiveState is not InitialState) return true;
-
-        return string.Equals(
-            ScreenManager.TopScreen?.GetType().FullName,
-            InitialScreenTypeName,
-            StringComparison.Ordinal);
+        if (activeState is not InitialState) return true;
+        // A refused join leaves the player on the join menu over the main menu, so show the reason there
+        return topScreen is CoopConnectionUI or GauntletInitialScreen;
     }
 
     private static void ShowPopup(string text)

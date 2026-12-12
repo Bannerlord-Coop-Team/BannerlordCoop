@@ -2,10 +2,12 @@
 using Common.Messaging;
 using GameInterface.Services.GameDebug.Handlers;
 using GameInterface.Services.GameDebug.Messages;
+using GameInterface.Services.UI;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using TaleWorlds.MountAndBlade;
 using Xunit;
 
 namespace GameInterface.Tests.Services.GameDebug;
@@ -122,5 +124,17 @@ public class DebugMessageHandlerTests
 
         Assert.Empty(queued);
         Assert.Equal(new[] { "server stopped" }, shown);
+    }
+
+    [Fact]
+    public void IsPopupHostReady_OnTheJoinMenu_ShowsTheRefusalReason()
+    {
+        Assert.True(DebugMessageHandler.IsPopupHostReady(new InitialState(), new CoopConnectionUI()));
+    }
+
+    [Fact]
+    public void IsPopupHostReady_BeforeTheMainMenuScreenIsUp_KeepsWaiting()
+    {
+        Assert.False(DebugMessageHandler.IsPopupHostReady(new InitialState(), topScreen: null));
     }
 }
