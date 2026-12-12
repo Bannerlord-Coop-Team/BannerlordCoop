@@ -25,7 +25,10 @@ using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Instances.Handlers;
 
-/// <summary>Concludes a shared battle once every current mission member reports the host's result.</summary>
+/// <summary>
+/// Concludes a shared battle once every current mission member reports the host's result, and ends one that emptied
+/// without a result after a player's finalize was refused.
+/// </summary>
 public class ServerBattleCompletionHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<ServerBattleCompletionHandler>();
@@ -242,8 +245,8 @@ public class ServerBattleCompletionHandler : IHandler
         }
     }
 
-    // Concludes an emptied battle from its retained reports. Callers hold it while a join is pending, and the
-    // cancel, refusal and expiry paths call back in once the join is released.
+    // Concludes an emptied battle from its retained reports, or applies a refused finalize when it has none. Callers
+    // hold it while a join is pending, and the cancel, refusal and expiry paths call back in once the join is released.
     private void TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
@@ -410,12 +413,8 @@ public class ServerBattleCompletionHandler : IHandler
             {
                 if (pendingJoiners.TryGetValue(mapEventId, out var joiners))
                     joinerPeers.AddRange(joiners.Values.Select(joiner => joiner.Peer));
-                pendingJoiners.Remove(mapEventId);
             }
-            conclusionRetries.Remove(mapEventId);
-            keptHostDeadlines.Remove(mapEventId);
-            refusedFinalizes.Remove(mapEventId);
-            completionTracker.Clear(mapEventId);
+            ForgetConclusionState(mapEventId);
             EndMissionsOfFinalizedBattle(mapEvent, mapEventId, joinerPeers);
         });
     }
