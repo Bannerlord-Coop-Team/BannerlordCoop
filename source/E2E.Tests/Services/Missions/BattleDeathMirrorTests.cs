@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Linq;
+using Common.Logging;
 using Common.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
@@ -392,5 +394,68 @@ public class BattleDeathMirrorTests : MissionTestEnvironment
         Assert.True(AgentMirror.TryGet(peerVictim, out var victimMirror));
         Assert.False(victimMirror.IsActive);
         Assert.True(victimMirror.WasKilled);
+    }
+
+    // CR-RUT8F: a crash came after deaths that waited for their puppet to spawn. Each applied death logs one
+    // line before RegisterBlow, drained ones too, with the puppet's age since it was registered.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AppliedDeath_LogsOneApplyingLine_WithDrainedAndSpawnAge(bool drained)
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+        SetControllerId(peer, "peer");
+
+        var victimId = Guid.NewGuid();
+        var lines = new ConcurrentQueue<string>();
+        Action<string> capture = message =>
+        {
+            if (message.Contains("[DeathDiag] Applying death") && message.Contains(victimId.ToString()))
+                lines.Enqueue(message);
+        };
+        OutputSinkManager.AddLogCallback(capture);
+
+        try
+        {
+            peer.Call(() =>
+            {
+                var mock = fixture.CreateMission(peer);
+                var registry = peer.Resolve<INetworkAgentRegistry>();
+                var broker = peer.Resolve<IMessageBroker>();
+                using var applier = new PuppetDeathApplier(
+                    broker,
+                    peer.Resolve<ICoopMissionComponent>(),
+                    new CasualtyAttributionMap(),
+                    peer.Resolve<IPuppetMountStateRepairer>());
+                var death = new NetworkBattleAgentDied(
+                    victimId,
+                    wounded: false,
+                    Guid.Empty,
+                    inflictedDamage: 100,
+                    victimBodyPart: BoneBodyPartType.Head,
+                    hasKillFeedContext: true);
+
+                if (drained) broker.Publish(this, death);
+
+                var victim = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+                Assert.True(registry.TryRegisterAgent("owner", victimId, victim));
+
+                if (drained) applier.DrainPendingDeaths();
+                else broker.Publish(this, death);
+
+                Assert.False(registry.TryGetAgentInfo(victimId, out _));
+            });
+        }
+        finally
+        {
+            OutputSinkManager.RemoveLogCallback(capture);
+        }
+
+        string line = Assert.Single(lines);
+        Assert.Contains($"drained={drained}", line);
+        Assert.Contains("spawnAgeSec=0.000", line);
+        Assert.Contains("riderIndex=-1", line);
+        Assert.Contains("mountIndex=-1", line);
     }
 }
