@@ -17,7 +17,7 @@ internal class SaveOutputPatches
     private static readonly ILogger Logger = LogManager.GetLogger<SaveOutputPatches>();
 
     [HarmonyFinalizer]
-    internal static Exception Finalizer(SaveOutput __instance, Exception __exception)
+    private static Exception Finalizer(SaveOutput __instance, Exception __exception)
     {
         if (__exception == null) return null;
 
