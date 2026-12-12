@@ -1,7 +1,6 @@
 using GameInterface.Services.Kingdoms.Data;
 using GameInterface.Services.ObjectManager;
 using System;
-using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Election;
@@ -97,9 +96,16 @@ namespace GameInterface.Services.Kingdoms
         // The "no" outcome of a yes/no decision leaves the kingdom as it is; a claimant or king vote has none.
         public bool TryGetStatusQuoOutcome(KingdomElection election, out DecisionOutcome outcome)
         {
-            outcome = election?._possibleOutcomes?.FirstOrDefault(possibleOutcome =>
-                TryGetBooleanOutcome(possibleOutcome, out _, out bool value) && !value);
-            return outcome != null;
+            foreach (DecisionOutcome possibleOutcome in election._possibleOutcomes)
+            {
+                if (!TryGetBooleanOutcome(possibleOutcome, out _, out bool isYes) || isYes) continue;
+
+                outcome = possibleOutcome;
+                return true;
+            }
+
+            outcome = null;
+            return false;
         }
 
         private static bool TryGetBooleanOutcome(DecisionOutcome outcome, out string fieldName, out bool value)

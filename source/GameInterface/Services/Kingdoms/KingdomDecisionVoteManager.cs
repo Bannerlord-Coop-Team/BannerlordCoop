@@ -1143,11 +1143,18 @@ namespace GameInterface.Services.Kingdoms
         }
 
         // Vanilla only resolves a decision without the player when an AI rules (NeedsPlayerResolution),
-        // so a player ruler's kingdom that gave no answer keeps the status quo instead of the AI's pick.
-        private bool IsUnansweredPlayerRuledDecision(KingdomDecisionVoteState state)
+        // so an unvoted decision in a player-ruled kingdom keeps the status quo instead of the AI's pick.
+        private DecisionOutcome ChooseRoundOutcome(KingdomDecisionVoteState state)
         {
-            return playerManager.Contains(state.Election._chooser)
-                && !state.FinalVotes.Values.Any(vote => !vote.VoteData.IsAbstain);
+            bool isUnvotedPlayerRuledDecision = playerManager.Contains(state.Election._chooser)
+                && state.FinalVotes.Values.All(vote => vote.VoteData.IsAbstain);
+            if (!isUnvotedPlayerRuledDecision
+                || !outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome))
+            {
+                return state.Election.ChooseOutcomeWithCurrentVotes();
+            }
+
+            return state.Election.ChooseOutcome(statusQuoOutcome);
         }
 
         private void ResolveDecision(KingdomDecisionVoteState state)
@@ -1155,10 +1162,7 @@ namespace GameInterface.Services.Kingdoms
             if (state.IsResolved) return;
 
             state.IsResolved = true;
-            DecisionOutcome chosenOutcome = IsUnansweredPlayerRuledDecision(state)
-                && outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome)
-                    ? state.Election.ChooseOutcome(statusQuoOutcome)
-                    : state.Election.ChooseOutcomeWithCurrentVotes();
+            DecisionOutcome chosenOutcome = ChooseRoundOutcome(state);
             int outcomeIndex = GetOutcomeIndex(chosenOutcome, state.Election);
             outcomeResolver.TryGetOutcomeKey(chosenOutcome, objectManager, out string outcomeKey);
             KingdomDecision.SupportStatus supportStatus = GetSupportStatusOfDecisionOutcome(chosenOutcome);

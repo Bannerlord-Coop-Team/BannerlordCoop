@@ -3437,28 +3437,12 @@ public class PlayerKingdomCreationFlowTests : IDisposable
     [Fact]
     public void NpcPeaceOffer_TargetingPlayerKingdom_ExpiresAsDeclined()
     {
-        var player = CreateSyncedPlayerContext(ControllerId, Clients.First());
-        var playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        var enemyClanId = CreateSyncedNpcClan();
-
-        ConfigureClanInKingdom(player.ClanId, playerKingdomId);
-        ConfigureClanInKingdom(enemyClanId, enemyKingdomId);
-        EnsureKingdomRegisteredEverywhere(playerKingdomId);
-        EnsureKingdomRegisteredEverywhere(enemyKingdomId);
-        ConfigureWarEverywhere(playerKingdomId, enemyKingdomId);
+        var (playerKingdomId, enemyKingdomId) = RedirectNpcPeaceOfferToPlayerKingdom();
 
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
             Assert.True(Server.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
-            Assert.True(Server.ObjectManager.TryGetObject<Clan>(enemyClanId, out var enemyClan));
-
-            var npcDecision = new MakePeaceKingdomDecision(enemyClan, playerKingdom);
-            var peaceOutcome = npcDecision.DetermineInitialCandidates()
-                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
-                .Single(outcome => outcome.ShouldPeaceBeDeclared);
-            Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(npcDecision, peaceOutcome));
 
             var playerDecision = Assert.IsType<MakePeaceKingdomDecision>(
                 Assert.Single(playerKingdom.UnresolvedDecisions));
@@ -3475,6 +3459,30 @@ public class PlayerKingdomCreationFlowTests : IDisposable
 
     [Fact]
     public void NpcPeaceOffer_UnvotedAtRoundDeadline_PlayerRuledKingdomStaysAtWar()
+    {
+        var (playerKingdomId, enemyKingdomId) = RedirectNpcPeaceOfferToPlayerKingdom();
+
+        Server.Call(() => GetConcreteVoteManager(Server).ProcessVotingRounds(
+            DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1)));
+
+        Assert.Single(
+            Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
+            message => message.KingdomId == playerKingdomId);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        foreach (var instance in Clients.Prepend(Server))
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
+                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
+                Assert.Empty(playerKingdom.UnresolvedDecisions);
+                Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
+            });
+        }
+    }
+
+    // Puts a player-ruled kingdom at war with an NPC kingdom whose white peace offer is redirected into a player vote.
+    private (string PlayerKingdomId, string EnemyKingdomId) RedirectNpcPeaceOfferToPlayerKingdom()
     {
         var player = CreateSyncedPlayerContext(ControllerId, Clients.First());
         var playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
@@ -3497,27 +3505,9 @@ public class PlayerKingdomCreationFlowTests : IDisposable
                 .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
                 .Single(outcome => outcome.ShouldPeaceBeDeclared);
             Assert.True(CoopKingdomElection.TryRedirectPlayerPeaceOffer(npcDecision, peaceOutcome));
-
-            GetConcreteVoteManager(Server).ProcessVotingRounds(
-                DateTime.UtcNow + KingdomDecisionVoteManager.VotingRoundDuration + TimeSpan.FromSeconds(1));
-
-            Assert.Empty(playerKingdom.UnresolvedDecisions);
         });
 
-        Assert.Single(
-            Server.NetworkSentMessages.GetMessages<NetworkKingdomDecisionResolved>(),
-            message => message.KingdomId == playerKingdomId);
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
-        foreach (var instance in Clients.Prepend(Server))
-        {
-            instance.Call(() =>
-            {
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(playerKingdomId, out var playerKingdom));
-                Assert.True(instance.ObjectManager.TryGetObject<Kingdom>(enemyKingdomId, out var enemyKingdom));
-                Assert.Empty(playerKingdom.UnresolvedDecisions);
-                Assert.True(FactionManager.IsAtWarAgainstFaction(playerKingdom, enemyKingdom));
-            });
-        }
+        return (playerKingdomId, enemyKingdomId);
     }
 
     [Fact]

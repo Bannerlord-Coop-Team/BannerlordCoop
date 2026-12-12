@@ -10,6 +10,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Kingdoms.Handlers;
 using GameInterface.Services.Kingdoms.Data;
+using GameInterface.Services.Kingdoms.Extentions;
 using GameInterface.Services.Kingdoms.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
@@ -1783,6 +1784,59 @@ public class KingdomDebugCommand
                 return Failed("The acting player must belong to one of the factions.");
             using (new MainHeroSubstitutionScope(hero, party)) MakePeaceAction.Apply(faction1, faction2);
             return Succeeded($"Made peace between '{faction1.Name}' and '{faction2.Name}'.");
+        }
+    }
+
+    // coop.debug.kingdom.offer_peace
+    /// <summary>
+    /// Sends an AI kingdom's white peace offer to a player kingdom it is at war with, as its won peace vote would.
+    /// </summary>
+    public sealed class KingdomOfferPeaceCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public KingdomOfferPeaceCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public string Prefix => "coop.debug.kingdom";
+
+        public string Name => "offer_peace";
+
+        public string Description => "Has an AI kingdom offer peace to a player kingdom on the server.";
+
+        public CoopCommandSide Side => CoopCommandSide.Server;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("offering_kingdom_id", "AI kingdom offering peace, name or id; quote names with spaces."),
+            new ExpectedArgs("player_kingdom_id", "Player kingdom receiving the offer, name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!TryGetKingdomPair(resolver, args, out Kingdom offeringKingdom, out Kingdom playerKingdom, out string pairError))
+            {
+                return Failed(pairError);
+            }
+            if (!offeringKingdom.IsAtWarWith(playerKingdom)) return Failed("The kingdoms must be at war.");
+            if (playerKingdom.UnresolvedDecisions.OfType<MakePeaceKingdomDecision>()
+                .Any(pending => pending._isProposedByOpponent && pending.FactionToMakePeaceWith == offeringKingdom))
+            {
+                return Failed($"An offer from '{offeringKingdom.Name}' is already pending.");
+            }
+
+            var offer = new MakePeaceKingdomDecision(offeringKingdom.RulingClan, playerKingdom);
+            DecisionOutcome peaceOutcome = offer.DetermineInitialCandidates()
+                .OfType<MakePeaceKingdomDecision.MakePeaceDecisionOutcome>()
+                .First(outcome => outcome.ShouldPeaceBeDeclared);
+            if (!CoopKingdomElection.TryRedirectPlayerPeaceOffer(offer, peaceOutcome))
+            {
+                return Failed($"'{playerKingdom.Name}' has no player clan to receive the offer.");
+            }
+
+            return Succeeded($"'{offeringKingdom.Name}' offered peace to '{playerKingdom.Name}'.");
         }
     }
 
