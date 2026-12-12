@@ -77,6 +77,12 @@ public interface IEducationCampaignBehaviorInterface : IGameAbstraction
     bool TryGetLockedStage(Hero child, out EducationCampaignBehavior.EducationStage stage);
 
     /// <summary>
+    /// Client method
+    /// Logs the choices sent to the server with the parents' attributes, to compare with a server reject
+    /// </summary>
+    void LogSentChoices(Hero child, EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions);
+
+    /// <summary>
     /// Server method
     /// Replacement for EducationCampaignBehavior.OnDailyTick to work for multiple player clans
     /// </summary>
@@ -203,6 +209,12 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
         return stage != null && lockedChild == child;
     }
 
+    public void LogSentChoices(Hero child, EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions)
+    {
+        Logger.Information("Sent education choices for {ChildId} stage {Target}: {ChosenOptions}, father {Father}, mother {Mother}",
+            child.StringId, stage.Target, DescribeOptions(stage, chosenOptions), DescribeAttributes(child.Father), DescribeAttributes(child.Mother));
+    }
+
     public void OnDailyTick()
     {
         if (!TryGetEducationBehavior(out var educationBehavior)) return;
@@ -312,9 +324,17 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
 
         // EducationStageSeedPatch makes this the same stage the client built
         var stage = educationBehavior.GetStage(child, (EducationCampaignBehavior.ChildAgeState)target);
-        if (!IsAvailableStagePath(stage, chosenOptions))
+        if (!IsAvailableStagePath(stage, chosenOptions, out var availableOptions))
         {
-            Logger.Warning($"Education stage for key ({childKey.child.StringId}, {childKey.Item2}) sent choices the stage doesn't allow. Education changes not applied.");
+            // Only keys that passed their page are safe to resolve, GetOption throws on a malformed key
+            var passedOptions = chosenOptions.Take(availableOptions.Count).Where((optionKey, page) => availableOptions[page].Contains(optionKey));
+
+            // Year2's first two pages offer each parent's top three attributes
+            Logger.Warning("Education stage for key ({ChildId}, {Age}) sent choices the stage doesn't allow. Education changes not applied. " +
+                "Chosen {ChosenOptions} of {PageCount} pages, passed {PassedOptions}, available per page {AvailableOptions}, father {Father}, mother {Mother}",
+                child.StringId, childKey.Item2, chosenOptions, stage.PageCount, DescribeOptions(stage, passedOptions),
+                availableOptions.Select(pageOptions => DescribeOptions(stage, pageOptions)),
+                DescribeAttributes(child.Father), DescribeAttributes(child.Mother));
             return false;
         }
 
@@ -329,8 +349,9 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
     }
 
     // Replays the education screen's page to check each choice is an available option vanilla would show
-    private static bool IsAvailableStagePath(EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions)
+    private static bool IsAvailableStagePath(EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions, out List<string[]> availableOptions)
     {
+        availableOptions = new List<string[]>();
         if (chosenOptions.Count != stage.PageCount) return false;
 
         var previousKeys = new List<string>();
@@ -339,12 +360,34 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
             var page = stage.GetPage(previousKeys);
             if (page == null) return false;
 
-            if (!page.GetAvailableOptions(stage.StringIdToEducationOption(previousKeys)).Contains(optionKey)) return false;
+            var pageOptions = page.GetAvailableOptions(stage.StringIdToEducationOption(previousKeys));
+            availableOptions.Add(pageOptions);
+            if (!pageOptions.Contains(optionKey)) return false;
 
             previousKeys.Add(optionKey);
         }
 
         return true;
+    }
+
+    // Year2's page 2 option comes from the chosen options' attributes and random values, so log both
+    private static string DescribeOptions(EducationCampaignBehavior.EducationStage stage, IEnumerable<string> optionKeys)
+    {
+        return string.Join(", ", optionKeys.Select(optionKey =>
+        {
+            var option = stage.GetOption(optionKey);
+            if (option == null) return $"{optionKey} (missing)";
+
+            var attributes = string.Join("/", option.Attributes.Select(attribute => attribute.StringId));
+            return $"{optionKey} ({attributes}, random {option.RandomValue})";
+        }));
+    }
+
+    private static string DescribeAttributes(Hero parent)
+    {
+        if (parent == null) return "none";
+
+        return $"{parent.StringId} ({string.Join(", ", Attributes.All.Select(attribute => $"{attribute.StringId} {parent.GetAttributeValue(attribute)}"))})";
     }
 
     public void OnFinalize(Hero child, short target, EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions)

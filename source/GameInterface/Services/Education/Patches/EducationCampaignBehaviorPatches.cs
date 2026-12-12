@@ -69,6 +69,8 @@ internal class EducationCampaignBehaviorPatches
             short target = (short)stage.Target;
             MessageBroker.Instance.Publish(__instance, new EducationStageUpdated(child, target, chosenOptions));
 
+            if (ContainerProvider.TryResolve<IEducationCampaignBehaviorInterface>(out var educationInterface)) educationInterface.LogSentChoices(child, stage, chosenOptions);
+
             __instance._activeStage = null;
             __instance._activeChild = null;
         }
