@@ -183,7 +183,8 @@ internal class PlayerCaptivityServerHandler : IHandler
 
         RollPlayerExecution(hero, payload.What.CapturerParty);
 
-        partyVisuals.RefreshParkedNameplate(playerParty);
+        // PartyIsVisibleGetterPatch hides the parked party, but its _isVisible never changed, so no visibility event fired
+        partyVisuals.RefreshNameplate(playerParty);
     }
 
     private void RollPlayerExecution(Hero hero, PartyBase captor)
