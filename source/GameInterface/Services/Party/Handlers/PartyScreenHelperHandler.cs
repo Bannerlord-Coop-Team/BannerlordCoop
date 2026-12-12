@@ -10,6 +10,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.TroopRosters.Interfaces;
+using GameInterface.Services.TroopRosters.Messages;
 using Helpers;
 using LiteNetLib;
 using Serilog;
@@ -53,6 +54,8 @@ internal class PartyScreenHelperHandler : IHandler
         messageBroker.Subscribe<CreateClanPartyAfterScreenClose>(Handle_CreateClanPartyAfterScreenClose);
         messageBroker.Subscribe<GarrisonDonated>(Handle_GarrisonDonated);
         messageBroker.Subscribe<DonateToGarrison>(Handle_DonateToGarrison);
+        messageBroker.Subscribe<GarrisonRosterOpened>(Handle_GarrisonRosterOpened);
+        messageBroker.Subscribe<NetworkRequestGarrisonRosterXp>(Handle_NetworkRequestGarrisonRosterXp);
         messageBroker.Subscribe<GarrisonManaged>(Handle_GarrisonManaged);
         messageBroker.Subscribe<DoManageGarrison>(Handle_DoManageGarrison);
         messageBroker.Subscribe<PrisonersReleasedAndTaken>(Handle_PrisonersReleasedAndTaken);
@@ -65,6 +68,8 @@ internal class PartyScreenHelperHandler : IHandler
         messageBroker.Unsubscribe<CreateClanPartyAfterScreenClose>(Handle_CreateClanPartyAfterScreenClose);
         messageBroker.Unsubscribe<GarrisonDonated>(Handle_GarrisonDonated);
         messageBroker.Unsubscribe<DonateToGarrison>(Handle_DonateToGarrison);
+        messageBroker.Unsubscribe<GarrisonRosterOpened>(Handle_GarrisonRosterOpened);
+        messageBroker.Unsubscribe<NetworkRequestGarrisonRosterXp>(Handle_NetworkRequestGarrisonRosterXp);
         messageBroker.Unsubscribe<GarrisonManaged>(Handle_GarrisonManaged);
         messageBroker.Unsubscribe<DoManageGarrison>(Handle_DoManageGarrison);
         messageBroker.Unsubscribe<PrisonersReleasedAndTaken>(Handle_PrisonersReleasedAndTaken);
@@ -194,6 +199,51 @@ internal class PartyScreenHelperHandler : IHandler
                 }
             }
         });
+    }
+
+    private IEnumerable<(uint CharacterId, int Xp)> GetRegularTroopXp(TroopRoster roster)
+    {
+        for (int i = 0; i < roster.Count; i++)
+        {
+            var element = roster.GetElementCopyAtIndex(i);
+            if (element.Character.IsHero) continue;
+            if (!objectManager.TryGetHandleWithLogging(element.Character, out var characterId)) continue;
+            yield return (characterId, element.Xp);
+        }
+    }
+
+    private void Handle_GarrisonRosterOpened(MessagePayload<GarrisonRosterOpened> obj)
+    {
+        var roster = obj.What.Roster;
+        if (roster.Count == 0 || !objectManager.TryGetHandleWithLogging(roster, out var rosterId)) return;
+
+        var xpByCharacter = new Dictionary<uint, int>(roster.Count);
+        foreach (var (characterId, xp) in GetRegularTroopXp(roster))
+            xpByCharacter[characterId] = xp;
+
+        if (xpByCharacter.Count > 0)
+            network.SendAll(new NetworkRequestGarrisonRosterXp(rosterId, xpByCharacter));
+    }
+
+    private void Handle_NetworkRequestGarrisonRosterXp(MessagePayload<NetworkRequestGarrisonRosterXp> obj)
+    {
+        var request = obj.What;
+        if (obj.Who is not NetPeer peer || request.XpByCharacter == null) return;
+
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging<TroopRoster>(request.RosterId, out var roster)) return;
+
+            // An earlier count change can carry xp. It must arrive before the absolute correction.
+            sendCoalescer?.FlushInstance(request.RosterId, network);
+            foreach (var (characterId, xp) in GetRegularTroopXp(roster))
+            {
+                if (!request.XpByCharacter.TryGetValue(characterId, out var clientXp) || clientXp == xp) continue;
+
+                network.Send(peer, new NetworkTroopRosterElementBatch(request.RosterId, characterId,
+                    new[] { TroopRosterElementOperation.SetXp(xp) }));
+            }
+        }, context: nameof(NetworkRequestGarrisonRosterXp));
     }
 
     private void Handle_GarrisonManaged(MessagePayload<GarrisonManaged> obj)

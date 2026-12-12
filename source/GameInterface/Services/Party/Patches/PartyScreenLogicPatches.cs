@@ -1,4 +1,5 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Heroes;
@@ -28,6 +29,19 @@ internal class PartyScreenLogicPatches
     {
         get => _inCommit;
         private set => _inCommit = value;
+    }
+
+    [HarmonyPatch(nameof(PartyScreenLogic.Initialize))]
+    [HarmonyPostfix]
+    private static void InitializePostfix(PartyScreenLogic __instance, PartyScreenLogicInitializationData initializationData)
+    {
+        if (ModInformation.IsServer) return;
+
+        // The dungeon belongs to the settlement, separate from its garrison party.
+        if (initializationData.LeftOwnerParty?.MobileParty?.IsGarrison == true)
+            MessageBroker.Instance.Publish(__instance, new GarrisonRosterOpened(initializationData.LeftMemberRoster));
+        else if (initializationData.LeftPrisonerRoster?.OwnerParty?.IsSettlement == true)
+            MessageBroker.Instance.Publish(__instance, new GarrisonRosterOpened(initializationData.LeftPrisonerRoster));
     }
 
     [HarmonyPatch(nameof(PartyScreenLogic.ValidateCommand))]
