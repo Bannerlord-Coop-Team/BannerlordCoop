@@ -1,5 +1,5 @@
-﻿using E2E.Tests.Services.MapEvents;
-using GameInterface.Tests.Utils;
+﻿using Common.Commands;
+using E2E.Tests.Services.MapEvents;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -25,9 +25,9 @@ public class SiegeCaptureEntryTests : MapEventTestBase
     [InlineData(false)]
     // A throw after the capture skips every FinalizeEventAux postfix, and Finalizer_FinalizeEventAux releases the parties
     [InlineData(true)]
-    public void AiSiegeCapture_EntersCapturerAndClearsNewlyConqueredFortification(bool finalizeThrowsAfterCapture)
+    public void CaptureCommand_EntersAiCapturerAndClearsNewlyConqueredFortification(bool finalizeThrowsAfterCapture)
     {
-        var context = CreateServerMapEvent();
+        var capturerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var townId = TestEnvironment.CreateRegisteredObject<Town>();
         var previousOwnerId = TestEnvironment.CreateRegisteredObject<Hero>();
@@ -54,8 +54,8 @@ public class SiegeCaptureEntryTests : MapEventTestBase
 
         Server.Call(() =>
         {
-            var mapEvent = Server.GetRegisteredObject<MapEvent>(context.MapEventId);
-            var capturer = Server.GetRegisteredObject<MobileParty>(context.AttackerPartyId);
+            EnsureEncounterModel();
+            var capturer = Server.GetRegisteredObject<MobileParty>(capturerId);
             var settlement = Server.GetRegisteredObject<Settlement>(settlementId);
             var town = Server.GetRegisteredObject<Town>(townId);
             var previousOwner = Server.GetRegisteredObject<Hero>(previousOwnerId);
@@ -64,9 +64,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             town.OwnerClan = previousOwner.Clan;
 
             CreateReplicableSiegeEvent(settlement, capturer);
-            mapEvent.SetBattleType(MapEvent.BattleTypes.Siege);
-            mapEvent.SetMapEventSettlement(settlement);
-            mapEvent.BattleState = BattleState.AttackerVictory;
+            MapEvent? assault = null;
 
             var garrisons = new GarrisonTroopsCampaignBehavior();
             Settlement? conqueredAfterCapture = null;
@@ -76,6 +74,8 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             // What KingdomManager.SiegeCompleted does for the capture, without the campaign's kingdom and army state
             CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(this, (Settlement captured, MobileParty party, bool won, MapEvent.BattleTypes _) =>
             {
+                if (!won) return;
+                assault = party.MapEvent;
                 // RemoveAllSiegeParties empties the camp, which the disabled leave cascade would otherwise do
                 party.BesiegerCamp = null;
                 captured.SiegeEvent.BesiegerCamp._besiegerParties.Clear();
@@ -98,10 +98,14 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             Campaign.Current.GameStarted = true;
             try
             {
-                // The path an AI-only battle takes on the server, from MapEvent.Update
-                mapEvent.FinalizeEvent();
+                var result = Server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.siege.capture",
+                    new CoopCommandArgsFactory().FromValues(new[] { settlementId }));
 
-                Assert.True(mapEvent.IsFinalized);
+                Assert.True(result.Succeeded, result.Output);
+                Assert.NotNull(assault);
+                Assert.True(assault.IsSiegeAssault);
+                Assert.Equal(BattleState.AttackerVictory, assault.BattleState);
+                Assert.True(assault.IsFinalized);
                 Assert.Equal(finalizeThrowsAfterCapture, threwAfterCapture);
                 Assert.Same(settlement, conqueredAfterCapture);
                 Assert.Null(enteredEarly);
@@ -122,7 +126,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
         {
             client.Call(() => Assert.Same(
                 client.GetRegisteredObject<Settlement>(settlementId),
-                client.GetRegisteredObject<MobileParty>(context.AttackerPartyId).CurrentSettlement));
+                client.GetRegisteredObject<MobileParty>(capturerId).CurrentSettlement));
         }
     }
 }
