@@ -150,6 +150,25 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
+        public void ItemObject_PlayerCraftedItem_MissingOnReceiver_UnpacksFieldCopy()
+        {
+            ItemObject itemObject = new ItemObject("crafted_item_2131");
+            ItemObject.InitAsPlayerCraftedItem(ref itemObject);
+
+            // A crafted item loaded from a save is registered like the game's item list
+            MBObjectManager.Instance.RegisterObject(itemObject);
+
+            try
+            {
+                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemObjectRegistry.IdPrefix + itemObject.StringId);
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(itemObject);
+            }
+        }
+
+        [Fact]
         public void ItemObject_UnlistedItem_MissingOnReceiver_UnpacksFieldCopy()
         {
             ItemObject itemObject = new ItemObject("unlisted_item_2131");
@@ -161,7 +180,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         {
             var objectManager = container.Resolve<IObjectManager>();
             itemObject.Value = 2131;
-            objectManager.AddExisting(coopId, itemObject);
+            Assert.True(objectManager.AddExisting(coopId, itemObject));
 
             var factory = container.Resolve<IBinaryPackageFactory>();
             byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));

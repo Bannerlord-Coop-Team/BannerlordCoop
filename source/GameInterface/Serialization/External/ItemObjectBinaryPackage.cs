@@ -21,10 +21,11 @@ namespace GameInterface.Serialization.External
             stringId = ResolveId(Object);
 
             // Only the game's item list (ItemObjectRegistry.RegisterAllObjects) is on every peer, so send those as their id.
-            // AutoRegistryHandler gives a runtime item a Created_ id, which a peer may not have created yet.
+            // A Created_ runtime item (AutoRegistryHandler) or a player crafted item may be missing on a peer, so it keeps its fields.
             // A receiver that still misses a game list item gets null, and ItemRosterBinaryPackage drops it
             bool isGameListItem = stringId == ItemObjectRegistry.IdPrefix + Object.StringId &&
                                   !Object.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
+                                  !Object.IsCraftedByPlayer &&
                                   MBObjectManager.Instance?.GetObject<ItemObject>(Object.StringId) == Object;
             if (isGameListItem) return;
 
