@@ -1,9 +1,11 @@
 ﻿using Common.Util;
+using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Time.UI;
 using GameInterface.Services.UI.PlayerNameplates;
+using HarmonyLib;
 using Missions;
 using Missions.Tournaments;
 using Missions.Tournaments.Spectators;
@@ -11,6 +13,8 @@ using Moq;
 using System.Reflection;
 using SandBox.Missions.MissionLogics;
 using SandBox.Missions.MissionLogics.Arena;
+using SandBox.Tournaments.MissionLogics;
+using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -315,6 +319,65 @@ public class TournamentMissionRulesTests
 
         Assert.True(TournamentSpawnManifestValidator.IsValid(manifest, snapshot));
         Assert.Null(manifest.Agents.Single(agent => agent.MountAgentId != Guid.Empty).MountCharacterId);
+    }
+
+    [Fact]
+    public void StartHostMatch_LeavesBothNativeContestantsWithPositiveHealth()
+    {
+        var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        BannerManager.Initialize();
+        var round = new TournamentRound(2, 1, 2, 1, TournamentGame.QualificationMode.TeamScore);
+        round.AddParticipant(new TournamentParticipant(null, new UniqueTroopDescriptor(11)), true);
+        round.AddParticipant(new TournamentParticipant(null, new UniqueTroopDescriptor(22)), true);
+        behavior.Rounds = new[] { round };
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        var controller = ObjectHelper.SkipConstructor<CoopTournamentController>();
+        TournamentSessionSnapshot snapshot = Snapshot(new[]
+        {
+            Contestant("npc", "npc-character", 11),
+            Contestant("human", "human-character", 22, "host", true)
+        });
+        var session = new TournamentMissionSession(Mock.Of<IControllerIdProvider>(
+            provider => provider.ControllerId == snapshot.HostControllerId));
+        session.TryApplyState(snapshot.SessionId, snapshot.MissionInstanceId, snapshot.Revision,
+            snapshot.BracketRevision, snapshot.CurrentMatchId, snapshot.HostControllerId, snapshot.SuccessorControllerIds);
+        AccessTools.Field(typeof(CoopTournamentController), "session").SetValue(controller, session);
+        AccessTools.Field(typeof(CoopTournamentController), "tournamentBehavior").SetValue(controller, behavior);
+        AccessTools.Field(typeof(CoopTournamentController), "fightController").SetValue(controller, fight);
+        AccessTools.Field(typeof(CoopTournamentController), "snapshot").SetValue(controller, snapshot);
+
+        var mission = ObjectHelper.SkipConstructor<Mission>();
+        mission._missionMode = MissionMode.Tournament;
+        Mission previousMission = Mission._current;
+        var harmony = new Harmony($"{nameof(StartHostMatch_LeavesBothNativeContestantsWithPositiveHealth)}.{Guid.NewGuid()}");
+        MethodInfo nativeStart = AccessTools.Method(typeof(TournamentFightMissionController), nameof(TournamentFightMissionController.StartMatch));
+        MethodInfo spawn = AccessTools.Method(typeof(TournamentMissionRulesTests), nameof(SpawnTwoNativeContestants));
+        try
+        {
+            harmony.Patch(nativeStart, prefix: new HarmonyMethod(spawn));
+            Mission._current = mission;
+
+            AccessTools.Method(typeof(CoopTournamentController), "TryStartHostMatch").Invoke(controller, null);
+
+            Assert.Equal(TournamentMatch.MatchState.Started, round.CurrentMatch.State);
+            Assert.Collection(fight._currentTournamentAgents,
+                wounded => Assert.Equal(1f, wounded.Health),
+                healthy => Assert.Equal(63f, healthy.Health));
+        }
+        finally
+        {
+            Mission._current = previousMission;
+            harmony.Unpatch(nativeStart, HarmonyPatchType.All, harmony.Id);
+        }
+    }
+
+    private static bool SpawnTwoNativeContestants(TournamentFightMissionController __instance)
+    {
+        var wounded = ObjectHelper.SkipConstructor<Agent>();
+        var healthy = ObjectHelper.SkipConstructor<Agent>();
+        healthy._health = 63f;
+        __instance._currentTournamentAgents = new List<Agent> { wounded, healthy };
+        return false;
     }
 
     [Fact]
