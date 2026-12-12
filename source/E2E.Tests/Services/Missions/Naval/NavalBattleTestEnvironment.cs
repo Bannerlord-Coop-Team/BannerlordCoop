@@ -499,6 +499,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
     {
         private readonly IMessageBroker broker;
         private readonly HashSet<string> members;
+        private readonly HashSet<string> incompleteStreams = new();
 
         public NavalMissionMembers(IMessageBroker broker, IEnumerable<string> members)
         {
@@ -528,6 +529,10 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void RemovePeer(LiteNetLib.NetPeer peer) { }
 
+        public void MarkUpdateStreamIncomplete(string controllerId) => incompleteStreams.Add(controllerId);
+
+        public bool IsUpdateStreamIncomplete(string controllerId) => incompleteStreams.Contains(controllerId);
+
         public bool TryGetPeer(string controllerId, out LiteNetLib.NetPeer netPeer)
         {
             netPeer = null!;
@@ -537,6 +542,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
         public void EndInstance()
         {
             members.Clear();
+            incompleteStreams.Clear();
             Generation++;
         }
 

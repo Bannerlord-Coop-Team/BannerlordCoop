@@ -5,8 +5,8 @@ using System;
 namespace Missions.Messages;
 
 /// <summary>
-/// Sent last on the ordered relay and first on the direct connection. Each promotion has its own id
-/// so a late marker from a previous connection cannot release this connection's traffic.
+/// Marks the start of a direct stream on both routes. On fallback the relay reports how many
+/// ordered payloads were sent through that direct stream.
 /// </summary>
 [ProtoContract]
 internal readonly struct NetworkMissionRelayBarrier : IEvent
@@ -17,9 +17,13 @@ internal readonly struct NetworkMissionRelayBarrier : IEvent
     [ProtoMember(2)]
     public readonly Guid Id;
 
-    public NetworkMissionRelayBarrier(string controllerId, Guid id)
+    [ProtoMember(3)]
+    public readonly long? DirectPayloadCount;
+
+    public NetworkMissionRelayBarrier(string controllerId, Guid id, long? directPayloadCount = null)
     {
         ControllerId = controllerId;
         Id = id;
+        DirectPayloadCount = directPayloadCount;
     }
 }

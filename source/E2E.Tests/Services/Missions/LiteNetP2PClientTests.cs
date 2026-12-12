@@ -236,6 +236,22 @@ public class LiteNetP2PClientTests
         link.AssertOrder("spawn", "deployment", "activation");
     }
 
+    [Fact]
+    public void Fallback_WhenRelayMarkerArrivesFirst_RejectsAnIncompleteDirectStream()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.SendSecondSpawn();
+        link.DeliverRelay();
+
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        link.DeliverDirect();
+
+        link.AssertOrder("spawn");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -284,10 +300,27 @@ public class LiteNetP2PClientTests
         link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
         link.DeliverDirect();
         Assert.True(link.ReceiverContext.TryGetPeer("sender", out _));
-        link.Receiver.Update(HeldRelayPayloads.HoldTimeout);
+        link.AdvanceDeadline(HeldRelayPayloads.HoldTimeout);
+        link.Receiver.Update(TimeSpan.Zero);
 
         Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
         link.AssertOrder();
+    }
+
+    [Fact]
+    public void RelayDeadline_DoesNotCountTimeBeforeTheDirectWaitOpened()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.Receiver.Update(HeldRelayPayloads.HoldTimeout);
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "deployment");
     }
 
     /// <summary>Captures the two ordered routes separately so each test controls when the receiver sees them.</summary>
@@ -322,6 +355,7 @@ public class LiteNetP2PClientTests
             new[] { typeof(byte[]), typeof(DeliveryMethod) });
         private readonly int previousThread;
         private readonly IDisposable queue;
+        private long timestamp;
 
         public PromotionFixture(bool awaitingMembership = false)
         {
@@ -343,6 +377,7 @@ public class LiteNetP2PClientTests
                 serializer, Mock.Of<IBattleBenchmarkRecorder>(), () => Now, Mock.Of<Serilog.ILogger>());
             sender = CreateClient(senderBroker, senderContext, senderId, relay.Object);
             Receiver = CreateClient(ReceiverBroker, ReceiverContext, receiverId, Mock.Of<IRelayNetwork>());
+            Receiver.GetTimestamp = () => timestamp;
             outgoing.Tag = direct;
             sender.ConnectToInstance(Instance);
             Receiver.ConnectToInstance(Instance);
@@ -390,11 +425,16 @@ public class LiteNetP2PClientTests
         public void Send(IMessage message)
         {
             bool mapped = senderContext.TryGetPeer("receiver", out _);
-            int before = mapped ? direct.Count : forwarded.Count;
+            int before = mapped ? direct.Count : CountRelayedMessages();
             sender.Send("receiver", message);
             sender.FlushPendingMessages();
-            Assert.Equal(before + 1, mapped ? direct.Count : forwarded.Count);
+            Assert.Equal(before + 1, mapped ? direct.Count : CountRelayedMessages());
+
+            int CountRelayedMessages() =>
+                forwarded.Count(packet => serializer.Deserialize(packet.Payload) is not NetworkMissionRelayBarrier);
         }
+
+        public void AdvanceDeadline(TimeSpan time) => timestamp += (long)(time.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
 
         public void FallBack() => sender.OnPeerDisconnected(outgoing, default);
 
