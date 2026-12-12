@@ -31,7 +31,7 @@ namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
 /// An emptied battle with an accepted join still pending waits for that join to enter, cancel, refuse or expire. One
-/// emptied without a result stays open, unless a player's finalize was refused while another player hosted it.
+/// emptied without a result stays open, unless its side leader's finalize was refused while another player hosted it.
 /// </summary>
 public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
 {
@@ -83,7 +83,7 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
             .Returns(true);
 
         MapEvent battle = mapEvent;
-        objectManager.Setup(manager => manager.TryGetObject(MapEventId, out battle)).Returns(true);
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out battle)).Returns(true);
 
         handler = new ServerBattleCompletionHandler(
             broker,

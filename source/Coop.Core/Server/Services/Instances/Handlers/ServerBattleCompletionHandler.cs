@@ -27,7 +27,7 @@ namespace Coop.Core.Server.Services.Instances.Handlers;
 
 /// <summary>
 /// Concludes a shared battle once every current mission member reports the host's result, and ends one that emptied
-/// without a result after a player's finalize was refused.
+/// without a result after its side leader's finalize was refused.
 /// </summary>
 public class ServerBattleCompletionHandler : IHandler
 {
@@ -46,7 +46,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
-    // Battles a player asked to end while another player hosted them; they end once emptied without a result.
+    // Battles a side leader asked to end while another player hosted them; they end once emptied without a result.
     private readonly HashSet<string> refusedFinalizes = new();
 
     internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
@@ -262,14 +262,15 @@ public class ServerBattleCompletionHandler : IHandler
         ConcludeAbandonedBattle(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
     }
 
-    // Without a result the emptied battle stays open for a new mission (BR-017), unless a player's request to end it was
-    // refused while another player hosted it. That client does not ask again, so the request is applied now.
+    // Without a result the emptied battle stays open for a new mission (BR-017), unless its side leader's Leave was
+    // refused while another player hosted it. That client does not ask again, so the Leave is applied now.
     private void ApplyRefusedFinalize(string instanceId)
     {
-        if (!refusedFinalizes.Remove(instanceId) || !objectManager.TryGetObject<MapEvent>(instanceId, out var mapEvent))
+        bool wasRefused = refusedFinalizes.Remove(instanceId);
+        if (!wasRefused || !objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
-        Logger.Information("Battle {Instance} emptied without a result; applying the finalize it refused while hosted", instanceId);
+        Logger.Warning("Battle {Instance} emptied after its side leader's refused Leave; it ends without a result", instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 

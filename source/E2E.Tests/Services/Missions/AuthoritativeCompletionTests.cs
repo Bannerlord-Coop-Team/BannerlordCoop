@@ -201,6 +201,38 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     }
 
     /// <summary>
+    /// A guest that does not lead its side has its finalize refused too, as when its local mission ended early and ran
+    /// vanilla's FinalizeEvent. Vanilla only ends a battle on its side leader's Leave, so the battle stays open for a
+    /// new mission once the mission empties without a result.
+    /// </summary>
+    [Fact]
+    public void RefusedGuestFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
+    {
+        var mapEventId = SetupAlliedPlayersWithHost();
+        var disabled = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
+            .ToList();
+
+        var guest = Clients.Last();
+        guest.Call(() =>
+        {
+            Assert.True(guest.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            guest.Resolve<IMessageBroker>().Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        }, disabled);
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
+            new MissionMemberDeparted(HostControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true)),
+            disabled);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent),
+                "a refused guest finalize must not end the emptied battle");
+            Assert.False(mapEvent.IsFinalized);
+        });
+    }
+
+    /// <summary>
     /// The reward COMMIT itself is applied exactly once. The host concludes a victory (the server commits the
     /// result and broadcasts <c>NetworkCommitMapEventResults</c> and <c>MapEventConcluded</c>), then a duplicate
     /// victory report, a host-migration handoff, and a reconnect replay all arrive. The result commit — the

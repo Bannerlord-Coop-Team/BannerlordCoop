@@ -143,7 +143,8 @@ internal class BattleFinalizeHandler : IHandler
         // concluded early still runs vanilla's FinalizeEvent back on the map, and applying that here
         // would tear the battle down under everyone else (forced encounter close mid-mission). No reply
         // on a refusal — the finalized reply would pull the refused client off the menu vanilla parked
-        // it on. Server-local publishes (requester null) and battles with no elected host pass.
+        // it on. Server-local publishes (requester null) and battles with no elected host pass. A side
+        // leader's refusal is applied by ServerBattleCompletionHandler once the mission empties with no result.
         if (requester != null && hostRegistry.TryGet(payload.What.MapEventId, out var hostAssignment))
         {
             var isHost = playerManager.TryGetPlayer(requester, out var requestingPlayer)
@@ -152,7 +153,11 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
-                messageBroker.Publish(this, new MapEventFinalizeRefused(payload.What.MapEventId));
+                // Vanilla ends a battle only on its side leader's Leave, so only that refusal is kept.
+                if (requestingPlayer != null &&
+                    objectManager.TryGetObject<MobileParty>(requestingPlayer.MobilePartyId, out var requestingParty) &&
+                    requestingParty.Party.MapEventSide?.LeaderParty == requestingParty.Party)
+                    messageBroker.Publish(this, new MapEventFinalizeRefused(payload.What.MapEventId));
                 return;
             }
 
