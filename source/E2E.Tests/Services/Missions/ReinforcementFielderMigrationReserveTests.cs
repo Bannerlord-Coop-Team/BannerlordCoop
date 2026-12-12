@@ -8,6 +8,7 @@ using Moq;
 using System.Collections;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -22,6 +23,61 @@ namespace E2E.Tests.Services.Missions;
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
+
+    [Theory]
+    [InlineData(BattleSideEnum.Attacker)]
+    [InlineData(BattleSideEnum.Defender)]
+    public void Tick_FieldsOnlyTheSlotLeftByThreeOpponents(BattleSideEnum recoveringSide)
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var registry = client.Resolve<INetworkAgentRegistry>();
+            var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+            var session = Mock.Of<IBattleSession>(value => value.InstanceId == mapEventId
+                && value.OwnControllerId == "host" && value.IsLocalHost);
+            var budget = new BattleAgentBudget();
+            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+                component, session, Mock.Of<IBattleDeploymentCoordinator>(value => value.IsCommitted),
+                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), budget);
+            var character = (CharacterObject)Game.Current.PlayerTroop;
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
+            var opponents = recoveringSide == BattleSideEnum.Attacker ? mock.DefenderTeam.Shell : mock.AttackerTeam.Shell;
+            for (int index = 0; index < 3; index++)
+                mock.SpawnAgent(new AgentBuildData(character).Team(opponents));
+
+            var recovering = new CoopTroopSupplier(mapEventId, recoveringSide, client.ObjectManager, budget);
+            var opposing = new CoopTroopSupplier(mapEventId, opponents.Side, client.ObjectManager, budget);
+            var entries = Enumerable.Range(1, 3).Select(seed => new TroopReserveEntry(seed, "troop", 0)).ToArray();
+            recovering.SetReserve(new[] { new PartyReserve("late", 0, entries) }, 3, 0, authoritativeBattleSize: 4);
+            opposing.SetReserve(Array.Empty<PartyReserve>(), 3, 0, authoritativeBattleSize: 4);
+            QueueRecovery(fielder, recovering, recoveringSide, "late", entries.Select(entry =>
+                new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(entry.Seed), "late")));
+
+            var logic = Common.Util.ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
+            logic._spawnSettings = MissionSpawnSettings.CreateDefaultSpawnSettings();
+            AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_battleSideSpawnContexts").SetValue(logic,
+                new[] { recovering, opposing }.OrderBy(supplier => supplier.Side).Select(supplier =>
+                    new MissionBattleSideSpawnContext(logic, supplier.Side, supplier, supplier == recovering)).ToArray());
+            mock.Shell.MissionBehaviors.Add(logic);
+            CoopTroopSupplierRegistry.Register(recovering);
+            CoopTroopSupplierRegistry.Register(opposing);
+            try
+            {
+                fielder.Tick();
+
+                Assert.Equal(4, mock.Agents.Count);
+                Assert.Equal(new[] { 2, 3 }, fielder.TakeMigrationReserve(recoveringSide).Select(origin => origin.UniqueSeed));
+            }
+            finally
+            {
+                CoopTroopSupplierRegistry.ClearBattle(mapEventId);
+            }
+        });
+    }
 
     [Fact]
     public void TakeMigrationReserve_HandsOverTheSidesQueue_OnceAndWithoutLiveSeedsOrPartiesNoLongerInScope()

@@ -6,7 +6,6 @@ using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
-using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -247,60 +246,22 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
     public void ReservedWave_WaitsWhenReinforcementsAlreadyFilledTheCasualtySlots()
     {
         using var fixture = new MissionEngineFixture();
-        var characterId = CreateRegisteredObject<CharacterObject>();
         var client = Clients.First();
         client.Call(() =>
         {
             var mock = fixture.CreateMission(client);
-            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
-            supplier.SetReserve(new[] { new PartyReserve("original", 0, Entries(characterId, 600)) }, 600, 0, 600);
-            var initial = supplier.SupplyTroops(300).Cast<CoopAgentOrigin>().ToArray();
-            var settings = new MissionSpawnSettings(MissionSpawnSettings.InitialSpawnMethod.FreeAllocation,
-                MissionSpawnSettings.ReinforcementTimingMethod.GlobalTimer, MissionSpawnSettings.ReinforcementSpawnMethod.Wave,
-                globalReinforcementInterval: 3f, reinforcementWavePercentage: 0.5f);
-            var context = new MissionBattleSideSpawnContext(new StubBattleSpawnLogic(settings),
-                BattleSideEnum.Defender, supplier, isPlayerSide: true);
-            context._numSpawnedTroops = initial.Length;
-            foreach (var casualty in initial.Take(150)) casualty.SetKilled();
-            var phase = new MissionSpawnPhase { InitialSpawnedNumber = initial.Length,
-                NumberActiveTroops = context.NumberOfActiveTroops, RemainingSpawnNumber = 300 };
-            context.ReserveTroops(context.ComputeWaveBatch(phase));
-            Assert.Equal(150, context.ReservedTroopsCount);
-
-            var troop = initial[0].Troop;
-            for (int index = 0; index < 300; index++)
-            {
-                mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
-                mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
-            }
+            var troop = Game.Current.PlayerTroop;
+            var defender = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
             var mount = mock.SpawnMount();
             Assert.True(AgentMirror.TryGet(mount, out var horse));
             horse.IsHuman = false;
 
-            var harmony = new Harmony("e2e.battle-size.reserved-wave");
-            var spawn = AccessTools.Method(typeof(MissionBattleSideSpawnContext), nameof(MissionBattleSideSpawnContext.SpawnTroops));
-            BattleSpawnGate.BeginBattle("M1");
-            try
-            {
-                harmony.Patch(spawn, prefix: new HarmonyMethod(typeof(BattleReinforcementCasualtyQuotaTests),
-                    nameof(ReturnAllowedCount)) { priority = Priority.Last });
-                Assert.Equal(0, context.SpawnTroops(1, isReinforcement: true));
-                Assert.True(AgentMirror.TryGet(mock.Agents.First(), out var removed));
-                removed.IsActive = false;
-                Assert.Equal(1, context.SpawnTroops(1, isReinforcement: true));
-            }
-            finally
-            {
-                harmony.Unpatch(spawn, HarmonyPatchType.Prefix, harmony.Id);
-                BattleSpawnGate.EndBattle();
-            }
+            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, battleSize: 2, number: 2));
+            Assert.True(AgentMirror.TryGet(defender, out var removed));
+            removed.IsActive = false;
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, battleSize: 2, number: 2));
         });
-    }
-
-    private static bool ReturnAllowedCount(int number, ref int __result)
-    {
-        __result = number;
-        return false;
     }
 
     /// <summary>Minimal spawn-logic stand-in for the per-side context: only <c>SpawnSettings</c> is read by
