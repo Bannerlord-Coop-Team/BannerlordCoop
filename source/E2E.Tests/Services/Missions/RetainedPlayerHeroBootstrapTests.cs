@@ -137,7 +137,7 @@ public class RetainedPlayerHeroBootstrapTests : MissionTestEnvironment
                 new[] { new List<MissionSpawnPhase> { phase }, new List<MissionSpawnPhase>() });
             AccessTools.Field(typeof(CoopBattleMissionSpawnHandler), "_missionAgentSpawnLogic").SetValue(spawnHandler, spawnLogic);
             AccessTools.Method(typeof(CoopBattleMissionSpawnHandler), "ClampPhasesToOwnedShare")
-                .Invoke(spawnHandler, new object[] { BattleSideEnum.Defender, supplier });
+                .Invoke(spawnHandler, new object[] { BattleSideEnum.Defender, supplier.CaptureAllocationSnapshot() });
             Assert.Equal(0, phase.InitialSpawnNumber);
             Assert.Equal(0, phase.TotalSpawnNumber);
             Assert.Equal(0, phase.RemainingSpawnNumber);

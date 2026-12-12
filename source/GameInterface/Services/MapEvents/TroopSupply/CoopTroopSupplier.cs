@@ -39,18 +39,21 @@ public class CoopTroopSupplier : IMissionTroopSupplier
         private readonly bool hasPlayerOwnedPartiesBefore;
         private readonly int[] supplyOrders;
 
+        public bool IsPopulated { get; }
+        public int PlayerOwnedPartyCount => playerOwnedPartyCount;
         public long Revision { get; }
         public int BattleSize { get; }
         public int SideTotalTroops { get; }
         public int TotalTroops { get; }
         public int SuppliedTroops { get; }
 
-        internal AllocationSnapshot(long revision, int battleSize, int sideTotalTroops, int totalTroops,
+        internal AllocationSnapshot(bool isPopulated, long revision, int battleSize, int sideTotalTroops, int totalTroops,
             int suppliedTroops,
             int playerOwnedPartyCount, bool ownsReceiverPlayerParty, int receiverPlayerRank,
             bool hasPlayerOwnedPartiesBefore,
             int[] partyOffsets, int[] partyCounts, int[] supplyOrders)
         {
+            IsPopulated = isPopulated;
             Revision = revision;
             BattleSize = battleSize;
             SideTotalTroops = sideTotalTroops;
@@ -326,6 +329,7 @@ public class CoopTroopSupplier : IMissionTroopSupplier
             }
 
             return new AllocationSnapshot(
+                populated,
                 allocationRevision,
                 battleSize,
                 sideTotalTroops,

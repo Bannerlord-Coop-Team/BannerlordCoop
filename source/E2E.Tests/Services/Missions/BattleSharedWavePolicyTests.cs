@@ -138,6 +138,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         var (battleId, partyIds) = SetupCoopBattle("host", "unconnected-defender");
         SetDefenderRoster(battleId, 0);
         var latePartyId = CreateRegisteredObject<MobileParty>();
+        var secondPartyId = CreateRegisteredObject<MobileParty>();
         var troopId = CreateRegisteredObject<CharacterObject>();
         var host = Clients.First();
         using var fixture = new MissionEngineFixture();
@@ -155,17 +156,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             router.PauseLink(Server.NetPeer, host.NetPeer);
             try
             {
-                Server.Call(() =>
-                {
-                    var battle = Server.GetRegisteredObject<MapEvent>(battleId);
-                    var party = Server.GetRegisteredObject<MobileParty>(latePartyId);
-                    party.MemberRoster.Clear();
-                    party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 21);
-                    party.Party.MapEventSide = battle.DefenderSide;
-                }, MapEventDisabledMethods);
-
-                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleTroopReserve>(),
-                    reply => reply.Side == (int)BattleSideEnum.Defender && reply.SideTotalTroops == 21);
+                JoinDefenders(latePartyId, 21);
                 Assert.Equal(0, defender.SideTotalTroops);
                 host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
                 host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
@@ -179,11 +170,46 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
                 host.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
             }
 
-            host.Call(() => handler.OnMissionTick(0.1f));
+            // The first refresh permits deployment. Deliver another while native Init still uses the first pair.
+            router.PauseLink(Server.NetPeer, host.NetPeer);
+            try
+            {
+                JoinDefenders(secondPartyId, 42);
+                Assert.Equal(21, defender.SideTotalTroops);
+                engine.DuringInit(() =>
+                {
+                    router.ResumeLink(Server.NetPeer, host.NetPeer);
+                    router.RunUntilIdle();
+                });
+                host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
+                Assert.Equal(42, defender.SideTotalTroops);
+            }
+            finally
+            {
+                router.ResumeLink(Server.NetPeer, host.NetPeer);
+            }
+
             Assert.True(handler.IsSized);
             Assert.Equal(21, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
+            host.Call(() => handler.OnMissionTick(0.1f));
+            Assert.Equal(42, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
             Assert.False(mission.EndMissionCalled);
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+
+            void JoinDefenders(string partyId, int expectedTotal)
+            {
+                Server.Call(() =>
+                {
+                    var battle = Server.GetRegisteredObject<MapEvent>(battleId);
+                    var party = Server.GetRegisteredObject<MobileParty>(partyId);
+                    party.MemberRoster.Clear();
+                    party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 21);
+                    party.Party.MapEventSide = battle.DefenderSide;
+                }, MapEventDisabledMethods);
+
+                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleTroopReserve>(),
+                    reply => reply.Side == (int)BattleSideEnum.Defender && reply.SideTotalTroops == expectedTotal);
+            }
         }
         finally
         {
@@ -329,7 +355,8 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
 
         var sizing = new CoopBattleMissionSpawnHandler.SideSizing(true, true, DefenderSideTotal, AttackerOwned,
             ServerBattleSize);
-        AccessTools.Method(typeof(CoopBattleMissionSpawnHandler), "RunJointInit").Invoke(handler, new object[] { sizing });
+        AccessTools.Method(typeof(CoopBattleMissionSpawnHandler), "RunJointInit").Invoke(handler,
+            new object[] { sizing, defender.CaptureAllocationSnapshot(), attacker.CaptureAllocationSnapshot() });
 
         // Mid-battle reserve refreshes recompute lifetime quotas from the settings Init stored, so they must hold
         // the shared policy too.
@@ -347,8 +374,11 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             new[] { new List<MissionSpawnPhase>(), new List<MissionSpawnPhase>() });
         AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_numberOfTroopsInTotal").SetValue(spawnLogic, new int[2]);
         AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_battleSideSpawnContexts").SetValue(spawnLogic,
-            new[] { ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>(),
-                ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>() });
+            new[]
+            {
+                new MissionBattleSideSpawnContext(spawnLogic, BattleSideEnum.Defender, null, isPlayerSide: false),
+                new MissionBattleSideSpawnContext(spawnLogic, BattleSideEnum.Attacker, null, isPlayerSide: true),
+            });
         spawnLogic.Mission = mission;
         AccessTools.Field(typeof(Mission), "_initialAgentCountPerSide").SetValue(mission, new int[2]);
 
@@ -364,6 +394,8 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
     {
         private readonly Harmony harmony = new Harmony("e2e.tests.battle-shared-wave-policy");
 
+        private static Action? duringInit;
+
         public HeadlessSpawnEngine()
         {
             harmony.Patch(AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), "GetSystemLanguage"),
@@ -371,6 +403,16 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             harmony.Patch(AccessTools.Method(typeof(DefaultBattleMissionAgentSpawnLogic), "CheckDeployment"),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(HeadlessSpawnEngine), nameof(SkipDeployment))));
         }
+
+        public void DuringInit(Action action)
+        {
+            duringInit = action;
+            harmony.Patch(AccessTools.Method(typeof(DefaultBattleMissionAgentSpawnLogic),
+                nameof(DefaultBattleMissionAgentSpawnLogic.InitWithSinglePhase)),
+                postfix: new HarmonyMethod(typeof(HeadlessSpawnEngine), nameof(AfterNativeInit)));
+        }
+
+        private static void AfterNativeInit() => duringInit?.Invoke();
 
         private static bool SystemLanguage(ref string __result)
         {
@@ -384,6 +426,10 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             return false;
         }
 
-        public void Dispose() => harmony.UnpatchAll(harmony.Id);
+        public void Dispose()
+        {
+            duringInit = null;
+            harmony.UnpatchAll(harmony.Id);
+        }
     }
 }
