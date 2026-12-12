@@ -46,6 +46,8 @@ internal sealed class PlayerPartyInteractionSession
     public bool ResponderOfferedBloodFeudSettlement { get; set; }
     public PlayerPartyMarriageOfferData[] InitiatorOfferedMarriages { get; set; } = System.Array.Empty<PlayerPartyMarriageOfferData>();
     public PlayerPartyMarriageOfferData[] ResponderOfferedMarriages { get; set; } = System.Array.Empty<PlayerPartyMarriageOfferData>();
+    public string[] InitiatorOfferedShips { get; set; } = System.Array.Empty<string>();
+    public string[] ResponderOfferedShips { get; set; } = System.Array.Empty<string>();
     public Kingdom TargetKingdom { get; set; }
     // When either player was last sent a state, the pvpResponseTimerSeconds clock counts from here.
     public DateTime StateChangedUtc { get; set; }
@@ -130,7 +132,8 @@ internal sealed class PlayerPartyInteractionSession
         TroopRosterElementData[] offeredPrisoners,
         bool offeredPeace,
         PlayerPartyMarriageOfferData[] offeredMarriages,
-        bool offeredBloodFeudSettlement)
+        bool offeredBloodFeudSettlement,
+        string[] offeredShips)
     {
         if (partyId == InitiatorPartyId)
         {
@@ -142,6 +145,7 @@ internal sealed class PlayerPartyInteractionSession
             InitiatorOfferedPeace = offeredPeace;
             InitiatorOfferedMarriages = offeredMarriages ?? System.Array.Empty<PlayerPartyMarriageOfferData>();
             InitiatorOfferedBloodFeudSettlement = offeredBloodFeudSettlement;
+            InitiatorOfferedShips = offeredShips ?? System.Array.Empty<string>();
             return;
         }
 
@@ -155,6 +159,7 @@ internal sealed class PlayerPartyInteractionSession
             ResponderOfferedPeace = offeredPeace;
             ResponderOfferedMarriages = offeredMarriages ?? System.Array.Empty<PlayerPartyMarriageOfferData>();
             ResponderOfferedBloodFeudSettlement = offeredBloodFeudSettlement;
+            ResponderOfferedShips = offeredShips ?? System.Array.Empty<string>();
         }
     }
 }

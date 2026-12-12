@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.ViewModelCollection.Barter;
+using TaleWorlds.Core;
 using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.Library;
 
@@ -45,14 +46,17 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen.
-    void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData);
+    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the ship group onto the Ships columns.
+    void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData);
 
     // Applies both players' acceptance from the server.
     void UpdateAcceptance(bool localAccepted, bool remoteAccepted);
 
     // Whether the local player may move this barterable on or off the offer.
     bool CanOffer(Barterable barterable);
+
+    // Why the offered ships would leave a party at sea without a ship, or null when every party keeps one.
+    string GetLastShipMessage();
 
     // Whether a barter item's offered amount may change, which a server offer always may.
     bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount);
@@ -173,28 +177,43 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         if (!IsActive) return;
 
         activeBarterVM = barterVM;
-        UseMarriageItemVMs(barterVM.LeftDiplomaticList);
-        UseMarriageItemVMs(barterVM.RightDiplomaticList);
+        foreach (var items in barterVM._leftList.Values.Concat(barterVM._rightList.Values))
+            UsePlayerTradeItemVMs(items);
+
         RefreshBarterControls();
     }
 
-    // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
-    public void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData)
+    public void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData)
     {
-        var group = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
-        if (group == null) return;
+        // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
+        var marriageGroup = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
+        if (marriageGroup != null)
+        {
+            barterVM._leftList[marriageGroup] = barterVM.LeftDiplomaticList;
+            barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
+        }
 
-        barterVM._leftList[group] = barterVM.LeftDiplomaticList;
-        barterVM._rightList[group] = barterVM.RightDiplomaticList;
+        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
+        if (shipGroup == null || !(barterVM is PlayerPartyBarterVM playerTradeVM)) return;
+
+        barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
+        barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
     }
 
     // Runs from the BarterVM constructor postfix, before the barter movie binds to these lists.
-    private void UseMarriageItemVMs(MBBindingList<BarterItemVM> items)
+    private void UsePlayerTradeItemVMs(MBBindingList<BarterItemVM> items)
     {
         for (int i = 0; i < items.Count; i++)
         {
-            if (items[i].Barterable is PlayerPartyMarriageBarterable marriage)
-                items[i] = new PlayerPartyMarriageBarterItemVM(marriage, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+            switch (items[i].Barterable)
+            {
+                case PlayerPartyMarriageBarterable marriage:
+                    items[i] = new PlayerPartyMarriageBarterItemVM(marriage, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+                    break;
+                case PlayerPartyShipBarterable ship:
+                    items[i] = new PlayerPartyShipBarterItemVM(ship, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+                    break;
+            }
         }
     }
 
@@ -214,6 +233,32 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             return IsOwnedByLocalParty(fiefBarterable);
 
         return barterable.OriginalParty == localParty;
+    }
+
+    public string GetLastShipMessage()
+    {
+        if (activeBarterVM == null) return null;
+
+        var offeredShips = activeBarterVM.LeftOfferList
+            .Concat(activeBarterVM.RightOfferList)
+            .Select(item => item.Barterable)
+            .OfType<PlayerPartyShipBarterable>()
+            .ToArray();
+
+        // A trade has two parties, so the ships one party doesn't give are the ships it receives.
+        foreach (var party in offeredShips.Select(ship => ship.OriginalParty).Distinct())
+        {
+            var givenShipCount = offeredShips.Count(ship => ship.OriginalParty == party);
+            if (PlayerPartyShipBarterable.KeepsShipAtSea(party, givenShipCount, offeredShips.Length - givenShipCount)) continue;
+
+            if (party == localParty) return GameTexts.FindText("str_coop_player_trade_last_ship_self").ToString();
+
+            return GameTexts.FindText("str_coop_player_trade_last_ship_other")
+                .SetTextVariable("NAME", party.LeaderHero?.Name ?? party.Name)
+                .ToString();
+        }
+
+        return null;
     }
 
     public bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount)
@@ -262,6 +307,10 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                 return CanOfferAny(barterVM.LeftGoldList);
             case nameof(BarterVM.ExecuteTransferAllGoldRight):
                 return CanOfferAny(barterVM.RightGoldList);
+            case nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip):
+                return barterVM is PlayerPartyBarterVM leftShipsVM && CanOfferAny(leftShipsVM.LeftShipList);
+            case nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip):
+                return barterVM is PlayerPartyBarterVM rightShipsVM && CanOfferAny(rightShipsVM.RightShipList);
             default:
                 return false;
         }

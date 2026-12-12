@@ -1744,6 +1744,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeDeclined, ended.OutcomeType);
+        Assert.Equal(PlayerPartyTradeRefusedReason.BloodFeudEnded, ended.TradeRefusedReason);
         Server.Call(() => Assert.Equal(initiatorGold, Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold));
     }
 
@@ -5755,7 +5756,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         string otherPartyId,
         Action<BarterData> addBarterables,
         Action<BarterVM> action,
-        IEnumerable<MethodBase>? disabledMethods = null)
+        IEnumerable<MethodBase>? disabledMethods = null,
+        Func<BarterData, BarterVM>? createScreen = null)
     {
         client.Call(() =>
         {
@@ -5771,7 +5773,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             addBarterables(barterData);
 
             using var playerContext = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            action(new BarterVM(barterData));
+            action(createScreen?.Invoke(barterData) ?? new BarterVM(barterData));
         }, disabledMethods);
         client.PumpGameThread();
     }
