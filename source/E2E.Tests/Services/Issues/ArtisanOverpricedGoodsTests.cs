@@ -763,10 +763,32 @@ public class ArtisanOverpricedGoodsTests : IDisposable
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void LordCounterOffer_AServerThrowEndsTheIssueEverywhereOnlyOnceVanillaRemovedIt(bool throwAfterRemoval)
+    [Fact]
+    public void LordCounterOffer_AThrowAfterVanillaRemovesTheIssueEndsItEverywhere()
+    {
+        var ownerIssue = AcceptCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Equal(IssueOutcome.LordAcceptedCounterOffer,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        foreach (var instance in Instances)
+            instance.Call(() => Assert.Null(Get<Hero>(instance, scenario.NotableId).Issue));
+        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+    }
+
+    [Fact]
+    public void LordCounterOffer_AThrowBeforeRemovalRejectsTheDecision()
+    {
+        var ownerIssue = AcceptCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: false);
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+        Assert.True(ownerIssue.IsSolvingWithLordSolution);
+        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+    }
+
+    // The server throws just before or just after vanilla takes the issue out of the IssueManager.
+    private IssueBase AcceptCounterOfferWithServerThrowAroundRemoval(bool throwAfterRemoval)
     {
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
         var ownerIssue = Get<Hero>(ClientA, scenario.NotableId).Issue;
@@ -783,22 +805,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
         {
             harmony.UnpatchAll(harmony.Id);
         }
-
-        if (throwAfterRemoval)
-        {
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
-            Assert.Equal(IssueOutcome.LordAcceptedCounterOffer,
-                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
-            foreach (var instance in Instances)
-                instance.Call(() => Assert.Null(Get<Hero>(instance, scenario.NotableId).Issue));
-        }
-        else
-        {
-            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
-            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
-            Assert.True(ownerIssue.IsSolvingWithLordSolution);
-        }
-        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+        return ownerIssue;
     }
 
     [Fact]

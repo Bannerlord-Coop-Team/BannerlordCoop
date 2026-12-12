@@ -168,7 +168,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                 catch (Exception e)
                 {
                     Logger.Error(e, "Applying the lord solution of {issue} failed", data.IssueId);
-                    // Vanilla removes the issue before its later cleanup, so a throw after that still ended it
+                    // IssueBase.IssueFinalized removes the issue before its later cleanup, so a throw after that still ended it.
                     if (resolver.IsInManager(issue))
                     {
                         Reject(peer, data);
