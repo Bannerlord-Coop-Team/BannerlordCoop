@@ -1142,10 +1142,11 @@ namespace GameInterface.Services.Kingdoms
             return false;
         }
 
-        // With no votes both outcomes tie at zero and the first one, calling or joining the war, would win.
-        private static bool IsUnvotedCallToWar(KingdomDecisionVoteState state)
+        // Vanilla only resolves a decision without the player when an AI rules (NeedsPlayerResolution),
+        // so a player ruler's kingdom that gave no answer keeps the status quo instead of the AI's pick.
+        private bool IsUnansweredPlayerRuledDecision(KingdomDecisionVoteState state)
         {
-            return (state.Decision is ProposeCallToWarAgreementDecision || state.Decision is AcceptCallToWarAgreementDecision)
+            return playerManager.Contains(state.Election._chooser)
                 && !state.FinalVotes.Values.Any(vote => !vote.VoteData.IsAbstain);
         }
 
@@ -1154,9 +1155,10 @@ namespace GameInterface.Services.Kingdoms
             if (state.IsResolved) return;
 
             state.IsResolved = true;
-            DecisionOutcome chosenOutcome = IsUnvotedCallToWar(state)
-                ? state.Election.ChooseCallToWarRefusal()
-                : state.Election.ChooseOutcomeWithCurrentVotes();
+            DecisionOutcome chosenOutcome = IsUnansweredPlayerRuledDecision(state)
+                && outcomeResolver.TryGetStatusQuoOutcome(state.Election, out DecisionOutcome statusQuoOutcome)
+                    ? state.Election.ChooseOutcome(statusQuoOutcome)
+                    : state.Election.ChooseOutcomeWithCurrentVotes();
             int outcomeIndex = GetOutcomeIndex(chosenOutcome, state.Election);
             outcomeResolver.TryGetOutcomeKey(chosenOutcome, objectManager, out string outcomeKey);
             KingdomDecision.SupportStatus supportStatus = GetSupportStatusOfDecisionOutcome(chosenOutcome);

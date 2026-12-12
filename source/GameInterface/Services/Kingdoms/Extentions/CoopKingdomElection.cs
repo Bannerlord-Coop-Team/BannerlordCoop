@@ -118,14 +118,14 @@ namespace GameInterface.Services.Kingdoms.Extentions
             return this._chosenOutcome;
         }
 
-        public DecisionOutcome ChooseCallToWarRefusal()
+        /// <summary>
+        /// Makes the given outcome the election's choice, as a ruler's pick would.
+        /// </summary>
+        public DecisionOutcome ChooseOutcome(DecisionOutcome outcome)
         {
             this.DetermineOfficialSupport();
-            this._chosenOutcome = this._possibleOutcomes.FirstOrDefault(outcome =>
-                outcome is ProposeCallToWarAgreementDecision.ProposeCallToWarAgreementDecisionOutcome { ShouldCallToWar: false }
-                || outcome is AcceptCallToWarAgreementDecision.AcceptCallToWarAgreementDecisionOutcome { ShouldAcceptCallToWar: false });
-
-            return this._chosenOutcome ?? this.ChooseOutcomeWithCurrentVotes();
+            this._chosenOutcome = outcome;
+            return outcome;
         }
 
         public void ApplyChosenOutcomeCoop()
