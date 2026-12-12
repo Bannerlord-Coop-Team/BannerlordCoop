@@ -1,4 +1,5 @@
 ﻿using Common.Voice;
+using GameInterface.Services.Voice;
 using System;
 using System.Linq;
 using System.Threading;
@@ -62,15 +63,18 @@ public partial class VoiceAudioTests
         var output = outputs.Single();
         QueueRemoteAudioInProviderAndHardware(h, output);
         Wait(() => h.Audio.AudibleSpeakers.Count == 1);
-        h.Options.Enabled = false;
+        // VoiceClient gives the worker a fresh settings snapshot on each update.
+        h.Options = new VoiceSettings { Enabled = false };
         h.Sample(epoch: 2);
         Assert.Empty(h.Audio.AudibleSpeakers);
-        Wait(() => output.IsDisposed);
+        Wait(() => h.Audio.Status == "Disabled");
+        Assert.True(output.IsDisposed);
         Assert.Equal(0, output.HardwareCount);
         Assert.Equal(0, output.ProviderCount);
-        h.Options.Enabled = true;
+        h.Options = new VoiceSettings();
         h.Sample(epoch: 3);
-        Wait(() => outputs.Count == 2);
+        Wait(() => h.Audio.Status == "Ready");
+        Assert.Equal(2, outputs.Count);
         Assert.Empty(h.Audio.AudibleSpeakers);
         Assert.Equal(0, outputs.Last().ProviderCount);
     }
