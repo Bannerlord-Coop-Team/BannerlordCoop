@@ -1,13 +1,22 @@
-using Common.Network;
+﻿using Common.Network;
+using Common.Util;
+using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.BoardGames;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Players;
 using HarmonyLib;
+using Helpers;
+using SandBox;
 using SandBox.BoardGames;
 using SandBox.BoardGames.MissionLogics;
+using System.Collections.Generic;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.Missions;
 using TaleWorlds.MountAndBlade.Source.Missions.Handlers;
 using Xunit;
 using Xunit.Abstractions;
@@ -101,6 +110,57 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
         {
             harmony.UnpatchAll(harmony.Id);
         }
+    }
+
+    [Fact]
+    public void TavernWin_WithReplicatedGambler_ReportsWinAndEndsGame()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.MainAgent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.Player));
+            var character = ObjectHelper.SkipConstructor<CharacterObject>();
+            character._occupation = Occupation.TavernGameHost;
+            var gambler = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+            gambler.AddComponent(new CampaignAgentComponent(gambler) { AgentNavigator = new AgentNavigator(gambler) });
+
+            var handler = new ExplicitBoardGameHandler();
+            var logic = new MissionBoardGameLogic { Mission = mission.Shell, Handler = handler };
+            logic.SetBoardGame(CultureObject.BoardGameType.Tablut);
+            // Harmony can inline the mission getters past the mock engine.
+            mission.Shell._activeAgents = new AgentList(mission.Agents);
+            mission.Shell._mainAgent = mission.MainAgent;
+            var previousMission = Mission._current;
+            var conversation = Campaign.Current.ConversationManager._conversationAgents;
+            try
+            {
+                Mission._current = mission.Shell;
+                conversation.Add(gambler);
+                logic.DetectOpposingAgent();
+            }
+            finally
+            {
+                conversation.Remove(gambler);
+                Mission._current = previousMission;
+            }
+
+            Assert.Same(gambler, logic.OpposingAgent);
+
+            var results = new List<(Hero Opponent, BoardGameHelper.BoardGameState Result)>();
+            CampaignEvents.OnPlayerBoardGameOverEvent.AddNonSerializedListener(logic,
+                (hero, result) => results.Add((hero, result)));
+            logic.IsGameInProgress = true;
+            logic.SetGameOver(GameOverEnum.PlayerOneWon);
+
+            var win = Assert.Single(results);
+            Assert.Null(win.Opponent);
+            Assert.Equal(BoardGameHelper.BoardGameState.Win, win.Result);
+            Assert.True(handler.Uninstalled);
+            Assert.False(logic.IsGameInProgress);
+            Assert.Null(logic.OpposingAgent);
+        });
     }
 
     [Fact]
