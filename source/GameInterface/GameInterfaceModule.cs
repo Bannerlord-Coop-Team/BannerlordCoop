@@ -30,6 +30,7 @@ using GameInterface.Services.Heroes;
 using GameInterface.Services.Heroes.Commands;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Hideouts;
+using GameInterface.Services.Inventory;
 using GameInterface.Services.Issues;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Kingdoms.Patches;
@@ -192,6 +193,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<Services.Crime.CrimeRatingService>().As<Services.Crime.ICrimeRatingService>().InstancePerDependency();
         builder.RegisterType<PlayerManager>().As<IPlayerManager>().SingleInstance();
         builder.RegisterType<HideoutPreparation>().As<IHideoutPreparation>().InstancePerDependency();
+        builder.RegisterType<TradeSettlement>().As<ITradeSettlement>().InstancePerDependency();
         builder.RegisterType<TournamentMatchResultBuilder>().As<ITournamentMatchResultBuilder>().InstancePerDependency();
         builder.RegisterType<TroopSelectionRules>().As<ITroopSelectionRules>().InstancePerDependency();
         builder.RegisterType<TroopSelectionEntries>().As<ITroopSelectionEntries>().InstancePerDependency();

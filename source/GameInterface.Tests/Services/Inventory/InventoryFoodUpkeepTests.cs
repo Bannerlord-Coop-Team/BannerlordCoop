@@ -1,4 +1,4 @@
-﻿using GameInterface.Services.Inventory.Handlers;
+﻿using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.Interfaces;
 using Moq;
 using System;
@@ -13,6 +13,8 @@ namespace GameInterface.Tests.Services.Inventory;
 /// <summary>Food changes must survive inventory cancellation and stale confirmation.</summary>
 public class InventoryFoodUpkeepTests
 {
+    private readonly TradeSettlement tradeSettlement = new();
+
     [Theory]
     [InlineData(5, -2, 3)]
     [InlineData(1, -1, 0)]
@@ -99,7 +101,7 @@ public class InventoryFoodUpkeepTests
         var initial = new ItemRosterElement[] { new(grain, 10) };
         var submitted = new ItemRosterElement[] { new(grain, 7) };
 
-        var rebased = TradeHandler.RebaseInventoryData(authoritative, initial, submitted, out _);
+        var rebased = tradeSettlement.RebaseInventoryData(authoritative, initial, submitted, out _);
         Assert.Equal(5, rebased.Single().Amount);
     }
 
@@ -109,7 +111,7 @@ public class InventoryFoodUpkeepTests
         var grain = new ItemObject("grain");
         var submitted = new ItemRosterElement[] { new(grain, 1) };
 
-        var rebased = TradeHandler.RebaseInventoryData(new ItemRoster(), Array.Empty<ItemRosterElement>(), submitted, out _);
+        var rebased = tradeSettlement.RebaseInventoryData(new ItemRoster(), Array.Empty<ItemRosterElement>(), submitted, out _);
         Assert.Equal(1, rebased.Single().Amount);
     }
 
@@ -122,7 +124,7 @@ public class InventoryFoodUpkeepTests
         var initial = new ItemRosterElement[] { new(grain, 10) };
         var submitted = new ItemRosterElement[] { new(grain, 0) };
 
-        var rebased = TradeHandler.RebaseInventoryData(authoritative, initial, submitted, out _);
+        var rebased = tradeSettlement.RebaseInventoryData(authoritative, initial, submitted, out _);
         Assert.Empty(rebased);
     }
 
@@ -154,11 +156,11 @@ public class InventoryFoodUpkeepTests
         server.AddToCounts(grain, 3);
         var submitted = new[] { new ItemRosterElement(loot, 1) };
 
-        var rebased = TradeHandler.RebaseInventoryData(server, null, submitted, out _);
+        var rebased = tradeSettlement.RebaseInventoryData(server, null, submitted, out _);
 
         Assert.Equal(3, rebased.Single(item => item.EquipmentElement.Item == grain).Amount);
         Assert.Equal(1, rebased.Single(item => item.EquipmentElement.Item == loot).Amount);
-        Assert.Equal(3, TradeHandler.RebaseInventoryData(server, null, null, out _).Single().Amount);
+        Assert.Equal(3, tradeSettlement.RebaseInventoryData(server, null, null, out _).Single().Amount);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public class InventoryFoodUpkeepTests
         server.AddToCounts(grain, 3);
         server.AddToCounts(loot, 1);
 
-        var rebased = TradeHandler.RebaseInventoryData(server,
+        var rebased = tradeSettlement.RebaseInventoryData(server,
             new[] { new ItemRosterElement(grain, 3) }, null, out _);
 
         Assert.Same(loot, rebased.Single().EquipmentElement.Item);
