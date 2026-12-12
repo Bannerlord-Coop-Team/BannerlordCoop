@@ -1843,15 +1843,18 @@ public class LordBarterSyncTests : MapEventTestBase
     /// its way to the army.
     /// </summary>
     [Theory]
-    [InlineData(true, true, null)]
-    [InlineData(false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    [InlineData(true, false, true, null)]
+    [InlineData(false, false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    [InlineData(true, true, false, "The conversation hold on the lord's party ended or belongs to another party.")]
     public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
-        bool memberAttached, bool expectedAccepted, string? expectedReason)
+        bool memberAttached, bool memberHeldByAnotherPlayer, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var leader = CreatePartyWithRegisteredLeader();
         var member = CreatePartyWithRegisteredLeader();
+        var otherPlayer = CreatePartyWithRegisteredLeader();
+        var otherPlayerKey = new object();
         var tracker = Server.Resolve<ConversationPartyTracker>();
         var requestId = Guid.NewGuid().ToString("N");
 
@@ -1865,6 +1868,11 @@ public class LordBarterSyncTests : MapEventTestBase
             memberParty.AttachedTo = memberAttached ? leaderParty : null;
             Assert.True(ConversationPartyHold.TryEngage(
                 tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
+            if (memberHeldByAnotherPlayer)
+            {
+                Assert.True(ConversationPartyHold.TryEngage(
+                    tracker, otherPlayerKey, otherPlayer.PartyId, memberParty, member.PartyId, engagerIsDefender: true));
+            }
         });
 
         try
@@ -1887,7 +1895,11 @@ public class LordBarterSyncTests : MapEventTestBase
         }
         finally
         {
-            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+            Server.Call(() =>
+            {
+                ConversationPartyHold.EndEngagement(tracker, client.NetPeer);
+                ConversationPartyHold.EndEngagement(tracker, otherPlayerKey);
+            });
         }
 
         Server.PumpGameThread();

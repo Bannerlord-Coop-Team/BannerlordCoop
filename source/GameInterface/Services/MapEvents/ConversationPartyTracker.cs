@@ -267,7 +267,11 @@ internal sealed class ConversationPartyTracker : IHandler
             return false;
         }
 
-        return heldParty == party || heldParty == party.MobileParty?.AttachedTo?.Party;
+        if (heldParty == party) return true;
+
+        // The leader's hold covers a member only while no one else holds the member itself, keeping one player per target
+        return heldParty == party.MobileParty?.AttachedTo?.Party &&
+            !(ObjectManager.TryGetId(party, out var partyId) && TryGetEngagement(partyId, out _));
     }
 
     public bool IsEngagerParty(string partyId, string engagerPartyId)
