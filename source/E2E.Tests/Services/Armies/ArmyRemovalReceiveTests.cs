@@ -23,6 +23,41 @@ public class ArmyRemovalReceiveTests : IDisposable
 
     public void Dispose() => environment.Dispose();
 
+    [Fact]
+    public void ClientLeaderClearsArmy_ServerDisbandsAndLeaderLeavesOnce()
+    {
+        var armyId = environment.CreateRegisteredObject<Army>();
+        var memberId = environment.CreateRegisteredObject<MobileParty>();
+        environment.Server.Call(() =>
+        {
+            var army = environment.Server.GetRegisteredObject<Army>(armyId);
+            var member = environment.Server.GetRegisteredObject<MobileParty>(memberId);
+            member.Army = army;
+            member.AttachedTo = army.LeaderParty;
+        });
+
+        var client = environment.Clients.First();
+        var leader = client.GetRegisteredObject<Army>(armyId).LeaderParty;
+        var events = CountLeaveEvents(() => client.Call(() =>
+        {
+            Campaign.Current.MainParty = leader;
+            MobileParty.MainParty.Army = null;
+        }));
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRemovePartyInArmy>());
+        Assert.Equal(armyId, request.ArmyId);
+        Assert.Equal(request.MobilePartyId, request.ClientMobilePartyId);
+        Assert.Single(events, leave => leave.Party == leader);
+        Assert.Null(leader.Army);
+        foreach (var instance in environment.Clients.Append(environment.Server))
+        {
+            Assert.False(instance.ObjectManager.TryGetObject<Army>(armyId, out _));
+            var member = instance.GetRegisteredObject<MobileParty>(memberId);
+            Assert.Null(member.Army);
+            Assert.Null(member.AttachedTo);
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

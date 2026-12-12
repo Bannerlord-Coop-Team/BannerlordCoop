@@ -53,21 +53,29 @@ public class ArmyPatches
 
     [HarmonyPatch(nameof(Army.OnRemovePartyInternal))]
     [HarmonyPrefix]
-    static bool OnRemovePartyInternalPrefix(ref Army __instance, MobileParty mobileParty)
+    static bool OnRemovePartyInternalPrefix(Army __instance, MobileParty mobileParty)
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
         if (ModInformation.IsClient)
         {
-            return false;
+            if (mobileParty != MobileParty.MainParty) return false;
+
+            // The Army setter fires OnLeaveArmy and OnPartyLeftArmy. Unlink before publishing
+            // so even an immediate echo finds the party already out of this army.
+            using (new AllowedThread())
+            {
+                if (IsListedMember(mobileParty, __instance))
+                    DetachParty(mobileParty, __instance);
+                ClearArmyMembership(mobileParty, __instance, mobileParty);
+            }
         }
 
-        var message = new MobilePartyInArmyRemoved(__instance, mobileParty, null); // mobileparty.mainparty is only needed for the client for ui stuff
-
+        var message = new MobilePartyInArmyRemoved(__instance, mobileParty, ModInformation.IsClient ? mobileParty : null);
         MessageBroker.Instance.Publish(mobileParty, message);
-
-        return true;
+        return ModInformation.IsServer;
     }
+
     [HarmonyPatch(typeof(Army), "set_ArmyOwner")]
     [HarmonyPostfix]
     static void ArmyOwnerSetPostfix(Army __instance)
@@ -240,15 +248,7 @@ public class ArmyPatches
             ReleaseHalfRemovedParty(mobileParty, army, clientMobileParty);
             return;
         }
-        army.LeaderParty.UpdateVersionNo();
-        mobileParty.Ai.SetInitiative(1f, 1f, 24f);
-        army._parties.Remove(mobileParty);
-        if (ModInformation.IsServer)
-        {
-            CampaignEventDispatcher.Instance.OnPartyRemovedFromArmy(mobileParty);
-        }
-        CampaignEventDispatcher.Instance.OnArmyOverlaySetDirty();
-        mobileParty.AttachedTo = null;
+        DetachParty(mobileParty, army);
         bool condition = false;
         if (ModInformation.IsServer) // only let the server destroy, autoregistry will then sync destruction to the client
         {
@@ -308,10 +308,33 @@ public class ArmyPatches
         FinishArmyLeave(mobileParty, army, clientMobileParty);
     }
 
+    private static void DetachParty(MobileParty mobileParty, Army army)
+    {
+        army.LeaderParty.UpdateVersionNo();
+        mobileParty.Ai.SetInitiative(1f, 1f, 24f);
+        army._parties.Remove(mobileParty);
+        if (ModInformation.IsServer)
+        {
+            CampaignEventDispatcher.Instance.OnPartyRemovedFromArmy(mobileParty);
+        }
+        CampaignEventDispatcher.Instance.OnArmyOverlaySetDirty();
+        mobileParty.AttachedTo = null;
+    }
+
     // The end of leaving an army, shared by a normal removal, a removal of a party left half removed
     // (#3892) and a disband that finds one. It runs after the server disband block, so a half removed
     // party never reruns the disband checks.
     private static void FinishArmyLeave(MobileParty mobileParty, Army army, MobileParty clientMobileParty)
+    {
+        ClearArmyMembership(mobileParty, army, clientMobileParty);
+        if (mobileParty == MobileParty.MainParty)
+        {
+            Game.Current.GameStateManager.LastOrDefault<MapState>()?.OnLeaveArmy();
+        }
+        CampaignEventDispatcher.Instance.OnPartyLeftArmy(mobileParty, army);
+    }
+
+    private static void ClearArmyMembership(MobileParty mobileParty, Army army, MobileParty clientMobileParty)
     {
         if (army.LeaderParty != null && mobileParty.AttachedTo == army.LeaderParty)
         {
@@ -338,11 +361,6 @@ public class ArmyPatches
             mobileParty.Ai.RethinkAtNextHourlyTick = true;
         }
         mobileParty._army = null;
-        if (mobileParty == MobileParty.MainParty)
-        {
-            Game.Current.GameStateManager.LastOrDefault<MapState>()?.OnLeaveArmy();
-        }
-        CampaignEventDispatcher.Instance.OnPartyLeftArmy(mobileParty, army);
     }
 
     // The party a normal removal is taking out of an army while the server disbands it. It is out of
