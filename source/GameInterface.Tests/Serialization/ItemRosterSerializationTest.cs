@@ -95,17 +95,26 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 new ItemRosterElement(new EquipmentElement(missing), 2),
                 new ItemRosterElement(new EquipmentElement(fish), 5),
             };
-            var factory = container.Resolve<IBinaryPackageFactory>();
-            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
-            objectManager.Remove(missing);
+            try
+            {
+                var factory = container.Resolve<IBinaryPackageFactory>();
+                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
+                objectManager.Remove(missing);
 
-            var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
-            ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
+                var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
+                ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
 
-            Assert.Equal(2, newRoster.Count);
-            Assert.Equal(3, newRoster.GetElementNumber(0));
-            Assert.Equal(5, newRoster.GetElementNumber(1));
-            Assert.Equal(50, newRoster.TotalValue);
+                Assert.Equal(2, newRoster.Count);
+                Assert.Equal(3, newRoster.GetElementNumber(0));
+                Assert.Equal(5, newRoster.GetElementNumber(1));
+                Assert.Equal(50, newRoster.TotalValue);
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(grain);
+                MBObjectManager.Instance.UnregisterObject(missing);
+                MBObjectManager.Instance.UnregisterObject(fish);
+            }
         }
     }
 }

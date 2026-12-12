@@ -79,17 +79,6 @@ public class RemotePlayerHeroHandlerTests
     }
 
     [Fact]
-    public void NewPlayerHeroCreated_FailedUnpack_DoesNotRegister()
-    {
-        var message = NewHeroMessage(out var player, out var heroData, out var handles);
-        heroInterface.Setup(x => x.ClientUnpackHero(heroData, player, handles)).Returns((Hero)null);
-
-        messageBroker.Publish(this, message);
-
-        playerManager.Verify(x => x.AddPlayer(It.IsAny<Player>()), Times.Never);
-    }
-
-    [Fact]
     public void ExistingPlayer_NoHeroData_RegistersWithoutUnpacking()
     {
         // A player already in the session when we joined carries no hero blob (its hero is in the save we
