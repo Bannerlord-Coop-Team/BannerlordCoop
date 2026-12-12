@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using SandBox.GauntletUI;
 using Common.Messaging;
+using GameInterface.Configuration;
 using SandBox.View.Map;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -48,9 +49,22 @@ internal static class ClanManagementVMPatches
         if (!ContainerProvider.TryResolve<IClanFinance>(out var finance)) return;
 
         // Choose at hover time so an existing map tooltip follows clan joins and departures.
-        ExplainedNumber GetGoldChange(bool details) => finance.IsNonLeaderMember(Hero.MainHero)
-            ? finance.CalculateMemberGoldChange(Hero.MainHero)
-            : Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, true, false, details);
+        ExplainedNumber GetGoldChange(bool details)
+        {
+            // Same settlement gate as ClanFinance.CanChangeGold; the other gates can't apply while hovering the map bar.
+            if (Hero.MainHero.CurrentSettlement != null && !ModConfigProvider.ModOptions.GoldFoodInfluenceChangeInSettlements)
+            {
+                // ExplainedNumber.Add drops zero values, so write the reason line straight to the explainer.
+                var paused = new ExplainedNumber(0f, includeDescriptions: true);
+                paused._explainer.AddLine(GameTexts.FindText("str_coop_gold_paused_in_settlements").ToString(), 0f,
+                    ExplainedNumber.StatExplainer.OperationType.Add);
+                return paused;
+            }
+
+            return finance.IsNonLeaderMember(Hero.MainHero)
+                ? finance.CalculateMemberGoldChange(Hero.MainHero)
+                : Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, true, false, details);
+        }
 
         tooltipTrigger = new TooltipTriggerVM(typeof(ExplainedNumber),
             (Func<ExplainedNumber>)(() => GetGoldChange(false)), (Func<ExplainedNumber>)(() => GetGoldChange(true)),
