@@ -1,6 +1,4 @@
-﻿using Common.Messaging;
-using GameInterface.Services.UI.Credits;
-using GameInterface.Services.UI.Messages;
+﻿using GameInterface.Services.UI.Credits;
 using TaleWorlds.ScreenSystem;
 
 namespace GameInterface.Services.UI.Donate;
@@ -40,5 +38,8 @@ internal static class CommunityLinks
         }
     }
 
-    internal static void Open(string url) => MessageBroker.Instance.Publish(null, new OpenLink(url));
+    internal static void Open(string url)
+    {
+        if (ContainerProvider.TryResolve<ILinkOpener>(out var opener)) opener.Open(url);
+    }
 }

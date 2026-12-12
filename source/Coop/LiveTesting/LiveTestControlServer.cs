@@ -48,7 +48,6 @@ namespace Coop.LiveTesting
         private readonly string logFilePath;
         private readonly bool isServer;
         private readonly bool deferredClientJoinEnabled;
-        private readonly ILinkOpener linkOpener;
         private readonly Func<bool> startAsClient;
         private readonly LiveTestProcessInfo processInfo;
         private readonly DateTime processStartedUtc;
@@ -75,7 +74,6 @@ namespace Coop.LiveTesting
             bool isServer,
             string logFilePath,
             bool deferredClientJoinEnabled,
-            ILinkOpener linkOpener,
             Func<bool> startAsClient)
         {
             if (string.IsNullOrWhiteSpace(logFilePath)) throw new ArgumentException("A log file path is required.", nameof(logFilePath));
@@ -88,7 +86,6 @@ namespace Coop.LiveTesting
             this.isServer = isServer;
             this.logFilePath = logFilePath;
             this.deferredClientJoinEnabled = deferredClientJoinEnabled;
-            this.linkOpener = linkOpener;
             this.startAsClient = startAsClient;
             screenshotInspector = new BmpScreenshotInspector();
 
@@ -105,7 +102,7 @@ namespace Coop.LiveTesting
                 ProcessStartedUtc = processStartedUtc,
                 Role = isServer ? "server" : "client",
                 PlatformId = ReadArgument(arguments, "/platformId"),
-                RunToken = NormalizeRunToken(ReadArgument(arguments, "/cooptestrun")),
+                RunToken = LiveTestProtocol.GetRunToken(arguments),
             };
             if (processInfo.RunToken == null)
                 throw new InvalidOperationException("A valid /cooptestrun token is required for live testing.");
@@ -120,9 +117,6 @@ namespace Coop.LiveTesting
                 endpointDirectory,
                 processId.ToString(CultureInfo.InvariantCulture) + ".json");
         }
-
-        public static bool IsEnabled(string[] arguments) =>
-            NormalizeRunToken(ReadArgument(arguments, "/cooptestrun")) != null;
 
         public void Start()
         {
@@ -861,6 +855,8 @@ namespace Coop.LiveTesting
                 })
                 .ToArray();
 
+            bool hasLinkOpener = ContainerProvider.TryResolve<ILinkOpener>(out var linkOpener);
+
             return Success(requestId, new
             {
                 protocolVersion = LiveTestProtocol.Version,
@@ -879,8 +875,8 @@ namespace Coop.LiveTesting
                 commandRegistryReady,
                 activeState,
                 topScreen,
-                lastOpenedUrl = linkOpener.LastOpenedUrl,
-                linkOpenCount = linkOpener.LinkOpenCount,
+                lastOpenedUrl = hasLinkOpener ? linkOpener.LastOpenedUrl : null,
+                linkOpenCount = hasLinkOpener ? linkOpener.LinkOpenCount : 0,
                 activeMenu,
                 campaignLoaded,
                 requestedSaveName = ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),
@@ -1193,16 +1189,6 @@ namespace Coop.LiveTesting
 
             return index >= 0 && index + 1 < arguments.Length
                 ? arguments[index + 1]
-                : null;
-        }
-
-        private static string NormalizeRunToken(string runToken)
-        {
-            if (string.IsNullOrWhiteSpace(runToken) || runToken.Length > 64) return null;
-
-            return runToken.All(character =>
-                char.IsLetterOrDigit(character) || character == '-' || character == '_')
-                ? runToken
                 : null;
         }
 

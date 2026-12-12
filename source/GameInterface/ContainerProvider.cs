@@ -19,6 +19,7 @@ public class ContainerProvider
     private static readonly ConditionalWeakTable<ILifetimeScope, ScopeCache> _scopeCaches = new ConditionalWeakTable<ILifetimeScope, ScopeCache>();
 
     private static ScopeCache _active;
+    private static ScopeCache _fallback;
 
     public static bool Alive { get; } = _active != null;
 
@@ -34,6 +35,14 @@ public class ContainerProvider
     }
 
     /// <summary>
+    /// Supplies services available before a session, without marking a session container active.
+    /// </summary>
+    public static void SetFallbackContainer(ILifetimeScope lifetimeScope)
+    {
+        _fallback = lifetimeScope == null ? null : _scopeCaches.GetValue(lifetimeScope, scope => new ScopeCache(scope));
+    }
+
+    /// <summary>
     /// Returns the active scope, or false when none is set.
     /// </summary>
     public static bool TryGetContainer(out ILifetimeScope lifetimeScope)
@@ -44,7 +53,7 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Drops the active scope so resolves fail until a new one is set.
+    /// Drops the active session scope.
     /// </summary>
     public static void Clear()
     {
@@ -52,14 +61,19 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Resolves <typeparamref name="T"/> from the active scope, reusing the instance when the registration is shared.
+    /// Resolves <typeparamref name="T"/> from the active scope or, before a session, the fallback scope.
+    /// Reuses the instance when the registration is shared.
     /// </summary>
     public static bool TryResolve<T>(out T instance) where T : class
     {
         instance = null;
 
         var active = _active;
-        if (active == null) return false;
+        if (active == null)
+        {
+            active = _fallback;
+            if (active == null || !active.Scope.IsRegistered<T>()) return false;
+        }
 
         if (active.Resolved.TryGetValue(typeof(T), out var cached) == false) return ResolveFirst(active, out instance);
 

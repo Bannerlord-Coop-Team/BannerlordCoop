@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Autofac;
 using GameInterface.Services.UI;
 using GameInterface.Services.UI.Donate;
 using GameInterface.Services.UI.MainMenuNotices;
@@ -17,8 +17,29 @@ public class LinkOpenerTests
     public void LiveRun_RecordsSelectedNoticeAndCommunityClicksWithoutOpeningBrowser()
     {
         var launches = new List<string>();
-        using var opener = new LinkOpener(MessageBroker.Instance, isLiveTestRun: true, launches.Add);
-        var notices = new MainMenuNoticesVM(_ => default, MessageBroker.Instance);
+        var opener = new LinkOpener(isLiveTestRun: true, launches.Add);
+        var builder = new ContainerBuilder();
+        builder.RegisterInstance(opener).As<ILinkOpener>();
+        using var menuScope = builder.Build();
+        ContainerProvider.TryGetContainer(out var previousScope);
+        ContainerProvider.Clear();
+        ContainerProvider.SetFallbackContainer(menuScope);
+
+        try
+        {
+            ClickNoticeAndCommunityLinks(opener);
+            Assert.Empty(launches);
+        }
+        finally
+        {
+            ContainerProvider.SetFallbackContainer(null);
+            ContainerProvider.SetContainer(previousScope);
+        }
+    }
+
+    private static void ClickNoticeAndCommunityLinks(ILinkOpener opener)
+    {
+        var notices = new MainMenuNoticesVM(_ => default);
         var image = new Uri("https://bannerlordcoop.com/notices/vote.png");
         var vote = new Uri("https://competition.taleworlds.com/auth/steam?vote=28");
         notices.SetNotices(new[]
@@ -39,20 +60,18 @@ public class LinkOpenerTests
         popup.ActionBuyMeACoffee();
         Assert.Equal("https://buymeacoffee.com/bannerlordcoop", opener.LastOpenedUrl);
         Assert.Equal(4, opener.LinkOpenCount);
-        Assert.Empty(launches);
     }
 
     [Fact]
-    public void NormalRun_OpensTheBrowserOnceAndStopsListeningOnUnload()
+    public void NormalRun_OpensTheBrowserOnce()
     {
         var launches = new List<string>();
-        using (var opener = new LinkOpener(MessageBroker.Instance, isLiveTestRun: false, launches.Add))
-        {
-            CommunityLinks.OpenRentServer();
-            Assert.Null(opener.LastOpenedUrl);
-        }
+        var opener = new LinkOpener(isLiveTestRun: false, launches.Add);
+        const string url = "https://www.patreon.com/checkout/BannerlordCoop?rid=28995946";
 
-        CommunityLinks.OpenDiscord();
-        Assert.Equal("https://www.patreon.com/checkout/BannerlordCoop?rid=28995946", Assert.Single(launches));
+        opener.Open(url);
+
+        Assert.Equal(url, Assert.Single(launches));
+        Assert.Null(opener.LastOpenedUrl);
     }
 }

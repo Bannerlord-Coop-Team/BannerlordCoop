@@ -1,7 +1,9 @@
 ﻿using Autofac;
 using Common;
 using Common.Logging;
-using Common.Messaging;
+#if DEBUG
+using Common.LiveTesting;
+#endif
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -79,8 +81,6 @@ namespace Coop
         private IBugReportOverlay bugReportOverlay;
         private IContainer mainMenuNoticesContainer;
         private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
-        private ILinkOpener linkOpener;
-        private bool isLiveTestRun = false;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -88,6 +88,7 @@ namespace Coop
 
 #if DEBUG
         private LiveTestControlServer liveTestControlServer;
+        private bool isLiveTestRun;
         private bool isDeferredClientJoin;
 #endif
 
@@ -174,7 +175,7 @@ namespace Coop
             Updateables.Add(new FpsLogger());
 
 #if DEBUG
-            isLiveTestRun = LiveTestControlServer.IsEnabled(args);
+            isLiveTestRun = LiveTestProtocol.GetRunToken(args) != null;
             isDeferredClientJoin = isLiveTestRun && args.Any(a =>
                 a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase));
 #endif
@@ -517,8 +518,6 @@ namespace Coop
 
         public override void NoHarmonyLoad()
         {
-            // The join menu and notices can open links before a campaign container exists.
-            linkOpener = new LinkOpener(MessageBroker.Instance, isLiveTestRun);
             Coop = new CoopartiveMultiplayerExperience(
                 isServer,
                 CrashDiagnostics.SetPhase,
@@ -538,7 +537,6 @@ namespace Coop
                     isServer,
                     activeLogFilePath,
                     isDeferredClientJoin,
-                    linkOpener,
                     () => autoConnectArgumentsValid && Coop.StartAsClient(autoConnectConfiguration));
                 liveTestControlServer.Start();
             }
@@ -649,8 +647,10 @@ namespace Coop
             try
             {
                 var builder = new ContainerBuilder();
+                builder.RegisterModule<LinkOpenerModule>();
                 builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
                 mainMenuNoticesContainer = builder.Build();
+                ContainerProvider.SetFallbackContainer(mainMenuNoticesContainer);
                 mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
             }
             catch (Exception exception)
@@ -675,12 +675,15 @@ namespace Coop
         {
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
-            mainMenuNoticesContainer?.Dispose();
-            linkOpener?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
 #endif
+            if (mainMenuNoticesContainer != null)
+            {
+                ContainerProvider.SetFallbackContainer(null);
+                mainMenuNoticesContainer.Dispose();
+            }
             base.OnSubModuleUnloaded();
         }
 

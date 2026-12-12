@@ -1,6 +1,4 @@
-﻿using Common.Messaging;
-using GameInterface.Services.UI.Messages;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.Library;
 
@@ -15,7 +13,6 @@ public class MainMenuNoticesVM : ViewModel
     public const float AdvanceSeconds = 10f;
 
     private readonly Func<MainMenuNotice, PlatformFilePath> getImagePath;
-    private readonly IMessageBroker broker;
     private MBBindingList<MainMenuNoticeItemVM> notices = new MBBindingList<MainMenuNoticeItemVM>();
     private int selectedIndex;
     private float secondsShown;
@@ -23,10 +20,9 @@ public class MainMenuNoticesVM : ViewModel
     private bool hasMultipleNotices;
     private string caption = string.Empty;
 
-    public MainMenuNoticesVM(Func<MainMenuNotice, PlatformFilePath> getImagePath, IMessageBroker broker)
+    public MainMenuNoticesVM(Func<MainMenuNotice, PlatformFilePath> getImagePath)
     {
         this.getImagePath = getImagePath;
-        this.broker = broker;
     }
 
     [DataSourceProperty]
@@ -127,7 +123,10 @@ public class MainMenuNoticesVM : ViewModel
     public void ExecuteOpenLink()
     {
         if (notices.Count == 0) return;
-        broker.Publish(this, new OpenLink(notices[selectedIndex].Notice.LinkUrl.AbsoluteUri));
+        if (ContainerProvider.TryResolve<ILinkOpener>(out var opener))
+        {
+            opener.Open(notices[selectedIndex].Notice.LinkUrl.AbsoluteUri);
+        }
     }
 
     private void Select(MainMenuNoticeItemVM notice)

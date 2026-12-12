@@ -1,6 +1,4 @@
 ﻿using Common.Logging;
-using Common.Messaging;
-using GameInterface.Services.UI.Messages;
 using Serilog;
 using System;
 using System.Diagnostics;
@@ -8,7 +6,7 @@ using System.Diagnostics;
 namespace GameInterface.Services.UI;
 
 /// <summary>Opens menu links or records the clicks for a live test.</summary>
-public interface ILinkOpener : IDisposable
+public interface ILinkOpener
 {
     void Open(string url);
     string LastOpenedUrl { get; }
@@ -19,29 +17,22 @@ public interface ILinkOpener : IDisposable
 public sealed class LinkOpener : ILinkOpener
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LinkOpener>();
-    private readonly IMessageBroker broker;
     private readonly bool isLiveTestRun;
     private readonly Action<string> openBrowser;
 
-    public LinkOpener(IMessageBroker broker, bool isLiveTestRun)
-        : this(broker, isLiveTestRun, url => Process.Start(url))
+    public LinkOpener(bool isLiveTestRun)
+        : this(isLiveTestRun, url => Process.Start(url))
     {
     }
 
-    internal LinkOpener(IMessageBroker broker, bool isLiveTestRun, Action<string> openBrowser)
+    internal LinkOpener(bool isLiveTestRun, Action<string> openBrowser)
     {
-        this.broker = broker;
         this.isLiveTestRun = isLiveTestRun;
         this.openBrowser = openBrowser;
-        broker.Subscribe<OpenLink>(HandleOpenLink);
     }
 
     public string LastOpenedUrl { get; private set; }
     public int LinkOpenCount { get; private set; }
-
-    public void Dispose() => broker.Unsubscribe<OpenLink>(HandleOpenLink);
-
-    private void HandleOpenLink(MessagePayload<OpenLink> payload) => Open(payload.What.Url);
 
     public void Open(string url)
     {
