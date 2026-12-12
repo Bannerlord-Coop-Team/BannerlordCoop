@@ -9,6 +9,7 @@ using System.Runtime.Serialization;
 using System.Text;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 using static TaleWorlds.Core.WeaponComponentData;
 
@@ -71,54 +72,67 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void ItemObject_StringId_Serialization()
+        public void ItemObject_GameListItem_PacksOnlyItsId()
         {
             var objectManager = container.Resolve<IObjectManager>();
-            ItemObject itemObject = new ItemObject("My Item");
+            ItemObject itemObject = new ItemObject("My Listed Item");
             itemObject.AddWeapon(new WeaponComponentData(itemObject), new ItemModifierGroup());
 
-            objectManager.AddExisting(itemObject.StringId, itemObject);
+            // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
+            MBObjectManager.Instance.RegisterObject(itemObject);
+            objectManager.AddExisting("ItemObject_" + itemObject.StringId, itemObject);
 
-            var factory = container.Resolve<IBinaryPackageFactory>();
-            ItemObjectBinaryPackage package = new ItemObjectBinaryPackage(itemObject, factory);
+            try
+            {
+                var factory = container.Resolve<IBinaryPackageFactory>();
+                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-            package.Pack();
+                Assert.DoesNotContain(nameof(WeaponComponentBinaryPackage), Encoding.UTF8.GetString(bytes));
 
-            byte[] bytes = BinaryPackageSerializer.Serialize(package);
+                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-            Assert.NotEmpty(bytes);
-            // The receiver resolves a registered item by id, so its fields must stay out of the payload
-            Assert.DoesNotContain(nameof(WeaponComponentBinaryPackage), Encoding.UTF8.GetString(bytes));
-
-            object obj = BinaryPackageSerializer.Deserialize(bytes);
-
-            Assert.IsType<ItemObjectBinaryPackage>(obj);
-
-            ItemObjectBinaryPackage returnedPackage = (ItemObjectBinaryPackage)obj;
-
-            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-            ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
-
-            Assert.Same(itemObject, newItemObject);
+                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+                Assert.Same(itemObject, returnedPackage.Unpack<ItemObject>(deserializeFactory));
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(itemObject);
+            }
         }
 
-        [Fact]
-        public void ItemObject_StringId_MissingOnReceiver_UnpacksNull()
+        [Theory]
+        [InlineData("Created_2131", "ItemObject_Created_2131", true)]
+        [InlineData("crafted_item_2131", "crafted_item_2131", true)]
+        [InlineData("unlisted_item_2131", "ItemObject_unlisted_item_2131", false)]
+        public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId, bool inGameList)
         {
             var objectManager = container.Resolve<IObjectManager>();
-            ItemObject itemObject = new ItemObject("My Missing Item");
+            ItemObject itemObject = new ItemObject(stringId);
+            itemObject.Value = 2131;
 
-            objectManager.AddExisting(itemObject.StringId, itemObject);
+            if (inGameList) MBObjectManager.Instance.RegisterObject(itemObject);
+            objectManager.AddExisting(coopId, itemObject);
 
-            var factory = container.Resolve<IBinaryPackageFactory>();
-            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+            try
+            {
+                var factory = container.Resolve<IBinaryPackageFactory>();
+                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-            objectManager.Remove(itemObject);
+                objectManager.Remove(itemObject);
 
-            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-            Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
+                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+                ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
+
+                Assert.NotNull(newItemObject);
+                Assert.NotSame(itemObject, newItemObject);
+                Assert.Equal(2131, newItemObject.Value);
+            }
+            finally
+            {
+                if (inGameList) MBObjectManager.Instance.UnregisterObject(itemObject);
+            }
         }
     }
 }
