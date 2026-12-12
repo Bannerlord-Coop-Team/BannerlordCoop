@@ -207,7 +207,6 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     private void RefreshMachineCache()
     {
         var mission = Mission.Current;
-        if (trackedMission == mission && trackedObjectCount == mission.MissionObjects.Count) return;
 
         if (trackedMission != mission)
         {
@@ -234,13 +233,22 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             regrantCooldown.Clear();
             grantGrace.Clear();
             SiegeMissionAuthorityGate.ResetClaimedMachines();
+            machines.Clear();
+            machinesById.Clear();
+            trackedMission = mission;
+            trackedObjectCount = -1;
         }
 
-        trackedMission = mission;
-        trackedObjectCount = mission.MissionObjects.Count;
+        // Registration can precede native initialization. Keep incoming states buffered until AfterStart finishes.
+        if (mission.CurrentState is Mission.State.NewlyCreated or Mission.State.Initializing) return;
+
+        var missionObjects = mission.MissionObjects;
+        int objectCount = missionObjects.Count;
+        if (trackedObjectCount == objectCount) return;
+
         machines.Clear();
         machinesById.Clear();
-        foreach (var missionObject in mission.MissionObjects)
+        foreach (var missionObject in missionObjects)
         {
             if (missionObject is UsableMachine machine)
             {
@@ -248,6 +256,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
                 machinesById[machine.Id.Id] = machine;
             }
         }
+        trackedObjectCount = objectCount;
     }
 
     // Reset inherited revisions before the promoted host sends any authority or state.

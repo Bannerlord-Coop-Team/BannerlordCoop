@@ -14,6 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
+using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -48,6 +49,7 @@ public sealed class SiegeLadderReplicationTests : IDisposable
 
     public SiegeLadderReplicationTests()
     {
+        Stub(typeof(ScriptComponentBehavior), "CacheEditableFieldsForAllScriptComponents", nameof(SkipNative));
         mission.AsSiegeBattle();
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
         SiegeMissionAuthorityGate.IsAuthorityKnown = true;
@@ -179,8 +181,10 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         Assert.Equal(first.Motion, Assert.Single(resent).Motion);
     }
 
-    [Fact]
-    public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CatchUp_UsesOneExactPoseBeforeReplayingTheNextTransition(bool registeredWhileLoading)
     {
         BecomeHost();
         StubLadder();
@@ -197,6 +201,8 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         Assert.Equal(localMotion, pose.Motion);
 
         Objects().Remove(ladder);
+        if (registeredWhileLoading) mission.SetState(Mission.State.Initializing);
+        var replica = registeredWhileLoading ? AddLadder(LadderState.OnLand) : null;
         SiegeMissionAuthorityGate.IsLocalAuthority = false;
         using var joinerBroker = new TestMessageBroker();
         using var joiner = CreateReplicator(Mock.Of<IBattleNetwork>(), joinerBroker, CreateSession("joiner").Object);
@@ -213,8 +219,10 @@ public sealed class SiegeLadderReplicationTests : IDisposable
         joinerBroker.Publish(this, Transition(LadderState.FallToLand, Host, snapshot.AuthorityRevision));
         DrainGameThread();
         Assert.Empty(writes);
+        Assert.Empty(transitions);
 
-        var replica = AddLadder(LadderState.OnLand);
+        replica ??= AddLadder(LadderState.OnLand);
+        mission.SetState(Mission.State.Continuing);
         joiner.Tick(0.25f);
 
         Assert.Equal(new PoseWrite(pose, SimulatedLocally: false, CaptureSuppressed: true), Assert.Single(writes));
