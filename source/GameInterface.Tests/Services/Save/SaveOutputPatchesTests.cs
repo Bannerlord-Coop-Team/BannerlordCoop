@@ -41,11 +41,13 @@ public class SaveOutputPatchesTests
     public void SuccessfulSaveWhoseStatusPrintThrows_StillCompletesAsSuccess()
     {
         var previous = Debug.DebugManager;
-        Debug.DebugManager = new ThrowingPrintDebugger();
+        var debugger = new ThrowingPrintDebugger();
+        Debug.DebugManager = debugger;
         try
         {
             var (results, game) = TickActiveSave(Task.FromResult(SaveResultWithMessage.Default));
 
+            Assert.Equal(1, debugger.Throws);
             Assert.Equal(new[] { SaveResult.Success }, results);
             Assert.Null(game._currentActiveSaveData);
         }
@@ -81,13 +83,20 @@ public class SaveOutputPatchesTests
         return (results, game);
     }
 
+    /// <summary>Fails every print, as a broken status log would.</summary>
     private sealed class ThrowingPrintDebugger : TestDebugger, IDebugManager
     {
+        public int Throws { get; private set; }
+
         void IDebugManager.Print(string message, int logLevel, Debug.DebugColor color, ulong debugFilter)
-            => throw new InvalidOperationException("The status print failed");
+        {
+            Throws++;
+            throw new InvalidOperationException("The status print failed");
+        }
     }
 }
 
+/// <summary>Runs the save patch tests apart from parallel tests, since one swaps the global Debug.DebugManager.</summary>
 [CollectionDefinition(nameof(SaveOutputPatchesCollection), DisableParallelization = true)]
 public class SaveOutputPatchesCollection
 {
