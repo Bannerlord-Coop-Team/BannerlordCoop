@@ -401,8 +401,8 @@ public class ReinforcementFielder : IReinforcementFielder
     {
         if (available <= 0) return 0;
 
-        var team = BattleTeams.Resolve(side);
-        if (team == null) return 0;
+        var mainTeam = BattleTeams.Resolve(side);
+        if (mainTeam == null) return 0;
 
         int sideIndex = (int)side;
         var parties = recoveryParties[sideIndex];
@@ -436,6 +436,7 @@ public class ReinforcementFielder : IReinforcementFielder
             }
             else if (origin != null)
             {
+                var team = ResolveReinforcementTeam(mainTeam, origin);
                 var agent = SpawnReinforcementTroop(Mission.Current, team, origin, sideSpawnsHorses);
                 var formation = agent?.Formation;
                 if (formation != null)
@@ -646,6 +647,9 @@ public class ReinforcementFielder : IReinforcementFielder
             else chargedNew++;
         }
     }
+
+    internal static Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin)
+        => mainTeam == Mission.Current.PlayerTeam ? Mission.GetAgentTeam(origin, isPlayerSide: true) : mainTeam;
 
     // [Host, game thread] Spawn one reinforcement troop AI-controlled. With no InitialPosition set, the engine
     // positions it at the side's reinforcement spawn frame; we then drop it into its troop-class formation.

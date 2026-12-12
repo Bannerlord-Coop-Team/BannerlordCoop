@@ -536,10 +536,15 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team __result)
+    private static bool Mission_get_PlayerAllyTeam(Mission __instance, ref Team? __result)
     {
         if (!MockMission.ForShell(__instance, out var mock)) return true;
-        __result = mock.DefenderTeam.Shell;
+        __result = mock.PlayerTeam?.Side switch
+        {
+            BattleSideEnum.Attacker => mock.AttackerAllyTeam?.Shell,
+            BattleSideEnum.Defender => mock.DefenderAllyTeam?.Shell,
+            _ => mock.DefenderTeam.Shell
+        };
         return false;
     }
 

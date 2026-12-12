@@ -8,6 +8,7 @@ using Moq;
 using System.Collections;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
@@ -22,6 +23,76 @@ namespace E2E.Tests.Services.Missions;
 public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
 {
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void FieldRecoverySide_SeparatesIndependentAlliesFromPlayerAndArmyTroops()
+    {
+        using var fixture = new MissionEngineFixture();
+        NpcReleaseMockPatches.Apply();
+        var armyId = CreateRegisteredObject<Army>();
+        var memberId = CreateRegisteredObject<MobileParty>();
+        var allyId = CreateRegisteredObject<MobileParty>();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            const BattleSideEnum side = BattleSideEnum.Attacker;
+            var mission = fixture.CreateMission(client);
+            mission.PlayerTeam = mission.AttackerTeam;
+            mission.AddTeam(side);
+            var allyTeam = mission.AddTeam(side);
+            var army = client.GetRegisteredObject<Army>(armyId);
+            var player = army.LeaderParty;
+            var member = client.GetRegisteredObject<MobileParty>(memberId);
+            var ally = client.GetRegisteredObject<MobileParty>(allyId);
+            member._army = army;
+            member._attachedTo = player;
+            var previousMainParty = Campaign.Current.MainParty;
+            Campaign.Current.MainParty = player;
+            try
+            {
+                var component = new Mock<ICoopMissionComponent>();
+                component.SetupGet(value => value.AgentRegistry).Returns(client.Resolve<INetworkAgentRegistry>());
+                var budget = new BattleAgentBudget();
+                using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+                    component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
+                    new AgentFormationAssigner(), new CasualtyAttributionMap(), budget);
+                var soldier = (CharacterObject)Game.Current.PlayerTroop;
+                var own = new CoopAgentOrigin(soldier, player.Party, 0, null, new UniqueTroopDescriptor(1), "player");
+                var independent = new CoopAgentOrigin(soldier, ally.Party, 0, null, new UniqueTroopDescriptor(2), "ally");
+                var attached = new CoopAgentOrigin(soldier, member.Party, 0, null, new UniqueTroopDescriptor(3), "member");
+                Assert.True(own.IsUnderPlayersCommand);
+                Assert.False(independent.IsUnderPlayersCommand);
+                Assert.False(independent.IsInSameArmyAsPlayer);
+                Assert.False(attached.IsUnderPlayersCommand);
+                Assert.True(attached.IsInSameArmyAsPlayer);
+                var origins = new[] { own, independent, attached };
+                var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, budget);
+                supplier.SetReserve(origins.Select(origin => new PartyReserve(origin.MapEventPartyId, 1,
+                    new[] { new TroopReserveEntry(origin.UniqueSeed, "troop", 0) })).ToArray(),
+                    sideTotal: 3, playerOwnedParties: 1, authoritativeBattleSize: 1000);
+                foreach (var origin in origins)
+                    QueueRecovery(fielder, supplier, side, origin.MapEventPartyId, new[] { origin });
+
+                AccessTools.Method(typeof(ReinforcementFielder), "FieldRecoverySide")
+                    .Invoke(fielder, new object[] { side, 3, new Dictionary<Formation, bool>(), false });
+
+                var ownAgent = Assert.Single(mission.Agents, agent => agent.Origin == own);
+                var armyAgent = Assert.Single(mission.Agents, agent => agent.Origin == attached);
+                var allyAgent = Assert.Single(mission.Agents, agent => agent.Origin == independent);
+                Assert.Same(Mission.Current.PlayerTeam, ownAgent.Team);
+                Assert.Same(Mission.Current.PlayerTeam, armyAgent.Team);
+                Assert.NotSame(Mission.Current.PlayerTeam, allyAgent.Team);
+                Assert.Same(allyTeam, allyAgent.Team);
+                Assert.Same(allyTeam.GetFormation(soldier.GetFormationClass()), allyAgent.Formation);
+                Assert.Same(Mission.Current.PlayerTeam.GetFormation(soldier.GetFormationClass()), ownAgent.Formation);
+                Assert.Same(ownAgent.Formation, armyAgent.Formation);
+            }
+            finally
+            {
+                Campaign.Current.MainParty = previousMainParty;
+            }
+        });
+    }
 
     [Fact]
     public void TakeMigrationReserve_HandsOverTheSidesQueue_OnceAndWithoutLiveSeedsOrPartiesNoLongerInScope()
