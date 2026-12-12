@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Election;
+using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.ItemTypes;
 
 namespace GameInterface.Services.Kingdoms
 {
@@ -19,6 +22,7 @@ namespace GameInterface.Services.Kingdoms
 
     public interface IKingdomDecisionRoundPresentation
     {
+        string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem);
         string FormatTitle(string baseTitle, int? remainingSeconds);
         string GetBaseTitle(string currentTitle);
         KingdomDecisionWaitingFeedback FormatWaitingFeedback(
@@ -31,6 +35,18 @@ namespace GameInterface.Services.Kingdoms
         internal const int ColumnCount = 4;
         private const string CountdownPrefix = " (Voting ends in ";
         private const string CountdownSuffix = "s)";
+
+        public string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem)
+        {
+            KingdomElection election = decisionItem?.KingdomDecisionMaker;
+            KingdomDecision decision = election?._decision;
+            if (decision == null) return decisionItem.TitleText;
+
+            string baseTitle = election._chooser == Clan.PlayerClan
+                ? decision.GetChooseTitle()?.ToString()
+                : decision.GetSupportTitle()?.ToString();
+            return baseTitle ?? string.Empty;
+        }
 
         public string FormatTitle(string baseTitle, int? remainingSeconds)
         {
