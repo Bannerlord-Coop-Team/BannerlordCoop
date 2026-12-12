@@ -139,8 +139,8 @@ internal class SiegePreparationPromptPatches
         }
     }
 
-    // Vanilla assumes a local player exists while selecting its player-only end menu. Skip that
-    // branch when MainParty is absent so the dedicated server can still run the authoritative teardown.
+    // BarterPlayerContext temporarily sets MainParty to the negotiating defender on the server.
+    // Only clients should enter either of vanilla's siege menu branches during teardown.
     [HarmonyPatch(typeof(SiegeEvent), nameof(SiegeEvent.FinalizeSiegeEvent))]
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> FinalizeSiegeEventTranspiler(
@@ -191,13 +191,13 @@ internal class SiegePreparationPromptPatches
         return codes;
     }
 
+    private static MobileParty LocalPlayerParty => ModInformation.IsClient ? MobileParty.MainParty : null;
+
     private static Settlement GetMainPartyCurrentSettlement()
-        => MobileParty.MainParty?.CurrentSettlement;
+        => LocalPlayerParty?.CurrentSettlement;
 
     private static SiegeEvent GetHeadlessSafePlayerSiegeEvent()
-        => MobileParty.MainParty == null
-            ? null
-            : PlayerSiege.PlayerSiegeEvent;
+        => LocalPlayerParty == null ? null : PlayerSiege.PlayerSiegeEvent;
 
     // Vanilla can re-enter finalization while removing the last camp party; only the outer call publishes.
     [HarmonyPatch(typeof(SiegeEvent), nameof(SiegeEvent.FinalizeSiegeEvent))]
