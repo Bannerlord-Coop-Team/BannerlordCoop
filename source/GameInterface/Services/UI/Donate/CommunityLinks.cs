@@ -40,6 +40,6 @@ internal static class CommunityLinks
 
     internal static void Open(string url)
     {
-        if (ContainerProvider.TryResolve<ILinkOpener>(out var opener)) opener.Open(url);
+        if (ContainerProvider.TryResolveLinkOpener(out var opener)) opener.Open(url);
     }
 }

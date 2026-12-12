@@ -79,7 +79,7 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
-        private IContainer mainMenuNoticesContainer;
+        private IContainer mainMenuContainer;
         private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
@@ -637,26 +637,32 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
-            StartMainMenuNotices();
+            StartMainMenuServices();
         }
 
-        private void StartMainMenuNotices()
+        private void StartMainMenuServices()
         {
-            if (isServer || mainMenuNoticesContainer != null) return;
+            if (mainMenuContainer != null) return;
 
             try
             {
                 var builder = new ContainerBuilder();
                 builder.RegisterModule<LinkOpenerModule>();
-                builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
-                mainMenuNoticesContainer = builder.Build();
-                ContainerProvider.SetFallbackContainer(mainMenuNoticesContainer);
-                mainMenuNoticesOverlay = mainMenuNoticesContainer.Resolve<IMainMenuNoticesOverlay>();
+                if (!isServer)
+                {
+                    builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
+                }
+
+                mainMenuContainer = builder.Build();
+                ContainerProvider.SetMenuLinkOpener(mainMenuContainer.Resolve<ILinkOpener>());
+                if (!isServer)
+                {
+                    mainMenuNoticesOverlay = mainMenuContainer.Resolve<IMainMenuNoticesOverlay>();
+                }
             }
             catch (Exception exception)
             {
-                // The notices are optional, so a failure here must not stop the main menu from opening.
-                Logger.Error(exception, "Main menu notices could not be started");
+                Logger.Error(exception, "Co-op main menu services could not be started");
             }
         }
 
@@ -679,11 +685,8 @@ namespace Coop
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
 #endif
-            if (mainMenuNoticesContainer != null)
-            {
-                ContainerProvider.SetFallbackContainer(null);
-                mainMenuNoticesContainer.Dispose();
-            }
+            ContainerProvider.SetMenuLinkOpener(null);
+            mainMenuContainer?.Dispose();
             base.OnSubModuleUnloaded();
         }
 

@@ -855,7 +855,7 @@ namespace Coop.LiveTesting
                 })
                 .ToArray();
 
-            bool hasLinkOpener = ContainerProvider.TryResolve<ILinkOpener>(out var linkOpener);
+            bool hasLinkOpener = ContainerProvider.TryResolveLinkOpener(out var linkOpener);
 
             return Success(requestId, new
             {

@@ -23,7 +23,7 @@ public class LinkOpenerTests
         using var menuScope = builder.Build();
         ContainerProvider.TryGetContainer(out var previousScope);
         ContainerProvider.Clear();
-        ContainerProvider.SetFallbackContainer(menuScope);
+        ContainerProvider.SetMenuLinkOpener(menuScope.Resolve<ILinkOpener>());
 
         try
         {
@@ -32,7 +32,7 @@ public class LinkOpenerTests
         }
         finally
         {
-            ContainerProvider.SetFallbackContainer(null);
+            ContainerProvider.SetMenuLinkOpener(null);
             ContainerProvider.SetContainer(previousScope);
         }
     }

@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Autofac.Core;
 using Common.Logging;
+using GameInterface.Services.UI;
 using Serilog;
 using System;
 using System.Collections.Concurrent;
@@ -19,7 +20,7 @@ public class ContainerProvider
     private static readonly ConditionalWeakTable<ILifetimeScope, ScopeCache> _scopeCaches = new ConditionalWeakTable<ILifetimeScope, ScopeCache>();
 
     private static ScopeCache _active;
-    private static ScopeCache _fallback;
+    private static ILinkOpener _menuLinkOpener;
 
     public static bool Alive { get; } = _active != null;
 
@@ -35,11 +36,22 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Supplies services available before a session, without marking a session container active.
+    /// Supplies the opener owned by the graphical main menu.
     /// </summary>
-    public static void SetFallbackContainer(ILifetimeScope lifetimeScope)
+    public static void SetMenuLinkOpener(ILinkOpener opener)
     {
-        _fallback = lifetimeScope == null ? null : _scopeCaches.GetValue(lifetimeScope, scope => new ScopeCache(scope));
+        _menuLinkOpener = opener;
+    }
+
+    /// <summary>
+    /// Resolves the session's opener, or the menu's opener when no session is active.
+    /// </summary>
+    public static bool TryResolveLinkOpener(out ILinkOpener opener)
+    {
+        if (_active != null) return TryResolve(out opener);
+
+        opener = _menuLinkOpener;
+        return opener != null;
     }
 
     /// <summary>
@@ -53,7 +65,7 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Drops the active session scope.
+    /// Drops the active scope so resolves fail until a new one is set.
     /// </summary>
     public static void Clear()
     {
@@ -61,19 +73,14 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Resolves <typeparamref name="T"/> from the active scope or, before a session, the fallback scope.
-    /// Reuses the instance when the registration is shared.
+    /// Resolves <typeparamref name="T"/> from the active scope, reusing the instance when the registration is shared.
     /// </summary>
     public static bool TryResolve<T>(out T instance) where T : class
     {
         instance = null;
 
         var active = _active;
-        if (active == null)
-        {
-            active = _fallback;
-            if (active == null || !active.Scope.IsRegistered<T>()) return false;
-        }
+        if (active == null) return false;
 
         if (active.Resolved.TryGetValue(typeof(T), out var cached) == false) return ResolveFirst(active, out instance);
 

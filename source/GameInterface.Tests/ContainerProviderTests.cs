@@ -1,5 +1,8 @@
 ﻿using Autofac;
+using GameInterface.Services.Locations;
+using GameInterface.Services.UI;
 using System;
+using System.Collections.Generic;
 using Xunit;
 
 namespace GameInterface.Tests;
@@ -90,6 +93,29 @@ public class ContainerProviderTests
         });
 
         Assert.False(resolvedAfterClear);
+    }
+
+    [Fact]
+    public void EndingSession_WithMenuLinkOpener_CannotResolveLocationBehaviors()
+    {
+        var builder = new ContainerBuilder();
+        builder.RegisterModule<LinkOpenerModule>();
+        using var menuScope = builder.Build();
+        using var sessionScope = new ContainerBuilder().Build();
+        ContainerProvider.SetMenuLinkOpener(menuScope.Resolve<ILinkOpener>());
+        try
+        {
+            UseScope(sessionScope, () =>
+            {
+                Assert.True(ContainerProvider.TryResolve<IEnumerable<ILocationMissionBehavior>>(out _));
+                ContainerProvider.Clear();
+                Assert.False(ContainerProvider.TryResolve<IEnumerable<ILocationMissionBehavior>>(out _));
+            });
+        }
+        finally
+        {
+            ContainerProvider.SetMenuLinkOpener(null);
+        }
     }
 
     /// <summary>

@@ -123,7 +123,7 @@ public class MainMenuNoticesVM : ViewModel
     public void ExecuteOpenLink()
     {
         if (notices.Count == 0) return;
-        if (ContainerProvider.TryResolve<ILinkOpener>(out var opener))
+        if (ContainerProvider.TryResolveLinkOpener(out var opener))
         {
             opener.Open(notices[selectedIndex].Notice.LinkUrl.AbsoluteUri);
         }
