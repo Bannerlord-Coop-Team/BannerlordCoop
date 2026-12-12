@@ -15,11 +15,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Tournaments.UI;
 
-/// <summary>Bannerlord's ViewModel constructor writes to a shared metadata dictionary without locking.</summary>
-[CollectionDefinition(nameof(TournamentViewModelCollection), DisableParallelization = true)]
-public sealed class TournamentViewModelCollection { }
-
-[Collection(nameof(TournamentViewModelCollection))]
+[Collection(nameof(ViewModelCacheCollection))]
 public class TournamentBracketRebindTests
 {
     public TournamentBracketRebindTests()
