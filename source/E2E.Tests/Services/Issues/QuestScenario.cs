@@ -131,6 +131,19 @@ internal sealed class QuestScenario
         return quest;
     }
 
+    // TakePrisonerAction detaches the hero before quest listeners run. The registered party may still resolve.
+    public static void CaptureOwner(EnvironmentInstance server, Hero owner, MobileParty captor, bool partyRegistered)
+    {
+        var ownerParty = owner.PartyBelongedTo;
+        using (new AllowedThread())
+        {
+            owner.PartyBelongedTo = null;
+            owner._heroState = Hero.CharacterStates.Prisoner;
+            owner.PartyBelongedToAsPrisoner = captor.Party;
+        }
+        if (!partyRegistered) Assert.True(server.ObjectManager.Remove(ownerParty));
+    }
+
     // ControllerA's disabled companion and three troops are out on the issue on every machine
     public void SendTroops(string companionId, string troopId)
     {

@@ -26,7 +26,8 @@ internal class PoachersQuestEventPatches
         RunAsOwners(quest =>
         {
             quest.MapEventStarted(mapEvent, attackerParty, defenderParty);
-            if (quest._poachersParty?.MapEvent == mapEvent && mapEvent.InvolvedParties.Contains(PartyBase.MainParty))
+            var ownerParty = MobileParty.MainParty?.Party;
+            if (quest._poachersParty?.MapEvent == mapEvent && ownerParty != null && mapEvent.InvolvedParties.Contains(ownerParty))
                 quest._isReadyToBeFinalized = true;
         });
     }
@@ -102,8 +103,9 @@ internal class PoachersQuestEventPatches
             var poachers = quest._poachersParty?.Party;
             if (poachers == null || !__instance.InvolvedParties.Contains(poachers)) return;
 
-            if (__instance.InvolvedParties.Contains(PartyBase.MainParty))
-                outcomes[quest] = __instance.HasWinner && PartyBase.MainParty.Side == __instance.WinningSide;
+            var ownerParty = MobileParty.MainParty?.Party;
+            if (ownerParty != null && __instance.InvolvedParties.Contains(ownerParty))
+                outcomes[quest] = __instance.HasWinner && ownerParty.Side == __instance.WinningSide;
             else if (quest._isReadyToBeFinalized)
                 outcomes[quest] = false;
             else if (__instance.HasWinner && poachers.Side != __instance.WinningSide)

@@ -5,6 +5,7 @@ using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -87,6 +88,20 @@ internal class LordWantsRivalCapturedClientListenerPatches
 [HarmonyPatch(typeof(Quest))]
 internal static class LordWantsRivalCapturedCaptureLifecyclePatches
 {
+    // PartyBase.MainParty dereferences the owner's party before vanilla checks whether the giver captured the rival.
+    [HarmonyPatch(nameof(Quest.OnPrisonerTaken))]
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> OnPrisonerTakenTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = instructions.ToList();
+        var getter = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.MainParty));
+        var count = code.Count(instruction => instruction.Calls(getter));
+        if (count != 1) throw new InvalidOperationException($"Expected one rival capture check against PartyBase.MainParty, found {count}.");
+        return code.MethodReplacer(getter, AccessTools.Method(typeof(LordWantsRivalCapturedCaptureLifecyclePatches), nameof(OwnerParty)));
+    }
+
+    private static PartyBase OwnerParty() => MobileParty.MainParty?.Party;
+
     [HarmonyPatch(nameof(Quest.OnHeroPrisonerReleased))]
     [HarmonyPrefix]
     private static void OnHeroPrisonerReleasedPrefix(Hero prisoner)
