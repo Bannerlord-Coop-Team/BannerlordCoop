@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -24,8 +25,11 @@ public class GarrisonRosterXpTests : SyncTestBase
     [InlineData(PartyScreenLogic.TroopType.Prisoner, 16, 14, 245, 3906)]
     [InlineData(PartyScreenLogic.TroopType.Prisoner, 2, 2, 279, 558, true)]
     [InlineData(PartyScreenLogic.TroopType.Member, 1, 1, 100, 300)]
-    public void WithdrawWithStaleXp_MovesOnlyTheServerXp(
-        PartyScreenLogic.TroopType type, int count, int moved, int serverXp, int clientXp, bool recruit = false)
+    [InlineData(PartyScreenLogic.TroopType.Member, 1, 1, 100, 100)]
+    [InlineData(PartyScreenLogic.TroopType.Prisoner, 16, 14, 245, 490, false, 245)]
+    public void Withdrawal_WaitsForTheServerXpAfterEarlierRosterChanges(
+        PartyScreenLogic.TroopType type, int count, int moved, int serverXp, int clientXp,
+        bool recruit = false, int queuedXp = 0)
     {
         bool prisoners = type == PartyScreenLogic.TroopType.Prisoner;
         var client = Clients.First();
@@ -60,6 +64,17 @@ public class GarrisonRosterXpTests : SyncTestBase
         });
         TestEnvironment.FlushCoalescer();
 
+        var router = client.Resolve<TestNetworkRouter>();
+        router.PauseLink(Server.NetPeer, client.NetPeer);
+        if (queuedXp > 0)
+        {
+            // The server now has the same xp as the opening sample, but the client still has +245 in flight.
+            Server.Call(() => Server.GetRegisteredObject<TroopRoster>(rosterId)
+                .AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 1, xpChange: queuedXp));
+            count++;
+            serverXp += queuedXp;
+        }
+
         var mode = prisoners ? PartyScreenHelper.PartyScreenMode.PrisonerManage : PartyScreenHelper.PartyScreenMode.TroopsManage;
         PartyScreenLogic logic = null!;
         client.Call(() =>
@@ -89,6 +104,24 @@ public class GarrisonRosterXpTests : SyncTestBase
                 PartyPresentationDoneButtonDelegate = (_, _, _, _, _, _, _, _, _) => true,
             });
         });
+        TestEnvironment.PumpAndFlush();
+
+        if (queuedXp == 0)
+        {
+            client.Call(() =>
+            {
+                var troop = client.GetRegisteredObject<CharacterObject>(troopId);
+                var command = new PartyScreenLogic.PartyCommand();
+                command.FillForTransferTroop(PartyScreenLogic.PartyRosterSide.Left, type, troop, moved, 0, -1);
+                using (new AllowedThread())
+                    logic.TransferTroop(command, false);
+                Assert.Equal(count, client.GetRegisteredObject<TroopRoster>(rosterId).GetTroopCount(troop));
+                Assert.False(logic.DoneLogic(false));
+            });
+        }
+
+        router.ResumeLink(Server.NetPeer, client.NetPeer);
+        router.DrainReady();
         TestEnvironment.PumpAndFlush();
 
         client.Call(() =>

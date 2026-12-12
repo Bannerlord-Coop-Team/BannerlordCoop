@@ -1,10 +1,9 @@
 ﻿using Common.Messaging;
 using ProtoBuf;
-using System.Collections.Generic;
 
 namespace GameInterface.Services.Party.Messages;
 
-/// <summary>Checks the screen's starting xp against the server before a transfer spends it.</summary>
+/// <summary>Requests starting xp for one opening of the garrison or dungeon screen.</summary>
 [ProtoContract(SkipConstructor = true)]
 internal readonly struct NetworkRequestGarrisonRosterXp : ICommand
 {
@@ -12,11 +11,11 @@ internal readonly struct NetworkRequestGarrisonRosterXp : ICommand
     public readonly uint RosterId;
 
     [ProtoMember(2)]
-    public readonly Dictionary<uint, int> XpByCharacter;
+    public readonly uint RequestId;
 
-    public NetworkRequestGarrisonRosterXp(uint rosterId, Dictionary<uint, int> xpByCharacter)
+    public NetworkRequestGarrisonRosterXp(uint rosterId, uint requestId)
     {
         RosterId = rosterId;
-        XpByCharacter = xpByCharacter;
+        RequestId = requestId;
     }
 }

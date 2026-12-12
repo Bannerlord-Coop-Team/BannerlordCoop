@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Heroes;
+using GameInterface.Services.Party.Handlers;
 using GameInterface.Services.Party.Messages;
 using GameInterface.Services.Villages;
 using HarmonyLib;
@@ -35,19 +36,25 @@ internal class PartyScreenLogicPatches
     [HarmonyPostfix]
     private static void InitializePostfix(PartyScreenLogic __instance, PartyScreenLogicInitializationData initializationData)
     {
-        if (ModInformation.IsServer) return;
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler)) return;
 
         // The dungeon belongs to the settlement, separate from its garrison party.
         if (initializationData.LeftOwnerParty?.MobileParty?.IsGarrison == true)
-            MessageBroker.Instance.Publish(__instance, new GarrisonRosterOpened(initializationData.LeftMemberRoster));
+            handler.RequestGarrisonRosterXp(__instance, initializationData.LeftMemberRoster);
         else if (initializationData.LeftPrisonerRoster?.OwnerParty?.IsSettlement == true)
-            MessageBroker.Instance.Publish(__instance, new GarrisonRosterOpened(initializationData.LeftPrisonerRoster));
+            handler.RequestGarrisonRosterXp(__instance, initializationData.LeftPrisonerRoster);
     }
 
     [HarmonyPatch(nameof(PartyScreenLogic.ValidateCommand))]
     [HarmonyPrefix]
-    public static bool ValidateCommandPrefix(PartyScreenLogic.PartyCommand command, ref bool __result)
+    public static bool ValidateCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command, ref bool __result)
     {
+        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler) && handler.IsWaitingForGarrisonXp(__instance))
+        {
+            __result = false;
+            return false;
+        }
+
         // Force-transfer loot screens only honor member takes and dismissals: the
         // commit validation rejects any prisoner, upgrade, gold, influence, or
         // morale movement, which would fail after the screen already reset.
@@ -87,6 +94,12 @@ internal class PartyScreenLogicPatches
     [HarmonyPrefix]
     public static bool DoneLogicPrefix(PartyScreenLogic __instance, ref bool __result, bool isForced)
     {
+        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler) && handler.IsWaitingForGarrisonXp(__instance))
+        {
+            __result = false;
+            return false;
+        }
+
         if (Hero.MainHero.Gold < -__instance.CurrentData.PartyGoldChangeAmount && __instance.CurrentData.PartyGoldChangeAmount < 0)
         {
             MBInformationManager.AddQuickInformation(GameTexts.FindText("str_inventory_popup_player_not_enough_gold", null), 0, null, null, "");
