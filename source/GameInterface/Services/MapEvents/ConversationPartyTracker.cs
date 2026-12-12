@@ -5,6 +5,7 @@ using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -247,6 +248,24 @@ internal sealed class ConversationPartyTracker : IHandler
             engagement = engagements.Values.FirstOrDefault(x => x.PartyId == partyId);
             return engagement.PartyId != null;
         }
+    }
+
+    /// <summary>
+    /// True when <paramref name="engagerKey"/>'s engagement was taken by <paramref name="engagerParty"/> and holds
+    /// <paramref name="party"/>, or the army leader it is attached to, because the hold stays on the leader's party
+    /// while vanilla's army menu talks to its attached members.
+    /// </summary>
+    public bool IsHolding(object engagerKey, PartyBase engagerParty, PartyBase party)
+    {
+        if (!TryGetEngagement(engagerKey, out var engagement) ||
+            !ObjectManager.TryGetId(engagerParty, out var engagerPartyId) ||
+            engagement.EngagerPartyId != engagerPartyId ||
+            !ObjectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty))
+        {
+            return false;
+        }
+
+        return heldParty == party || heldParty == party.MobileParty?.AttachedTo?.Party;
     }
 
     public bool IsEngagerParty(string partyId, string engagerPartyId)

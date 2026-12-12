@@ -694,11 +694,7 @@ internal sealed partial class LordBarterHandler : IHandler
             return false;
         }
 
-        if (!objectManager.TryGetId(playerParty, out var playerPartyId) ||
-            !conversationPartyTracker.TryGetEngagement(peer, out var engagement) ||
-            engagement.EngagerPartyId != playerPartyId ||
-            !objectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty) ||
-            !ConversationPartyHold.IsHeldFor(heldParty, requestedParty))
+        if (!conversationPartyTracker.IsHolding(peer, playerParty, requestedParty))
         {
             reason = "The conversation hold on the lord's party ended or belongs to another party.";
             return false;
