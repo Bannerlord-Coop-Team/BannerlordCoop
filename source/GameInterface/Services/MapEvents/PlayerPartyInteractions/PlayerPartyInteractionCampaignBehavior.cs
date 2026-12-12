@@ -138,8 +138,8 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_trade",
             InitialToken,
             InitiatorWaitToken,
-            "I have a proposal that may benefit us both.",
-            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal),
+            "{=!}{COOP_PLAYER_PARTY_TRADE_TEXT}",
+            HasTradeProposal,
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
             IsTradeProposalEnabled,
@@ -346,6 +346,14 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             PlayerPartyDialogPriority,
             null,
             null);
+    }
+
+    private static bool HasTradeProposal()
+    {
+        if (!PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal)) return false;
+
+        MBTextManager.SetTextVariable("COOP_PLAYER_PARTY_TRADE_TEXT", PlayerPartyInteractionDialogState.GetTradeProposalText());
+        return true;
     }
 
     private static bool IsTradeProposalEnabled(out TextObject explanation)

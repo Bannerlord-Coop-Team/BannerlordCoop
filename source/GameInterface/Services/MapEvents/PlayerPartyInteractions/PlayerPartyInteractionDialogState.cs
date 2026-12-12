@@ -591,12 +591,25 @@ public static class PlayerPartyInteractionDialogState
         RefreshConversation();
     }
 
+    internal static string GetTradeProposalText()
+    {
+        if (IsHostile && ContainerProvider.TryResolve<IObjectManager>(out var objectManager) &&
+            objectManager.TryGetObject(PartyId, out PartyBase party) &&
+            objectManager.TryGetObject(OtherPartyId, out PartyBase otherParty) &&
+            PlayerPartyPeaceBarterable.CanOfferPeace(party, otherParty))
+        {
+            return new TextObject("{=coop_player_party_trade_peace}Let's trade or make peace. (To end the war, both players must offer Peace under Misc.)").ToString();
+        }
+
+        return "I have a proposal that may benefit us both.";
+    }
+
     private static string GetProposalText()
     {
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return "I have a proposal that may benefit us both.";
+                return GetTradeProposalText();
             case PlayerPartyInteractionProposal.JoinClan:
                 return "I wish to offer my services in your clan.";
             case PlayerPartyInteractionProposal.Vassal:

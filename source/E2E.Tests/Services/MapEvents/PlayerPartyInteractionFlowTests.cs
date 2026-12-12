@@ -1644,54 +1644,74 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         });
     }
 
-    [Fact]
-    public void PeaceTrade_LeaderOffersPeaceFromBothSides_AcceptingTradeAppliesPeace()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PeaceTrade_EnemyLeadersSeeHowToMakePeaceAndSettleTheWar(bool responderRulesKingdom)
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
-        var (initiatorClanId, responderClanId) = MakePartiesHostile(initiatorPartyId, responderPartyId);
-        AssertPeaceBarterablesAvailable(initiatorPartyId, responderPartyId);
+        var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
+        var responderFactionId = responderRulesKingdom ? TestEnvironment.CreateRegisteredObject<Kingdom>() : responderClanId;
+        Server.Call(() =>
+        {
+            var initiator = Server.GetRegisteredObject<PartyBase>(initiatorPartyId);
+            var responder = Server.GetRegisteredObject<PartyBase>(responderPartyId);
 
-        var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
+            // Stance keys order the two factions by id. The fixture creates both with id zero.
+            initiator.LeaderHero.Clan.Id = new MBGUID(1);
+            initiator.LeaderHero.Clan.SetLeader(initiator.LeaderHero);
+            responder.LeaderHero.Clan.SetLeader(responder.LeaderHero);
+            if (responderRulesKingdom)
+            {
+                var kingdom = Server.GetRegisteredObject<Kingdom>(responderFactionId);
+                responder.LeaderHero.Clan.Kingdom = kingdom;
+                kingdom.RulingClan = responder.LeaderHero.Clan;
+            }
+
+            DeclareWarAction.ApplyByPlayerHostility(initiator.MapFaction, responder.MapFaction);
+        });
+
+        RequestInteraction(client1, initiatorPartyId, responderPartyId);
+        var initial = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
+            state => state.Phase == PlayerPartyInteractionPhase.InitialOptions);
+        var tradeText = string.Empty;
+        client1.Call(() =>
+        {
+            PlayerPartyInteractionDialogState.Apply(initial);
+            tradeText = PlayerPartyInteractionDialogState.GetTradeProposalText();
+            PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal);
+        });
+
+        var proposal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
+            state => state.Phase == PlayerPartyInteractionPhase.ProposalPending);
+        client2.Call(() =>
+        {
+            PlayerPartyInteractionDialogState.Apply(proposal);
+            Assert.Equal(tradeText, PlayerPartyInteractionDialogState.GetDialogText());
+            PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.AcceptProposal);
+        });
 
         Server.NetworkSentMessages.Clear();
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            initiatorPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredPeace: true)));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeOfferUpdated(
-            sessionId,
-            responderPartyId,
-            Array.Empty<ItemRosterElementData>(),
-            Array.Empty<TroopRosterElementData>(),
-            offeredPeace: true)));
+        OfferPeace(client1, initiatorPartyId, responderPartyId, tradeText);
+        OfferPeace(client2, responderPartyId, initiatorPartyId, tradeText);
+        client1.Call(() => client1.Resolve<IPlayerPartyTradeSender>().Accept());
+        client2.Call(() => client2.Resolve<IPlayerPartyTradeSender>().Accept());
 
-        var peaceOffers = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>()
-            .Where(message => message.OfferedPeace)
-            .ToArray();
-        Assert.Contains(peaceOffers, offer => offer.PartyId == initiatorPartyId);
-        Assert.Contains(peaceOffers, offer => offer.PartyId == responderPartyId);
-
-        Server.NetworkSentMessages.Clear();
-        client1.Call(() => client1.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(sessionId, accepted: true)));
-        client2.Call(() => client2.Resolve<INetwork>().SendAll(new NetworkPlayerPartyTradeAcceptChanged(sessionId, accepted: true)));
-
-        var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
+        var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeAccepted, ended.OutcomeType);
 
-        var peaceMade = Server.NetworkSentMessages.GetMessages<NetworkMakePeace>().Single();
+        var peaceMade = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
         Assert.Equal(initiatorClanId, peaceMade.Faction1Id);
-        Assert.Equal(responderClanId, peaceMade.Faction2Id);
+        Assert.Equal(responderFactionId, peaceMade.Faction2Id);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
 
-        AssertPeaceMade(Server, initiatorClanId, responderClanId);
+        AssertPeaceMade(Server, initiatorClanId, responderFactionId);
         foreach (var syncedClient in Clients)
         {
-            Assert.Contains(syncedClient.InternalMessages.GetMessages<MakePeaceChanged>(), message =>
+            Assert.Single(syncedClient.InternalMessages.GetMessages<MakePeaceChanged>(), message =>
                 message.Faction1Id == initiatorClanId &&
-                message.Faction2Id == responderClanId);
-            AssertPeaceMade(syncedClient, initiatorClanId, responderClanId);
+                message.Faction2Id == responderFactionId);
+            AssertPeaceMade(syncedClient, initiatorClanId, responderFactionId);
         }
     }
 
@@ -6405,21 +6425,24 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         });
     }
 
-    private void AssertPeaceBarterablesAvailable(string initiatorPartyId, string responderPartyId)
+    private static void OfferPeace(EnvironmentInstance client, string partyId, string otherPartyId, string tradeText)
     {
-        Server.Call(() =>
-        {
-            var peaceBarterables = GetPartyBarterables<PlayerPartyPeaceBarterable>(Server, initiatorPartyId, responderPartyId);
+        RunOnBarterScreen(client, partyId, otherPartyId,
+            data =>
+            {
+                foreach (var peace in GetPartyBarterables<PlayerPartyPeaceBarterable>(client, partyId, otherPartyId))
+                    data.AddBarterable<OtherBarterGroup>(peace, false);
+            },
+            screen =>
+            {
+                var peace = Assert.Single(screen.RightOtherList);
+                Assert.Contains(screen.OtherLbl, tradeText);
+                Assert.Contains(peace.Barterable.Name.ToString(), tradeText);
+                Assert.True(peace.IsItemTransferrable);
+                screen.TransferItem(peace, false);
+            });
 
-            Assert.Equal(2, peaceBarterables.Length);
-            Assert.Contains(peaceBarterables, barterable =>
-                Server.ObjectManager.TryGetId(barterable.OriginalParty, out var partyId) &&
-                partyId == initiatorPartyId);
-            Assert.Contains(peaceBarterables, barterable =>
-                Server.ObjectManager.TryGetId(barterable.OriginalParty, out var partyId) &&
-                partyId == responderPartyId);
-            Assert.All(peaceBarterables, barterable => Assert.Equal("Peace", barterable.Name.ToString()));
-        });
+        Assert.True(Assert.Single(client.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>()).OfferedPeace);
     }
 
     private void AssertPeaceBarterablesUnavailable(string initiatorPartyId, string responderPartyId)
