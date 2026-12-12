@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.Hideouts;
-using GameInterface.Services.MapEvents.TroopSupply;
+﻿using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Collections.Generic;
@@ -48,7 +47,7 @@ internal interface ISiegeKeepTroopSelection : IGameAbstraction, ISiegeKeepRoster
     bool TryGetDeadline(MapEvent mapEvent, out DateTime deadlineUtc);
     /// <summary>Whether the seated player already chose its squad.</summary>
     bool HasAnswered(MapEvent mapEvent, string mobilePartyId);
-    bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<HideoutTroopSelectionEntry> requested);
+    bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<TroopSelectionEntry> requested);
     /// <summary>Gives up a seat that has not locked, for a player who left before the roster did.</summary>
     void RemoveSeat(MapEvent mapEvent, string mobilePartyId);
     bool HaveAllAnswered(MapEvent mapEvent);
@@ -69,7 +68,7 @@ internal sealed class SiegeKeepTroopSelection : ISiegeKeepTroopSelection
         public DateTime DeadlineUtc;
         public bool Locked;
         public readonly List<SiegeKeepSeat> Seats = new();
-        public readonly Dictionary<string, HideoutTroopSelectionEntry[]> Selections = new();
+        public readonly Dictionary<string, TroopSelectionEntry[]> Selections = new();
         public readonly Dictionary<string, int> DefenderBudget = new();
         public readonly Dictionary<PartyBase, Dictionary<string, int>> DefenderAllocations = new();
     }
@@ -148,7 +147,7 @@ internal sealed class SiegeKeepTroopSelection : ISiegeKeepTroopSelection
             return attempts.TryGetValue(mapEvent, out var attempt) && attempt.Selections.ContainsKey(mobilePartyId);
     }
 
-    public bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<HideoutTroopSelectionEntry> requested)
+    public bool TrySelect(MapEvent mapEvent, MobileParty party, IReadOnlyList<TroopSelectionEntry> requested)
     {
         if (!objectManager.TryGetId(party, out var partyId)) return false;
 
@@ -229,18 +228,18 @@ internal sealed class SiegeKeepTroopSelection : ISiegeKeepTroopSelection
     }
 
     // The troops a party fields in the keep, none when the party has no part in it.
-    private IEnumerable<HideoutTroopSelectionEntry> GetChosenTroops(Attempt attempt, PartyBase party)
+    private IEnumerable<TroopSelectionEntry> GetChosenTroops(Attempt attempt, PartyBase party)
     {
         if (party.Side == BattleSideEnum.Defender)
         {
             if (!attempt.DefenderAllocations.TryGetValue(party, out var allocation))
-                return Array.Empty<HideoutTroopSelectionEntry>();
-            return allocation.Select(pair => new HideoutTroopSelectionEntry(pair.Key, pair.Value));
+                return Array.Empty<TroopSelectionEntry>();
+            return allocation.Select(pair => new TroopSelectionEntry(pair.Key, pair.Value));
         }
 
         if (party.MobileParty == null || !objectManager.TryGetId(party.MobileParty, out var partyId) ||
             !attempt.Selections.TryGetValue(partyId, out var selection))
-            return Array.Empty<HideoutTroopSelectionEntry>();
+            return Array.Empty<TroopSelectionEntry>();
 
         return selection;
     }

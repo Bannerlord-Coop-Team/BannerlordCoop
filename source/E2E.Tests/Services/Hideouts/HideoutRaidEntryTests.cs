@@ -90,7 +90,7 @@ public class HideoutRaidEntryTests : MapEventTestBase
 
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("waiting-for-preparation", settlementId, isDirectAssault, true,
-                Array.Empty<HideoutTroopSelectionEntry>()));
+                Array.Empty<TroopSelectionEntry>()));
         var waitingReply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
             reply => reply.RequestId == "waiting-for-preparation");
         Assert.False(waitingReply.Accepted);
@@ -106,7 +106,7 @@ public class HideoutRaidEntryTests : MapEventTestBase
         {
             Server.SimulateMessage(clients[0].NetPeer,
                 new NetworkHideoutRaidEntryRequest("duplicate-hero", settlementId, isDirectAssault, false,
-                    Enumerable.Repeat(new HideoutTroopSelectionEntry(firstCharacterId, 1), isDirectAssault ? 8 : 25).ToArray()));
+                    Enumerable.Repeat(new TroopSelectionEntry(firstCharacterId, 1), isDirectAssault ? 8 : 25).ToArray()));
             Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
                 reply => reply.RequestId == "duplicate-hero").Accepted);
 
@@ -117,8 +117,8 @@ public class HideoutRaidEntryTests : MapEventTestBase
                     postfix: new HarmonyMethod(typeof(HideoutRaidEntryTests), nameof(ProvideUnregisteredVisual)));
                 Server.Call(() => Server.Resolve<IMessageBroker>().Publish(clients[0].NetPeer,
                     new NetworkHideoutRaidEntryRequest("aborted-first", settlementId, isDirectAssault, false,
-                        new[] { new HideoutTroopSelectionEntry(firstCharacterId, 1),
-                            new HideoutTroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
+                        new[] { new TroopSelectionEntry(firstCharacterId, 1),
+                            new TroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
                 Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
                     reply => reply.RequestId == "aborted-first").Accepted);
                 Server.Call(() =>
@@ -137,8 +137,8 @@ public class HideoutRaidEntryTests : MapEventTestBase
 
             Server.Call(() => Server.Resolve<IMessageBroker>().Publish(clients[0].NetPeer,
                 new NetworkHideoutRaidEntryRequest("first", settlementId, isDirectAssault, false,
-                    new[] { new HideoutTroopSelectionEntry(firstCharacterId, 1),
-                        new HideoutTroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
+                    new[] { new TroopSelectionEntry(firstCharacterId, 1),
+                        new TroopSelectionEntry(escortId, firstEscortCount) })), MapEventDisabledMethods);
         }
         finally
         {
@@ -197,13 +197,13 @@ public class HideoutRaidEntryTests : MapEventTestBase
 
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("overfull", settlementId, isDirectAssault, false,
-                new[] { new HideoutTroopSelectionEntry(joiningCharacterId, 1),
-                    new HideoutTroopSelectionEntry(escortId, joiningEscortCount + 1) }));
+                new[] { new TroopSelectionEntry(joiningCharacterId, 1),
+                    new TroopSelectionEntry(escortId, joiningEscortCount + 1) }));
         Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),
             reply => reply.RequestId == "overfull").Accepted);
 
-        var joinTroops = new List<HideoutTroopSelectionEntry> { new(joiningCharacterId, 1) };
-        if (joiningEscortCount > 0) joinTroops.Add(new HideoutTroopSelectionEntry(escortId, joiningEscortCount));
+        var joinTroops = new List<TroopSelectionEntry> { new(joiningCharacterId, 1) };
+        if (joiningEscortCount > 0) joinTroops.Add(new TroopSelectionEntry(escortId, joiningEscortCount));
         Server.SimulateMessage(clients[1].NetPeer,
             new NetworkHideoutRaidEntryRequest("joining", settlementId, !isDirectAssault, false, joinTroops.ToArray()));
         var joinReply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkHideoutRaidEntryReply>(),

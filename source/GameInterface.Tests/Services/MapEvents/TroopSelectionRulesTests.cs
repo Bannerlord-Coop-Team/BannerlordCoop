@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.Hideouts;
-using GameInterface.Services.MapEvents.TroopSupply;
+﻿using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using Moq;
 using System.Collections.Generic;
@@ -19,10 +18,10 @@ public class TroopSelectionRulesTests
     public void TryAccept_PutsTheHeroFirstWhetherOrNotItWasPicked()
     {
         Assert.True(rules.TryAccept(healthy, Hero, 5,
-            new[] { new HideoutTroopSelectionEntry("recruit", 3), new HideoutTroopSelectionEntry(Hero, 1) },
+            new[] { new TroopSelectionEntry("recruit", 3), new TroopSelectionEntry(Hero, 1) },
             out var accepted, out var escorts));
 
-        Assert.Equal(new[] { new HideoutTroopSelectionEntry(Hero, 1), new HideoutTroopSelectionEntry("recruit", 3) },
+        Assert.Equal(new[] { new TroopSelectionEntry(Hero, 1), new TroopSelectionEntry("recruit", 3) },
             accepted);
         Assert.Equal(3, escorts);
     }
@@ -38,8 +37,8 @@ public class TroopSelectionRulesTests
 
         rules.TrimReserve(entries, new[]
         {
-            new HideoutTroopSelectionEntry(Hero, 1), new HideoutTroopSelectionEntry("recruit", 2),
-            new HideoutTroopSelectionEntry("knight", 1),
+            new TroopSelectionEntry(Hero, 1), new TroopSelectionEntry("recruit", 2),
+            new TroopSelectionEntry("knight", 1),
         });
 
         Assert.Equal(new[] { 2, 1, 3 }, entries.Select(entry => entry.Seed));

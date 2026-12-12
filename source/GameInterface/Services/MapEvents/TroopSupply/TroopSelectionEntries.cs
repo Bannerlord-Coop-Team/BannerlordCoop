@@ -1,5 +1,4 @@
-﻿using GameInterface.Services.Hideouts;
-using GameInterface.Services.ObjectManager;
+﻿using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Roster;
@@ -10,7 +9,7 @@ namespace GameInterface.Services.MapEvents.TroopSupply;
 public interface ITroopSelectionEntries
 {
     /// <summary>The roster as entries, false if a character isn't registered.</summary>
-    bool TryCreateEntries(TroopRoster selected, out HideoutTroopSelectionEntry[] entries);
+    bool TryCreateEntries(TroopRoster selected, out TroopSelectionEntry[] entries);
 
     /// <summary>A roster holding only the hero, for a player with no escort place.</summary>
     TroopRoster CreateHeroOnlyRoster(Hero hero);
@@ -26,15 +25,15 @@ public class TroopSelectionEntries : ITroopSelectionEntries
         this.objectManager = objectManager;
     }
 
-    public bool TryCreateEntries(TroopRoster selected, out HideoutTroopSelectionEntry[] entries)
+    public bool TryCreateEntries(TroopRoster selected, out TroopSelectionEntry[] entries)
     {
         entries = null;
-        var troops = new List<HideoutTroopSelectionEntry>();
+        var troops = new List<TroopSelectionEntry>();
         foreach (var element in selected.GetTroopRoster())
         {
             if (element.Number <= 0) continue;
             if (!objectManager.TryGetIdWithLogging(element.Character, out var characterId)) return false;
-            troops.Add(new HideoutTroopSelectionEntry(characterId, element.Number));
+            troops.Add(new TroopSelectionEntry(characterId, element.Number));
         }
 
         entries = troops.ToArray();
