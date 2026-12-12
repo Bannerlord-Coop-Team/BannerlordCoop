@@ -3,6 +3,7 @@ using Common.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Initialization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.SiegeEvents;
@@ -157,11 +158,13 @@ public class MapEventInitializationBarrierTests
         objectManager.Setup(manager => manager.TryGetIdWithLogging(mapEvent, out mapEventId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
 
+        var messageBroker = new Mock<IMessageBroker>().Object;
         return new MapEventInitializationBarrier(
-            new Mock<IMessageBroker>().Object,
+            messageBroker,
             new Mock<INetwork>().Object,
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
+            new PlayerEncounterCleanup(messageBroker),
             new SendCoalescer());
     }
 

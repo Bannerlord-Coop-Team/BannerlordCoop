@@ -5,14 +5,10 @@ using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.GuantletMapEventVisuals;
-using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.SiegeEvents;
-using GameInterface.Services.SiegeEvents.Messages;
-using GameInterface.Services.SiegeEvents.Patches;
 using HarmonyLib;
 using SandBox.GauntletUI.Map;
 using Serilog;
@@ -22,7 +18,6 @@ using System.Linq;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
-using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -62,6 +57,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     private readonly ISendCoalescer coalescer;
     private readonly IObjectManager objectManager;
     private readonly ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer;
+    private readonly IPlayerEncounterCleanup encounterCleanup;
     private readonly Dictionary<MapEvent, State> states = new Dictionary<MapEvent, State>();
     private HashSet<PartyBase> pendingParties = new HashSet<PartyBase>();
     private DeferredEncounterCleanup deferredEncounterCleanup;
@@ -72,6 +68,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         INetwork network,
         IObjectManager objectManager,
         ISiegeEventGraphSynchronizer siegeEventGraphSynchronizer,
+        IPlayerEncounterCleanup encounterCleanup,
         ISendCoalescer coalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -79,6 +76,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         this.coalescer = coalescer;
         this.objectManager = objectManager;
         this.siegeEventGraphSynchronizer = siegeEventGraphSynchronizer;
+        this.encounterCleanup = encounterCleanup;
         messageBroker.Subscribe<NetworkMapEventPartyPending>(HandlePendingParty);
         messageBroker.Subscribe<NetworkMapEventInitialized>(HandleCommit);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
@@ -491,10 +489,7 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         if (cleanup != null)
             deferredEncounterCleanup = null;
         party._mapEventSide = null;
-        if (EndDestroyedSimulationDefeat(mapEvent, cleanup, party.MobileParty)) return;
-        if (CloseStaleDestroyedEncounter(mapEvent, cleanup)) return;
-
-        ClearEngageOrder(party.MobileParty);
+        encounterCleanup.AfterMapEventDestroyed(mapEvent, party.MobileParty, cleanup?.Encounter, cleanup?.BattleSimulation);
     }
 
     private static bool IsBattleSimulationActive()
@@ -504,160 +499,6 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
                Game.Current?.GameStateManager?.GameStates
                    .OfType<MapState>()
                    .Any(state => state._battleSimulation == battleSimulation) == true;
-    }
-
-    private bool EndDestroyedSimulationDefeat(
-        MapEvent mapEvent,
-        DeferredEncounterCleanup cleanup,
-        MobileParty party)
-    {
-        var encounter = PlayerEncounter.Current;
-        bool matchesDeferredSimulation = cleanup != null &&
-            ReferenceEquals(encounter, cleanup.Encounter) &&
-            ReferenceEquals(encounter?.BattleSimulation, cleanup.BattleSimulation);
-        bool playerWon = mapEvent.WinningSide == encounter?.PlayerSide;
-        if (encounter?.EncounterState != PlayerEncounterState.End ||
-            encounter.BattleSimulation == null ||
-            (!matchesDeferredSimulation &&
-                (playerWon || !encounter.ReferencesMapEvent(mapEvent))))
-        {
-            return false;
-        }
-
-        // The result's End still needs its battle to continue the raid or open the siege aftermath.
-        if (KeepsStagedResultBattle(encounter))
-            return false;
-
-        if (PlayerCaptivity.IsCaptive)
-        {
-            PlayerEncounter.LeaveEncounter = true;
-            encounter.BattleSimulation = null;
-            Campaign.Current.PlayerEncounter = null;
-            Campaign.Current.LocationEncounter = null;
-            ShowCaptivityMenu();
-            ClearEngageOrder(party);
-            return true;
-        }
-
-        // PlayerEncounterPatches.FinishPostfix holds the party once its MapEvent is null, which CompleteDeferredEncounterCleanup
-        // cleared, so no ClearEngageOrder here.
-        FinishUncapturedDefeat(encounter, party);
-        return true;
-    }
-
-    private static void ShowCaptivityMenu()
-    {
-        var captorParty = PlayerCaptivity.CaptorParty;
-        if (captorParty == null) return;
-
-        var menuId = captorParty.IsSettlement ? "settlement_wait" : "prisoner_wait";
-        if ((Game.Current?.GameStateManager?.ActiveState as MapState)?.AtMenu == true)
-            GameMenu.SwitchToMenu(menuId);
-        else
-            GameMenu.ActivateGameMenu(menuId);
-    }
-
-    // Ends the encounter like native DoPlayerDefeat, otherwise the encounter menu's init starts a new battle against the same enemy.
-    private void FinishUncapturedDefeat(PlayerEncounter encounter, MobileParty party)
-    {
-        var settlement = party.CurrentSettlement;
-        // Finish must not finalize the destroyed battle again.
-        encounter._mapEvent = null;
-        encounter.BattleSimulation = null;
-        PlayerEncounter.Finish(forcePlayerOutFromSettlement: false);
-
-        // DoPlayerDefeat also leaves the besieger camp, which the server only clears on a break siege request.
-        if (party.BesiegerCamp != null)
-            messageBroker.Publish(this, new BreakSiegeAttempted(party, finishLocalMenus: false));
-
-        // A defender still inside gets its settlement encounter back, like native Leave.
-        if (settlement != null)
-            EncounterManager.StartSettlementEncounter(party, settlement);
-    }
-
-    private void ClearEngageOrder(MobileParty party)
-    {
-        if (party == null)
-            return;
-
-        party.SetMoveModeHold();
-        messageBroker.Publish(party.Ai, new PartyBehaviorChangeAttempted(party));
-    }
-
-    private bool CloseStaleDestroyedEncounter(MapEvent mapEvent, DeferredEncounterCleanup cleanup)
-    {
-        if (PlayerCaptivity.IsCaptive)
-            return false;
-
-        var encounter = PlayerEncounter.Current;
-        if (encounter == null)
-        {
-            ForceCloseCurrentEncounterMenu();
-            return false;
-        }
-
-        if (!encounter.ReferencesMapEvent(mapEvent) && !ReferenceEquals(encounter, cleanup?.Encounter))
-            return false;
-
-        if (IsBattleResultEncounter(encounter))
-            return false;
-
-        PlayerEncounter.LeaveEncounter = true;
-        try
-        {
-            PlayerEncounter.Finish(true);
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "[PvPEncounterClose] Deferred map event cleanup failed to finish stale encounter");
-        }
-        finally
-        {
-            Campaign.Current.PlayerEncounter = null;
-        }
-
-        ForceCloseCurrentEncounterMenu();
-        return true;
-    }
-
-    internal static bool IsBattleResultEncounter(PlayerEncounter encounter)
-    {
-        switch (encounter.EncounterState)
-        {
-            case PlayerEncounterState.CaptureHeroes:
-            case PlayerEncounterState.FreeHeroes:
-            case PlayerEncounterState.LootParty:
-            case PlayerEncounterState.LootInventory:
-            case PlayerEncounterState.LootShips:
-            case PlayerEncounterState.End:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    internal static bool KeepsStagedResultBattle(PlayerEncounter encounter) =>
-        IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
-
-    private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
-        encounter?._mapEvent is MapEvent mapEvent &&
-        mapEvent.IsRaidHostileAction() &&
-        encounter.BattleSimulation != null &&
-        mapEvent.WinningSide == encounter.PlayerSide;
-
-    private static void ForceCloseCurrentEncounterMenu()
-    {
-        try
-        {
-            GameMenu.ExitToLast();
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "[PvPEncounterClose] Deferred map event cleanup failed to exit current menu");
-        }
-
-        if (Campaign.Current?.MapStateData != null)
-            Campaign.Current.MapStateData.GameMenuId = null;
     }
 
     private static void PublishVisual(GauntletMapEventVisual visual, CampaignVec2 position)

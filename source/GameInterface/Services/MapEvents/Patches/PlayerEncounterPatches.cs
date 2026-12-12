@@ -588,7 +588,7 @@ internal class PlayerEncounterPatches
         var mapEvent = MapEvent.PlayerMapEvent;
         if (mapEvent != null &&
             (!mapEvent.IsRaid ||
-             !MapEventInitializationBarrier.IsBattleResultEncounter(playerEncounter)))
+             !playerEncounter.IsBattleResultEncounter()))
             return true;
 
         var activeState = TaleWorlds.Core.Game.Current?.GameStateManager?.ActiveState;
