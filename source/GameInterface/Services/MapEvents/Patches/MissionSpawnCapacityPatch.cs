@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
@@ -22,13 +24,30 @@ namespace GameInterface.Services.MapEvents.Patches;
 internal class MissionSpawnCapacityPatch
 {
     [HarmonyPrefix]
-    private static void Prefix(MissionBattleSideSpawnContext __instance, ref int number)
+    private static void Prefix(MissionBattleSideSpawnContext __instance, ref int number, bool isReinforcement)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
+        var mission = Mission.Current;
+        if (isReinforcement && mission != null && __instance._troopSupplier is CoopTroopSupplier supplier)
+            number = ClampReinforcements(mission, supplier.BattleSize, number);
+
         if (!ContainerProvider.TryResolve<IBattleAgentBudget>(out var budget)) return;
 
-        number = ClampSpawnNumber(Mission.Current, budget, number,
+        number = ClampSpawnNumber(mission, budget, number,
             __instance._reservedTroops, __instance.SpawnWithHorses, __instance.ForceSpawnPlayerMounted);
+    }
+
+    private static int ClampReinforcements(Mission mission, int battleSize, int number)
+    {
+        if (number <= 0 || battleSize <= 0 || mission.Agents.Count <= battleSize - number) return number;
+
+        int remaining = battleSize;
+        foreach (var agent in mission.Agents)
+        {
+            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
+            if (--remaining == 0) return 0;
+        }
+        return Math.Min(number, remaining);
     }
 
     /// <summary>Clamp a native drip of <paramref name="number"/> troops to the mission's live remaining
