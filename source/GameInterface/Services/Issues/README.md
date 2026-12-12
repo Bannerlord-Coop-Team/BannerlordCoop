@@ -46,6 +46,10 @@ Use a server and a client. All commands are `coop.debug.issues.*`.
   replayed, not that a success pays out.
 - `army_needs_supplies.setup <controller_id>` (server) gets a player ready to take Army Needs Supplies from
   Rhagaea, and `army_needs_supplies.stock` (server) tops up the owner's party with what the quest asks for.
+- `nearby_bandit_base.setup <controller_id>` (server) gives the headman of the first village bound to Danustica
+  Nearby Bandit Base with the nearest infested hideout and teleports the player to the village.
+  `nearby_bandit_base.ai_guard <headman id> [controller_id]` (server) prints whether an AI lord may solve it, and
+  with a controller id first takes that player prisoner into the hideout.
 - `company_of_trouble.setup <controller_id>` (server) gets a player ready to take Company of Trouble from
   Rhagaea. `company_of_trouble.choose <accept|sell|leave|fight|steal|persuade1|persuade2|persuade3>` (owner's
   client) picks one of the quest's dialog choices, `company_of_trouble.engage` (owner's client) sends the owner's
