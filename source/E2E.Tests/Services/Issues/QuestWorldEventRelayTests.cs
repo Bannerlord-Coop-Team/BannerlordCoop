@@ -78,13 +78,7 @@ public class QuestWorldEventRelayTests : IDisposable
             var ownerParty = owner.PartyBelongedTo;
             var captor = scenario.Server.GetRegisteredObject<Hero>(scenario.OtherHeroId);
             var captorParty = captor.PartyBelongedTo;
-            using (new AllowedThread())
-            {
-                owner.PartyBelongedTo = null;
-                owner._heroState = Hero.CharacterStates.Prisoner;
-                owner.PartyBelongedToAsPrisoner = captorParty.Party;
-            }
-            if (!partyRegistered) Assert.True(scenario.Server.ObjectManager.Remove(ownerParty));
+            QuestScenario.CaptureOwner(scenario.Server, owner, captorParty, partyRegistered);
 
             using (new MainHeroSubstitutionScope(captor, captorParty))
             {

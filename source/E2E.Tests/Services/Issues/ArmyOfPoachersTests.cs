@@ -426,6 +426,30 @@ public class ArmyOfPoachersTests : IDisposable
             Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
+    [Fact]
+    public void AnotherPartyDefeatingThePoachersCancelsTheQuestWhenTheCaptiveOwnersPartyIsMissing()
+    {
+        Accept();
+        AttachParty();
+        var captorId = environment.CreateRegisteredObject<MobileParty>();
+        Server.Call(() =>
+        {
+            var other = Get<MobileParty>(Server, playerB.MobilePartyId);
+            var poachers = Get<MobileParty>(Server, poachersId);
+            var battle = MapEventBattleFactory.CreateMapEvent(other.Party, poachers.Party, default);
+            Assert.NotNull(battle);
+            battle.BattleState = BattleState.AttackerVictory;
+
+            var captor = Get<MobileParty>(Server, captorId);
+            QuestScenario.CaptureOwner(Server, Get<Hero>(Server, playerA.HeroId), captor, partyRegistered: false);
+            using (new MainHeroSubstitutionScope(captor.LeaderHero, captor))
+                battle.FinalizeEvent();
+        }, new[] { AccessTools.Method(typeof(MapEvent), nameof(MapEvent.MovePartyToSuitablePositionOnMapEventFinalize)) });
+
+        WithRecordedReleases(() => Server.PumpGameThread());
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+    }
+
     // v1.5.7 StartQuestBattle opens the village center with the "land_raid" scene level (v1.4.8 passed none).
     [Fact]
     public void BattleMissionUsesTheVillageCenterWithTheRaidSceneLevel()
