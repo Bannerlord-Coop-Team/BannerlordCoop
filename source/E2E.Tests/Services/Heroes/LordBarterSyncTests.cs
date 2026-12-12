@@ -1896,6 +1896,8 @@ public class LordBarterSyncTests : MapEventTestBase
     [Fact]
     public void MapPartyBarter_WithArmyMember_PlayerHoldingTheMemberGetsTheBarterAndTheLeaderHoldersLeftoverOfferIsRefused()
     {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 100_000;
         var clientOne = Clients.First();
         var clientTwo = Clients.Skip(1).First();
         var playerOne = CreatePartyWithRegisteredLeader();
@@ -1911,6 +1913,9 @@ public class LordBarterSyncTests : MapEventTestBase
         SetMainHero(playerTwo.HeroId);
         Server.Call(() =>
         {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
+            heroTwo.Gold = initialPlayerGold;
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
@@ -1939,13 +1944,18 @@ public class LordBarterSyncTests : MapEventTestBase
                 PeaceConversationContext.MapParty,
                 member.PartyId,
                 LordBarterKind.Generic,
-                Array.Empty<PeaceBarterTerm>(),
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerTwo.HeroId, null, null, true, offeredGold) },
                 requestTwo)));
             TestEnvironment.FlushCoalescer();
 
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
             Assert.Null(result.Reason);
             Assert.True(result.Accepted);
+            Server.Call(() =>
+            {
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
+                Assert.Equal(initialPlayerGold - offeredGold, heroTwo.Gold);
+            });
 
             Server.NetworkSentMessages.Clear();
             clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(

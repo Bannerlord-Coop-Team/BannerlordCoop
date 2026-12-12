@@ -259,15 +259,17 @@ internal sealed class ConversationPartyTracker : IHandler
         if (!TryGetEngagement(engagerKey, out var engagement) ||
             !ObjectManager.TryGetId(engagerParty, out var engagerPartyId) ||
             engagement.EngagerPartyId != engagerPartyId ||
-            !ObjectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty))
+            !ObjectManager.TryGetObjectWithLogging(engagement.PartyId, out PartyBase heldParty))
         {
             return false;
         }
 
         if (heldParty == party) return true;
 
+        if (heldParty != party.MobileParty?.AttachedTo?.Party) return false;
+
         var memberHeldByAnother = ObjectManager.TryGetId(party, out var partyId) && TryGetEngagement(partyId, out _);
-        return heldParty == party.MobileParty?.AttachedTo?.Party && !memberHeldByAnother;
+        return !memberHeldByAnother;
     }
 
     public bool IsEngagerParty(string partyId, string engagerPartyId)
