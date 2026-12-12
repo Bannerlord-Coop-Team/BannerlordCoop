@@ -1,9 +1,16 @@
-﻿using HarmonyLib;
+﻿using Common;
+using Common.Tests.Utils;
+using GameInterface.Services.MapEvents;
+using HarmonyLib;
+using Missions;
 using Missions.Battles;
 using Missions.Messages;
+using Moq;
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.Serialization;
+using TaleWorlds.DotNet;
 using TaleWorlds.Engine;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -26,6 +33,7 @@ public class SiegeGateDestroyedReplayTests : IDisposable
     private static ScriptComponentBehavior replayAttacker;
     private static int replayDamage;
     private static int hitAnimations;
+    private static readonly List<(GameEntity Wall, bool Visible)> WallVisibility = new();
 
     private readonly Harmony harmony = new("coop.tests.siege-gate-destroyed-replay");
 
@@ -50,7 +58,11 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.Disable)), nameof(Skip));
     }
 
-    public void Dispose() => harmony.UnpatchAll(harmony.Id);
+    public void Dispose()
+    {
+        harmony.UnpatchAll(harmony.Id);
+        WallVisibility.Clear();
+    }
 
     [Fact]
     public void PeerSnapshot_FirstDestroyedTransition_ReplaysCastleGateOnDestroyedOnce()
@@ -140,6 +152,67 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         Assert.True(applied);
     }
 
+    [Fact]
+    public void TowerSnapshotsWhileLoading_OpenWithTheDestroyedBattlementVisible()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        mission.SetState(Mission.State.Initializing);
+        using var broker = new TestMessageBroker();
+        var session = new Mock<IBattleSession>();
+        session.SetupGet(s => s.HostEpoch).Returns(1);
+        session.Setup(s => s.IsHostController("host")).Returns(true);
+        using var replicator = new SiegeMachineStateReplicator(Mock.Of<IBattleNetwork>(), broker, session.Object,
+            Mock.Of<INetworkAgentRegistry>(), new HostEpochPolicy(), Mock.Of<IRangedSiegeWeaponPresentation>(),
+            Mock.Of<ISiegeLadderPresentation>());
+        Stub(AccessTools.Method(typeof(SiegeTower), "OnSiegeTowerGateStateChange"), nameof(Skip));
+        Stub(AccessTools.Method(typeof(GameEntity), nameof(GameEntity.SetVisibilityExcludeParents)), nameof(RecordWallVisibility));
+
+#pragma warning disable SYSLIB0050
+        var tower = (SiegeTower)FormatterServices.GetUninitializedObject(typeof(SiegeTower));
+#pragma warning restore SYSLIB0050
+        const int towerId = 72;
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(tower, new MissionObjectId(towerId, false));
+        var intactWall = CreateNativeObject<GameEntity>();
+        var destroyedWall = CreateNativeObject<GameEntity>();
+        var pointer = AccessTools.Property(typeof(NativeObject), nameof(NativeObject.Pointer));
+        pointer.SetValue(intactWall, new UIntPtr(1u));
+        pointer.SetValue(destroyedWall, new UIntPtr(2u));
+        AccessTools.Field(typeof(SiegeTower), "_nonDestroyedWallEntity").SetValue(tower, intactWall);
+        AccessTools.Field(typeof(SiegeTower), "_destroyedWallEntity").SetValue(tower, destroyedWall);
+        AddToMission(mission, tower);
+
+        bool previousKnown = SiegeMissionAuthorityGate.IsAuthorityKnown;
+        SiegeMissionAuthorityGate.IsAuthorityKnown = false;
+        try
+        {
+            broker.Publish(this, Snapshot(SiegeTower.GateState.GateFallingWallDestroyed));
+            broker.Publish(this, Snapshot(SiegeTower.GateState.Open));
+            GameThread.Run(() => { }, blocking: true);
+            Assert.Equal(SiegeTower.GateState.Closed, tower.State);
+            Assert.Empty(WallVisibility);
+
+            mission.SetState(Mission.State.Continuing);
+            GameThread.Run(() => replicator.Tick(0.25f), blocking: true);
+
+            Assert.Equal(SiegeTower.GateState.Open, tower.State);
+            Assert.Equal(new[] { (intactWall, false), (destroyedWall, true) }, WallVisibility);
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsAuthorityKnown = previousKnown;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+
+        NetworkSiegeMachineState Snapshot(SiegeTower.GateState state) => new(towerId, -1f, -1, (int)state,
+            -1, -1f, false, -1, -1000f, -1000f, hostEpoch: 1, senderControllerId: "host");
+    }
+
+    private static bool RecordWallVisibility(GameEntity __instance, bool visible)
+    {
+        WallVisibility.Add((__instance, visible));
+        return false;
+    }
+
     private static CastleGate CreateGate(
         float hitPoints,
         CastleGate.GateState state = CastleGate.GateState.Closed,
@@ -158,11 +231,11 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         AccessTools.Field(typeof(CastleGate), "<State>k__BackingField").SetValue(gate, state);
         AccessTools.Field(typeof(CastleGate), "_door").SetValue(gate, door);
         AccessTools.Field(typeof(CastleGate), "_plank").SetValue(gate, plank);
-        AccessTools.Field(typeof(CastleGate), "_doorSkeleton").SetValue(gate, withDoorSkeleton ? CreateSkeleton() : null);
+        AccessTools.Field(typeof(CastleGate), "_doorSkeleton").SetValue(gate, withDoorSkeleton ? CreateNativeObject<Skeleton>() : null);
         return gate;
     }
 
-    private static Skeleton CreateSkeleton()
+    private static T CreateNativeObject<T>() where T : NativeObject
     {
         // The native base type initializer reads the engine class table, which the bridge reports as empty.
         var managed = AccessTools.Field(AccessTools.TypeByName("TaleWorlds.DotNet.LibraryApplicationInterface"), "IManaged");
@@ -173,10 +246,10 @@ public class SiegeGateDestroyedReplayTests : IDisposable
         try
         {
 #pragma warning disable SYSLIB0050
-            var skeleton = (Skeleton)FormatterServices.GetUninitializedObject(typeof(Skeleton));
+            var instance = (T)FormatterServices.GetUninitializedObject(typeof(T));
 #pragma warning restore SYSLIB0050
-            GC.SuppressFinalize(skeleton);
-            return skeleton;
+            GC.SuppressFinalize(instance);
+            return instance;
         }
         finally
         {
@@ -193,8 +266,8 @@ public class SiegeGateDestroyedReplayTests : IDisposable
 
     private static NetworkGateHit CosmeticHit() => new NetworkGateHit(GateId, 15, 350, "ram-owner", 1, 0);
 
-    private static void AddToMission(MissionCurrentScope mission, CastleGate gate) =>
-        ((MBList<MissionObject>)AccessTools.Field(typeof(Mission), "_missionObjects").GetValue(mission.Instance)).Add(gate);
+    private static void AddToMission(MissionCurrentScope mission, MissionObject machine) =>
+        ((MBList<MissionObject>)AccessTools.Field(typeof(Mission), "_missionObjects").GetValue(mission.Instance)).Add(machine);
 
     private void Stub(MethodBase method, string prefix) =>
         harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.Method(typeof(SiegeGateDestroyedReplayTests), prefix)));

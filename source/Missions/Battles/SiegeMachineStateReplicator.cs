@@ -1345,17 +1345,11 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             }
             if (!machinesById.TryGetValue(pending.Key, out var machine)) continue;
 
-            ApplyWithCaptureSuppressed(() => Apply(machine, pending.Value));
-
-            if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(pending.Key))
+            ApplyWithCaptureSuppressedOrLog(machine, () =>
             {
-                if (pending.Value.AimDirection > AimSentinel + 1f)
-                {
-                    SiegeMissionAuthorityGate.SetRemoteAim(pending.Key, pending.Value.AimDirection, pending.Value.AimReleaseAngle);
-                }
-
-                ApplyWeaponAnimation(machine, pending.Value.WeaponState);
-            }
+                Apply(machine, pending.Value);
+                ApplyRemoteMachinePresentation(machine, pending.Value);
+            });
 
             if (applied == null) applied = new List<int>();
             applied.Add(pending.Key);
@@ -1445,21 +1439,19 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             if (machine is SiegeLadder && pendingLadderUpdates.ContainsKey(obj.MachineId))
                 DrainLadderUpdates(obj.MachineId, machine);
 
-            // A machine we simulate runs its own weapon state machine; a stale pre-claim broadcast
-            // must not drive its arm animation or aim.
-            if (!SiegeMissionAuthorityGate.IsMachineSimulatedLocally(obj.MachineId))
-            {
-                if (stateToApply.AimDirection > AimSentinel + 1f)
-                {
-                    SiegeMissionAuthorityGate.SetRemoteAim(
-                        obj.MachineId,
-                        stateToApply.AimDirection,
-                        stateToApply.AimReleaseAngle);
-                }
-
-                ApplyWeaponAnimation(machine, stateToApply.WeaponState);
-            }
+            ApplyRemoteMachinePresentation(machine, stateToApply);
         });
+    }
+
+    private void ApplyRemoteMachinePresentation(UsableMachine machine, NetworkSiegeMachineState state)
+    {
+        // A machine we simulate runs its own weapon state machine.
+        if (SiegeMissionAuthorityGate.IsMachineSimulatedLocally(state.MachineId)) return;
+
+        if (state.AimDirection > AimSentinel + 1f)
+            SiegeMissionAuthorityGate.SetRemoteAim(state.MachineId, state.AimDirection, state.AimReleaseAngle);
+
+        ApplyWeaponAnimation(machine, state.WeaponState);
     }
 
     private bool TryResolveMachine(int machineId, out UsableMachine machine)
@@ -1653,7 +1645,16 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         // exactly this); the setter runs the fall animation, sound and navmesh flip.
         if (state.GateState >= 0 && machine is SiegeTower gateTower && (int)gateTower.State != state.GateState)
         {
-            gateTower.State = (SiegeTower.GateState)state.GateState;
+            var gateState = (SiegeTower.GateState)state.GateState;
+            // Like vanilla join replay, restore the wall meshes if the snapshot skips the falling transition.
+            if (gateState == SiegeTower.GateState.Open
+                && gateTower.State != SiegeTower.GateState.GateFallingWallDestroyed
+                && gateTower._nonDestroyedWallEntity != null && gateTower._destroyedWallEntity != null)
+            {
+                gateTower._nonDestroyedWallEntity.SetVisibilityExcludeParents(visible: false);
+                gateTower._destroyedWallEntity.SetVisibilityExcludeParents(visible: true);
+            }
+            gateTower.State = gateState;
         }
 
         if (state.LadderState >= 0 && !isMachineSimulatedLocally && machine is SiegeLadder ladder)
