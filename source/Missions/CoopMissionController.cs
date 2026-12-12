@@ -71,7 +71,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         if (missionContext.HasIncompleteUpdateStreams)
         {
             // Let the mission finish loading before requesting its normal teardown.
-            if (Mission.CurrentState == Mission.State.Continuing) Mission.EndMission();
+            if (Mission.CurrentState == Mission.State.Continuing) LeaveAfterIncompleteUpdateStream();
             return;
         }
 
@@ -81,6 +81,8 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
             .ReplayLookDirections();
         coopMissionComponent.AgentActionHandler.ApplyRemoteGuardStates();
     }
+
+    protected virtual void LeaveAfterIncompleteUpdateStream() => Mission.EndMission();
 
     public override void OnMissionTick(float dt)
     {

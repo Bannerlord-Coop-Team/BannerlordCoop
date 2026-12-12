@@ -2162,6 +2162,14 @@ public class CoopTournamentController : CoopMissionController
 
     public bool IsSpectatorOrange(ItemObject item) => spectatorAgentManager.IsOrange(item);
 
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        if (snapshot.IsCompleted)
+            base.LeaveAfterIncompleteUpdateStream();
+        else
+            RequestAuthoritativeLeave();
+    }
+
     private void RequestAuthoritativeLeave()
     {
         leaveRequested = true;

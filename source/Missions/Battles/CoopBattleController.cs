@@ -719,6 +719,19 @@ public class CoopBattleController : CoopMissionController
         }
     }
 
+    protected override void LeaveAfterIncompleteUpdateStream()
+    {
+        var result = Mission.MissionResult;
+        if (result != null && BattleResultCommitter.EndsMission(result))
+        {
+            base.LeaveAfterIncompleteUpdateStream();
+            return;
+        }
+
+        // The retreat confirmation fires OnBattleEnded before calling RetreatMission.
+        Mission.OnEndMissionResult();
+    }
+
     protected override void OnLeaving()
     {
         damageRouter.FlushForMissionEnd();

@@ -46,6 +46,7 @@ public sealed class MissionEngineFixture : IDisposable
         // patch, if compiled before any fixture detours the getter, inlines it and bypasses a prefix there.
         Prefix(typeof(BannerlordConfig), nameof(BannerlordConfig.GetDamageToPlayerMultiplier), nameof(BannerlordConfig_GetDamageToPlayerMultiplier));
         Prefix(typeof(Mission), nameof(Mission.EndMission), nameof(Mission_EndMission));
+        Prefix(typeof(MBEditor), "get_EditModeEnabled", nameof(MBEditor_get_EditModeEnabled));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.BeginSearch), nameof(AgentProximityMap_BeginSearch));
         Prefix(typeof(AgentProximityMap), nameof(AgentProximityMap.FindNext), nameof(AgentProximityMap_FindNext));
         Prefix(typeof(Mission), nameof(Mission.GetClosestFleePositionForAgent), nameof(Mission_GetClosestFleePositionForAgent));
@@ -333,6 +334,13 @@ public sealed class MissionEngineFixture : IDisposable
     {
         if (!TryActiveMock(out var mock)) return true;
         __result = mock.DamageToPlayerMultiplier;
+        return false;
+    }
+
+    private static bool MBEditor_get_EditModeEnabled(ref bool __result)
+    {
+        if (!TryActiveMock(out _)) return true;
+        __result = false;
         return false;
     }
 

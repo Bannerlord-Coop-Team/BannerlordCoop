@@ -225,6 +225,9 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
             Assert.True(controller.Session.TryBegin(mapEventId));
 
             var broker = client.Resolve<IMessageBroker>();
+            var resultLogic = new BattleResultReadyLogic(controller.ResultCommitter, controller.SiegeEngineStateReporter,
+                broker, controller.Session, controller.Deployment, client.Resolve<INetwork>());
+            mission.Shell.AddMissionBehavior(resultLogic);
             var context = client.Resolve<IMissionContext>();
             var serializer = client.Resolve<ICommonSerializer>();
             using var transport = new LiteNetP2PClient(
@@ -252,10 +255,12 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
 
             Assert.True(context.IsUpdateStreamIncomplete("B"));
             controller.OnPreMissionTick(0f);
+            Assert.Equal(mapEventId, Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBattleRetreated>()).InstanceId);
             Assert.True(mission.EndMissionCalled);
 
-            // The headless engine records EndMission. Drive the same behavior callback native teardown calls next.
+            // The headless engine records EndMission. Drive the behavior callbacks native teardown calls next.
             controller.OnEndMissionInternal();
+            resultLogic.OnEndMissionInternal();
             var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkMissionLeft>());
             Assert.Equal(mapEventId, leave.InstanceId);
             Assert.Equal("A", leave.ControllerId);
