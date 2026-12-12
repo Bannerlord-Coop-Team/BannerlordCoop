@@ -70,6 +70,8 @@ internal class BattleMissionStartHandler : IHandler
         new ConcurrentDictionary<string, MissionInitializerRecord>();
     private readonly Random terrainSeedRandom = new Random();
 
+    private readonly ConcurrentDictionary<string, string> missionInitiatingParties = new ConcurrentDictionary<string, string>();
+
     // Server-side: the siege mission inputs, rebuilt on each new mission claim and shared by joiners while that
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
@@ -117,6 +119,7 @@ internal class BattleMissionStartHandler : IHandler
         if (objectManager.TryGetId(payload.What.MapEvent, out var mapEventId))
         {
             mapEventMissionInitializers.TryRemove(mapEventId, out _);
+            missionInitiatingParties.TryRemove(mapEventId, out _);
             siegeMissionSnapshots.TryRemove(mapEventId, out _);
         }
     }
@@ -283,6 +286,14 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
+                // Later requests join the open mission. Reopening the event starts with a new initiator.
+                operation = "get mission initiator";
+                if (isNewMissionClaim || !missionInitiatingParties.TryGetValue(payload.What.MapEventId, out var initiatingPartyId))
+                {
+                    initiatingPartyId = payload.What.AttackerPartyId;
+                    missionInitiatingParties[payload.What.MapEventId] = initiatingPartyId;
+                }
+
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
@@ -312,7 +323,7 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.WallHitPointRatios,
                         snapshot.AttackerEngines,
                         snapshot.DefenderEngines,
-                        payload.What.AttackerPartyId,
+                        initiatingPartyId,
                         snapshot.SettlementId,
                         snapshot.IsSallyOut,
                         isLordsHall);
@@ -328,7 +339,7 @@ internal class BattleMissionStartHandler : IHandler
                             GetAtmosphereOnCampaign(mapEvent)));
                     missionStartMessage = new NetworkStartAttackMission(
                         payload.What.MapEventId, missionInitializer,
-                        payload.What.AttackerPartyId);
+                        initiatingPartyId);
                 }
 
                 operation = "snapshot mission participants";
