@@ -197,9 +197,7 @@ internal abstract class TestComponentBase
         RegisterMock<IPlayerMessageInterface>(builder);
         RegisterMock<ICoopCommandArgsFactory>(builder);
 
-        // ISaveInterface is consumed by TransferSaveState's constructor, which packages a save the
-        // moment the state is entered. Give it a non-null default so simply entering the state does
-        // not NRE; tests that assert on the transferred save re-stub the return value.
+        // Entering TransferSaveState sends a save immediately. Tests that inspect its contents override this default.
         var saveInterfaceMock = new Mock<ISaveInterface>();
         saveInterfaceMock.Setup(m => m.SaveCurrentGame())
             .Returns(new SaveResults(true, Array.Empty<byte>(), "test-campaign"));
