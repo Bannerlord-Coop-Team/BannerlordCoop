@@ -543,7 +543,7 @@ public sealed class MissionEngineFixture : IDisposable
         {
             BattleSideEnum.Attacker => mock.AttackerAllyTeam?.Shell,
             BattleSideEnum.Defender => mock.DefenderAllyTeam?.Shell,
-            _ => mock.DefenderTeam.Shell
+            _ => null
         };
         return false;
     }

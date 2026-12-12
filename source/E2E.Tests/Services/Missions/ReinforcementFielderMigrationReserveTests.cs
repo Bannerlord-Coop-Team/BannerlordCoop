@@ -38,7 +38,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             const BattleSideEnum side = BattleSideEnum.Attacker;
             var mission = fixture.CreateMission(client);
             mission.PlayerTeam = mission.AttackerTeam;
-            mission.AddTeam(side);
+            mission.AddTeam(side); // The first team on this side is the player's main team.
             var allyTeam = mission.AddTeam(side);
             var army = client.GetRegisteredObject<Army>(armyId);
             var player = army.LeaderParty;

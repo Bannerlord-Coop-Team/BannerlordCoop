@@ -648,6 +648,7 @@ public class ReinforcementFielder : IReinforcementFielder
         }
     }
 
+    // Apply vanilla's Mission.GetAgentTeam rule only on the local player's side.
     internal static Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin)
         => mainTeam == Mission.Current.PlayerTeam ? Mission.GetAgentTeam(origin, isPlayerSide: true) : mainTeam;
 
