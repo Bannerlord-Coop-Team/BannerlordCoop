@@ -115,7 +115,7 @@ internal class BattleFinalizeHandler : IHandler
         if (MapEventConfig.Debug)
             mapEventLogger.DebugMapEvent(payload.What.MapEvent, "Map event finalize attempted. Sending network message to finalize map event on all clients.");
 
-        var message = new NetworkMapEventFinalizeAttempted(mapEventId);
+        var message = new NetworkMapEventFinalizeAttempted(mapEventId, payload.What.OnlyIfSideEmpty);
         if (ModInformation.IsServer)
         {
             Handle_NetworkMapEventFinalizeAttempted(new MessagePayload<NetworkMapEventFinalizeAttempted>(payload.Who, message));
@@ -169,6 +169,15 @@ internal class BattleFinalizeHandler : IHandler
                 network.Send(requester, new NetworkMapEventFinalized(payload.What.MapEventId));
 
             return;
+        }
+
+        if (payload.What.OnlyIfSideEmpty)
+        {
+            if (!mapEvent.IsFieldBattle) return;
+
+            // A party can join while the host's zero-total reply is in flight. Request only the totals across all owners.
+            var sides = reserveBuilder.GetOwnedReserves(mapEvent, controllerId: null, isHost: false);
+            if (!sides.Any(side => side.TotalTroops == 0)) return;
         }
 
         if (MapEventConfig.Debug)

@@ -49,6 +49,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     // Time spent holding both sides while a reserve is in flight (only accrues on the held path).
     private float _heldSeconds;
     private bool _invalidBattleAbortRequested;
+    private long _emptySideAbortRevision;
 
     // Gated on by CoopBattleDeploymentMissionController: a game-thread latch, not the suppliers' network-thread
     // IsPopulated (which could read true mid-frame before Init has actually sized).
@@ -108,6 +109,10 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         base.OnMissionTick(dt);
         if (_sized || _invalidBattleAbortRequested) return;
 
+        // The server can decline an empty-side abort after a late join. Wait for both halves of its refresh.
+        long revision = MatchingAllocationRevision(_defenderSupplier.AllocationRevision, _attackerSupplier.AllocationRevision);
+        if (_emptySideAbortRevision > 0 && revision <= _emptySideAbortRevision) return;
+
         _heldSeconds += dt;
         var sizing = ReadSizing();
         bool shouldContinueHolding = ShouldContinueHolding(sizing);
@@ -115,7 +120,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
         if (!HasValidMissionSizing(sizing) || !HasLocalPlayerOrigin())
         {
-            AbortInvalidBattle(sizing);
+            AbortInvalidBattle(sizing, revision);
             return;
         }
 
@@ -148,23 +153,21 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private bool HasEmptyFieldBattleSide(SideSizing sizing)
         => sizing.Ready && (sizing.DefenderOwned == 0 || sizing.AttackerOwned == 0) && _mapEvent.IsFieldBattle;
 
-    private void AbortInvalidBattle(SideSizing sizing)
+    private void AbortInvalidBattle(SideSizing sizing, long revision)
     {
-        // Only the elected host can finalize a shared battle. Keep the others eligible if the host changes.
-        bool emptyFieldSide = HasEmptyFieldBattleSide(sizing);
-        if (emptyFieldSide && !base.Mission.GetMissionBehavior<CoopBattleController>().Session.IsLocalHost) return;
+        if (HasEmptyFieldBattleSide(sizing))
+        {
+            // Only the elected host can finalize. A successor can still request it after promotion.
+            if (revision == 0 || !base.Mission.GetMissionBehavior<CoopBattleController>().Session.IsLocalHost) return;
+            _emptySideAbortRevision = revision;
+            _messageBroker.Publish(this, new MapEventFinalizeAttempted(_mapEvent, onlyIfSideEmpty: true));
+            return;
+        }
 
         _invalidBattleAbortRequested = true;
         Logger.Error("[BattleSync] Ending invalid battle (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}, Def total={Def}, Atk total={Atk})",
             _playerSide, GetLocalPlayerPartyId(), sizing.DefenderPopulated, sizing.AttackerPopulated,
             sizing.DefenderOwned, sizing.AttackerOwned);
-        if (emptyFieldSide)
-        {
-            // Finalizing releases the parties and sends NetworkEndBattleMission to every participant.
-            _messageBroker.Publish(this, new MapEventFinalizeAttempted(_mapEvent));
-            return;
-        }
-
         _messageBroker.Publish(this, new SendInformationMessage(InvalidPlayerReserveMessage));
         base.Mission.EndMission();
     }

@@ -4,10 +4,13 @@ using System.Linq;
 using Common.Messaging;
 using Common.Network;
 using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -87,15 +90,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             : SetupCoopBattle("host", "defender");
         string peerId = noDefenders ? "ally" : "defender";
         SetControllerId(peer, peerId);
-        var troopId = CreateRegisteredObject<CharacterObject>();
-        Server.Call(() =>
-        {
-            var party = Server.GetRegisteredObject<MapEvent>(battleId).DefenderSide.Parties.Single();
-            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
-            party.Party.MemberRoster.Clear();
-            party.Party.MemberRoster.AddToCounts(troop, 21, woundedCount: 21 - defenderTotal);
-            party.Update();
-        });
+        SetDefenderRoster(battleId, defenderTotal);
 
         using (var fixture = new MissionEngineFixture())
         {
@@ -121,11 +116,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             {
                 // The headless engine records EndMission. Drive the real leave callbacks before returning to the map.
                 foreach (var client in Clients)
-                    client.Call(() =>
-                    {
-                        Mission.Current.GetMissionBehavior<CoopBattleController>().OnEndMissionInternal();
-                        Mission.Current.GetMissionBehavior<BattleResultReadyLogic>().OnEndMissionInternal();
-                    });
+                    LeaveFieldMission(client);
             }
         }
 
@@ -141,10 +132,90 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         }
     }
 
-    private void RunHostSpawn(EnvironmentInstance host, MockMission mission, string battleId,
-        int defenderTotal, bool replyAfterStart)
+    [Fact]
+    public void FitDefendersJoinBeforeZeroReserveAbort_HostSizesFromTheDelayedRefresh()
     {
+        var (battleId, partyIds) = SetupCoopBattle("host", "unconnected-defender");
+        SetDefenderRoster(battleId, 0);
+        var latePartyId = CreateRegisteredObject<MobileParty>();
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        var host = Clients.First();
+        using var fixture = new MissionEngineFixture();
         using var engine = new HeadlessSpawnEngine();
+        CoopTroopSupplierRegistry.ClearBattle(battleId);
+        var mission = EnterFieldMission(fixture, host, "host", partyIds[0], battleId);
+        try
+        {
+            var (handler, defender) = CreateHostSpawnHandler(host, mission, battleId);
+            MakeMissionReady(host, battleId);
+            host.Call(handler.AfterStart);
+            Assert.True(defender.IsPopulated);
+
+            var router = host.Resolve<TestNetworkRouter>();
+            router.PauseLink(Server.NetPeer, host.NetPeer);
+            try
+            {
+                Server.Call(() =>
+                {
+                    var battle = Server.GetRegisteredObject<MapEvent>(battleId);
+                    var party = Server.GetRegisteredObject<MobileParty>(latePartyId);
+                    party.MemberRoster.Clear();
+                    party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 21);
+                    party.Party.MapEventSide = battle.DefenderSide;
+                }, MapEventDisabledMethods);
+
+                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleTroopReserve>(),
+                    reply => reply.Side == (int)BattleSideEnum.Defender && reply.SideTotalTroops == 21);
+                Assert.Equal(0, defender.SideTotalTroops);
+                host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
+                host.Call(() => handler.OnMissionTick(0.1f), MapEventDisabledMethods);
+                Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>());
+                Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(battleId, out _)));
+                Assert.False(handler.IsSized);
+            }
+            finally
+            {
+                router.ResumeLink(Server.NetPeer, host.NetPeer);
+                host.Call(() => router.RunUntilIdle(), MapEventDisabledMethods);
+            }
+
+            host.Call(() => handler.OnMissionTick(0.1f));
+            Assert.True(handler.IsSized);
+            Assert.Equal(21, handler._missionAgentSpawnLogic.DefenderActivePhase.TotalSpawnNumber);
+            Assert.False(mission.EndMissionCalled);
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>());
+        }
+        finally
+        {
+            LeaveFieldMission(host);
+        }
+    }
+
+    private void SetDefenderRoster(string battleId, int defenderTotal)
+    {
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        Server.Call(() =>
+        {
+            var party = Server.GetRegisteredObject<MapEvent>(battleId).DefenderSide.Parties.Single();
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            party.Party.MemberRoster.Clear();
+            party.Party.MemberRoster.AddToCounts(troop, 21, woundedCount: 21 - defenderTotal);
+            party.Update();
+        });
+    }
+
+    private static void LeaveFieldMission(EnvironmentInstance client)
+    {
+        client.Call(() =>
+        {
+            Mission.Current.GetMissionBehavior<CoopBattleController>().OnEndMissionInternal();
+            Mission.Current.GetMissionBehavior<BattleResultReadyLogic>().OnEndMissionInternal();
+        });
+    }
+
+    private static (CoopBattleMissionSpawnHandler handler, CoopTroopSupplier defender) CreateHostSpawnHandler(
+        EnvironmentInstance host, MockMission mission, string battleId)
+    {
         var budget = new BattleAgentBudget();
         var defender = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, host.ObjectManager, budget);
         var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, host.ObjectManager, budget);
@@ -159,9 +230,17 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             Mission = mission.Shell,
             _missionAgentSpawnLogic = CreateSpawnLogic(mission.Shell),
         };
+        host.Call(() => handler._mapEvent = host.GetRegisteredObject<MapEvent>(battleId));
+        return (handler, defender);
+    }
+
+    private void RunHostSpawn(EnvironmentInstance host, MockMission mission, string battleId,
+        int defenderTotal, bool replyAfterStart)
+    {
+        using var engine = new HeadlessSpawnEngine();
+        var (handler, defender) = CreateHostSpawnHandler(host, mission, battleId);
         host.Call(() =>
         {
-            handler._mapEvent = host.GetRegisteredObject<MapEvent>(battleId);
             if (!replyAfterStart) return;
             handler.AfterStart();
             handler.OnMissionTick(0.1f);
