@@ -117,7 +117,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-                objectManager.Remove(itemObject);
+                Assert.True(objectManager.Remove(itemObject));
 
                 ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
@@ -185,7 +185,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             var factory = container.Resolve<IBinaryPackageFactory>();
             byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-            objectManager.Remove(itemObject);
+            Assert.True(objectManager.Remove(itemObject));
 
             ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 

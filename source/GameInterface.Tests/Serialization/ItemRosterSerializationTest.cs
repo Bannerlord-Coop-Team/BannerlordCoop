@@ -99,7 +99,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 };
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
-                objectManager.Remove(missing);
+                Assert.True(objectManager.Remove(missing));
 
                 var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
                 ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
