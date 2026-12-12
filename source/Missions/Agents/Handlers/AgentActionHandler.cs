@@ -641,7 +641,8 @@ public class AgentActionHandler : IAgentActionHandler
                     action1Speed: omittedGuardChannel == 1 ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
                     capturedEquipment: hasEquipment ? equipment : null,
                     omittedGuardChannel: omittedGuardChannel,
-                    crouchMode: crouchMode);
+                    crouchMode: crouchMode,
+                    omitOrderGesture: IsOrderGestureOwnedByVoice(agent == Mission.Current.MainAgent, actionChannels));
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,

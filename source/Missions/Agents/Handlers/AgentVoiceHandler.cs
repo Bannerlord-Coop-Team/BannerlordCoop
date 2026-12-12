@@ -33,7 +33,7 @@ public class AgentVoiceHandler : IAgentVoiceHandler
     private readonly IMessageBroker messageBroker;
     private readonly IVanillaOrderVoiceService voiceService;
     private readonly Queue<PendingLocalVoice> pendingLocalVoices = new Queue<PendingLocalVoice>();
-    private readonly Dictionary<Guid, (Agent Agent, long Revision, long ReceivedAt, OrderGestureData Gesture)>
+    private readonly Dictionary<Guid, (Agent Agent, long Revision, long ReceivedAt, NetworkAgentVoicePlayed Voice)>
         pendingGestures = new();
     private bool disposed;
 
@@ -88,6 +88,14 @@ public class AgentVoiceHandler : IAgentVoiceHandler
             if (disposed || Mission.Current == null) return;
             if (agentRegistry.IsLocallyControlled(voice.AgentId)) return;
 
+            if (voice.Gesture.HasValue)
+            {
+                // The spawn can be waiting for a team or a free slot when the order arrives.
+                pendingGestures[voice.AgentId] = (null, 0, Stopwatch.GetTimestamp(), voice);
+                if (agentRegistry.TryGetAgentInfo(voice.AgentId, out var issuer)) RetryOrderGesture(issuer);
+                return;
+            }
+
             if (!agentRegistry.TryGetAgentInfo(voice.AgentId, out var agentInfo))
             {
                 Logger.Warning("Failed to find agent {AgentId} for order voice {VoiceTypeId}",
@@ -97,14 +105,15 @@ public class AgentVoiceHandler : IAgentVoiceHandler
 
             Agent agent = agentInfo.Agent;
             if (agent == null || agent.Mission != Mission.Current || !agent.IsActive()) return;
+            PlayNetworkVoice(agent, voice);
+        });
+    }
 
-            if (voice.Gesture is { } gesture)
-            {
-                pendingGestures[voice.AgentId] = (agent, agentInfo.AuthorityRevision, Stopwatch.GetTimestamp(), gesture);
-                RetryOrderGesture(agentInfo);
-            }
-
-            if (string.IsNullOrEmpty(voice.VoiceTypeId)) return;
+    private void PlayNetworkVoice(Agent agent, NetworkAgentVoicePlayed voice)
+    {
+        if (string.IsNullOrEmpty(voice.VoiceTypeId)) return;
+        GameThread.RunSafe(() =>
+        {
             if (!string.IsNullOrEmpty(voice.SampleName) &&
                 voiceService.TryGetClip(
                     voice.SampleName,
@@ -138,26 +147,38 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         Guid id = issuer.AgentId;
         if (!pendingGestures.TryGetValue(id, out var pending)) return;
 
-        Agent agent = pending.Agent;
-        if (agent != issuer.Agent || issuer.AuthorityRevision != pending.Revision || agent.Mission != Mission.Current
+        Agent agent = issuer.Agent;
+        bool firstDelivery = pending.Agent == null;
+        if (agent == null || agent.Mission != Mission.Current
+            || (!firstDelivery && (pending.Agent != agent || issuer.AuthorityRevision != pending.Revision))
             || !agent.IsActive() || agentRegistry.IsLocallyControlled(id)
-            || Stopwatch.GetTimestamp() - pending.ReceivedAt > Stopwatch.Frequency / 2)
+            || OrderExpired(pending.ReceivedAt))
         {
             pendingGestures.Remove(id);
             return;
         }
 
-        OrderGestureData gesture = pending.Gesture;
-        if (agent.HasMount != gesture.IsMounted || !AgentEquipmentData.TryReadWieldedWeaponClass(agent, out var weapon)
-            || weapon != gesture.WeaponClass) return;
-
-        pendingGestures.Remove(id);
-        GameThread.RunSafe(() =>
+        OrderGestureData gesture = pending.Voice.Gesture.Value;
+        if (agent.HasMount == gesture.IsMounted && AgentEquipmentData.TryReadWieldedWeaponClass(agent, out var weapon)
+            && weapon == gesture.WeaponClass)
         {
-            using (new AllowedThread())
-                OrderGestureReplayPatch.Play(agent, gesture.Order, gesture.IsLeftStance);
-        }, context: "play order gesture");
+            pendingGestures.Remove(id);
+            GameThread.RunSafe(() =>
+            {
+                using (new AllowedThread())
+                    OrderGestureReplayPatch.Play(agent, gesture.Order, gesture.IsLeftStance);
+            }, context: "play order gesture");
+        }
+        else if (firstDelivery)
+        {
+            // Only the pose may retry, and only on this incarnation of the issuer.
+            pendingGestures[id] = (agent, issuer.AuthorityRevision, pending.ReceivedAt, pending.Voice);
+        }
+
+        if (firstDelivery) PlayNetworkVoice(agent, pending.Voice);
     }
+
+    private static bool OrderExpired(long receivedAt) => Stopwatch.GetTimestamp() - receivedAt > Stopwatch.Frequency / 2;
 
     public void PollVoices()
     {
@@ -166,8 +187,11 @@ public class AgentVoiceHandler : IAgentVoiceHandler
         {
             foreach (var id in new List<Guid>(pendingGestures.Keys))
             {
-                if (agentRegistry.TryGetAgentInfo(id, out var issuer)) RetryOrderGesture(issuer);
-                else pendingGestures.Remove(id);
+                if (agentRegistry.TryGetAgentInfo(id, out var issuer))
+                    RetryOrderGesture(issuer);
+                else if (pendingGestures.TryGetValue(id, out var pending)
+                    && (pending.Agent != null || OrderExpired(pending.ReceivedAt)))
+                    pendingGestures.Remove(id);
             }
         }
 

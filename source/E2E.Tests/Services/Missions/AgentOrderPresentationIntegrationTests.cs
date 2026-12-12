@@ -6,6 +6,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.Entity;
 using HarmonyLib;
 using Missions;
 using Missions.Agents.Handlers;
@@ -38,6 +39,43 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     private static void ConfigureVoiceCapture(ContainerBuilder builder)
     {
         builder.RegisterType<OrderVoiceTestService>().AsSelf().As<IVanillaOrderVoiceService>().InstancePerLifetimeScope();
+    }
+
+    [Theory]
+    [InlineData(OrderType.FormWider, null)]
+    [InlineData(OrderType.FollowMe, "Follow")]
+    public void OrderBeforeRegistration_PlaysOnceWhenThePuppetIsReady(OrderType order, string? voice)
+    {
+        RunScenario((context, harmony) =>
+        {
+            PatchVoiceBoundary(harmony);
+            var id = Guid.NewGuid();
+            bool mounted = order == OrderType.FollowMe;
+            var gesture = new OrderGestureData(order, WeaponClass.Undefined, mounted, isLeftStance: false);
+            var handler = context.Component.AgentVoiceHandler;
+            var service = context.Instance.Resolve<OrderVoiceTestService>();
+            var message = new NetworkAgentVoicePlayed(id, voice, voice == null ? null : Sample, gesture);
+            context.Instance.SimulateMessage(this, message);
+            handler.PollVoices();
+
+            Agent puppet = context.Spawn("remote", id, out var mirror);
+            handler.PollVoices();
+            if (mounted)
+            {
+                Assert.Empty(mirror.SetActionChannelIndices);
+                Assert.Equal(Sample, service.PlayedSample);
+                context.Mission.SpawnMount(puppet);
+            }
+            handler.PollVoices();
+            handler.PollVoices();
+
+            int expected = mounted
+                ? ActionIndexCache.act_horse_command_follow_unarmed.Index
+                : ActionIndexCache.act_command_unarmed.Index;
+            Assert.Equal(expected, Assert.Single(mirror.SetActionChannelIndices));
+            Assert.Equal(1, mirror.LastSetActionChannel);
+            Assert.Equal(voice == null ? 0 : 1, service.Plays);
+        });
     }
 
     [Fact]
@@ -141,6 +179,41 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void JoinWhileFollowMeIsQueued_ReceivesEquipmentAndStartsTheGestureOnlyOnce()
+    {
+        Guid id = Guid.Empty;
+        byte[] baseline = null!;
+        byte[] order = null!;
+        RunScenario((sender, harmony) =>
+        {
+            var controller = MountedOrderController(sender, harmony, out var mirror, out id);
+            controller.PlayOrderGestures(OrderType.FollowMe);
+            Assert.Equal(ActionIndexCache.act_horse_command_follow_unarmed.Index, mirror.Action1Index);
+            Assert.Empty(sender.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
+
+            sender.Component.AgentActionHandler.CatchUpJoiner("joiner");
+            baseline = Assert.Single(sender.Network.SerializedPacketSends).Payload;
+            sender.Component.AgentVoiceHandler.PollVoices();
+            var message = Assert.Single(sender.Network.NetworkSentMessages.GetMessages<NetworkAgentVoicePlayed>());
+            order = MessagePacket.Create(message, sender.Instance.Resolve<ICommonSerializer>()).Data;
+        }, joiner =>
+        {
+            Agent puppet = joiner.Spawn("peer", id, out var mirror);
+            joiner.Mission.SpawnMount(puppet);
+            var serializer = joiner.Instance.Resolve<ICommonSerializer>();
+            var packet = Assert.IsType<AgentActionPacket>(serializer.Deserialize<IPacket>(baseline));
+            Assert.NotNull(Assert.Single(packet.Actions).Equipment);
+            joiner.Component.AgentActionHandler.HandlePacket(null, packet);
+            Assert.Empty(mirror.SetActionChannelIndices);
+
+            joiner.Instance.SimulateMessage(this, order);
+            Assert.Equal(ActionIndexCache.act_horse_command_follow_unarmed.Index,
+                Assert.Single(mirror.SetActionChannelIndices));
+            Assert.Equal(1, joiner.Instance.Resolve<OrderVoiceTestService>().Plays);
+        });
+    }
+
     [Theory]
     [InlineData(OrderType.FollowMe, "Follow", true, true)]
     [InlineData(OrderType.FormWider, null, true, true)]
@@ -151,29 +224,8 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
     {
         RunScenario((context, harmony) =>
         {
-            PatchVoiceBoundary(harmony);
-            PatchPrefix(harmony, AccessTools.PropertyGetter(typeof(LoadingWindow), nameof(LoadingWindow.IsLoadingWindowActive)),
-                nameof(ShowOrderVoices));
-            PatchPrefix(harmony, AccessTools.Method(typeof(Formation), nameof(Formation.GetMedianAgent)),
-                nameof(NoFormationMedian));
-            PatchPrefix(harmony, AccessTools.Method(typeof(Formation), nameof(Formation.GetCountOfUnitsWithCondition)),
-                nameof(StubFormationCount));
-            PatchPrefix(harmony, AccessTools.PropertyGetter(typeof(Formation), nameof(Formation.CountOfUnits)),
-                nameof(StubFormationCount));
-            // Regenerate the production wrapper after the headless engine and formation shims are installed.
-            harmony.Patch(AccessTools.Method(typeof(OrderController), nameof(OrderController.PlayOrderGestures)),
-                postfix: new HarmonyMethod(typeof(AgentOrderPresentationIntegrationTests), nameof(OrderGesturesPostfix)));
-
-            Agent issuer = context.Spawn("peer", out var mirror, out var agentId);
+            var controller = MountedOrderController(context, harmony, out var mirror, out var agentId);
             mirror.SetActionChannelResult = accepted;
-            mirror.IsLeftStance = true;
-            context.Mission.MainAgent = issuer;
-            context.Mission.SpawnMount(issuer);
-
-            var controller = ObjectHelper.SkipConstructor<OrderController>();
-            controller.Owner = issuer;
-            AccessTools.Field(typeof(OrderController), nameof(OrderController._selectedFormations)).SetValue(controller,
-                new MBList<Formation> { ObjectHelper.SkipConstructor<Formation>() });
             var voiceService = context.Instance.Resolve<OrderVoiceTestService>();
             voiceService.SampleAvailable = sampleAvailable;
             var voiceHandler = context.Component.AgentVoiceHandler;
@@ -204,6 +256,33 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
             Assert.Equal(expectedVoice != null && !sampleAvailable ? 1 : 0, mirror.VanillaVoiceCalls);
             Assert.Single(mirror.SetActionChannelIndices);
         });
+    }
+
+    private static OrderController MountedOrderController(Context context, Harmony harmony, out MirrorAgent mirror, out Guid id)
+    {
+        PatchVoiceBoundary(harmony);
+        PatchPrefix(harmony, AccessTools.PropertyGetter(typeof(LoadingWindow), nameof(LoadingWindow.IsLoadingWindowActive)),
+            nameof(ShowOrderVoices));
+        PatchPrefix(harmony, AccessTools.Method(typeof(Formation), nameof(Formation.GetMedianAgent)),
+            nameof(NoFormationMedian));
+        PatchPrefix(harmony, AccessTools.Method(typeof(Formation), nameof(Formation.GetCountOfUnitsWithCondition)),
+            nameof(StubFormationCount));
+        PatchPrefix(harmony, AccessTools.PropertyGetter(typeof(Formation), nameof(Formation.CountOfUnits)),
+            nameof(StubFormationCount));
+        // Regenerate the production wrapper after the headless engine and formation shims are installed.
+        harmony.Patch(AccessTools.Method(typeof(OrderController), nameof(OrderController.PlayOrderGestures)),
+            postfix: new HarmonyMethod(typeof(AgentOrderPresentationIntegrationTests), nameof(OrderGesturesPostfix)));
+
+        Agent issuer = context.Spawn("peer", out mirror, out id);
+        mirror.IsLeftStance = true;
+        context.Mission.MainAgent = issuer;
+        context.Mission.SpawnMount(issuer);
+
+        var controller = ObjectHelper.SkipConstructor<OrderController>();
+        controller.Owner = issuer;
+        AccessTools.Field(typeof(OrderController), nameof(OrderController._selectedFormations)).SetValue(controller,
+            new MBList<Formation> { ObjectHelper.SkipConstructor<Formation>() });
+        return controller;
     }
 
     private static void PatchVoiceBoundary(Harmony harmony)
@@ -292,7 +371,7 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
         public void Dispose() { }
     }
 
-    private void RunScenario(Action<Context, Harmony> scenario)
+    private void RunScenario(Action<Context, Harmony> scenario, Action<Context>? join = null)
     {
         using var fixture = new MissionEngineFixture();
         EnvironmentInstance instance = Clients.First();
@@ -307,6 +386,12 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
                 var context = new Context(fixture.CreateMission(instance), instance);
                 scenario(context, harmony);
             });
+            if (join != null)
+            {
+                var joiner = Clients.Last();
+                SetControllerId(joiner, "joiner");
+                joiner.Call(() => join(new Context(fixture.CreateMission(joiner), joiner)));
+            }
         }
         finally
         {
@@ -332,10 +417,16 @@ public class AgentOrderPresentationIntegrationTests : MissionTestEnvironment
 
         public Agent Spawn(string owner, out MirrorAgent mirror, out Guid id)
         {
-            Agent agent = Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
-                .Controller(owner == "peer" ? AgentControllerType.Player : AgentControllerType.None));
-            Assert.True(AgentMirror.TryGet(agent, out mirror));
             id = Guid.NewGuid();
+            return Spawn(owner, id, out mirror);
+        }
+
+        public Agent Spawn(string owner, Guid id, out MirrorAgent mirror)
+        {
+            bool local = owner == Instance.Resolve<IControllerIdProvider>().ControllerId;
+            Agent agent = Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(local ? AgentControllerType.Player : AgentControllerType.None));
+            Assert.True(AgentMirror.TryGet(agent, out mirror));
             Assert.True(Registry.TryRegisterAgent(owner, id, agent));
             return agent;
         }
