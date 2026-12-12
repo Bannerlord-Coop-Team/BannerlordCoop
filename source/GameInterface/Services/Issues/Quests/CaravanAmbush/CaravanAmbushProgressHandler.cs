@@ -2,12 +2,8 @@
 using Common.Messaging;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Finalization;
-using Common.Util;
 using GameInterface.Services.ObjectManager;
-using System;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.CampaignSystem;
 using TaleWorlds.Localization;
 using TaleWorlds.Core;
 using Quest = TaleWorlds.CampaignSystem.Issues.CaravanAmbushIssueBehavior.CaravanAmbushIssueQuest;
@@ -26,10 +22,11 @@ internal class CaravanAmbushProgressHandler : IHandler
     private readonly IControllerIdProvider controller;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly ICaravanAmbushRewardConversation rewardConversation;
+    private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public CaravanAmbushProgressHandler(IMessageBroker broker, IObjectManager objects, IIssueResolver issues,
         IControllerIdProvider controller, IIssueConversationGuard conversationGuard,
-        ICaravanAmbushRewardConversation rewardConversation)
+        ICaravanAmbushRewardConversation rewardConversation, IOwnerQuestJournalReplayer journalReplayer)
     {
         this.broker = broker;
         this.objects = objects;
@@ -37,6 +34,7 @@ internal class CaravanAmbushProgressHandler : IHandler
         this.controller = controller;
         this.conversationGuard = conversationGuard;
         this.rewardConversation = rewardConversation;
+        this.journalReplayer = journalReplayer;
         broker.Subscribe<NetworkCaravanAmbushProgress>(Handle);
     }
 
@@ -68,7 +66,7 @@ internal class CaravanAmbushProgressHandler : IHandler
         {
             if (party != null && !quest.IsTracked(party)) quest.AddTrackedObject(party);
         }
-        ReplayJournal(quest, data.Journal);
+        journalReplayer.Replace(quest, data.Journal);
         if (data.OpenRewardConversation) rewardConversation.Request(data.IssueOwnerId, data.IssueId);
     }
 
@@ -81,18 +79,6 @@ internal class CaravanAmbushProgressHandler : IHandler
         else
             warning = new TextObject("{=ki1CWgcP}Warning! You are too close to the caravan. Stay a bit farther away.");
         MBInformationManager.AddQuickInformation(warning);
-    }
-
-    private static void ReplayJournal(Quest quest, IssueJournalEntry[] journal)
-    {
-        using (new AllowedThread())
-        using (new QuestJournalReplay())
-        {
-            quest._journalEntries.Clear();
-            foreach (var entry in journal ?? Array.Empty<IssueJournalEntry>())
-                quest._journalEntries.Add(entry.ToJournalLog());
-            CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-        }
     }
 
     private bool TryResolveParty(string id, MobileParty previous, out MobileParty party)

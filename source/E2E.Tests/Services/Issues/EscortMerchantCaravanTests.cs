@@ -346,6 +346,11 @@ public class EscortMerchantCaravanTests : IDisposable
         environment.FlushCoalescer();
         var previous = Server.NetworkSentMessages.GetMessages<NetworkEscortProgress>().Last();
         var before = Owner.NetworkSentMessages.GetMessages<RequestQuestJournal>().Count();
+        var notifications = new List<(JournalLog StartLog, bool HideInformation)>();
+        Owner.Call(() => CampaignEvents.QuestLogAddedEvent.AddNonSerializedListener(this, (quest, hideInformation) =>
+        {
+            if (quest is Quest escort) notifications.Add((escort._playerStartsQuestLog, hideInformation));
+        }));
         var state = new NetworkEscortProgress(previous.GiverId, previous.IssueId, previous.ControllerId,
             caravanId: previous.CaravanId, days: 4, journal: previous.Journal,
             dueTimeTicks: previous.DueTimeTicks);
@@ -353,7 +358,11 @@ public class EscortMerchantCaravanTests : IDisposable
         environment.FlushCoalescer();
         Owner.Call(() =>
         {
-            Assert.Equal(4, QuestOn(Owner)._daysSpentForEscorting);
+            var quest = QuestOn(Owner);
+            Assert.Equal(4, quest._daysSpentForEscorting);
+            var notification = Assert.Single(notifications);
+            Assert.True(notification.HideInformation);
+            Assert.Same(quest.JournalEntries[0], notification.StartLog);
         });
         Assert.Empty(Owner.NetworkSentMessages.GetMessages<RequestQuestJournal>().Skip(before));
     }

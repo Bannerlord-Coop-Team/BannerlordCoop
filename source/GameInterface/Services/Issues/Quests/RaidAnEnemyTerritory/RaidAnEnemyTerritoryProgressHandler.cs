@@ -1,13 +1,10 @@
 ﻿using Common;
 using Common.Messaging;
-using Common.Util;
-using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Settlements;
 using Quest = TaleWorlds.CampaignSystem.Issues.RaidAnEnemyTerritoryIssueBehavior.RaidAnEnemyTerritoryQuest;
 
@@ -20,19 +17,22 @@ internal sealed class RaidAnEnemyTerritoryProgressHandler : IHandler
     private readonly IIssueResolver issueResolver;
     private readonly IIssueOwnerResolver owners;
     private readonly IIssueConversationGuard conversationGuard;
+    private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public RaidAnEnemyTerritoryProgressHandler(
         IMessageBroker messageBroker,
         IObjectManager objectManager,
         IIssueResolver issueResolver,
         IIssueOwnerResolver owners,
-        IIssueConversationGuard conversationGuard)
+        IIssueConversationGuard conversationGuard,
+        IOwnerQuestJournalReplayer journalReplayer)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.issueResolver = issueResolver;
         this.owners = owners;
         this.conversationGuard = conversationGuard;
+        this.journalReplayer = journalReplayer;
         messageBroker.Subscribe<NetworkRaidAnEnemyTerritoryProgress>(HandleProgress);
     }
 
@@ -65,18 +65,11 @@ internal sealed class RaidAnEnemyTerritoryProgressHandler : IHandler
             villages[index] = village;
         }
 
-        using (new AllowedThread())
-        using (new QuestJournalReplay())
+        journalReplayer.Replace(quest, data.Entries, () =>
         {
             quest._raidedVillages.Clear();
             quest._raidedVillages.AddRange(villages);
-            quest._journalEntries.Clear();
-            foreach (var entry in data.Entries ?? Array.Empty<IssueJournalEntry>())
-            {
-                quest._journalEntries.Add(entry.ToJournalLog());
-            }
             quest._raidedVillagesTrackLog = quest.JournalEntries.FirstOrDefault(log => log.Type == LogType.Discreate);
-            CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-        }
+        });
     }
 }

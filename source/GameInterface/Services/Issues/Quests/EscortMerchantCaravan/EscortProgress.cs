@@ -2,12 +2,10 @@
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
-using Common.Util;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
-using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using System;
@@ -133,9 +131,11 @@ internal sealed class EscortProgressHandler : IHandler
     private readonly IControllerIdProvider controller;
     private readonly IBinaryPackageFactory packages;
     private readonly IIssueConversationGuard conversations;
+    private readonly IOwnerQuestJournalReplayer journalReplayer;
 
     public EscortProgressHandler(IMessageBroker messages, IObjectManager objects, IIssueResolver issues,
-        IControllerIdProvider controller, IBinaryPackageFactory packages, IIssueConversationGuard conversations)
+        IControllerIdProvider controller, IBinaryPackageFactory packages, IIssueConversationGuard conversations,
+        IOwnerQuestJournalReplayer journalReplayer)
     {
         this.messages = messages;
         this.objects = objects;
@@ -143,6 +143,7 @@ internal sealed class EscortProgressHandler : IHandler
         this.controller = controller;
         this.packages = packages;
         this.conversations = conversations;
+        this.journalReplayer = journalReplayer;
         messages.Subscribe<NetworkEscortProgress>(Receive);
     }
 
@@ -179,8 +180,7 @@ internal sealed class EscortProgressHandler : IHandler
                 if (Resolve<Settlement>(id) is { } settlement) tracked.Add(settlement);
             var logs = ReadJournal(state.Journal);
 
-            using (new AllowedThread())
-            using (var journalReplay = new QuestJournalReplay())
+            journalReplayer.Replace(quest, logs, () =>
             {
                 quest._questCaravanMobileParty = caravan;
                 quest._questBanditMobileParty = bandit;
@@ -189,8 +189,6 @@ internal sealed class EscortProgressHandler : IHandler
                 quest._visitedSettlements = visited;
                 quest._daysSpentForEscorting = state.Days;
                 quest.QuestDueTime = new CampaignTime(state.DueTimeTicks);
-                quest._journalEntries.Clear();
-                quest._journalEntries.AddRange(logs);
                 quest._playerStartsQuestLog = logs.FirstOrDefault();
                 foreach (var previous in Campaign.Current.QuestManager.GetAllTrackedObjectsOfAQuest(quest).ToArray())
                     if (!tracked.Contains(previous)) quest.RemoveTrackedObject(previous);
@@ -198,8 +196,7 @@ internal sealed class EscortProgressHandler : IHandler
                     if (!quest.IsTracked(current)) quest.AddTrackedObject(current);
                 quest._isPlayerNotifiedForDanger = state.Warned;
                 if (state.FollowCaravan) caravan?.Party.SetAsCameraFollowParty();
-                CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
-            }
+            });
         }, state.GiverId), context: nameof(EscortProgressHandler));
     }
 

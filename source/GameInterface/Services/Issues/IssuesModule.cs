@@ -96,6 +96,7 @@ internal class IssuesModule : Module
         builder.RegisterType<TutorFarewellConversation>().As<ITutorFarewellConversation>().InstancePerDependency();
         builder.RegisterType<IssueDismisser>().As<IIssueDismisser>().InstancePerDependency();
         builder.RegisterType<IssueJournalCloser>().As<IIssueJournalCloser>().InstancePerDependency();
+        builder.RegisterType<OwnerQuestJournalReplayer>().As<IOwnerQuestJournalReplayer>().InstancePerDependency();
         builder.RegisterType<TextObjectComparer>().As<ITextObjectComparer>().InstancePerDependency();
 
         builder.RegisterAssemblyTypes(typeof(IssuesModule).Assembly)
