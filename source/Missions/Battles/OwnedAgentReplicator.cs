@@ -42,18 +42,6 @@ public interface IOwnedAgentReplicator : IDisposable
     /// mission tick.</summary>
     void FlushPendingSpawns();
 
-    /// <summary>[Owner, game thread] Send the latest queued formation for each changed agent.</summary>
-    void FlushPendingFormations();
-
-    /// <summary>[Owner, game thread] Send one agent's queued formation ahead of its panic.</summary>
-    void FlushPendingFormationOf(Agent agent);
-
-    /// <summary>
-    /// [Owner, game thread] Record the panic send outcome before native <c>Agent.OnFleeing</c> runs.
-    /// Coverage ends when this agent's native formation clear arrives or at the next <see cref="FlushPendingFormations"/>.
-    /// </summary>
-    void SetFleeingClearCovered(Agent agent, bool covered);
-
     /// <summary>
     /// [Owner, game thread] Replicate our own-party troops at their DEPLOYED positions so peers spawn matching
     /// puppets where we placed them. Called on the FIRST deployment commit — until then these were withheld
@@ -80,13 +68,13 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
+    private readonly IOwnedFormationReplicator formationReplicator;
+    private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
     // Captured spawns waiting for the next tick's batch, each with the agent it was captured from.
     private readonly List<(Agent Agent, BattleAgentSpawnData Record)> pendingSpawns =
         new List<(Agent Agent, BattleAgentSpawnData Record)>();
-    private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
-    private Agent fleeingClearCoveredAgent;
 
     // The horse each of our riders SPAWNED with (rider id → mount id), so a record built while the rider is
     // momentarily dismounted still carries the horse's identity — a joiner's puppet spawns a horse from the
@@ -107,8 +95,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
         IMissionWeaponDataMapper missionWeaponDataMapper,
+        IOwnedFormationReplicator formationReplicator,
+        IBattlePlayerPartyResolver playerParties,
         IBattleAuthorityMigrator authorityMigrator = null)
     {
+        this.formationReplicator = formationReplicator;
+        this.playerParties = playerParties;
         this.authorityMigrator = authorityMigrator;
         this.network = network;
         this.messageBroker = messageBroker;
@@ -123,83 +115,12 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             session.OwnControllerId + ":" + Guid.NewGuid().ToString("N");
 
         messageBroker.Subscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
-        messageBroker.Subscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
-        messageBroker.Subscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<AgentSpawnedInBattle>(Handle_AgentSpawnedInBattle);
-        messageBroker.Unsubscribe<BattleAgentFormationChanged>(Handle_FormationChanged);
-        messageBroker.Unsubscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
         pendingSpawns.Clear();
-        pendingFormations.Clear();
-        fleeingClearCoveredAgent = null;
-    }
-
-    private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
-    {
-        var agent = payload.What.Agent;
-        if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            && info.CurrentAuthority == session.OwnControllerId)
-            pendingFormations.Add(agent);
-    }
-
-    public void SetFleeingClearCovered(Agent agent, bool covered) => fleeingClearCoveredAgent = covered ? agent : null;
-
-    private void Handle_FleeingFormationCleared(MessagePayload<BattleAgentFleeingFormationCleared> payload)
-    {
-        if (payload.What.Agent != fleeingClearCoveredAgent) return;
-        fleeingClearCoveredAgent = null;
-        pendingFormations.Remove(payload.What.Agent);
-    }
-
-    public void FlushPendingFormations()
-    {
-        // Expire coverage when a direct behavior call never reaches the native clear.
-        fleeingClearCoveredAgent = null;
-        if (pendingFormations.Count == 0) return;
-
-        var updates = new List<BattleAgentFormationData>();
-        foreach (var agent in pendingFormations)
-        {
-            var update = BuildFormationUpdate(agent);
-            if (update == null) continue;
-
-            updates.Add(update);
-            if (updates.Count == NetworkBattleAgentFormations.MaxUpdates)
-            {
-                SendFormations(updates.ToArray());
-                updates.Clear();
-            }
-        }
-        pendingFormations.Clear();
-        if (updates.Count > 0)
-            SendFormations(updates.ToArray());
-    }
-
-    public void FlushPendingFormationOf(Agent agent)
-    {
-        if (!pendingFormations.Contains(agent)) return;
-
-        var update = BuildFormationUpdate(agent);
-        if (update != null)
-            SendFormations(new[] { update });
-        pendingFormations.Remove(agent);
-    }
-
-    private void SendFormations(BattleAgentFormationData[] updates) =>
-        network.SendAll(new NetworkBattleAgentFormations(session.InstanceId, session.OwnControllerId, updates));
-
-    private BattleAgentFormationData BuildFormationUpdate(Agent agent)
-    {
-        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
-            || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
-            || agent.IsMount || !(agent.Character is CharacterObject character)
-            || deployment.ShouldWithhold(IsOwnPartyAgent(agent, character))) return null;
-
-        return new BattleAgentFormationData(info.AgentId,
-            agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent));
     }
 
     // Reading agent transforms must run on the game thread. SendJoinInfo supplies the blocking barrier when an
@@ -303,7 +224,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             if (retainedPlayerHeroesOnly && !character.IsHero) continue;
 
-            bool isOwnParty = IsOwnPartyAgent(agent, character);
+            bool isOwnParty = playerParties.IsLocalPartyAgent(agent, character);
             if (ownPartyOnly && !isOwnParty) continue;
             // Consistent with the per-spawn withhold: don't replay own-party while our deployment is uncommitted,
             // or a joiner catch-up spawns them at their pre-arrangement formation and dedupes the commit broadcast
@@ -346,18 +267,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                 siegeEquipmentGrant: agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty
                     ? Guid.Empty : info.SiegeEquipmentGrant,
                 siegeEquipmentGrantRevision: info.SiegeEquipmentGrantRevision,
-                shipId: GetCrewShipId(agent)));
+                shipId: formationReplicator.GetCrewShipId(agent)));
         }
         return records;
-    }
-
-    // The hull whose formation the agent serves on, so peers seat its puppet on their copy of that hull.
-    private Guid GetCrewShipId(Agent agent)
-    {
-        return coopMissionComponent.ShipRegistry != null &&
-               coopMissionComponent.ShipRegistry.TryGetByFormation(agent.Formation, out var ship)
-            ? ship.ShipId
-            : Guid.Empty;
     }
 
     // The registry id of the agent's current mount, or Guid.Empty when on foot / the horse isn't registered
@@ -393,15 +305,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out var info)
             ? info
             : null;
-    }
-
-    // Whether an agent belongs to the LOCAL player's own party — the troops withheld until deployment commit
-    // (requirement #4). The player's hero and the troops the local supplier spawned for MainParty are own-party;
-    // the host's enemy/allied AI (a different origin party) is not, so it shows up frozen during deployment (#1).
-    internal static bool IsOwnPartyAgent(Agent agent, CharacterObject character)
-    {
-        if (character.IsHero && character.HeroObject == Hero.MainHero) return true;
-        return agent.Origin is CoopAgentOrigin origin && origin.Party == PartyBase.MainParty;
     }
 
     // [Owner] An agent WE spawned into the battle was captured (BattleAgentSpawnedPatch). Each client spawns
@@ -503,7 +406,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             mountOriginalOwnerControllerId: owner,
             mountMovementScopeId: movementScopeId,
             isRunningAway: agent.IsRunningAway,
-            shipId: GetCrewShipId(agent));
+            shipId: formationReplicator.GetCrewShipId(agent));
 
         // Populate MapEvent's UpgradeTroopTracker with spawned agent to handle on the server during battle.
         if (!isDebugReplicationFixture)
@@ -514,7 +417,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // see them mid-deployment. They are broadcast at their deployed positions when we commit (see
         // BroadcastOwnDeployedTroops). NPC/AI agents WE own (the host's enemy side) are not withheld —
         // they must show up frozen on every client during deployment (requirement #1).
-        if (deployment.ShouldWithhold(IsOwnPartyAgent(agent, character)))
+        if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent, character)))
         {
             Logger.Information("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;

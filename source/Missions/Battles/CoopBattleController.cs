@@ -40,6 +40,7 @@ namespace Missions.Battles;
 /// <list type="bullet">
 /// <item><see cref="BattleInstanceLifecycle"/> — mesh connect + relay announce on entry/leave.</item>
 /// <item><see cref="OwnedAgentReplicator"/> — owner-side spawn capture, joiner catch-up, deployment reveal.</item>
+/// <item><see cref="OwnedFormationReplicator"/> — queued formation changes and panic clear coverage.</item>
 /// <item><see cref="AgentDeathReporter"/> / <see cref="PuppetDeathApplier"/> — owner death broadcast + server
 /// casualty; peer-side puppet kill.</item>
 /// <item><see cref="PuppetSpawner"/> — peer-side puppet spawn/buffer/drain.</item>
@@ -73,6 +74,7 @@ public class CoopBattleController : CoopMissionController
 
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
+    private readonly IOwnedFormationReplicator formationReplicator;
     private readonly IAgentDeathReporter deathReporter;
     private readonly IAgentRoutReporter routReporter;
     private readonly IPuppetSpawner puppetSpawner;
@@ -116,6 +118,7 @@ public class CoopBattleController : CoopMissionController
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleHostRegistry hostRegistry,
         IAgentFormationAssigner formationAssigner,
+        IOwnedFormationReplicator formationReplicator,
         IMissionContext missionContext,
         IHostEpochPolicy hostEpochPolicy,
         IBattleAgentBudget agentBudget,
@@ -194,6 +197,8 @@ public class CoopBattleController : CoopMissionController
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, deployment, formationAssigner, missionContext, reinforcementFielder,
             partyWithdrawal, playerParties, authorityChanged);
+        this.formationReplicator = formationReplicator;
+        formationReplicator.Bind(coopMissionComponent, session, deployment);
         ownedAgentReplicator = new OwnedAgentReplicator(
             network,
             messageBroker,
@@ -204,6 +209,8 @@ public class CoopBattleController : CoopMissionController
             deployment,
             spawnBatchCodec,
             missionWeaponDataMapper,
+            formationReplicator,
+            playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
         puppetSpawner = new PuppetSpawner(
@@ -252,6 +259,7 @@ public class CoopBattleController : CoopMissionController
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
             replicator.Dispose,
+            formationReplicator.Dispose,
             deathReporter.Dispose,
             routReporter.Dispose,
             puppetSpawner.Dispose,
@@ -310,7 +318,7 @@ public class CoopBattleController : CoopMissionController
     {
         // Reliable spawn work is queued before this frame's unreliable movement traffic.
         replicator.FlushPendingSpawns();
-        replicator.FlushPendingFormations();
+        formationReplicator.FlushPendingFormations();
         base.OnMissionTick(dt);
 
         // The mission host is the single siege authority (engine deployment and machine simulation);
@@ -480,7 +488,7 @@ public class CoopBattleController : CoopMissionController
         // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
         try
         {
-            replicator.FlushPendingFormationOf(affectedAgent);
+            formationReplicator.FlushPendingFormationOf(affectedAgent);
         }
         catch (Exception exception)
         {
@@ -497,7 +505,7 @@ public class CoopBattleController : CoopMissionController
             // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
             Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
         }
-        replicator.SetFleeingClearCovered(affectedAgent, panicSent);
+        formationReplicator.SetFleeingClearCovered(affectedAgent, panicSent);
     }
 
     public override void OnScoreHit(
