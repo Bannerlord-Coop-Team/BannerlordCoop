@@ -37,8 +37,7 @@ internal class QuestEventRelay : IQuestEventRelay
     private void InvokeListener(QuestBase quest, string listenerName, Type[] parameterTypes, object[] arguments)
     {
         var issue = quest.QuestGiver?.Issue;
-        if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()) ||
-            (listenerName == "OnHeroKilled" && cancellation.IsPending(issue)))
+        if (issue?.IssueQuest != quest || !registry.IsRegistered(issue.GetType()))
         {
             return;
         }
@@ -57,6 +56,14 @@ internal class QuestEventRelay : IQuestEventRelay
             }
 
             Listeners.TryAdd(key, listener);
+        }
+
+        if (listenerName == "OnHeroKilled" && cancellation.IsPending(issue))
+        {
+            // Only the giver's death belongs to this retry. Other quests already heard the event.
+            if (quest.QuestGiver == (Hero)arguments[0])
+                cancellation.DeferGiverDeath(issue, () => listener.Invoke(quest, arguments));
+            return;
         }
 
         listener.Invoke(quest, arguments);

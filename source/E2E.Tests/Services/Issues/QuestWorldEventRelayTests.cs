@@ -2,9 +2,11 @@
 using Common.Util;
 using E2E.Tests.Environment;
 using GameInterface.Services.Issues.Framework.Dispatch;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Tests.Utils;
 using HarmonyLib;
+using Helpers;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
@@ -52,17 +54,49 @@ public class QuestWorldEventRelayTests : IDisposable
         });
     }
 
-    [Fact]
-    public void HeroDeathRelayInvokesTheMatchingListenerOnceAsOwner()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GiverDeathReachesEachQuestOnceAndWaitsForTheOwnerBeforeCancellation(bool hasParty)
     {
+        var otherGiverId = scenario.AddIssue();
         scenario.Server.Call(() =>
         {
             var quest = AttachListenerQuest();
-            typeof(QuestWorldEventRelayPatches).GetMethod("OnHeroKilledPostfix", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, new object?[] { quest.QuestGiver, null, KillCharacterAction.KillCharacterActionDetail.None, false });
+            var giver = quest.QuestGiver;
+            var issue = giver.Issue;
+            var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
+            var otherGiver = scenario.Server.GetRegisteredObject<Hero>(otherGiverId);
+            var otherQuest = new ListenerQuest(otherGiver, scenario.Server.GetRegisteredObject<Hero>(scenario.OtherHeroId));
+            otherGiver.Issue.IssueQuest = otherQuest;
+            Assert.True(scenario.Server.Resolve<IIssueOwnershipRegistry>().TrySetOwner(
+                otherGiverId, otherGiver.Issue.StringId, QuestScenario.ControllerB));
 
+            var deathsAtCancellation = new List<int>();
+            CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (_, _) => deathsAtCancellation.Add(quest.Deaths));
+            if (!hasParty)
+            {
+                using (new AllowedThread()) owner.PartyBelongedTo = null;
+            }
+
+            CampaignEventDispatcher.Instance.OnHeroKilled(giver, null, KillCharacterAction.KillCharacterActionDetail.DiedInBattle, false);
+
+            Assert.Equal(1, otherQuest.Deaths);
+            if (!hasParty)
+            {
+                Assert.Empty(deathsAtCancellation);
+                Assert.Equal(0, quest.Deaths);
+                Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));
+                using (new AllowedThread()) owner.PartyBelongedTo = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
+                CampaignEventDispatcher.Instance.HourlyTick();
+                Assert.Equal(1, otherQuest.Deaths);
+            }
+
+            Assert.Equal(1, Assert.Single(deathsAtCancellation));
             Assert.Equal(1, quest.Deaths);
-        });
+        }, new[] { AccessTools.Method(typeof(StringHelpers), nameof(StringHelpers.GetCharacterProperties)) });
+
+        Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
     [Fact]
@@ -117,7 +151,7 @@ public class QuestWorldEventRelayTests : IDisposable
         public int Deaths { get; private set; }
         public int MapEvents { get; private set; }
 
-        public ListenerQuest(Hero giver, Hero expectedOwner) : base("relay_quest", giver) => this.expectedOwner = expectedOwner;
+        public ListenerQuest(Hero giver, Hero expectedOwner) : base("relay_" + giver.Issue.StringId, giver) => this.expectedOwner = expectedOwner;
 
         private void OnHeroKilled(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail, bool showNotification)
         {

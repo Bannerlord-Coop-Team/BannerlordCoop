@@ -3,6 +3,7 @@ using GameInterface.Services.Issues.Framework.Interface;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Issues;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
@@ -14,7 +15,8 @@ internal class IssueGiverDeathDispatchPatches
 {
     [HarmonyPatch(typeof(IssueManager), nameof(IssueManager.OnHeroKilled))]
     [HarmonyPrefix]
-    private static bool Prefix(Hero victim, out (IssueBase Issue, IDisposable Owner) __state)
+    private static bool Prefix(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail,
+        bool showNotification, out (IssueBase Issue, IDisposable Owner) __state)
     {
         // Read first, since the cancel clears the giver's issue
         var issue = victim.Issue;
@@ -26,7 +28,15 @@ internal class IssueGiverDeathDispatchPatches
 
         var runVanilla = coordinator.BeforeGiverDeath(victim, out var owner);
         __state = (issue, owner);
-        return runVanilla;
+
+        // Blocked cancellations are pending now, but vanilla hasn't detached the giver's quest yet.
+        if (ContainerProvider.TryResolve<IQuestEventRelay>(out var relay))
+        {
+            relay.Relay("OnHeroKilled", new[] { typeof(Hero), typeof(Hero), typeof(KillCharacterAction.KillCharacterActionDetail), typeof(bool) },
+                victim, killer, detail, showNotification);
+        }
+
+        return runVanilla && victim.Issue == issue;
     }
 
     // Vanilla cancels the quest inline, so a throw there would otherwise leave it unannounced and unwind the death

@@ -10,6 +10,7 @@ namespace GameInterface.Services.Issues.Framework.Interface;
 public interface IIssueCancellationCoordinator
 {
     bool IsPending(IssueBase issue);
+    void DeferGiverDeath(IssueBase issue, Action listener);
     bool BeforeCancellation(IssueBase issue, TextObject log, out IDisposable owner);
     bool BeforeGiverDeath(Hero victim, out IDisposable owner);
     bool BeforeGiverOwnerChange(IssueBase issue, Hero deadOwner);
