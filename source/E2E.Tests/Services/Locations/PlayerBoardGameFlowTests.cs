@@ -1,13 +1,25 @@
-using Common.Network;
+﻿using Common.Network;
+using Common.Util;
+using E2E.Tests.Environment.MockEngine;
 using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Locations.BoardGames;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Players;
 using HarmonyLib;
+using Helpers;
+using SandBox;
 using SandBox.BoardGames;
 using SandBox.BoardGames.MissionLogics;
+using SandBox.CampaignBehaviors;
+using System;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.MountAndBlade.Missions;
 using TaleWorlds.MountAndBlade.Source.Missions.Handlers;
 using Xunit;
 using Xunit.Abstractions;
@@ -101,6 +113,80 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
         {
             harmony.UnpatchAll(harmony.Id);
         }
+    }
+
+    [Fact]
+    public void TavernWin_WithReplicatedGambler_PaysBetAndEndsGame()
+    {
+        const string controllerId = "TavernBoardGamePlayer";
+        const int bet = 100;
+        const int startingGold = 1000;
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        var (heroId, partyId) = CreatePlayerHeroParty(controllerId);
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        Server.Call(() =>
+        {
+            Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer);
+            Server.GetRegisteredObject<Hero>(heroId).Gold = startingGold;
+        }, MapEventDisabledMethods);
+
+        var handler = new ExplicitBoardGameHandler();
+        var logic = new MissionBoardGameLogic { Handler = handler };
+        var behavior = new BoardGameCampaignBehavior();
+        Exception? completionError = null;
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.MainAgent = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.Player));
+            var character = ObjectHelper.SkipConstructor<CharacterObject>();
+            character._occupation = Occupation.TavernGameHost;
+            var gambler = mission.SpawnAgent(new AgentBuildData(character).Controller(AgentControllerType.None));
+            gambler.AddComponent(new CampaignAgentComponent(gambler) { AgentNavigator = new AgentNavigator(gambler) });
+
+            logic.Mission = mission.Shell;
+            logic.SetBoardGame(CultureObject.BoardGameType.Tablut);
+            mission.Shell.MissionBehaviors.Add(logic);
+            // Harmony can inline the mission getters past the mock engine.
+            mission.Shell._activeAgents = new AgentList(mission.Agents);
+            mission.Shell._mainAgent = mission.MainAgent;
+            var previousMission = Mission._current;
+            var previousMainParty = MobileParty.MainParty;
+            var conversation = Campaign.Current.ConversationManager._conversationAgents;
+            try
+            {
+                Mission._current = mission.Shell;
+                var party = client.GetRegisteredObject<MobileParty>(partyId);
+                party._currentSettlement = client.GetRegisteredObject<Settlement>(settlementId);
+                Campaign.Current.MainParty = party;
+                conversation.Add(gambler);
+                logic.DetectOpposingAgent();
+                conversation.Remove(gambler);
+
+                behavior.RegisterEvents();
+                behavior.SetBetAmount(bet);
+                logic.IsGameInProgress = true;
+                completionError = Record.Exception(() => logic.SetGameOver(GameOverEnum.PlayerOneWon));
+            }
+            finally
+            {
+                conversation.Remove(gambler);
+                Campaign.Current.MainParty = previousMainParty;
+                Mission._current = previousMission;
+            }
+        });
+
+        var payout = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
+        Assert.Equal(bet, payout.BetAmount);
+        Assert.Equal(BoardGameHelper.BoardGameState.Win, payout.GameOver);
+        Assert.Null(completionError);
+        Assert.Equal(0, behavior._betAmount);
+        Assert.Equal(0, logic.BetAmount);
+        Assert.True(handler.Uninstalled);
+        Assert.False(logic.IsGameInProgress);
+        Assert.Null(logic.OpposingAgent);
+
+        Server.Call(() => Assert.Equal(startingGold + bet, Server.GetRegisteredObject<Hero>(heroId).Gold));
     }
 
     [Fact]
