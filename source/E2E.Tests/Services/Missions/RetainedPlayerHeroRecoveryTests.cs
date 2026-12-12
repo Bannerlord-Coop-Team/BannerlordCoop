@@ -70,7 +70,8 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 Mock.Of<IBattlePartyWithdrawal>(), new BattlePlayerPartyResolver(players, successor.ObjectManager));
             using var replicator = new OwnedAgentReplicator(Mock.Of<IBattleNetwork>(), broker,
                 successor.ObjectManager, component, session, casualties, deployment,
-                new BattleAgentSpawnBatchCodec(), successor.Resolve<IMissionWeaponDataMapper>(), migrator);
+                new BattleAgentSpawnBatchCodec(), successor.Resolve<IMissionWeaponDataMapper>(),
+                Mock.Of<IOwnedFormationReplicator>(), successor.Resolve<IBattlePlayerPartyResolver>(), migrator);
             var agentId = Guid.NewGuid();
             var agent = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject)
                 .Controller(AgentControllerType.None).Team(mission.DefenderTeam.Shell).Equipment(new Equipment()));
@@ -237,7 +238,7 @@ public class RetainedPlayerHeroRecoveryTests : MissionTestEnvironment
                 var agent = mission.SpawnAgent(new AgentBuildData(hero.CharacterObject)
                     .Controller(AgentControllerType.None).Team(mission.DefenderTeam.Shell).Equipment(new Equipment()));
                 agent.Health = 22;
-                Assert.Equal(client == clients[1], OwnedAgentReplicator.IsOwnPartyAgent(agent, hero.CharacterObject));
+                Assert.Equal(client == clients[1], client.Resolve<IBattlePlayerPartyResolver>().IsLocalPartyAgent(agent, hero.CharacterObject));
                 Assert.True(client.Resolve<INetworkAgentRegistry>().TryRegisterAgent(
                     "former", "returner", "returner:first-mission", agentId, 7, agent, 1));
                 var replicator = (IOwnedAgentReplicator)AccessTools.Field(typeof(CoopBattleController), "replicator").GetValue(controller);

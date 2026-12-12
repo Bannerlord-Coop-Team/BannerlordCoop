@@ -118,9 +118,8 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var registry = owner.Resolve<INetworkAgentRegistry>();
             var network = new Mock<IBattleNetwork>();
             var session = Mock.Of<IBattleSession>(value => value.OwnControllerId == "owner" && value.InstanceId == "battle");
-            using var replicator = new OwnedAgentReplicator(network.Object, broker, owner.ObjectManager,
-                owner.Resolve<ICoopMissionComponent>(), session, new CasualtyAttributionMap(),
-                Mock.Of<IBattleDeploymentCoordinator>(), new BattleAgentSpawnBatchCodec(), owner.Resolve<IMissionWeaponDataMapper>());
+            using var replicator = new OwnedFormationReplicator(network.Object, broker, owner.Resolve<IBattlePlayerPartyResolver>());
+            replicator.Bind(owner.Resolve<ICoopMissionComponent>(), session, Mock.Of<IBattleDeploymentCoordinator>());
             var target = mission.DefenderTeam.GetFormation(FormationClass.Ranged).Shell;
 
             for (int i = 0; i < NetworkBattleAgentFormations.MaxUpdates + 1; i++)
@@ -287,9 +286,8 @@ public class BattleFormationSyncTests : MissionTestEnvironment
             var network = new Mock<IBattleNetwork>();
             var session = Mock.Of<IBattleSession>(value => value.OwnControllerId == "owner" && value.InstanceId == "battle");
             var component = owner.Resolve<ICoopMissionComponent>();
-            using var replicator = new OwnedAgentReplicator(network.Object, broker, owner.ObjectManager,
-                component, session, new CasualtyAttributionMap(),
-                Mock.Of<IBattleDeploymentCoordinator>(), new BattleAgentSpawnBatchCodec(), owner.Resolve<IMissionWeaponDataMapper>());
+            using var replicator = new OwnedFormationReplicator(network.Object, broker, owner.Resolve<IBattlePlayerPartyResolver>());
+            replicator.Bind(component, session, Mock.Of<IBattleDeploymentCoordinator>());
             var shipId = RegisterHull(component.ShipRegistry, mission.DefenderTeam, FormationClass.Ranged);
             var crew = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
                 .Controller(AgentControllerType.AI).Team(mission.DefenderTeam.Shell));
