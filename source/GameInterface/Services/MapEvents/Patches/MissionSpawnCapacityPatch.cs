@@ -40,8 +40,11 @@ internal class MissionSpawnCapacityPatch
 
     internal static int ClampReinforcements(Mission mission, int battleSize, int number)
     {
+        if (number <= 0 || battleSize <= 0) return number;
+
         // Agents includes mounts, so its count is an upper bound on active humans.
-        if (number <= 0 || battleSize <= 0 || mission.Agents.Count <= battleSize - number) return number;
+        bool roomForAll = mission.Agents.Count <= battleSize - number;
+        if (roomForAll) return number;
 
         int remaining = battleSize;
         foreach (var agent in mission.Agents)

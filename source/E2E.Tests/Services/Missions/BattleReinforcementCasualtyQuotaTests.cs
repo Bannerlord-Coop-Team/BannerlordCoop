@@ -243,7 +243,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void ReservedWave_WaitsWhenReinforcementsAlreadyFilledTheCasualtySlots()
+    public void ClampReinforcements_CountsOnlyActiveHumansAgainstTheBattleSize()
     {
         using var fixture = new MissionEngineFixture();
         var client = Clients.First();
