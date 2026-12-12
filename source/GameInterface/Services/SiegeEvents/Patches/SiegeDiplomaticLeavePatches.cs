@@ -3,7 +3,9 @@ using Common.Messaging;
 using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Services.SiegeEvents.Messages;
 using HarmonyLib;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Emit;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
@@ -13,8 +15,8 @@ namespace GameInterface.Services.SiegeEvents.Patches;
 /// <summary>
 /// Only the server decides which parties a diplomatic change pulls out of a siege, and those leaves replicate.
 /// Clients re-fire this check when they apply a kingdom, stance or owner change, and a client copy that differs
-/// would lift sieges the server keeps. Vanilla also gives the main party its "no longer enemies" menu here,
-/// which the server has no main party for, so it announces each player party the check pulled out.
+/// would lift sieges the server keeps. The server announces which parties the check pulled out so their
+/// clients can show the "no longer enemies" menu.
 /// </summary>
 [HarmonyPatch(typeof(PartyDiplomaticHandlerCampaignBehavior), nameof(PartyDiplomaticHandlerCampaignBehavior.CheckSiegeEventContinuity))]
 internal class SiegeDiplomaticLeavePatches
@@ -48,6 +50,19 @@ internal class SiegeDiplomaticLeavePatches
 
         __state = new PlayerSiegeParties(besiegers, defenders);
         return true;
+    }
+
+    [HarmonyTranspiler]
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var codes = instructions.ToList();
+        var getPlayerSiegeEvent = AccessTools.PropertyGetter(typeof(PlayerSiege), nameof(PlayerSiege.PlayerSiegeEvent));
+        var playerSiegeEvent = codes.Single(code => code.Calls(getPlayerSiegeEvent));
+
+        // This check only runs on the server, where a peace barter can temporarily set MainParty.
+        playerSiegeEvent.opcode = OpCodes.Ldnull;
+        playerSiegeEvent.operand = null;
+        return codes;
     }
 
     [HarmonyPostfix]

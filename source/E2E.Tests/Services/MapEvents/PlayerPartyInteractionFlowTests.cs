@@ -4311,8 +4311,10 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
-    [Fact]
-    public void NpcPeaceBarter_BesiegerWithQueuedAssault_EndsSiegeWithoutOpeningServerMenu()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NpcPeaceBarter_DuringSiege_EndsSiegeWithoutOpeningServerMenu(bool playerBesieges)
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 500_000;
@@ -4322,8 +4324,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
         var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
         var (targetHeroId, targetMobilePartyId, targetPartyId) = CreateAiPartyWithRegisteredLeader();
-        MakePartiesHostile(playerPartyId, targetPartyId);
-        var siege = CreateSyncedSiege(targetMobilePartyId);
+        var (_, targetClanId) = MakePartiesHostile(playerPartyId, targetPartyId);
+        var siege = CreateSyncedSiege(playerBesieges ? playerMobilePartyId : targetMobilePartyId);
         var townId = TestEnvironment.CreateRegisteredObject<Town>();
 
         Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
@@ -4336,11 +4338,16 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(targetMobilePartyId, out var targetParty));
             Assert.True(Server.ObjectManager.TryGetObject<Settlement>(siege.SettlementId, out var settlement));
 
-            // The player broke into the town before parleying with the besieger.
-            var defender = Server.GetRegisteredObject<MobileParty>(playerMobilePartyId);
-            SetupFief(settlement, Server.GetRegisteredObject<Town>(townId), defender.Party);
-            defender._currentSettlement = settlement;
-            settlement._partiesCache.Add(defender);
+            var playerParty = Server.GetRegisteredObject<MobileParty>(playerMobilePartyId);
+            var ownerParty = playerBesieges ? targetParty : playerParty;
+            SetupFief(settlement, Server.GetRegisteredObject<Town>(townId), ownerParty.Party);
+            if (!playerBesieges)
+            {
+                // The player broke into the town before parleying with the besieger.
+                playerParty._currentSettlement = settlement;
+                settlement._partiesCache.Add(playerParty);
+                targetParty.SetShortTermBehavior(AiBehavior.AssaultSettlement, settlement.Party);
+            }
             Campaign.Current.SiegeEventManager._siegeEvents.Add(settlement.SiegeEvent);
             Campaign.Current.Models.PartyImpairmentModel = new DefaultPartyImpairmentModel();
             Campaign.Current.Models.PartyNavigationModel = new DefaultPartyNavigationModel();
@@ -4350,19 +4357,21 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
             playerHero.Gold = initialPlayerGold;
             VillageHostileFactionStanceHelper.ApplyWarStance(playerHero.MapFaction, targetHero.MapFaction);
-            targetParty.SetShortTermBehavior(AiBehavior.AssaultSettlement, settlement.Party);
             Assert.True(ConversationPartyHold.TryEngage(
                 Server.Resolve<ConversationPartyTracker>(),
                 client.NetPeer,
                 playerPartyId,
                 targetParty,
                 targetPartyId,
-                engagerIsDefender: true));
+                engagerIsDefender: !playerBesieges));
 
-            Assert.Equal(AiBehavior.AssaultSettlement, targetParty.ShortTermBehavior);
-            Assert.False(InvokeEncounterPrefix("Prefix", targetParty, settlement));
-            Assert.Null(targetParty.MapEvent);
-            Assert.Null(settlement.Party.MapEvent);
+            if (!playerBesieges)
+            {
+                Assert.Equal(AiBehavior.AssaultSettlement, targetParty.ShortTermBehavior);
+                Assert.False(InvokeEncounterPrefix("Prefix", targetParty, settlement));
+                Assert.Null(targetParty.MapEvent);
+                Assert.Null(settlement.Party.MapEvent);
+            }
         });
 
         using var menus = new MethodCallRecorder(
@@ -4392,7 +4401,17 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
         var prompt = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPromptSiegeEnded>());
         Assert.Equal(siege.SettlementId, prompt.SettlementId);
-        Assert.Equal(new[] { playerMobilePartyId }, prompt.DefenderPartyIds);
+        if (playerBesieges)
+        {
+            Server.Call(() => Assert.Null(Server.GetRegisteredObject<MobileParty>(playerMobilePartyId).BesiegerCamp));
+            var left = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPromptSiegeLeftByDiplomacy>());
+            Assert.Equal(playerMobilePartyId, left.PartyId);
+            Assert.Equal(targetClanId, left.FactionId);
+        }
+        else
+        {
+            Assert.Equal(new[] { playerMobilePartyId }, prompt.DefenderPartyIds);
+        }
         Assert.Empty(menus.CallsFor(Server));
     }
 
