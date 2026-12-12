@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Configuration;
+using GameInterface.Services.Barters;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
@@ -633,7 +634,11 @@ internal class PlayerPartyInteractionOutcomeHandler
         var responderFaction = PlayerPartyPeaceBarterable.GetMapFaction(responderParty);
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
-        MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.
+        using (new BarterPlayerContext(initiatorParty.LeaderHero, initiatorParty.MobileParty))
+        {
+            MakePeaceAction.Apply(initiatorFaction, responderFaction);
+        }
     }
 
     private AcceptedTradeOffer BuildAcceptedOffer(

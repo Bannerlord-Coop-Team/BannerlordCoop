@@ -1667,9 +1667,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 responder.LeaderHero.Clan.Kingdom = kingdom;
                 kingdom.RulingClan = responder.LeaderHero.Clan;
             }
-
-            DeclareWarAction.ApplyByPlayerHostility(initiator.MapFaction, responder.MapFaction);
         });
+
+        var pursuerId = JoinBattleAgainstPlayerClan(client1, initiatorPartyId, responderClanId);
+        foreach (var instance in Clients.Prepend(Server))
+            AssertWarDeclared(instance, initiatorClanId, responderFactionId);
 
         RequestInteraction(client1, initiatorPartyId, responderPartyId);
         var initial = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
@@ -1678,24 +1680,51 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         client1.Call(() =>
         {
             PlayerPartyInteractionDialogState.Apply(initial);
-            tradeText = PlayerPartyInteractionDialogState.GetTradeProposalText();
-            PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal);
+            var option = GetRegisteredTradeOption();
+            Assert.True(option.RunCondition());
+            Assert.True(option.RunClickableCondition());
+            tradeText = option.Text.ToString();
+            Assert.Contains("Peace", tradeText);
+            option.RunConsequence(Game.Current);
         });
 
         var proposal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionState>(),
             state => state.Phase == PlayerPartyInteractionPhase.ProposalPending);
-        client2.Call(() =>
+        // Capture what each client's trade handler actually passes to the barter screen.
+        var barters = new Dictionary<PartyBase, BarterData>();
+        void CaptureBarter(BarterData data) => barters.Add(data.OffererParty, data);
+        foreach (var client in Clients)
+            client.Call(() => BarterManager.Instance.BarterBegin += CaptureBarter);
+        try
         {
-            PlayerPartyInteractionDialogState.Apply(proposal);
-            Assert.Equal(tradeText, PlayerPartyInteractionDialogState.GetDialogText());
-            PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.AcceptProposal);
-        });
+            client2.Call(() =>
+            {
+                PlayerPartyInteractionDialogState.Apply(proposal);
+                Assert.Equal(tradeText, PlayerPartyInteractionDialogState.GetDialogText());
+                PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.AcceptProposal);
+            });
+        }
+        finally
+        {
+            foreach (var client in Clients)
+                client.Call(() => BarterManager.Instance.BarterBegin -= CaptureBarter);
+        }
 
         Server.NetworkSentMessages.Clear();
-        OfferPeace(client1, initiatorPartyId, responderPartyId, tradeText);
-        OfferPeace(client2, responderPartyId, initiatorPartyId, tradeText);
-        client1.Call(() => client1.Resolve<IPlayerPartyTradeSender>().Accept());
-        client2.Call(() => client2.Resolve<IPlayerPartyTradeSender>().Accept());
+        var initiatorScreen = OfferPeace(client1, initiatorPartyId, barters, tradeText);
+        var responderScreen = OfferPeace(client2, responderPartyId, barters, tradeText);
+        Server.Call(() =>
+        {
+            var pursuer = Server.GetRegisteredObject<MobileParty>(pursuerId);
+            var target = Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MobileParty;
+            pursuer.SetMoveEngageParty(target, MobileParty.NavigationType.Default);
+            Assert.Equal(AiBehavior.EngageParty, pursuer.DefaultBehavior);
+
+            // The harness normally supplies a main hero even on the dedicated server.
+            Game.Current.PlayerTroop = null;
+        });
+        client1.Call(() => initiatorScreen.ExecuteOffer());
+        client2.Call(() => responderScreen.ExecuteOffer());
 
         var ended = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>());
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeAccepted, ended.OutcomeType);
@@ -1705,6 +1734,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Assert.Equal(responderFactionId, peaceMade.Faction2Id);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyHostileEncounterStarted>());
 
+        Server.Call(() =>
+        {
+            Assert.Null(Game.Current.PlayerTroop);
+            Assert.Equal(AiBehavior.Hold, Server.GetRegisteredObject<MobileParty>(pursuerId).DefaultBehavior);
+        });
         AssertPeaceMade(Server, initiatorClanId, responderFactionId);
         foreach (var syncedClient in Clients)
         {
@@ -6425,24 +6459,75 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         });
     }
 
-    private static void OfferPeace(EnvironmentInstance client, string partyId, string otherPartyId, string tradeText)
+    private string JoinBattleAgainstPlayerClan(EnvironmentInstance client, string partyId, string enemyClanId)
     {
-        RunOnBarterScreen(client, partyId, otherPartyId,
-            data =>
-            {
-                foreach (var peace in GetPartyBarterables<PlayerPartyPeaceBarterable>(client, partyId, otherPartyId))
-                    data.AddBarterable<OtherBarterGroup>(peace, false);
-            },
-            screen =>
-            {
-                var peace = Assert.Single(screen.RightOtherList);
-                Assert.Contains(screen.OtherLbl, tradeText);
-                Assert.Contains(peace.Barterable.Name.ToString(), tradeText);
-                Assert.True(peace.IsItemTransferrable);
-                screen.TransferItem(peace, false);
-            });
+        var pursuerId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var joinerId = GetMobilePartyId(Server, partyId);
+        Server.Call(() =>
+        {
+            var pursuer = Server.GetRegisteredObject<MobileParty>(pursuerId);
+            pursuer.ActualClan = Server.GetRegisteredObject<Clan>(enemyClanId);
+            pursuer.LeaderHero.Clan = pursuer.ActualClan;
+            Assert.False(pursuer.MapFaction.IsAtWarWith(Server.GetRegisteredObject<MobileParty>(joinerId).MapFaction));
+        });
 
+        var battle = CreateServerMapEvent(attackerId: pursuerId);
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<PartyBase>(partyId);
+            party.MapEventSide = client.GetRegisteredObject<MapEvent>(battle.MapEventId).DefenderSide;
+        }, MapEventDisabledMethods);
+        Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkJoinBattleReply>()).Accepted);
+
+        Server.Call(() =>
+        {
+            EnsureEncounterModel();
+            StartAcceptedSimulation(client, battle, joinerId);
+            var mapEvent = Server.GetRegisteredObject<MapEvent>(battle.MapEventId);
+            mapEvent.RetreatingSide = BattleSideEnum.Defender;
+            mapEvent.BattleState = BattleState.AttackerVictory;
+            Server.Resolve<IMessageBroker>().Publish(client.NetPeer, new NetworkAdvanceBattleSimulation(battle.MapEventId, 1));
+            Assert.True(mapEvent.IsFinalized);
+        }, BattleResultDisabledMethods);
+        return pursuerId;
+    }
+
+    private static ConversationSentence GetRegisteredTradeOption()
+    {
+        var campaign = Campaign.Current;
+        var behavior = new PlayerPartyInteractionCampaignBehavior();
+        behavior.RegisterEvents();
+        try
+        {
+            CampaignEvents.Instance.OnSessionStart(new CampaignGameStarter(campaign.GameMenuManager, campaign.ConversationManager));
+            return Assert.Single(campaign.ConversationManager._sentences, line => line.Id == "coop_player_party_interaction_trade");
+        }
+        finally
+        {
+            CampaignEvents.OnSessionLaunchedEvent.ClearListeners(behavior);
+        }
+    }
+
+    private static BarterVM OfferPeace(EnvironmentInstance client, string partyId,
+        Dictionary<PartyBase, BarterData> barters, string tradeText)
+    {
+        BarterVM screen = null!;
+        // The headless fixture has no body data for the troop portraits on the Misc tab.
+        var troopPortrait = AccessTools.Method(typeof(PlayerPartyTroopBarterable), nameof(PlayerPartyTroopBarterable.GetVisualIdentifier));
+        client.Call(() =>
+        {
+            var party = client.GetRegisteredObject<PartyBase>(partyId);
+            using var context = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
+            screen = new BarterVM(barters[party]);
+            var peace = Assert.Single(screen.RightOtherList, item => item.Barterable is PlayerPartyPeaceBarterable);
+            Assert.Contains(screen.OtherLbl, tradeText);
+            Assert.Contains(peace.Barterable.Name.ToString(), tradeText);
+            Assert.True(peace.IsItemTransferrable);
+            screen.TransferItem(peace, false);
+        }, new[] { troopPortrait });
+        client.PumpGameThread();
         Assert.True(Assert.Single(client.NetworkSentMessages.GetMessages<NetworkPlayerPartyTradeOfferUpdated>()).OfferedPeace);
+        return screen;
     }
 
     private void AssertPeaceBarterablesUnavailable(string initiatorPartyId, string responderPartyId)
