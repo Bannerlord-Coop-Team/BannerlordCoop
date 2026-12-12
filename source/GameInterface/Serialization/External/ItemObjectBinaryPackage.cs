@@ -6,6 +6,7 @@ namespace GameInterface.Serialization.External
     [Serializable]
     public class ItemObjectBinaryPackage : BinaryPackageBase<ItemObject>
     {
+
         public string stringId;
 
         public ItemObjectBinaryPackage(ItemObject obj, IBinaryPackageFactory binaryPackageFactory) : base(obj, binaryPackageFactory)
@@ -27,7 +28,7 @@ namespace GameInterface.Serialization.External
             // An id-only package has no fields, so a receiver missing the item gets null rather than a blank item
             if (stringId != null)
             {
-                BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
+                _ = BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
                 return;
             }
 
