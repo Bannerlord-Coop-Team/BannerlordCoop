@@ -170,7 +170,8 @@ echo "running E2E shard $shard_index/$shard_count with $assigned_case_count disc
 "$dotnet_cmd" test "$test_dll" \
     --settings "$run_settings" \
     --filter "$shard_filter" \
-    --logger "console;verbosity=normal"
+    --logger "console;verbosity=normal" \
+    -- RunConfiguration.TreatNoTestsAsError=true
 
 elapsed_seconds=$(( $(date +%s) - start_seconds ))
 echo "E2E shard $shard_index completed in ${elapsed_seconds}s"
