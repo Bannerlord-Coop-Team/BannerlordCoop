@@ -18,6 +18,7 @@ using Xunit.Abstractions;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
+    [Collection(nameof(MBObjectManagerCollection))]
     public class MobilePartySerializationTest
     {
         ILifetimeScope container;

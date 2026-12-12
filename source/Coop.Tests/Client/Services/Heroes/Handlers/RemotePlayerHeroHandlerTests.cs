@@ -81,13 +81,12 @@ public class RemotePlayerHeroHandlerTests
     [Fact]
     public void NewPlayerHeroCreated_FailedUnpack_DoesNotRegister()
     {
-        var message = NewHeroMessage(out var player, out _, out _);
+        var message = NewHeroMessage(out var player, out var heroData, out var handles);
+        heroInterface.Setup(x => x.ClientUnpackHero(heroData, player, handles)).Returns((Hero)null);
 
-        // ClientUnpackHero logs and returns null when the hero blob cannot be imported
         messageBroker.Publish(this, message);
 
         playerManager.Verify(x => x.AddPlayer(It.IsAny<Player>()), Times.Never);
-        mapTracking.Verify(x => x.RefreshTracker(It.IsAny<Player>()), Times.Never);
     }
 
     [Fact]

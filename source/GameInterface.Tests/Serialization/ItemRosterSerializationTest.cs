@@ -13,7 +13,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
-    [Collection(nameof(MBObjectManager))]
+    [Collection(nameof(MBObjectManagerCollection))]
     public class ItemRosterSerializationTest
     {
         ILifetimeScope container;

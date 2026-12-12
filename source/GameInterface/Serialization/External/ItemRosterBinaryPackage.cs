@@ -1,6 +1,4 @@
-﻿using Common.Logging;
-using Serilog;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
@@ -13,9 +11,6 @@ namespace GameInterface.Serialization.External
         public ItemRosterBinaryPackage(ItemRoster obj, IBinaryPackageFactory binaryPackageFactory) : base(obj, binaryPackageFactory)
         {
         }
-
-        // The base Logger is NonSerialized, so it is null on a package that was deserialized
-        private static new readonly ILogger Logger = LogManager.GetLogger<ItemRosterBinaryPackage>();
 
         static readonly HashSet<string> excludes = new HashSet<string>
         {
