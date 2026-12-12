@@ -131,7 +131,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
         [Theory]
         [InlineData(AutoRegistryFactory.CreatedIdPrefix + "2131", ItemObjectRegistry.IdPrefix + AutoRegistryFactory.CreatedIdPrefix + "2131")]
-        [InlineData("crafted_item_2131", "crafted_item_2131")]
+        [InlineData("crafted_item_2131", ItemObjectRegistry.IdPrefix + AutoRegistryFactory.CreatedIdPrefix + "7")]
         public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId)
         {
             ItemObject itemObject = new ItemObject(stringId);
