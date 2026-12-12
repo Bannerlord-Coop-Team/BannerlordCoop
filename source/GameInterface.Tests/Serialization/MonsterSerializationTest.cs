@@ -81,9 +81,7 @@ public class MonsterSerializationTest : IDisposable
         Assert.True(objectManager.AddExisting("Monster_" + stringId, monster));
         var horse = new HorseComponent { Monster = monster, BodyLength = 37, ChargeDamage = 19 };
         var item = new ItemObject("mount_" + stringId) { ItemComponent = horse };
-        Assert.True(objectManager.AddExisting("ItemObject_" + item.StringId, item));
         var package = RoundTrip<ItemObjectBinaryPackage>(item);
-        Assert.True(objectManager.Remove(item));
 
         var unpacked = package.Unpack<ItemObject>(factory);
 

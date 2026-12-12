@@ -6,6 +6,7 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
 using System.Runtime.Serialization;
+using System.Text;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using Xunit;
@@ -74,6 +75,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         {
             var objectManager = container.Resolve<IObjectManager>();
             ItemObject itemObject = new ItemObject("My Item");
+            itemObject.AddWeapon(new WeaponComponentData(itemObject), new ItemModifierGroup());
 
             objectManager.AddExisting(itemObject.StringId, itemObject);
 
@@ -85,6 +87,8 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             byte[] bytes = BinaryPackageSerializer.Serialize(package);
 
             Assert.NotEmpty(bytes);
+            // The receiver resolves a registered item by id, so its fields must stay out of the payload
+            Assert.DoesNotContain(nameof(WeaponComponentBinaryPackage), Encoding.UTF8.GetString(bytes));
 
             object obj = BinaryPackageSerializer.Deserialize(bytes);
 
@@ -96,6 +100,25 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
 
             Assert.Same(itemObject, newItemObject);
+        }
+
+        [Fact]
+        public void ItemObject_StringId_MissingOnReceiver_UnpacksNull()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            ItemObject itemObject = new ItemObject("My Missing Item");
+
+            objectManager.AddExisting(itemObject.StringId, itemObject);
+
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+
+            objectManager.Remove(itemObject);
+
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
         }
     }
 }

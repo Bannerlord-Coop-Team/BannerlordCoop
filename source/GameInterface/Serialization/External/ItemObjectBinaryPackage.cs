@@ -17,15 +17,18 @@ namespace GameInterface.Serialization.External
         {
             stringId = ResolveId(Object);
 
+            // The receiver resolves a registered item by id and never reads its fields
+            if (stringId != null) return;
+
             base.PackFields();
         }
 
         protected override void UnpackInternal()
         {
-            var resolvedObj = ResolveObject<ItemObject>(stringId);
-            if (resolvedObj != null)
+            // An id-only package has no fields, so a receiver missing the item gets null rather than a blank item
+            if (stringId != null)
             {
-                Object = resolvedObj;
+                Object = ResolveObject<ItemObject>(stringId);
                 return;
             }
 
