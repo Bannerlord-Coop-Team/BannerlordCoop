@@ -3,6 +3,7 @@ using GameInterface.Services.Armies.Extensions;
 using GameInterface.Services.PartyBases.Extensions;
 using GameInterface.Utils.Commands;
 using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
@@ -44,6 +45,9 @@ public sealed class SiegeCaptureCoopCommand : ICoopCommand
             return Failed($"A player is involved in the siege of {settlement.Name}");
 
         var previousFaction = settlement.MapFaction;
+        if (!FactionManager.IsAtWarAgainstFaction(attacker.MapFaction, previousFaction))
+            return Failed($"The siege leader's faction must be at war with {settlement.Name}'s faction");
+
         StartBattleAction.ApplyStartAssaultAgainstWalls(attacker, settlement);
         var assault = settlement.Party.MapEvent;
         if (assault?.IsSiegeAssault != true)

@@ -8,6 +8,7 @@ using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -62,6 +63,10 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             previousOwner.Clan.SetLeader(previousOwner);
             settlement.SetSettlementComponent(town);
             town.OwnerClan = previousOwner.Clan;
+            // The diplomacy manager uses faction ids to look up the stance.
+            capturer.ActualClan.Id = new MBGUID(1);
+            previousOwner.Clan.Id = new MBGUID(2);
+            FactionManager.DeclareWar(capturer.MapFaction, settlement.MapFaction);
 
             CreateReplicableSiegeEvent(settlement, capturer);
             MapEvent? assault = null;
