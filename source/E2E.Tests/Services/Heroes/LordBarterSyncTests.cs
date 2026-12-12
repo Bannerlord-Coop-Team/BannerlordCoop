@@ -1945,7 +1945,8 @@ public class LordBarterSyncTests : MapEventTestBase
             TestEnvironment.FlushCoalescer();
             var unaffordable = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
             Assert.False(unaffordable.Accepted);
-            Assert.NotEqual("The lord barter is no longer authorized.", unaffordable.Reason);
+            Assert.Equal(requestOne, unaffordable.RequestId);
+            Assert.Equal("The lord barter no longer matches the server's available terms.", unaffordable.Reason);
             Server.Call(() =>
             {
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
