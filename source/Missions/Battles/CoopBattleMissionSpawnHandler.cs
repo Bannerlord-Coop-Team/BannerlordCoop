@@ -84,7 +84,8 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
             // Wait for the retained hero when its origin was already supplied, within the existing deadline.
             AddHeldPhases();
-            Logger.Error("[BattleSync] Battle reserves cannot produce valid mission sizing and a local player origin; holding deployment before aborting the invalid mission");
+            Logger.Error("[BattleSync] Holding deployment for invalid battle reserves (Def total={Def}, Atk total={Atk})",
+                sizing.DefenderOwned, sizing.AttackerOwned);
             return;
         }
 
@@ -134,7 +135,7 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
 
     private bool HasValidMissionSizing(SideSizing sizing)
     {
-        if (!sizing.HasValidBattleSize) return false;
+        if (!sizing.HasValidBattleSize || HasEmptyFieldBattleSide(sizing)) return false;
         if (!_isSallyOut) return true;
 
         var targets = CalculateSallyOutSizing(
@@ -142,15 +143,21 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
         return targets.DefenderTotal + targets.AttackerTotal > 0;
     }
 
-    // The native deployment controller dereferences InitialPlayerAgent after spawning. Without the local
-    // player's authoritative origin, keep IsSized false and end through the attached mission lifecycle.
+    // Only the server's side totals can rule out enemy puppets. An unanswered reserve still has its timeout path.
+    private bool HasEmptyFieldBattleSide(SideSizing sizing)
+        => sizing.Ready && (sizing.DefenderOwned == 0 || sizing.AttackerOwned == 0) && _mapEvent.IsFieldBattle;
+
+    // Keep deployment closed and end through the attached mission lifecycle.
     private void AbortInvalidBattle(SideSizing sizing)
     {
         _invalidBattleAbortRequested = true;
-        var playerPartyId = GetLocalPlayerPartyId();
-        Logger.Error("[BattleSync] Local player origin missing from battle reserves (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}); ending invalid mission",
-            _playerSide, playerPartyId, sizing.DefenderPopulated, sizing.AttackerPopulated);
-        _messageBroker.Publish(this, new SendInformationMessage(InvalidPlayerReserveMessage));
+        Logger.Error("[BattleSync] Ending invalid battle (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}, Def total={Def}, Atk total={Atk})",
+            _playerSide, GetLocalPlayerPartyId(), sizing.DefenderPopulated, sizing.AttackerPopulated,
+            sizing.DefenderOwned, sizing.AttackerOwned);
+        var message = HasEmptyFieldBattleSide(sizing)
+            ? "One side has no troops fit to fight. Returning to the campaign map."
+            : InvalidPlayerReserveMessage;
+        _messageBroker.Publish(this, new SendInformationMessage(message));
         base.Mission.EndMission();
     }
 

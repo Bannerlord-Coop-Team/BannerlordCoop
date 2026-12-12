@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Common.Messaging;
 using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
@@ -8,6 +9,7 @@ using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using Missions.Battles;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -64,6 +66,53 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         }
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(21, true)]
+    public void EmptyLocalDefenderReserve_EndsFieldMissionOnlyWhenServerConfirmsNoDefenders(
+        int defenderTotal, bool replyAfterStart)
+    {
+        var (battleId, _) = SetupCoopBattle("attacker", "defender");
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            using var fixture = new MissionEngineFixture();
+            using var engine = new HeadlessSpawnEngine();
+            var mission = fixture.CreateMission(client);
+            var budget = new BattleAgentBudget();
+            var defender = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, client.ObjectManager, budget);
+            var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
+            attacker.SetReserve(new[] { new PartyReserve("attacker-party", 0, new[]
+            {
+                new TroopReserveEntry(1, "main-hero", formationClass: 0),
+            }, isReceiverPlayerParty: true) }, 1, 1, ServerBattleSize, snapshotRevision: 1);
+
+            var handler = new CoopBattleMissionSpawnHandler(defender, attacker,
+                client.Resolve<IMessageBroker>(), BattleSideEnum.Attacker)
+            {
+                Mission = mission.Shell,
+                _mapEvent = client.GetRegisteredObject<MapEvent>(battleId),
+                _missionAgentSpawnLogic = CreateSpawnLogic(mission.Shell),
+            };
+
+            if (replyAfterStart)
+            {
+                handler.AfterStart();
+                handler.OnMissionTick(0.1f);
+                Assert.False(handler.IsSized);
+                Assert.False(mission.EndMissionCalled);
+            }
+
+            defender.SetReserve(Array.Empty<PartyReserve>(), defenderTotal, 0, ServerBattleSize, snapshotRevision: 1);
+            if (!replyAfterStart) handler.AfterStart();
+            handler.OnMissionTick(0.1f);
+
+            Assert.Equal(defenderTotal == 0, mission.EndMissionCalled);
+            Assert.Equal(defenderTotal > 0, handler.IsSized);
+        });
+    }
+
     private List<MissionSpawnPhase>[] RunJointInitWithLocalWaveOption(int localWaveOptionIndex)
     {
         List<MissionSpawnPhase>[] phases = null;
@@ -104,17 +153,7 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
         defender.SetReserve(Array.Empty<PartyReserve>(), sideTotal: DefenderSideTotal, playerOwnedParties: 1,
             authoritativeBattleSize: ServerBattleSize, snapshotRevision: 1);
 
-        // The native constructor needs the scene timer; the joint Init only needs the fields set here.
-        var spawnLogic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_phases").SetValue(spawnLogic,
-            new[] { new List<MissionSpawnPhase>(), new List<MissionSpawnPhase>() });
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_numberOfTroopsInTotal").SetValue(spawnLogic, new int[2]);
-        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_battleSideSpawnContexts").SetValue(spawnLogic,
-            new[] { ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>(),
-                ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>() });
-        AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(spawnLogic, mission);
-        AccessTools.Field(typeof(Mission), "_initialAgentCountPerSide").SetValue(mission, new int[2]);
-
+        var spawnLogic = CreateSpawnLogic(mission);
         var handler = new CoopBattleMissionSpawnHandler(defender, attacker, null, BattleSideEnum.Attacker);
         AccessTools.Field(typeof(CoopBattleMissionSpawnHandler), "_missionAgentSpawnLogic").SetValue(handler, spawnLogic);
 
@@ -128,6 +167,22 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
             spawnLogic.SpawnSettings.MaximumReinforcementWaveCount);
 
         return spawnLogic._phases;
+    }
+
+    private static DefaultBattleMissionAgentSpawnLogic CreateSpawnLogic(Mission mission)
+    {
+        // The native constructor needs the scene timer; the joint Init only needs the fields set here.
+        var spawnLogic = ObjectHelper.SkipConstructor<DefaultBattleMissionAgentSpawnLogic>();
+        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_phases").SetValue(spawnLogic,
+            new[] { new List<MissionSpawnPhase>(), new List<MissionSpawnPhase>() });
+        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_numberOfTroopsInTotal").SetValue(spawnLogic, new int[2]);
+        AccessTools.Field(typeof(DefaultBattleMissionAgentSpawnLogic), "_battleSideSpawnContexts").SetValue(spawnLogic,
+            new[] { ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>(),
+                ObjectHelper.SkipConstructor<MissionBattleSideSpawnContext>() });
+        spawnLogic.Mission = mission;
+        AccessTools.Field(typeof(Mission), "_initialAgentCountPerSide").SetValue(mission, new int[2]);
+
+        return spawnLogic;
     }
 
     /// <summary>
