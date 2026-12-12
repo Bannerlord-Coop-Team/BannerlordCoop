@@ -669,8 +669,10 @@ internal class SiegeEventInterface : ISiegeEventInterface, IDisposable
 
             if (role == SiegeTerminationRole.Defender)
             {
+                bool isDefenderSiegeMenu = IsSiegePreparationMenu(currentMenu) ||
+                                           currentMenu == "request_meeting_with_besiegers";
                 if (MobileParty.MainParty.CurrentSettlement != settlement ||
-                    (!interruptedActiveAssault && !IsSiegePreparationMenu(currentMenu)))
+                    (!interruptedActiveAssault && !isDefenderSiegeMenu))
                     return;
 
                 SwitchOrActivateMenu(besiegerDefeated ? "siege_attacker_defeated" : "siege_attacker_left");

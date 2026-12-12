@@ -469,8 +469,11 @@ public class SiegeDisconnectTests : SiegeTestBase
     }
 
     [Fact]
-    public void SiegeFinalizesAfterPeace_IncludesPlayerDefenderInsideSettlement()
+    public void SiegeFinalizesAfterPeace_ShowsSiegeEndedMenuToDefenderOnParleySubmenu()
     {
+        const string parleyMenu = "request_meeting_with_besiegers";
+        const string siegeEndedMenu = "siege_attacker_left";
+        var client = Clients.First();
         var (_, leaderPartyId) = CreatePlayerHeroParty("PeaceAttacker");
         var (_, defenderPartyId) = CreatePlayerHeroParty("PeaceDefender");
         var factionId = TestEnvironment.CreateRegisteredObject<Clan>();
@@ -509,6 +512,30 @@ public class SiegeDisconnectTests : SiegeTestBase
         Assert.Equal(leaderPartyId, prompt.LeaderPartyId);
         Assert.Equal(new[] { leaderPartyId }, prompt.AttackerPartyIds);
         Assert.Equal(new[] { defenderPartyId }, prompt.DefenderPartyIds);
+        Assert.False(prompt.InterruptedActiveAssault);
+
+        // Replay the prompt with the defender still on the stale menu after teardown.
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MobileParty>(defenderPartyId, out var defender));
+            Assert.Null(defender.CurrentSettlement.SiegeEvent);
+            Campaign.Current.MainParty = defender;
+            var starter = new CampaignGameStarter(Campaign.Current.GameMenuManager, Campaign.Current.ConversationManager);
+            starter.AddGameMenu(parleyMenu, "{=!}" + parleyMenu, null);
+            starter.AddGameMenu(siegeEndedMenu, "{=!}" + siegeEndedMenu, null);
+
+            var menuContext = Game.Current.ObjectManager.CreateObject<MenuContext>();
+            var gameStateManager = Game.Current.GameStateManager;
+            var mapState = gameStateManager.CreateState<MapState>();
+            mapState._menuContext = menuContext;
+            gameStateManager._gameStates.Add(mapState);
+            menuContext.SwitchToMenu(parleyMenu);
+            Assert.Equal(parleyMenu, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId);
+        });
+
+        client.SimulateMessage(Server.NetPeer, prompt, markGameThread: false);
+        client.PumpGameThread();
+        client.Call(() => Assert.Equal(siegeEndedMenu, Campaign.Current.CurrentMenuContext?.GameMenu?.StringId));
     }
 
     [Theory]
