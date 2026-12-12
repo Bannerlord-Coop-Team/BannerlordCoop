@@ -69,6 +69,7 @@ public class MissionModule : Module
         builder.RegisterType<ReceivePathDiagnostics>().As<IReceivePathDiagnostics>().InstancePerDependency();
         builder.RegisterType<SiegeGateHitApplier>().As<ISiegeGateHitApplier>().InstancePerDependency();
         builder.RegisterType<RangedSiegeWeaponPresentation>().As<IRangedSiegeWeaponPresentation>().InstancePerDependency();
+        builder.RegisterType<SiegeLadderPresentation>().As<ISiegeLadderPresentation>().InstancePerDependency();
         builder.RegisterType<MissionObjectPath>().As<IMissionObjectPath>().InstancePerDependency();
         base.Load(builder);
 
@@ -318,7 +319,6 @@ public class MissionModule : Module
         builder.RegisterType<MissileHandler>().As<IMissileHandler>().InstancePerDependency();
         builder.RegisterType<MissileOrientationCodec>().As<IMissileOrientationCodec>().InstancePerDependency();
         builder.RegisterType<MissilePickupArbiter>().As<IMissilePickupArbiter>().InstancePerDependency();
-        builder.RegisterType<AgentEquipmentApplier>().As<IAgentEquipmentApplier>().InstancePerDependency();
         builder.RegisterType<NavalDeckMovementProbe>().As<INavalDeckMovementProbe>().InstancePerDependency();
         builder.RegisterType<AgentMovementHandler>().As<IAgentMovementHandler>().InstancePerDependency();
         builder.RegisterType<AgentVisualActionAccessor>()
@@ -347,7 +347,6 @@ public class MissionModule : Module
         builder.RegisterType<CombatHitPresentationHandler>()
             .As<ICombatHitPresentationHandler>()
             .InstancePerDependency();
-        //builder.RegisterType<AgentDamageHandler>().As<IAgentDamageHandler>().InstancePerDependency();
         builder.RegisterType<AgentDeathHandler>().As<IAgentDeathHandler>().InstancePerDependency();
     }
 

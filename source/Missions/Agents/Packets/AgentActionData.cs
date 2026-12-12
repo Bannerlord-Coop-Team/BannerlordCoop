@@ -17,6 +17,16 @@ namespace Missions.Agents.Packets
     {
         internal const Agent.MovementControlFlag DefendMovementFlagsMask =
             Agent.MovementControlFlag.DefendMask | Agent.MovementControlFlag.DefendBlock;
+        private const Agent.EventControlFlag StanceEvents =
+            Agent.EventControlFlag.Crouch | Agent.EventControlFlag.Stand;
+
+        internal static bool CaptureCrouchMode(Agent agent) =>
+            agent.IsHuman && agent.CrouchMode && CanChangeStance(agent);
+
+        internal static bool HasScriptedCrouch(Agent agent) =>
+            (agent.GetScriptedFlags() & Agent.AIScriptedFrameFlags.Crouch) != 0;
+
+        private static bool CanChangeStance(Agent agent) => !agent.HasMount && !agent.IsInWater();
 
         /// <summary>The action index and type captured for one channel.</summary>
         internal readonly struct ActionChannel
@@ -317,10 +327,11 @@ namespace Missions.Agents.Packets
         internal static (int Action, int Presentation) SelectGuardChannels(
             ActionChannels channels, bool isMounted, int selectedChannel = -1)
         {
+            // The selected channel is an explicit reaction or the guard channel left to native input.
+            if (selectedChannel >= 0) return (selectedChannel, isMounted ? selectedChannel : -1);
             if (!isMounted)
-                return (selectedChannel >= 0 ? selectedChannel : GetDefendingActionChannel(channels), -1);
+                return (GetDefendingActionChannel(channels), -1);
 
-            if (selectedChannel >= 0) return (selectedChannel, selectedChannel);
             if (IsGuardReactionAction(channels.Channel1.Type)) return (1, 1);
             if (IsGuardReactionAction(channels.Channel0.Type)) return (0, 0);
 
@@ -466,7 +477,8 @@ namespace Missions.Agents.Packets
             float? action0Speed,
             float? action1Speed,
             AgentEquipmentData? capturedEquipment,
-            int nativeGuardChannel = -1)
+            int omittedGuardChannel = -1,
+            bool? crouchMode = null)
         {
             Equipment = capturedEquipment;
             bool isPlayerControlled =
@@ -489,14 +501,14 @@ namespace Missions.Agents.Packets
             movementFlags |= defendFlags;
 
             MovementFlag = (uint)movementFlags;
-            EventFlag = (uint)agent.EventControlFlags;
-            CrouchMode = agent.CrouchMode;
+            EventFlag = (uint)(agent.EventControlFlags & ~StanceEvents);
+            CrouchMode = crouchMode ?? CaptureCrouchMode(agent);
             GuardState = ToWireGuardState(guardMode);
 
             bool hasGuardReaction = guardReactionChannel >= 0 && guardReactionChannel <= 1;
-            UsesNativeGuardPose = !hasGuardReaction && nativeGuardChannel >= 0;
+            UsesNativeGuardPose = !hasGuardReaction && omittedGuardChannel >= 0;
             var (guardActionChannel, guardPresentationChannel) = SelectGuardChannels(
-                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : nativeGuardChannel);
+                actionChannels, agent.HasMount, hasGuardReaction ? guardReactionChannel : omittedGuardChannel);
             GuardPresentationChannelWire = guardPresentationChannel + 1;
             GuardActionChannelWire = guardActionChannel + 1;
             Agent.ActionCodeType guardActionType = actionChannels.ForChannel(guardActionChannel).Type;
@@ -529,7 +541,8 @@ namespace Missions.Agents.Packets
             bool neutralizeMountedGuardDirection = false)
         {
             Agent.MovementControlFlag movementFlags = (Agent.MovementControlFlag)MovementFlag;
-            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag;
+            // Older senders can still include stance events in the serialized flags.
+            agent.EventControlFlags |= (Agent.EventControlFlag)EventFlag & ~StanceEvents;
             if (neutralizeMountedGuardDirection)
             {
                 movementFlags &=
@@ -539,6 +552,38 @@ namespace Missions.Agents.Packets
             ApplyDefendMovementFlags(agent, movementFlags);
 
             return ApplyActionChannels(agent, visualActionAccessor, suppressMountedGuardActionTransition);
+        }
+
+        // False leaves the stance queued until the puppet can accept it.
+        internal static bool TryApplyStance(Agent agent, bool crouching)
+        {
+            if (!agent.IsHuman) return true;
+
+            Agent.EventControlFlag currentEvents = agent.EventControlFlags;
+            bool stanceChanged = agent.CrouchMode != crouching;
+            bool scriptedCrouch = HasScriptedCrouch(agent);
+            if (!crouching && !stanceChanged && !scriptedCrouch
+                && (currentEvents & StanceEvents) == Agent.EventControlFlag.None)
+                return true;
+
+            bool canChangeStance = CanChangeStance(agent);
+            // Match the native controller's persistent stance as well as its one-frame event.
+            bool desiredCrouch = canChangeStance && crouching;
+            if (scriptedCrouch != desiredCrouch)
+            {
+                if (desiredCrouch && agent.CurrentlyUsedGameObject == null)
+                    agent.ClearTargetFrame();
+                agent.SetCrouchMode(desiredCrouch);
+            }
+
+            // Use the latest stance if several snapshots apply before the native tick.
+            Agent.EventControlFlag events = currentEvents & ~StanceEvents;
+            if (canChangeStance && stanceChanged)
+                events |= crouching ? Agent.EventControlFlag.Crouch : Agent.EventControlFlag.Stand;
+            if (events != currentEvents)
+                agent.EventControlFlags = events;
+
+            return canChangeStance || (!crouching && !stanceChanged);
         }
 
         internal (ActionIndexCache? Channel0, ActionIndexCache? Channel1) ApplyActionChannels(
@@ -798,22 +843,31 @@ namespace Missions.Agents.Packets
             return IsDefendingParry(agent, channel, actionType);
         }
 
-        [ProtoMember(1)]
+        internal const int Action0ProgressField = 1;
+        internal const int Action0FlagField = 2;
+        internal const int Action0IndexField = 3;
+        internal const int Action1ProgressField = 4;
+        internal const int Action1FlagField = 5;
+        internal const int Action1IndexField = 6;
+        internal const int Action0SpeedField = 13;
+        internal const int Action1SpeedField = 14;
+
+        [ProtoMember(Action0ProgressField)]
         public float Action0Progress { get; }
-        [ProtoMember(2)]
+        [ProtoMember(Action0FlagField)]
         public ulong Action0Flag { get; }
-        [ProtoMember(3)]
+        [ProtoMember(Action0IndexField)]
         private int Action0IndexWire { get; set; }
         // Channel 0 keeps its unshifted wire index. Zero is a real index unless the native guard flag marks it omitted.
-        public int Action0Index => HasActionSnapshot(0) ? Action0IndexWire : ActionIndexCache.act_none.Index;
-        [ProtoMember(4)]
+        private int Action0Index => HasActionSnapshot(0) ? Action0IndexWire : ActionIndexCache.act_none.Index;
+        [ProtoMember(Action1ProgressField)]
         public float Action1Progress { get; }
-        [ProtoMember(5)]
+        [ProtoMember(Action1FlagField)]
         public ulong Action1Flag { get; }
         // Shifted by one so protobuf omits act_none (-1) instead of writing a 10-byte varint.
-        [ProtoMember(6)]
+        [ProtoMember(Action1IndexField)]
         private int Action1IndexWire { get; set; }
-        public int Action1Index => Action1IndexWire - 1;
+        private int Action1Index => Action1IndexWire - 1;
         [ProtoMember(7)]
         public uint MovementFlag { get; }
         [ProtoMember(8)]
@@ -830,9 +884,9 @@ namespace Missions.Agents.Packets
         private int GuardActionChannelWire { get; set; }
         public int GuardActionChannel => GuardActionChannelWire - 1;
         // Nullable keeps packets from older peers (where these fields are absent) at the native 1x default.
-        [ProtoMember(13)]
+        [ProtoMember(Action0SpeedField)]
         public float? Action0Speed { get; }
-        [ProtoMember(14)]
+        [ProtoMember(Action1SpeedField)]
         public float? Action1Speed { get; }
         [ProtoMember(15)]
         public AgentEquipmentData? Equipment { get; private set; }
@@ -893,7 +947,8 @@ namespace Missions.Agents.Packets
             private set => SetFlag(16, value);
         }
 
-        // This flag keeps the omitted guard channel under native control when the index reads as act_none.
+        // The omitted guard channel follows native input. Keep the recovery pose after a reaction and the
+        // first matching mounted pose after a direction change explicit so the receiver can resume replay.
         [ProtoIgnore]
         internal bool UsesNativeGuardPose
         {
@@ -907,7 +962,7 @@ namespace Missions.Agents.Packets
         internal ActionIndexCache? GetActionSnapshot(int channel)
         {
             if (!HasActionSnapshot(channel)) return null;
-            return new ActionIndexCache(channel == 0 ? Action0IndexWire : Action1Index);
+            return new ActionIndexCache(channel == 0 ? Action0Index : Action1Index);
         }
 
         private bool HasFlag(byte flag) =>
@@ -926,5 +981,7 @@ namespace Missions.Agents.Packets
             GetDefendMovementFlags((Agent.MovementControlFlag)MovementFlag);
         internal Agent.GuardMode GuardMode => FromWireGuardState(GuardState);
         internal bool HasHeldGuardInput => IsGuardInputHeld(DefendFlags, GuardMode);
+        internal bool DrivesMountedReaction => IsPlayerControlled && GuardActionIsReaction && IsMounted
+            && GuardPresentationChannel is 0 or 1;
     }
 }
