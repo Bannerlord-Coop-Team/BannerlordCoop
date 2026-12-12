@@ -29,7 +29,8 @@ internal class MissionSpawnCapacityPatch
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
         var mission = Mission.Current;
-        if (isReinforcement && mission != null && __instance._troopSupplier is CoopTroopSupplier supplier)
+        bool liveReinforcement = isReinforcement && mission != null;
+        if (liveReinforcement && __instance._troopSupplier is CoopTroopSupplier supplier)
             number = ClampReinforcements(mission, supplier.BattleSize, number);
 
         if (!ContainerProvider.TryResolve<IBattleAgentBudget>(out var budget)) return;
@@ -38,6 +39,8 @@ internal class MissionSpawnCapacityPatch
             __instance._reservedTroops, __instance.SpawnWithHorses, __instance.ForceSpawnPlayerMounted);
     }
 
+    /// <summary>Limit a reinforcement drip to the slots left under <paramref name="battleSize"/> after
+    /// counting active humans on both sides. Mounts do not count toward this limit.</summary>
     internal static int ClampReinforcements(Mission mission, int battleSize, int number)
     {
         if (number <= 0 || battleSize <= 0) return number;
