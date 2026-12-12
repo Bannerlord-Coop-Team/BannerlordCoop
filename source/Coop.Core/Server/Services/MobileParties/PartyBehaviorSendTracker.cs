@@ -13,6 +13,9 @@ namespace Coop.Core.Server.Services.MobileParties;
 public interface IPartyBehaviorSendTracker : IDisposable
 {
     bool ShouldSend(NetworkPartyBehaviorUpdateData data);
+
+    /// <summary>Sends the party's next update even if it matches the last one, because its owner changed its order locally.</summary>
+    void Forget(uint mobilePartyId);
 }
 
 internal class PartyBehaviorSendTracker : IPartyBehaviorSendTracker
@@ -22,21 +25,27 @@ internal class PartyBehaviorSendTracker : IPartyBehaviorSendTracker
 
     private readonly Dictionary<uint, (NetworkPartyBehaviorUpdateData Data, long Timestamp)> lastSent =
         new Dictionary<uint, (NetworkPartyBehaviorUpdateData, long)>();
-    private readonly List<uint> expiredParties = new List<uint>();
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
+    private readonly IPartyPositionAuthority positionAuthority;
     private readonly Func<long> timestamp;
-    private long lastPrune;
 
-    public PartyBehaviorSendTracker(IMessageBroker messageBroker, IObjectManager objectManager)
-        : this(messageBroker, objectManager, Stopwatch.GetTimestamp) { }
+    public PartyBehaviorSendTracker(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        IPartyPositionAuthority positionAuthority)
+        : this(messageBroker, objectManager, positionAuthority, Stopwatch.GetTimestamp) { }
 
-    internal PartyBehaviorSendTracker(IMessageBroker messageBroker, IObjectManager objectManager, Func<long> timestamp)
+    internal PartyBehaviorSendTracker(
+        IMessageBroker messageBroker,
+        IObjectManager objectManager,
+        IPartyPositionAuthority positionAuthority,
+        Func<long> timestamp)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
+        this.positionAuthority = positionAuthority;
         this.timestamp = timestamp;
-        lastPrune = timestamp();
 
         messageBroker.Subscribe<MobilePartyDestroyed>(Handle_MobilePartyDestroyed);
     }
@@ -49,7 +58,6 @@ internal class PartyBehaviorSendTracker : IPartyBehaviorSendTracker
     public bool ShouldSend(NetworkPartyBehaviorUpdateData data)
     {
         long now = timestamp();
-        PruneExpired(now);
 
         if (lastSent.TryGetValue(data.MobilePartyId, out var previous) &&
             Elapsed(previous.Timestamp, now) < RedundantUpdateHeartbeat &&
@@ -60,6 +68,8 @@ internal class PartyBehaviorSendTracker : IPartyBehaviorSendTracker
         return true;
     }
 
+    public void Forget(uint mobilePartyId) => lastSent.Remove(mobilePartyId);
+
     // A re-registered party gets its retired handle back, so its first update must not compare against the old one.
     private void Handle_MobilePartyDestroyed(MessagePayload<MobilePartyDestroyed> payload)
     {
@@ -67,38 +77,22 @@ internal class PartyBehaviorSendTracker : IPartyBehaviorSendTracker
             lastSent.Remove(handle);
     }
 
-    // An entry past the heartbeat never suppresses a send, so dropping it changes nothing.
-    private void PruneExpired(long now)
-    {
-        if (Elapsed(lastPrune, now) < RedundantUpdateHeartbeat) return;
-        lastPrune = now;
-
-        foreach (var entry in lastSent)
-        {
-            if (Elapsed(entry.Value.Timestamp, now) >= RedundantUpdateHeartbeat)
-                expiredParties.Add(entry.Key);
-        }
-
-        foreach (var partyId in expiredParties)
-            lastSent.Remove(partyId);
-        expiredParties.Clear();
-    }
-
     private static TimeSpan Elapsed(long from, long to) =>
         TimeSpan.FromSeconds((double)(to - from) / Stopwatch.Frequency);
 
     /// <summary>
-    /// Whether an update re-sends an order clients already have. Clients simulate a moving party themselves and only
-    /// take its server position while it holds or when it crosses between land and sea, so a new position alone is redundant otherwise.
-    /// In <see cref="MoveModeType.Party"/> they also follow the target each frame, so its chase points are redundant too.
+    /// Whether an update re-sends an order clients already have. A new position alone is redundant unless
+    /// <see cref="IPartyPositionAuthority"/> says clients take it. In <see cref="MoveModeType.Party"/> clients also
+    /// follow the target each frame, so its chase points are redundant too.
     /// </summary>
-    internal static bool IsRedundantUpdate(NetworkPartyBehaviorUpdateData previous, NetworkPartyBehaviorUpdateData next)
+    internal bool IsRedundantUpdate(NetworkPartyBehaviorUpdateData previous, NetworkPartyBehaviorUpdateData next)
     {
         if (next.ForcePosition || next.ResetMovementToHold) return false;
 
+        // Copy next with the fields clients derive taken from previous, so Equals compares only the order.
         var comparable = next;
         bool isHolding = next.PartyMoveMode == MoveModeType.Hold;
-        if (!isHolding && previous.PartyPosition.IsOnLand == next.PartyPosition.IsOnLand)
+        if (!positionAuthority.TakesServerPosition(isHolding, previous.PartyPosition, next.PartyPosition))
             comparable.PartyPosition = previous.PartyPosition;
 
         if (next.PartyMoveMode == MoveModeType.Party)

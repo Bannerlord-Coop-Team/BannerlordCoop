@@ -60,6 +60,9 @@ internal class RequestMobilePartyBehaviorPacketHandler : IPacketHandler
 
         GameThread.RunSafe(() =>
         {
+            // The owner already applied this order, so the server's reply must not be skipped as a repeat.
+            sendTracker.Forget(convertedPacket.BehaviorUpdateData.MobilePartyId);
+
             if (!wireMapper.TryFromNetwork(convertedPacket.BehaviorUpdateData, out var data)) return;
 
             messageBroker.Publish(this, new UpdatePartyBehavior(ref data, alreadyOnGameThread: true));

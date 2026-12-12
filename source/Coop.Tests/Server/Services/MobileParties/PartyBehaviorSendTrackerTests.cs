@@ -29,16 +29,21 @@ public class PartyBehaviorSendTrackerTests
             PartyPosition = new CampaignVec2(new Vec2(position, 1), onLand),
         };
 
-    private static NetworkPartyBehaviorUpdateData WithPoint(NetworkPartyBehaviorUpdateData data, string point, float x)
+    private static NetworkPartyBehaviorUpdateData With(NetworkPartyBehaviorUpdateData data, string property, object value)
     {
         // Boxed on purpose so SetValue mutates this copy, which is unboxed below.
         object boxed = data;
-        typeof(NetworkPartyBehaviorUpdateData).GetProperty(point).SetValue(boxed, new CampaignVec2(new Vec2(x, 0), true));
+        typeof(NetworkPartyBehaviorUpdateData).GetProperty(property).SetValue(boxed, value);
         return (NetworkPartyBehaviorUpdateData)boxed;
     }
 
+    private static CampaignVec2 Point(float x) => new CampaignVec2(new Vec2(x, 0), true);
+
+    private static PartyBehaviorSendTracker Tracker(Func<long> timestamp) => new PartyBehaviorSendTracker(
+        Mock.Of<IMessageBroker>(), Mock.Of<IObjectManager>(), new PartyPositionAuthority(), timestamp);
+
     private static bool IsRedundant(NetworkPartyBehaviorUpdateData previous, NetworkPartyBehaviorUpdateData next) =>
-        PartyBehaviorSendTracker.IsRedundantUpdate(previous, next);
+        Tracker(() => 0).IsRedundantUpdate(previous, next);
 
     [Fact]
     public void MovingPartyPositionOnly_IsSuppressed()
@@ -64,8 +69,19 @@ public class PartyBehaviorSendTrackerTests
     [InlineData(nameof(NetworkPartyBehaviorUpdateData.TargetPosition))]
     public void ChasePoint_IsSuppressedOnlyWhenFollowingAParty(string point)
     {
-        Assert.False(IsRedundant(Update(MoveModeType.Point), WithPoint(Update(MoveModeType.Point), point, 5)));
-        Assert.True(IsRedundant(Update(MoveModeType.Party), WithPoint(Update(MoveModeType.Party, position: 5), point, 5)));
+        Assert.False(IsRedundant(Update(MoveModeType.Point), With(Update(MoveModeType.Point), point, Point(5))));
+        Assert.True(IsRedundant(Update(MoveModeType.Party), With(Update(MoveModeType.Party, position: 5), point, Point(5))));
+    }
+
+    [Theory]
+    [InlineData(nameof(NetworkPartyBehaviorUpdateData.ForcePosition))]
+    [InlineData(nameof(NetworkPartyBehaviorUpdateData.ResetMovementToHold))]
+    public void ForcedUpdate_IsSentWhenOnlyPositionChanged(string flag)
+    {
+        var previous = With(Update(MoveModeType.Point, position: 0), flag, true);
+        var next = With(Update(MoveModeType.Point, position: 5), flag, true);
+
+        Assert.False(IsRedundant(previous, next));
     }
 
     [Fact]
@@ -73,7 +89,7 @@ public class PartyBehaviorSendTrackerTests
     {
         long now = 0;
         long heartbeat = (long)(PartyBehaviorSendTracker.RedundantUpdateHeartbeat.TotalSeconds * Stopwatch.Frequency);
-        var tracker = new PartyBehaviorSendTracker(Mock.Of<IMessageBroker>(), Mock.Of<IObjectManager>(), () => now);
+        var tracker = Tracker(() => now);
 
         Assert.True(tracker.ShouldSend(Update(MoveModeType.Point)));
         now = heartbeat - 1;
@@ -98,11 +114,10 @@ public class PartyBehaviorSendTrackerTests
         {
             if (Array.IndexOf(pointFields, property.Name) >= 0) continue;
 
-            // Boxed on purpose so SetValue mutates this copy, which is unboxed below.
-            object next = Update(MoveModeType.Party);
-            property.SetValue(next, Changed(property.GetValue(next)));
+            var previous = Update(MoveModeType.Party);
+            var next = With(previous, property.Name, Changed(property.GetValue(previous)));
 
-            Assert.False(IsRedundant(Update(MoveModeType.Party), (NetworkPartyBehaviorUpdateData)next), $"{property.Name} change was suppressed");
+            Assert.False(IsRedundant(previous, next), $"{property.Name} change was suppressed");
         }
     }
 
