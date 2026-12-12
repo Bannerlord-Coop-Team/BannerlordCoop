@@ -92,8 +92,8 @@ public class HideoutTroopSelectionTests : MissionTestEnvironment
             first.Party.MemberRoster.AddToCounts(companion.CharacterObject, 1);
             Assert.True(Server.ObjectManager.TryGetId(companion.CharacterObject, out var companionId));
             Assert.True(setup.Selection.TrySelect(setup.Settlement, first.Party, "first", 14,
-                new[] { new HideoutTroopSelectionEntry(first.HeroId, 1),
-                    new HideoutTroopSelectionEntry(companionId, 1), new HideoutTroopSelectionEntry(first.TroopId, 13) },
+                new[] { new TroopSelectionEntry(first.HeroId, 1),
+                    new TroopSelectionEntry(companionId, 1), new TroopSelectionEntry(first.TroopId, 13) },
                 out var accepted, out var remaining));
             Assert.Equal(0, remaining);
             Assert.Equal(15, accepted.Sum(entry => entry.Count));
@@ -116,8 +116,8 @@ public class HideoutTroopSelectionTests : MissionTestEnvironment
             Assert.False(setup.Selection.TrySelect(setup.Settlement, first.Party, "first", 14,
                 Troops(first.TroopId, 8), out _, out _));
             Assert.False(setup.Selection.TrySelect(setup.Settlement, first.Party, "first", 14,
-                new[] { new HideoutTroopSelectionEntry(first.TroopId, 4),
-                    new HideoutTroopSelectionEntry(first.TroopId, 4) }, out _, out _));
+                new[] { new TroopSelectionEntry(first.TroopId, 4),
+                    new TroopSelectionEntry(first.TroopId, 4) }, out _, out _));
             Assert.Equal(14, setup.Selection.GetRemaining(setup.Settlement, 14));
         });
     }
@@ -181,7 +181,7 @@ public class HideoutTroopSelectionTests : MissionTestEnvironment
             Assert.True(setup.Selection.TrySelect(setup.Settlement, first.Party, "first", 14,
                 Troops(first.TroopId, 14), out _, out _));
             Assert.True(setup.Selection.TrySelect(setup.Settlement, joining.Party, "joining", 14,
-                Array.Empty<HideoutTroopSelectionEntry>(), out _, out _));
+                Array.Empty<TroopSelectionEntry>(), out _, out _));
             setup.Selection.BindMapEvent(setup.Settlement, setup.MapEvent);
             var builder = Server.Resolve<IBattleTroopReserveBuilder>();
             var ledger = Server.Resolve<IBattleTroopLedger>();
@@ -315,7 +315,7 @@ public class HideoutTroopSelectionTests : MissionTestEnvironment
             Assert.Empty(side.Parties);
             Assert.Equal(15, side.TotalTroops);
             Assert.True(setup.Selection.TrySelect(setup.Settlement, joining.Party, "joining", 14,
-                Array.Empty<HideoutTroopSelectionEntry>(), out _, out _));
+                Array.Empty<TroopSelectionEntry>(), out _, out _));
             side = Server.Resolve<IBattleTroopReserveBuilder>()
                 .GetOwnedReserves(setup.MapEvent, "joining", false)
                 .Single(reserve => reserve.Side == BattleSideEnum.Attacker);
@@ -353,6 +353,6 @@ public class HideoutTroopSelectionTests : MissionTestEnvironment
         return (party, heroId, troop, troopId);
     }
 
-    private static HideoutTroopSelectionEntry[] Troops(string troopId, int count)
-        => count == 0 ? Array.Empty<HideoutTroopSelectionEntry>() : new[] { new HideoutTroopSelectionEntry(troopId, count) };
+    private static TroopSelectionEntry[] Troops(string troopId, int count)
+        => count == 0 ? Array.Empty<TroopSelectionEntry>() : new[] { new TroopSelectionEntry(troopId, count) };
 }

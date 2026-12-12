@@ -1,5 +1,5 @@
-﻿using GameInterface.Services.Hideouts;
-using GameInterface.Services.MapEvents.Messages.Start;
+﻿using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.SiegeEvents.Messages;
 using ProtoBuf;
 using System;
@@ -42,7 +42,7 @@ public class SiegeKeepSerializationTests
     public void EntryRequest_RoundTripPreservesOrderedSelection()
     {
         var original = new NetworkSiegeKeepEntryRequest("request-1", "map-event-1", false,
-            new[] { new HideoutTroopSelectionEntry("player-hero", 1), new HideoutTroopSelectionEntry("escort", 6) });
+            new[] { new TroopSelectionEntry("player-hero", 1), new TroopSelectionEntry("escort", 6) });
 
         var result = RoundTrip(original);
 
