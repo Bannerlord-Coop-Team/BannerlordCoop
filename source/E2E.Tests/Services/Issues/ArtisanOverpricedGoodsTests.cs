@@ -763,6 +763,44 @@ public class ArtisanOverpricedGoodsTests : IDisposable
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LordCounterOffer_AServerThrowEndsTheIssueEverywhereOnlyOnceVanillaRemovedIt(bool throwAfterRemoval)
+    {
+        ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
+        var ownerIssue = Get<Hero>(ClientA, scenario.NotableId).Issue;
+        var harmony = new Harmony($"lord-solution-throw.{Guid.NewGuid():N}");
+        var throwOnServer = new HarmonyMethod(typeof(ArtisanOverpricedGoodsTests), nameof(ThrowOnServerAccept));
+        harmony.Patch(AccessTools.Method(typeof(IssueManager), nameof(IssueManager.DeactivateIssue)),
+            prefix: throwAfterRemoval ? null : throwOnServer, postfix: throwAfterRemoval ? throwOnServer : null);
+        try
+        {
+            ClientA.Call(() => ownerIssue.CompleteIssueWithLordSolutionWithAcceptCounterOffer());
+            environment.FlushCoalescer();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        if (throwAfterRemoval)
+        {
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+            Assert.Equal(IssueOutcome.LordAcceptedCounterOffer,
+                Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+            foreach (var instance in Instances)
+                instance.Call(() => Assert.Null(Get<Hero>(instance, scenario.NotableId).Issue));
+        }
+        else
+        {
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
+            Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
+            Assert.True(ownerIssue.IsSolvingWithLordSolution);
+        }
+        ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
+    }
+
     [Fact]
     public void ASecondPlayer_CannotCompleteTheFirstPlayersLordSolution()
     {

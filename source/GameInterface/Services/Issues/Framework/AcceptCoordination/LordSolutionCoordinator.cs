@@ -141,14 +141,14 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                     return;
                 }
 
+                var outcome = data.Operation == LordSolutionOperation.AcceptCounterOffer
+                    ? IssueOutcome.LordAcceptedCounterOffer : IssueOutcome.LordRefusedCounterOffer;
                 try
                 {
-                    IssueOutcome outcome;
                     switch (data.Operation)
                     {
                         case LordSolutionOperation.AcceptCounterOffer:
                             issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
-                            outcome = IssueOutcome.LordAcceptedCounterOffer;
                             break;
                         case LordSolutionOperation.RefuseCounterOffer:
                             // Refusal charges influence and pays gold after the delayed merchant conversation.
@@ -159,19 +159,23 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                                 return;
                             }
                             issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer();
-                            outcome = IssueOutcome.LordRefusedCounterOffer;
                             break;
                         default:
                             Reject(peer, data);
                             return;
                     }
-                    outcomes.AnnounceIfEnded(issue, outcome);
                 }
                 catch (Exception e)
                 {
                     Logger.Error(e, "Applying the lord solution of {issue} failed", data.IssueId);
-                    Reject(peer, data);
+                    // Vanilla removes the issue before its later cleanup, so a throw after that still ended it
+                    if (resolver.IsInManager(issue))
+                    {
+                        Reject(peer, data);
+                        return;
+                    }
                 }
+                outcomes.AnnounceIfEnded(issue, outcome);
             }
         }, context: nameof(LordSolutionCoordinator));
     }
