@@ -1,6 +1,7 @@
 ﻿using Autofac;
 using Common;
 using Common.Logging;
+using Common.Messaging;
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -78,6 +79,8 @@ namespace Coop
         private IBugReportOverlay bugReportOverlay;
         private IContainer mainMenuNoticesContainer;
         private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
+        private ILinkOpener linkOpener;
+        private bool isLiveTestRun = false;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -86,7 +89,6 @@ namespace Coop
 #if DEBUG
         private LiveTestControlServer liveTestControlServer;
         private bool isDeferredClientJoin;
-        private bool isLiveTestRun;
 #endif
 
         public CoopMod()
@@ -172,10 +174,9 @@ namespace Coop
             Updateables.Add(new FpsLogger());
 
 #if DEBUG
-            isDeferredClientJoin = args.Any(a =>
-                                       a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase)) &&
-                                   LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
-            isLiveTestRun = LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
+            isLiveTestRun = LiveTestControlServer.IsEnabled(args);
+            isDeferredClientJoin = isLiveTestRun && args.Any(a =>
+                a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase));
 #endif
 
             // Creates the handler during launch
@@ -516,6 +517,8 @@ namespace Coop
 
         public override void NoHarmonyLoad()
         {
+            // The join menu and notices can open links before a campaign container exists.
+            linkOpener = new LinkOpener(MessageBroker.Instance, isLiveTestRun);
             Coop = new CoopartiveMultiplayerExperience(
                 isServer,
                 CrashDiagnostics.SetPhase,
@@ -529,12 +532,13 @@ namespace Coop
             Updateables.Add(GameThread.Instance);
 
 #if DEBUG
-            if (isAutoConnect && LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs()))
+            if (isAutoConnect && isLiveTestRun)
             {
                 liveTestControlServer = new LiveTestControlServer(
                     isServer,
                     activeLogFilePath,
                     isDeferredClientJoin,
+                    linkOpener,
                     () => autoConnectArgumentsValid && Coop.StartAsClient(autoConnectConfiguration));
                 liveTestControlServer.Start();
             }
@@ -672,6 +676,7 @@ namespace Coop
             CrashDiagnostics.SetPhase("module-unloading");
             Coop?.Dispose();
             mainMenuNoticesContainer?.Dispose();
+            linkOpener?.Dispose();
 #if DEBUG
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;

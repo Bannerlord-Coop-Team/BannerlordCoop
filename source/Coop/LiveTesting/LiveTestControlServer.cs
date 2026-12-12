@@ -9,6 +9,7 @@ using Coop.Core.Common.Commands;
 using Coop.Core.Server;
 using GameInterface;
 using GameInterface.Services.LiveTesting;
+using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.Players;
 using Serilog;
@@ -47,6 +48,7 @@ namespace Coop.LiveTesting
         private readonly string logFilePath;
         private readonly bool isServer;
         private readonly bool deferredClientJoinEnabled;
+        private readonly ILinkOpener linkOpener;
         private readonly Func<bool> startAsClient;
         private readonly LiveTestProcessInfo processInfo;
         private readonly DateTime processStartedUtc;
@@ -73,6 +75,7 @@ namespace Coop.LiveTesting
             bool isServer,
             string logFilePath,
             bool deferredClientJoinEnabled,
+            ILinkOpener linkOpener,
             Func<bool> startAsClient)
         {
             if (string.IsNullOrWhiteSpace(logFilePath)) throw new ArgumentException("A log file path is required.", nameof(logFilePath));
@@ -85,6 +88,7 @@ namespace Coop.LiveTesting
             this.isServer = isServer;
             this.logFilePath = logFilePath;
             this.deferredClientJoinEnabled = deferredClientJoinEnabled;
+            this.linkOpener = linkOpener;
             this.startAsClient = startAsClient;
             screenshotInspector = new BmpScreenshotInspector();
 
@@ -875,6 +879,8 @@ namespace Coop.LiveTesting
                 commandRegistryReady,
                 activeState,
                 topScreen,
+                lastOpenedUrl = linkOpener.LastOpenedUrl,
+                linkOpenCount = linkOpener.LinkOpenCount,
                 activeMenu,
                 campaignLoaded,
                 requestedSaveName = ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),

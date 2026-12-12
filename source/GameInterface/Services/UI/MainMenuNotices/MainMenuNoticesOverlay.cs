@@ -1,8 +1,8 @@
 ﻿using Common.Logging;
+using Common.Messaging;
 using Serilog;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using TaleWorlds.Engine.GauntletUI;
@@ -90,7 +90,7 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
     private void Attach(ScreenBase mainMenu)
     {
         Release();
-        dataSource = new MainMenuNoticesVM(cache.GetImagePath, OpenLink);
+        dataSource = new MainMenuNoticesVM(cache.GetImagePath, MessageBroker.Instance);
         layer = new GauntletLayer(MovieName, LayerOrder);
         // Mouse input reaches the card, while the full screen root stays click-through to the main menu.
         layer.InputRestrictions.SetInputRestrictions(isMouseVisible: true, mask: InputUsageMask.Mouse);
@@ -116,17 +116,5 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
 
         if (loading.Exception != null) Logger.Error(loading.Exception, "Loading the main menu notices failed");
         return Array.Empty<MainMenuNotice>();
-    }
-
-    private static void OpenLink(Uri link)
-    {
-        try
-        {
-            Process.Start(link.AbsoluteUri);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Could not open main menu notice link {Url}", link);
-        }
     }
 }
