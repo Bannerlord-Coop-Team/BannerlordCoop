@@ -1840,6 +1840,43 @@ public class KingdomDebugCommand
         }
     }
 
+    // coop.debug.kingdom.war_state
+    /// <summary>
+    /// Reports whether two factions are at war, so a client can confirm the stance it received.
+    /// </summary>
+    public sealed class KingdomWarStateCoopCommand : ICoopCommand
+    {
+        private readonly ICommandObjectResolver resolver;
+
+        public KingdomWarStateCoopCommand(ICommandObjectResolver resolver)
+        {
+            this.resolver = resolver;
+        }
+
+        public string Prefix => "coop.debug.kingdom";
+
+        public string Name => "war_state";
+
+        public string Description => "Reports whether two factions are at war.";
+
+        public CoopCommandSide Side => CoopCommandSide.Both;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
+        {
+            new ExpectedArgs("faction1_id", "First faction (kingdom or clan) name or id; quote names with spaces."),
+            new ExpectedArgs("faction2_id", "Second faction (kingdom or clan) name or id; quote names with spaces."),
+        };
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            if (!resolver.TryResolveFaction(args[0], out IFaction faction1, out string factionError)) return Failed(factionError);
+            if (!resolver.TryResolveFaction(args[1], out IFaction faction2, out factionError)) return Failed(factionError);
+
+            string state = FactionManager.IsAtWarAgainstFaction(faction1, faction2) ? "at war" : "at peace";
+            return Succeeded($"'{faction1.Name}' and '{faction2.Name}' are {state}.");
+        }
+    }
+
     // coop.debug.kingdom.force_ally
     /// <summary>
     /// forms an alliance between two kingdoms (run on the server). Alternative
