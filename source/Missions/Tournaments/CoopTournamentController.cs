@@ -1289,12 +1289,8 @@ public class CoopTournamentController : CoopMissionController
         Mission.Current.SetMissionMode(TaleWorlds.Core.MissionMode.Tournament, true);
         fightController.StartMatch(tournamentBehavior.CurrentMatch, isLastRound);
 
-        // Vanilla can carry zero campaign HP into a tournament spawn.
-        foreach (Agent agent in fightController._currentTournamentAgents)
-        {
-            if (agent.Health <= 0f)
-                agent.Health = 1f;
-        }
+        // Vanilla can spawn a contestant at zero campaign HP, which the spawn manifest validator rejects.
+        fightController.RaiseZeroHealthContestants();
 
         startedMatchId = snapshot.CurrentMatchId;
     }

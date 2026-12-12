@@ -6,7 +6,6 @@ using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Time.UI;
 using GameInterface.Services.UI.PlayerNameplates;
-using HarmonyLib;
 using Missions;
 using Missions.Tournaments;
 using Missions.Tournaments.Spectators;
@@ -14,7 +13,6 @@ using Moq;
 using System.Reflection;
 using SandBox.Missions.MissionLogics;
 using SandBox.Missions.MissionLogics.Arena;
-using SandBox.Tournaments.MissionLogics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Core;
@@ -324,7 +322,7 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
-    public void StartHostMatch_BuildsValidManifestWhenContestantHasZeroCampaignHealth()
+    public void RaiseZeroHealthContestants_BuildsValidManifestWhenContestantHasZeroCampaignHealth()
     {
         using var engine = new MissionEngineFixture();
         TournamentSessionSnapshot snapshot = Snapshot(new[]
@@ -347,55 +345,35 @@ public class TournamentMissionRulesTests
 
         BannerManager.Initialize();
         var behavior = ObjectHelper.SkipConstructor<CoopTournamentBehavior>();
+        Game previousGame = Game._current;
+        try
+        {
+            Game._current = game;
+            new TournamentNativeBracketHydrator(objectManager).Apply(behavior, snapshot);
+        }
+        finally
+        {
+            Game._current = previousGame;
+        }
+
         var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
-        var controller = ObjectHelper.SkipConstructor<CoopTournamentController>();
+        // Headless tests can't run SpawnAgentWithRandomItems, so mirror its player spawn health from the campaign hero.
+        fight._currentTournamentAgents = behavior.CurrentMatch.Participants.Select(SpawnTournamentAgent).ToList();
+        fight.RaiseZeroHealthContestants();
+
         var controllerId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == snapshot.HostControllerId);
         var session = new TournamentMissionSession(controllerId);
         session.TryApplyState(snapshot.SessionId, snapshot.MissionInstanceId, snapshot.Revision,
             snapshot.BracketRevision, snapshot.CurrentMatchId, snapshot.HostControllerId, snapshot.SuccessorControllerIds);
-        AccessTools.Field(typeof(CoopTournamentController), "session").SetValue(controller, session);
-        AccessTools.Field(typeof(CoopTournamentController), "tournamentBehavior").SetValue(controller, behavior);
-        AccessTools.Field(typeof(CoopTournamentController), "fightController").SetValue(controller, fight);
-        AccessTools.Field(typeof(CoopTournamentController), "snapshot").SetValue(controller, snapshot);
+        using var registry = new NetworkAgentRegistry(controllerId);
+        var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+        var builder = new TournamentSpawnManifestBuilder(objectManager, component);
+        TournamentSpawnManifestData manifest = builder.Build(snapshot, behavior, fight, 1, session);
 
-        var mission = ObjectHelper.SkipConstructor<Mission>();
-        mission._missionMode = MissionMode.Tournament;
-        Mission previousMission = Mission._current;
-        Game previousGame = Game._current;
-        var harmony = new Harmony($"{nameof(StartHostMatch_BuildsValidManifestWhenContestantHasZeroCampaignHealth)}.{Guid.NewGuid()}");
-        MethodInfo nativeStart = AccessTools.Method(typeof(TournamentFightMissionController), nameof(TournamentFightMissionController.StartMatch));
-        MethodInfo spawn = AccessTools.Method(typeof(TournamentMissionRulesTests), nameof(SpawnNativeContestants));
-        try
-        {
-            Game._current = game;
-            Mission._current = mission;
-            new TournamentNativeBracketHydrator(objectManager).Apply(behavior, snapshot);
-            harmony.Patch(nativeStart, prefix: new HarmonyMethod(spawn));
-
-            AccessTools.Method(typeof(CoopTournamentController), "TryStartHostMatch").Invoke(controller, null);
-
-            using var registry = new NetworkAgentRegistry(controllerId);
-            var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
-            var builder = new TournamentSpawnManifestBuilder(objectManager, component);
-            TournamentSpawnManifestData manifest = builder.Build(snapshot, behavior, fight, 1, session);
-
-            Assert.True(TournamentSpawnManifestValidator.IsValid(manifest, snapshot, out string reason), reason);
-            Assert.Equal(snapshot.CurrentMatchId, manifest.MatchId);
-            Assert.Equal(1f, Assert.Single(manifest.Agents, agent => agent.SlotId == "human").Health);
-            Assert.Equal(63f, Assert.Single(manifest.Agents, agent => agent.SlotId == "npc").Health);
-        }
-        finally
-        {
-            Mission._current = previousMission;
-            Game._current = previousGame;
-            harmony.Unpatch(nativeStart, HarmonyPatchType.All, harmony.Id);
-        }
-    }
-
-    private static bool SpawnNativeContestants(TournamentFightMissionController __instance, TournamentMatch match)
-    {
-        __instance._currentTournamentAgents = match.Participants.Select(SpawnTournamentAgent).ToList();
-        return false;
+        Assert.True(TournamentSpawnManifestValidator.IsValid(manifest, snapshot, out string reason), reason);
+        Assert.Equal(snapshot.CurrentMatchId, manifest.MatchId);
+        Assert.Equal(1f, Assert.Single(manifest.Agents, agent => agent.SlotId == "human").Health);
+        Assert.Equal(63f, Assert.Single(manifest.Agents, agent => agent.SlotId == "npc").Health);
     }
 
     private static Agent SpawnTournamentAgent(TournamentParticipant participant, int index)
