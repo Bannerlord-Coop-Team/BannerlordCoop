@@ -1951,10 +1951,10 @@ public class CoopTournamentController : CoopMissionController
         if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
+        agent.Controller = AgentControllerType.AI;
         if (agent.IsMount)
             agent.SetMaximumSpeedLimit(-1f, isMultiplier: false);
-        agent.Controller = AgentControllerType.AI;
-        if (!agent.IsMount)
+        else
             AgentAiWaker.Wake(agent);
     }
 
