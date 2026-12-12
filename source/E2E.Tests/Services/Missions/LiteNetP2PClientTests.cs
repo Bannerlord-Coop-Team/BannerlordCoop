@@ -12,9 +12,12 @@ using Common.Serialization;
 using Common.Tests.Utils;
 using E2E.Tests.Environment.Extensions;
 using GameInterface.Services.Entity;
+using GameInterface.Surrogates;
 using HarmonyLib;
 using LiteNetLib;
 using Missions.Agents.Handlers;
+using Missions.Battles;
+using Missions.Data;
 using Missions.Messages;
 using Missions.Agents.Packets;
 using Missions.Services.Network;
@@ -186,108 +189,277 @@ public class LiteNetP2PClientTests
     [InlineData(true, true)]
     public void PeerPromotion_PublishesAndAppliesRelayedSpawnBeforeDirectDeployment(bool relayFirst, bool awaitingMembership)
     {
-        const string instance = "MapEvent_Created_0000";
-        var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
-        var relay = new Mock<IRelayNetwork>();
-        var forwarded = new List<RelayPacket>();
-        relay.Setup(network => network.SendAll(It.IsAny<IPacket>())).Callback<IPacket>(packet =>
-        {
-            var sent = Assert.IsType<RelayPacket>(packet);
-            Assert.Equal("receiver", sent.ControllerId);
-            forwarded.Add(new RelayPacket(sent.DeliveryMethod, sent.InstanceId, "sender", sent.Payload));
-        });
-        using var senderBroker = new MessageBroker();
-        using var receiverBroker = new MessageBroker();
-        var senderId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "sender");
-        var receiverId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "receiver");
-        using var senderContext = new MissionContext(senderBroker, senderId);
-        using var receiverContext = new MissionContext(receiverBroker, receiverId);
-        var packets = new PacketManager();
-        using var messages = new MessagePacketHandler(receiverBroker, packets, serializer);
-        using var relayHandler = new ClientRelayPacketHandler(packets, messages, receiverBroker, receiverContext,
-            serializer, Mock.Of<IBattleBenchmarkRecorder>());
-        using var sender = CreateClient(senderBroker, senderContext, senderId, relay.Object);
-        using var receiver = CreateClient(receiverBroker, receiverContext, receiverId, Mock.Of<IRelayNetwork>());
-        var server = NetPeerExtensions.CreatePeer(90);
-        var outgoing = NetPeerExtensions.CreatePeer(91);
-        var incoming = NetPeerExtensions.CreatePeer(92);
-        var direct = new List<byte[]>();
-        outgoing.Tag = direct;
-        var senderCredential = Guid.NewGuid();
-        var receiverCredential = Guid.NewGuid();
-        var entered = new NetworkMissionPeerEntered("sender", instance, 0, senderCredential);
-        sender.ConnectToInstance(instance);
-        receiver.ConnectToInstance(instance);
-        senderBroker.Publish(server, new NetworkMissionCredentialIssued(instance, senderCredential));
-        receiverBroker.Publish(server, new NetworkMissionCredentialIssued(instance, receiverCredential));
-        senderBroker.Publish(server, new NetworkMissionPeerEntered("receiver", instance, 0, receiverCredential));
-        relayHandler.HandlePacket(server, RelayPacket.EntryBarrier(instance, receiverContext.Generation));
-        if (!awaitingMembership) receiverBroker.Publish(server, entered);
-        GetPendingPeerControllers(receiver)[incoming] = "sender";
-        GetPeerCredentials(receiver)[incoming] = senderCredential;
-        receiver.OnPeerConnected(incoming);
+        using var link = new PromotionFixture(awaitingMembership);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        if (relayFirst) link.DeliverRelay();
+        link.DeliverDirect();
+        if (awaitingMembership) link.AnnounceSender();
+        link.Receiver.Update(TimeSpan.Zero);
+        if (!relayFirst) link.DeliverRelay();
 
-        var published = new List<string>();
-        var applied = new List<string>();
-        using var queue = GameThread.ActivateQueue(new GameThread.QueueContext());
-        Action<MessagePayload<NetworkSpawnBattleAgents>> spawn = _ => Record("spawn");
-        Action<MessagePayload<NetworkBattleDeploymentFinished>> deployment = _ => Record("deployment");
-        receiverBroker.Subscribe(spawn);
-        receiverBroker.Subscribe(deployment);
-        var send = AccessTools.Method(typeof(NetPeer), nameof(NetPeer.Send), new[] { typeof(byte[]), typeof(DeliveryMethod) });
-        var harmony = new Harmony($"coop.tests.mission-promotion.{Guid.NewGuid():N}");
-        harmony.Patch(send, prefix: new HarmonyMethod(typeof(LiteNetP2PClientTests), nameof(CaptureDirectSend)));
-        int previousThread = GameThread.Instance.GameThreadId;
-        try
+        link.AssertOrder("spawn", "deployment");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fallback_DeploymentWaitsForBothReceivedSpawnBatches(bool awaitingMembership)
+    {
+        using var link = new PromotionFixture(awaitingMembership);
+        link.Promote();
+        link.SendSecondSpawn();
+        link.DeliverDirect();
+        link.Receiver.Update(TimeSpan.Zero);
+
+        link.FallBack();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        if (awaitingMembership) link.AnnounceSender();
+
+        link.AssertOrder("spawn", "second spawn", "deployment");
+    }
+
+    [Fact]
+    public void Fallback_ActivationWaitsForReceivedDeployment()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.Receiver.Update(TimeSpan.Zero);
+
+        link.FallBack();
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn", "deployment", "activation");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SocketDisconnect_PreservesAcceptedDeploymentUntilRelayCatchesUp(bool disconnectBeforeMarker)
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.Receiver.Update(TimeSpan.Zero);
+
+        if (disconnectBeforeMarker) link.DisconnectReceiver();
+        link.DeliverRelay();
+        if (!disconnectBeforeMarker) link.DisconnectReceiver();
+
+        link.AssertOrder("spawn", "deployment");
+    }
+
+    [Fact]
+    public void MissionDeparture_InvalidatesDeploymentHeldAfterSocketDisconnect()
+    {
+        using var link = new PromotionFixture();
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverDirect();
+        link.DeliverFirstRelay();
+        link.DisconnectReceiver();
+        link.ReceiverBroker.Publish(this, new MissionPeerLeft("sender", PromotionFixture.Instance));
+        link.ReceiverBroker.Publish(this, new NetworkMissionPeerEntered("sender", PromotionFixture.Instance, 0, Guid.NewGuid()));
+        link.DeliverRelay();
+
+        link.AssertOrder("spawn");
+    }
+
+    [Fact]
+    public void ExpiredRelay_FailsTheDirectRouteWithoutApplyingUpdatesPastTheMissingSpawn()
+    {
+        using var link = new PromotionFixture(awaitingMembership: true);
+        link.Promote();
+        link.Send(new NetworkBattleDeploymentFinished("sender"));
+        link.DeliverRelay();
+        link.DeliverDirect();
+        link.Now += HeldRelayPayloads.HoldTimeout;
+        link.AnnounceSender();
+        link.Receiver.Update(TimeSpan.Zero);
+        link.Send(new NetworkBattleActivated(PromotionFixture.Instance));
+        link.DeliverDirect();
+        Assert.True(link.ReceiverContext.TryGetPeer("sender", out _));
+        link.Receiver.Update(HeldRelayPayloads.HoldTimeout);
+
+        Assert.False(link.ReceiverContext.TryGetPeer("sender", out _));
+        link.AssertOrder();
+    }
+
+    /// <summary>Captures the two ordered routes separately so each test controls when the receiver sees them.</summary>
+    private sealed class PromotionFixture : IDisposable
+    {
+        public const string Instance = "MapEvent_Created_0000";
+        public readonly MessageBroker ReceiverBroker = new();
+        public readonly MissionContext ReceiverContext;
+        public readonly LiteNetP2PClient Receiver;
+        public DateTime Now = DateTime.UtcNow;
+
+        private readonly MessageBroker senderBroker = new();
+        private readonly MissionContext senderContext;
+        private readonly LiteNetP2PClient sender;
+        private readonly MessagePacketHandler messages;
+        private readonly ClientRelayPacketHandler relayHandler;
+        private readonly NetPeer server = NetPeerExtensions.CreatePeer(90);
+        private readonly NetPeer outgoing = NetPeerExtensions.CreatePeer(91);
+        private readonly NetPeer incoming = NetPeerExtensions.CreatePeer(92);
+        private readonly Guid senderCredential = Guid.NewGuid();
+        private readonly Guid receiverCredential = Guid.NewGuid();
+        private readonly List<byte[]> direct = new();
+        private readonly Queue<RelayPacket> forwarded = new();
+        private readonly List<string> published = new();
+        private readonly List<string> applied = new();
+        private readonly BattleAgentSpawnBatchCodec codec = new();
+        private readonly BattleAgentSpawnData first = CreateSpawn(1);
+        private readonly BattleAgentSpawnData second = CreateSpawn(2);
+        private readonly ProtoBufSerializer serializer = new(new SerializableTypeMapper());
+        private readonly Harmony harmony = new($"coop.tests.mission-promotion.{Guid.NewGuid():N}");
+        private readonly MethodInfo send = AccessTools.Method(typeof(NetPeer), nameof(NetPeer.Send),
+            new[] { typeof(byte[]), typeof(DeliveryMethod) });
+        private readonly int previousThread;
+        private readonly IDisposable queue;
+
+        public PromotionFixture(bool awaitingMembership = false)
         {
+            _ = new SurrogateCollection();
+            var relay = new Mock<IRelayNetwork>();
+            relay.Setup(network => network.SendAll(It.IsAny<IPacket>())).Callback<IPacket>(packet =>
+            {
+                var sent = Assert.IsType<RelayPacket>(packet);
+                Assert.Equal("receiver", sent.ControllerId);
+                forwarded.Enqueue(new RelayPacket(sent.DeliveryMethod, sent.InstanceId, "sender", sent.Payload));
+            });
+            var senderId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "sender");
+            var receiverId = Mock.Of<IControllerIdProvider>(provider => provider.ControllerId == "receiver");
+            senderContext = new MissionContext(senderBroker, senderId);
+            ReceiverContext = new MissionContext(ReceiverBroker, receiverId);
+            var packets = new PacketManager();
+            messages = new MessagePacketHandler(ReceiverBroker, packets, serializer);
+            relayHandler = new ClientRelayPacketHandler(packets, messages, ReceiverBroker, ReceiverContext,
+                serializer, Mock.Of<IBattleBenchmarkRecorder>(), () => Now, Mock.Of<Serilog.ILogger>());
+            sender = CreateClient(senderBroker, senderContext, senderId, relay.Object);
+            Receiver = CreateClient(ReceiverBroker, ReceiverContext, receiverId, Mock.Of<IRelayNetwork>());
+            outgoing.Tag = direct;
+            sender.ConnectToInstance(Instance);
+            Receiver.ConnectToInstance(Instance);
+            senderBroker.Publish(server, new NetworkMissionCredentialIssued(Instance, senderCredential));
+            ReceiverBroker.Publish(server, new NetworkMissionCredentialIssued(Instance, receiverCredential));
+            senderBroker.Publish(server, new NetworkMissionPeerEntered("receiver", Instance, 0, receiverCredential));
+            relayHandler.HandlePacket(server, RelayPacket.EntryBarrier(Instance, ReceiverContext.Generation));
+            if (!awaitingMembership) AnnounceSender();
+            GetPendingPeerControllers(Receiver)[incoming] = "sender";
+            GetPeerCredentials(Receiver)[incoming] = senderCredential;
+            Receiver.OnPeerConnected(incoming);
+
+            ReceiverBroker.Subscribe<NetworkSpawnBattleAgents>(OnSpawn);
+            ReceiverBroker.Subscribe<NetworkBattleDeploymentFinished>(_ => Record("deployment"));
+            ReceiverBroker.Subscribe<NetworkBattleActivated>(_ => Record("activation"));
+            harmony.Patch(send, prefix: new HarmonyMethod(typeof(LiteNetP2PClientTests), nameof(CaptureDirectSend)));
+            previousThread = GameThread.Instance.GameThreadId;
+            queue = GameThread.ActivateQueue(new GameThread.QueueContext());
             GameThread.Instance.MarkGameThread();
-            sender.Send("receiver", new NetworkSpawnBattleAgents(Array.Empty<BattleAgentSpawnData>()));
+
+            LiteNetP2PClient CreateClient(MessageBroker broker, MissionContext context, IControllerIdProvider id, IRelayNetwork network) =>
+                new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, serializer, broker,
+                    packets, messages, id, Mock.Of<ISteamMissionBridge>(), Mock.Of<IMovementPacketCompressor>(),
+                    new ReliableMessageBatcher<string>(serializer), () => new ReceivePathDiagnostics());
+        }
+
+        public void Promote()
+        {
+            Send(codec.Encode(new[] { first }, SpawnBatchPurpose.Deployment).Single());
             Assert.Single(forwarded);
             GetPendingPeerControllers(sender)[outgoing] = "receiver";
             GetPeerCredentials(sender)[outgoing] = receiverCredential;
             sender.OnPeerConnected(outgoing);
-            sender.Send("receiver", new NetworkBattleDeploymentFinished("sender"));
-            sender.FlushPendingMessages();
-            Assert.IsType<NetworkBattleDeploymentFinished>(serializer.Deserialize(direct.Last()));
+            var marker = serializer.Deserialize<NetworkMissionRelayBarrier>(Assert.Single(direct));
+            Assert.NotEqual(Guid.Empty, marker.Id);
+            Assert.Equal("sender", marker.ControllerId);
+            Assert.Equal(marker.Id, serializer.Deserialize<NetworkMissionRelayBarrier>(forwarded.Last().Payload).Id);
+        }
 
-            if (relayFirst) DeliverRelay();
+        public void AnnounceSender() =>
+            ReceiverBroker.Publish(server, new NetworkMissionPeerEntered("sender", Instance, 0, senderCredential));
+
+        public void SendSecondSpawn() => Send(codec.Encode(new[] { second }, SpawnBatchPurpose.Deployment).Single());
+
+        public void Send(IMessage message)
+        {
+            bool mapped = senderContext.TryGetPeer("receiver", out _);
+            int before = mapped ? direct.Count : forwarded.Count;
+            sender.Send("receiver", message);
+            sender.FlushPendingMessages();
+            Assert.Equal(before + 1, mapped ? direct.Count : forwarded.Count);
+        }
+
+        public void FallBack() => sender.OnPeerDisconnected(outgoing, default);
+
+        public void DisconnectReceiver() => Receiver.OnPeerDisconnected(incoming, default);
+
+        public void DeliverRelay()
+        {
+            Assert.NotEmpty(forwarded);
+            while (forwarded.Count > 0) DeliverFirstRelay();
+        }
+
+        public void DeliverFirstRelay() => relayHandler.HandlePacket(server, forwarded.Dequeue());
+
+        public void DeliverDirect()
+        {
+            Assert.NotEmpty(direct);
             foreach (byte[] data in direct)
             {
                 var reader = ObjectHelper.SkipConstructor<NetPacketReader>();
                 reader.SetSource(data);
-                receiver.OnNetworkReceive(incoming, reader, 0, DeliveryMethod.ReliableOrdered);
+                Receiver.OnNetworkReceive(incoming, reader, 0, DeliveryMethod.ReliableOrdered);
             }
-            if (awaitingMembership) receiverBroker.Publish(server, entered);
-            receiver.Update(TimeSpan.Zero);
-            if (!relayFirst) DeliverRelay();
-            receiver.Update(TimeSpan.Zero);
+            direct.Clear();
+        }
+
+        public void AssertOrder(params string[] expected)
+        {
+            Receiver.Update(TimeSpan.Zero);
             GameThread.Instance.Update(TimeSpan.Zero);
-
-            Assert.Equal(new[] { "spawn", "deployment" }, published);
-            Assert.Equal(published, applied);
-            GC.KeepAlive(spawn);
-            GC.KeepAlive(deployment);
+            GameThread.Instance.Update(TimeSpan.Zero);
+            Assert.Equal(expected, published);
+            Assert.Equal(expected, applied);
         }
-        finally
+
+        private static BattleAgentSpawnData CreateSpawn(ushort movementId) =>
+            new(Guid.NewGuid(), "imperial_infantry", new Vec3(movementId, 2, 0), BattleSideEnum.Attacker,
+                100f, "sender", "map_event_party", movementId, default(Equipment), default(BodyProperties),
+                missionEquipmentData: null, movementId: movementId, movementScopeId: "sender:scope", authorityRevision: 4);
+
+        private void OnSpawn(MessagePayload<NetworkSpawnBattleAgents> payload)
         {
-            GameThread.Instance.RestoreGameThread(previousThread);
-            harmony.Unpatch(send, HarmonyPatchType.Prefix, harmony.Id);
+            if (!codec.TryDecode(payload.What, out var agents)) return;
+            Guid id = agents.Single().AgentId;
+            Record(id == first.AgentId ? "spawn" : id == second.AgentId ? "second spawn" : "unknown spawn");
         }
 
-        LiteNetP2PClient CreateClient(MessageBroker broker, MissionContext context, IControllerIdProvider id, IRelayNetwork network) =>
-            new(Mock.Of<INetworkConfig>(config => config.IsTunneled), network, context, serializer, broker,
-                packets, messages, id, Mock.Of<ISteamMissionBridge>(), Mock.Of<IMovementPacketCompressor>(),
-                new ReliableMessageBatcher<string>(serializer), () => new ReceivePathDiagnostics());
-
-        void DeliverRelay()
-        {
-            foreach (var packet in forwarded) relayHandler.HandlePacket(server, packet);
-        }
-
-        void Record(string update)
+        private void Record(string update)
         {
             published.Add(update);
             GameThread.EnqueueSafe(() => applied.Add(update));
+        }
+
+        public void Dispose()
+        {
+            harmony.Unpatch(send, HarmonyPatchType.Prefix, harmony.Id);
+            GameThread.Instance.RestoreGameThread(previousThread);
+            queue.Dispose();
+            sender.Dispose();
+            Receiver.Dispose();
+            relayHandler.Dispose();
+            messages.Dispose();
+            senderContext.Dispose();
+            ReceiverContext.Dispose();
+            senderBroker.Dispose();
+            ReceiverBroker.Dispose();
         }
     }
 
