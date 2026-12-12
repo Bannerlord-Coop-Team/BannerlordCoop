@@ -33,11 +33,11 @@ namespace GameInterface.Serialization.External
 
         protected override void UnpackInternal()
         {
-            // An id-only package has no fields to fall back on, so a miss logs and leaves Object null (out sets it)
+            // An id-only package has no fields to fall back on, so a miss logs and leaves Object null
             bool idOnly = StoredFields.Count == 0;
             if (idOnly)
             {
-                _ = BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
+                Object = BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out ItemObject item) ? item : null;
                 return;
             }
 
