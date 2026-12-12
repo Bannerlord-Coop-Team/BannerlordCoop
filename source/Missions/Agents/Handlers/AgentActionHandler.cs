@@ -855,6 +855,7 @@ public class AgentActionHandler : IAgentActionHandler
         actionName == "act_idle"
         || actionName.StartsWith("act_walk_", StringComparison.Ordinal)
         || actionName.StartsWith("act_run_", StringComparison.Ordinal)
+        || actionName.StartsWith("act_turn_", StringComparison.Ordinal)
         || actionName.StartsWith("act_crouch_walk_", StringComparison.Ordinal)
         || actionName.StartsWith("act_crouch_run_", StringComparison.Ordinal)
         || actionName.StartsWith("act_crouch_turn_", StringComparison.Ordinal);

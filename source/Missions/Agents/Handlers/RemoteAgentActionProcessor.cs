@@ -873,13 +873,21 @@ public partial class RemoteAgentActionProcessor : IRemoteAgentActionProcessor
                         == MountedGuardRearmPhase.NeutralInputObserved,
                 onActionApplied: state.ObserveAppliedAction);
         }
+        // A settled guard omitted by the same owner leaves the pending attack release intact.
+        int omittedGuardChannel = action.Data.HasFootState && action.Data.UsesNativeGuardPose
+            && state.LastSequence is RemoteActionSequence previous
+            && previous.ControllerId == action.ControllerId && previous.BattleHostEpoch == action.BattleHostEpoch
+            && previous.AuthorityRevision == action.Data.AuthorityRevision
+                ? guardActionChannel : -1;
         state.LastSequence = new RemoteActionSequence(action);
         // A busy seat must not block unrelated equipment or action presentation.
         if (!pilotSeatReady)
             SetPendingPilotSeat(agentId, state, action);
         // Mark handoffs before guard cleanup so the pending clear uses the guard release blend.
-        bool startsChannel0Release = state.Channel0Override.StartRelease(action.Data.ShouldReleaseFootChannel(0));
-        bool startsChannel1Release = state.Channel1Override.StartRelease(action.Data.ShouldReleaseFootChannel(1));
+        bool startsChannel0Release = omittedGuardChannel != 0
+            && state.Channel0Override.StartRelease(action.Data.ShouldReleaseFootChannel(0));
+        bool startsChannel1Release = omittedGuardChannel != 1
+            && state.Channel1Override.StartRelease(action.Data.ShouldReleaseFootChannel(1));
         UpdateRemoteGuardState(
             agentId,
             agent,

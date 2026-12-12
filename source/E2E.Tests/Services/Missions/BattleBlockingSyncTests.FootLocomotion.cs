@@ -15,6 +15,69 @@ namespace E2E.Tests.Services.Missions;
 
 public partial class BattleBlockingSyncTests
 {
+    private const Agent.MovementControlFlag LeftGuardFlags =
+        Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
+
+    [Fact]
+    public void FootActionPackets_TurningThenWalkingWithGuardHeld_SendsOnlyTheGuard()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) =>
+            {
+                SetFootAction(mirror, 0, 1003, Agent.ActionCodeType.Other);
+                SetLeftGuardPose(mirror, 202);
+                handler.PollActionsAfterNativeTick();
+                SetFootAction(mirror, 0, 1004, Agent.ActionCodeType.Other);
+                handler.PollActionsAfterNativeTick();
+            },
+            (context, agent, mirror, packets) =>
+            {
+                var packet = Assert.Single(packets);
+                Assert.Equal(Agent.GuardMode.Left, Assert.Single(packet.Actions).GuardMode);
+                context.Component.AgentActionHandler.HandlePacket(null, packet);
+            }, LeftGuardFlags);
+    }
+
+    [Fact]
+    public void FootActionPackets_OmittedGuardKeepsThePendingAttackRelease()
+    {
+        RunFootActionDelivery(1,
+            (handler, mirror) =>
+            {
+                SetFootAction(mirror, 1, 1500, Agent.ActionCodeType.ReadyMelee);
+                handler.PollActionsAfterNativeTick();
+                SetFootAction(mirror, 1, -1, Agent.ActionCodeType.Other);
+                mirror.MovementFlags |= LeftGuardFlags;
+                mirror.GuardMode = Agent.GuardMode.Left;
+                handler.PollActionsAfterNativeTick();
+                SetLeftGuardPose(mirror, 202);
+                mirror.CrouchMode = true;
+                handler.PollActionsAfterNativeTick();
+            },
+            (context, agent, mirror, packets) =>
+            {
+                var handler = context.Component.AgentActionHandler;
+                Assert.Equal(3, packets.Length);
+                handler.HandlePacket(null, packets[0]);
+                mirror.Action1CodeType = Agent.ActionCodeType.ReadyMelee;
+                mirror.SetActionChannelResult = false;
+                handler.HandlePacket(null, packets[1]);
+                mirror.SetActionChannelResult = true;
+                Assert.True(Assert.Single(packets[2].Actions).UsesNativeGuardPose);
+                handler.HandlePacket(null, packets[2]);
+                handler.ApplyRemoteGuardStates();
+                Assert.Equal(1500, mirror.Action1Index);
+                Assert.Equal(0, mirror.SetWeaponGuardCalls);
+
+                handler.ReplayRemoteGuardReactions();
+                Assert.Equal(-1, agent.GetCurrentAction(1).Index);
+                mirror.Action1CodeType = Agent.ActionCodeType.Idle;
+                handler.ApplyRemoteGuardStates();
+                Assert.Equal(Agent.GuardMode.Left, mirror.GuardMode);
+                Assert.Equal(1, mirror.SetWeaponGuardCalls);
+            }, LeftGuardFlags);
+    }
+
     public enum FootReleaseInterruption
     {
         None,
@@ -138,10 +201,13 @@ public partial class BattleBlockingSyncTests
         RunFootActionDelivery(1,
             (handler, mirror) =>
             {
-                SetFootAction(mirror, 1, 1500, retainsGuard ? Agent.ActionCodeType.DefendLeft1h : Agent.ActionCodeType.ReadyMelee);
+                var initialPose = delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts
+                    ? Agent.ActionCodeType.BlockedMelee
+                    : retainsGuard ? Agent.ActionCodeType.DefendLeft1h : Agent.ActionCodeType.ReadyMelee;
+                SetFootAction(mirror, 1, 1500, initialPose);
                 if (retainsGuard)
                 {
-                    mirror.MovementFlags |= Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock;
+                    mirror.MovementFlags |= LeftGuardFlags;
                     mirror.GuardMode = Agent.GuardMode.Left;
                 }
                 handler.PollActionsAfterNativeTick();
@@ -161,10 +227,8 @@ public partial class BattleBlockingSyncTests
                 AgentActionPacket crouchExitPacket = packets[1];
                 AgentActionPacket standPacket = packets[2];
                 AgentActionData initialAction = Assert.Single(attackPacket.Actions);
-                var expectedDefendFlags = retainsGuard
-                    ? Agent.MovementControlFlag.DefendLeft | Agent.MovementControlFlag.DefendBlock
-                    : Agent.MovementControlFlag.None;
-                Assert.Equal(expectedDefendFlags, initialAction.DefendFlags);
+                Assert.Equal(retainsGuard ? LeftGuardFlags : Agent.MovementControlFlag.None, initialAction.DefendFlags);
+                Assert.Equal(delivery == FootReleaseDelivery.BufferedAfterGuardReactionRestarts, initialAction.GuardActionIsReaction);
                 if (retainsGuard)
                     Assert.Equal(1, initialAction.GuardActionChannel);
                 handler.HandlePacket(null, attackPacket);
@@ -245,7 +309,8 @@ public partial class BattleBlockingSyncTests
     private void RunFootActionDelivery(
         int combatChannel,
         Action<IAgentActionHandler, MirrorAgent> playOwner,
-        Action<BlockingSyncContext, Agent, MirrorAgent, AgentActionPacket[]> checkObserver)
+        Action<BlockingSyncContext, Agent, MirrorAgent, AgentActionPacket[]> checkObserver,
+        Agent.MovementControlFlag expectedDefendFlags = Agent.MovementControlFlag.None)
     {
         int nativeChannel = 1 - combatChannel;
         using var fixture = new MissionEngineFixture();
@@ -293,7 +358,7 @@ public partial class BattleBlockingSyncTests
                 checkObserver(context, agent, mirror, packets);
                 Assert.Equal(1002, agent.GetCurrentAction(nativeChannel).Index);
                 Assert.Equal(0.4f, agent.GetCurrentActionProgress(nativeChannel));
-                Assert.Equal(Agent.MovementControlFlag.Forward, mirror.MovementFlags);
+                Assert.Equal(Agent.MovementControlFlag.Forward | expectedDefendFlags, mirror.MovementFlags);
             });
         }
         finally
