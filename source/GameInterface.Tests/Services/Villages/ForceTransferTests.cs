@@ -2,8 +2,10 @@
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.TroopRosters.Data;
+using GameInterface.Services.Villages;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
+using Moq;
 using System;
 using System.Collections.Generic;
 using Xunit;
@@ -278,7 +280,7 @@ public class ForceTransferTests
     [Fact]
     public void DeferredForceScreen_TakeEmpty_ReturnsFalse()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
 
         Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
     }
@@ -286,7 +288,7 @@ public class ForceTransferTests
     [Fact]
     public void DeferredForceScreen_ParkThenTake_ReturnsPoolOnce()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
         var pool = DeferredPool("req-1");
         subject.ParkForceTransferScreen(pool);
 
@@ -298,7 +300,7 @@ public class ForceTransferTests
     [Fact]
     public void DeferredForceScreen_ParkReplacesExistingSlot()
     {
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
         subject.ParkForceTransferScreen(DeferredPool("req-1"));
         subject.ParkForceTransferScreen(DeferredPool("req-2"));
 
@@ -307,12 +309,15 @@ public class ForceTransferTests
     }
 
     [Fact]
-    public void DeferredForceScreen_ParkedPoolStaysUntilTaken()
+    public void DeferredForceScreen_AnotherClientCannotReplaceOrClearTheParkedPool()
     {
-        // A pool parked while in a mission opens on the first eligible tick.
-        // The server consume decides validity at Done time.
-        var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
+        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
         subject.ParkForceTransferScreen(DeferredPool("req-1"));
+
+        using (var otherClient = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>()))
+        {
+            otherClient.ParkForceTransferScreen(DeferredPool("req-2"));
+        }
 
         Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
         Assert.Equal("req-1", taken.RequestId);
