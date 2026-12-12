@@ -5,6 +5,7 @@ using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.Finalization;
+using GameInterface.Services.Issues.Quests.RaidAnEnemyTerritory;
 using GameInterface.Services.Villages.Interfaces;
 using HarmonyLib;
 using Helpers;
@@ -13,6 +14,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Issues;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.ObjectSystem;
 using Xunit.Abstractions;
@@ -163,13 +165,19 @@ public sealed class RaidAnEnemyTerritoryTests : IDisposable
     public void GiverDeathPaysForThreeRaidsBeforeTheGenericCancellation(int raids, IssueOutcome outcome)
     {
         Accept();
-        GiveRaidCredit(Server, raids);
+        var ownerQuest = QuestOn(Owner);
+        Server.Resolve<TestNetworkRouter>().ReceiveContext = TestNetworkReceiveContext.PollerThread;
         var before = ServerRewards();
 
         Server.Call(() =>
         {
             var quest = QuestOn(Server);
             Assert.DoesNotContain(quest, Campaign.Current.QuestManager.Quests);
+            var progress = Server.Resolve<IRaidAnEnemyTerritoryProgress>();
+            var attackers = new HashSet<MobileParty> { Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId) };
+            foreach (var village in villages.Take(raids))
+                progress.RecordCompletedRaid(quest, Server.GetRegisteredObject<Settlement>(village), attackers);
+
             var completed = new List<QuestBase>();
             CampaignEvents.OnQuestCompletedEvent.AddNonSerializedListener(this, (ended, _) => completed.Add(ended));
 
@@ -180,6 +188,11 @@ public sealed class RaidAnEnemyTerritoryTests : IDisposable
             Assert.True(quest.IsFinalized);
         }, DialogAndTextHelpers);
 
+        Assert.Empty(ownerQuest._raidedVillages);
+        Assert.True(ownerQuest.IsOngoing);
+        environment.PumpAndFlush();
+        Assert.Equal(raids, ownerQuest._raidedVillages.Count);
+        Assert.True(ownerQuest.IsFinalized);
         AssertOutcome(outcome);
         AssertRewards(before, outcome == IssueOutcome.QuestSuccess);
     }
