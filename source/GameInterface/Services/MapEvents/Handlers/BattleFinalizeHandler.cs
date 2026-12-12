@@ -152,6 +152,7 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
+                messageBroker.Publish(this, new MapEventFinalizeRefused(payload.What.MapEventId));
                 return;
             }
 

@@ -166,6 +166,41 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     }
 
     /// <summary>
+    /// The side leader leaves the encounter while its ally still hosts the mission, so the server refuses that
+    /// finalize and the leader's client never asks again. Once the ally leaves too and the mission empties without
+    /// a result, the refused Leave is applied: the battle ends and nobody stays stuck in it (#5098, #1840).
+    /// </summary>
+    [Fact]
+    public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
+    {
+        var mapEventId = SetupAlliedPlayersWithHost();
+        Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
+            new BattleHostAssignment(GuestControllerId, new string[0])));
+        SetMockPlayerEncounter(Clients.First());
+        SetMockPlayerEncounter(Clients.Last());
+        var disabled = MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
+            .ToList();
+
+        var leader = Clients.First();
+        leader.Call(() =>
+        {
+            Assert.True(leader.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
+            leader.Resolve<IMessageBroker>().Publish(this, new MapEventFinalizeAttempted(mapEvent));
+        }, disabled);
+        Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
+            "the leader's finalize is refused while its ally hosts the mission"));
+
+        Server.Call(() => Server.Resolve<IMessageBroker>().Publish(this,
+            new MissionMemberDeparted(GuestControllerId, mapEventId, wasRetreat: true, isInstanceEmpty: true, withdraws: true)),
+            disabled);
+
+        AssertMapEventRemoved(Server, mapEventId);
+        foreach (var client in Clients)
+            AssertMapEventRemoved(client, mapEventId);
+    }
+
+    /// <summary>
     /// The reward COMMIT itself is applied exactly once. The host concludes a victory (the server commits the
     /// result and broadcasts <c>NetworkCommitMapEventResults</c> and <c>MapEventConcluded</c>), then a duplicate
     /// victory report, a host-migration handoff, and a reconnect replay all arrive. The result commit — the
