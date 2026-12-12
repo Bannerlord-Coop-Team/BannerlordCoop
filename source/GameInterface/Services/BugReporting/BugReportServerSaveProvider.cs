@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Heroes.Interfaces;
+using GameInterface.Services.Save.Data;
 using Serilog;
 using System;
 
@@ -31,9 +32,9 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
         save = null;
         try
         {
-            var sidecarFileName = SaveName + ".json";
+            var files = new SaveFileNames(SaveName);
             // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
-            saveInterface.DeleteSaveFile(sidecarFileName);
+            saveInterface.DeleteSaveFile(files.Sidecar);
             var result = saveInterface.SaveCurrentGameToFile(SaveName);
             if (!result.Success || result.Data == null || result.Data.Length == 0)
             {
@@ -41,12 +42,16 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
                 return false;
             }
 
-            var sidecarData = ReadSidecar(sidecarFileName);
+            if (result.SidecarReadError != null)
+                logger.Warning(result.SidecarReadError, "Reading the co-op session data for the diagnostic bug report failed");
+            else if (!result.HasSidecar)
+                logger.Warning("The co-op session data for the diagnostic bug report could not be read");
+
             save = new CollectedBugReportServerSave(
-                SaveName + ".sav",
+                files.Campaign,
                 result.Data,
-                sidecarData == null ? null : sidecarFileName,
-                sidecarData);
+                result.HasSidecar ? files.Sidecar : null,
+                result.HasSidecar ? result.SidecarData : null);
             return true;
         }
         catch (Exception exception)
@@ -54,22 +59,5 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
             logger.Warning(exception, "Creating the server campaign save for the diagnostic bug report failed");
             return false;
         }
-    }
-
-    private byte[] ReadSidecar(string fileName)
-    {
-        try
-        {
-            var data = saveInterface.ReadSaveFile(fileName);
-            if (data != null && data.Length > 0) return data;
-
-            logger.Warning("The co-op session data for the diagnostic bug report could not be read");
-        }
-        catch (Exception exception)
-        {
-            logger.Warning(exception, "Reading the co-op session data for the diagnostic bug report failed");
-        }
-
-        return null;
     }
 }

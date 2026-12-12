@@ -103,9 +103,8 @@ public class BugReportServerSaveProviderTests : IDisposable
             .Callback(() => File.Delete(SidecarPath));
         saveInterface.Setup(value => value.SaveCurrentGameToFile(BugReportServerSaveProvider.SaveName))
             .Callback(saveSidecar)
-            .Returns(new SaveResults(true, campaignData, "campaign-id"));
-        saveInterface.Setup(value => value.ReadSaveFile("coop_bug_report.json"))
-            .Returns(() => File.Exists(SidecarPath) ? File.ReadAllBytes(SidecarPath) : null);
+            .Returns(() => new SaveResults(true, campaignData, "campaign-id",
+                File.Exists(SidecarPath) ? File.ReadAllBytes(SidecarPath) : null));
         return saveInterface;
     }
 

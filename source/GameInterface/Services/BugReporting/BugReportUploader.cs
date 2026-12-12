@@ -1,4 +1,5 @@
 ﻿using Common;
+using GameInterface.Services.Save.Data;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -104,7 +105,7 @@ public class BugReportUploader : IBugReportUploader, IDisposable
                 (hasSidecarFileName &&
                  (!IsValidFileName(report.ServerSave.SidecarFileName) ||
                   !string.Equals(
-                      Path.ChangeExtension(report.ServerSave.FileName, ".json"),
+                      Path.ChangeExtension(report.ServerSave.FileName, SaveFileNames.SidecarExtension),
                       report.ServerSave.SidecarFileName,
                       StringComparison.OrdinalIgnoreCase))))
             {

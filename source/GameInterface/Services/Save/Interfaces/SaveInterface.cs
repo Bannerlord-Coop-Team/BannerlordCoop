@@ -1,4 +1,5 @@
 ﻿using Common.Logging;
+using GameInterface.Services.Save.Data;
 using Serilog;
 using System;
 using System.IO;
@@ -13,7 +14,10 @@ namespace GameInterface.Services.Heroes.Interfaces;
 public interface ISaveInterface : IGameAbstraction
 {
     SaveResults SaveCurrentGame();
+
+    /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
+
     bool SaveFileExists(string fileName);
     byte[] ReadSaveFile(string fileName);
     void DeleteSaveFile(string fileName);
@@ -70,10 +74,19 @@ internal class SaveInterface : ISaveInterface
         var result = SaveCurrentGame(saveName, saveDriver);
         if (!result.Success) return result;
 
-        var data = ReadSaveFile(saveName + ".sav");
+        var files = new SaveFileNames(saveName);
+        var data = ReadSaveFile(files.Campaign);
         if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
 
-        return new SaveResults(true, data, result.CampaignId);
+        // GameSaved writes the session during the save. Reports can still use the campaign if that file is unreadable.
+        try
+        {
+            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.Sidecar));
+        }
+        catch (Exception exception)
+        {
+            return new SaveResults(true, data, result.CampaignId, null, exception);
+        }
     }
 
     public bool SaveFileExists(string fileName) =>
@@ -185,10 +198,21 @@ public class SaveResults
     public bool Success { get; }
     public byte[] Data { get; }
     public string CampaignId { get; }
+    public byte[] SidecarData { get; }
+    public bool HasSidecar => SidecarData != null && SidecarData.Length > 0;
+    public Exception SidecarReadError { get; }
+
     public SaveResults(bool success, byte[] data, string saveId)
+        : this(success, data, saveId, null)
+    {
+    }
+
+    public SaveResults(bool success, byte[] data, string saveId, byte[] sidecarData, Exception sidecarReadError = null)
     {
         Success = success;
         Data = data;
         CampaignId = saveId;
+        SidecarData = sidecarData;
+        SidecarReadError = sidecarReadError;
     }
 }
