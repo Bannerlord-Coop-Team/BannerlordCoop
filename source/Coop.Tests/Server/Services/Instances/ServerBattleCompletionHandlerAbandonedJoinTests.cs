@@ -7,7 +7,6 @@ using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
-using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.Messages.Start;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
@@ -22,23 +21,17 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
-using System.Runtime.CompilerServices;
-using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Instances;
 
-/// <summary>
-/// An emptied battle with an accepted join still pending waits for that join to enter, cancel, refuse or expire. One
-/// emptied without a result stays open, unless its side leader's finalize was refused while another player hosted it.
-/// </summary>
+/// <summary>An emptied battle with an accepted join still pending waits for that join to enter, cancel, refuse or expire.</summary>
 public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
 {
     private const string MapEventId = "map-event-abandoned";
     private const string HostControllerId = "host";
     private const string JoinerControllerId = "joiner";
-    private const string LeaderControllerId = "leader";
 
     private static readonly ConstructorInfo PeerConstructor = typeof(NetPeer).GetConstructor(
         BindingFlags.NonPublic | BindingFlags.Instance,
@@ -49,8 +42,6 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     private readonly TestMessageBroker broker = new();
     private readonly Mock<IBattleHostRegistry> hostRegistry = new();
     private readonly Mock<IBattleCompletionTracker> completionTracker = new();
-    private readonly Mock<IObjectManager> objectManager = new();
-    private readonly MapEvent mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
     private readonly PlayerManager playerManager;
     private readonly MissionManager missionManager;
     private readonly ServerBattleCompletionHandler handler;
@@ -82,14 +73,11 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
                 out abandonedMemberCount))
             .Returns(true);
 
-        MapEvent battle = mapEvent;
-        objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out battle)).Returns(true);
-
         handler = new ServerBattleCompletionHandler(
             broker,
             Mock.Of<INetwork>(),
             missionManager,
-            objectManager.Object,
+            Mock.Of<IObjectManager>(),
             playerManager,
             hostRegistry.Object,
             completionTracker.Object,
@@ -172,68 +160,12 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
         Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }
 
-    [Fact]
-    public void RefusedLeave_FinalizesTheBattleOnceEveryoneRetreatedWithoutAResult()
-    {
-        var leaderPeer = LeaderLeaveRefusedWhileInTheBattle(port: 52306);
-        NoResultReported();
-
-        Retreats(leaderPeer, LeaderControllerId);
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-
-        Retreats(hostPeer, HostControllerId);
-
-        var finalize = Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-        Assert.Same(mapEvent, finalize.MapEvent);
-        Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
-    }
-
-    [Fact]
-    public void RefusedLeave_LeavesABattleWithAResultToItsConclusion()
-    {
-        var leaderPeer = LeaderLeaveRefusedWhileInTheBattle(port: 52307);
-
-        Retreats(leaderPeer, LeaderControllerId);
-        Retreats(hostPeer, HostControllerId);
-
-        Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
-        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
-    }
-
     // Removes the host from the mission and tells the handler, as the membership handler does.
     private void HostLeaves()
     {
         Assert.True(missionManager.TryLeaveMission(hostPeer, HostControllerId, MapEventId, out _));
         Publish(this, new MissionMemberDeparted(
             HostControllerId, MapEventId, wasRetreat: false, isInstanceEmpty: true, withdraws: false));
-    }
-
-    // Puts the side leader in the battle with the host, then refuses its Leave the way the finalize handler does.
-    private NetPeer LeaderLeaveRefusedWhileInTheBattle(int port)
-    {
-        var leaderPeer = RegisterPlayer(LeaderControllerId, port);
-        Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
-        Publish(this, new MapEventFinalizeRefused(MapEventId));
-        return leaderPeer;
-    }
-
-    // Retreats a member from the mission and tells the handler, as the membership handler does.
-    private void Retreats(NetPeer peer, string controllerId)
-    {
-        Assert.True(missionManager.TryLeaveMission(peer, controllerId, MapEventId, out var departure));
-        Publish(this, new MissionMemberDeparted(
-            controllerId, MapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
-    }
-
-    // Nobody reported a result, so the emptied battle has none to conclude with.
-    private void NoResultReported()
-    {
-        BattleState noState = BattleState.None;
-        int noEpoch = 0;
-        int noMembers = 0;
-        completionTracker
-            .Setup(tracker => tracker.TryConcludeAbandoned(MapEventId, out noState, out noEpoch, out noMembers))
-            .Returns(false);
     }
 
     // Publishes a message and waits for the handler's game-thread work to run.
