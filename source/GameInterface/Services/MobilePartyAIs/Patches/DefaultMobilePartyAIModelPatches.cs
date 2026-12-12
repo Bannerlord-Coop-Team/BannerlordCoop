@@ -1,12 +1,9 @@
 ﻿using Common;
 using GameInterface.Services.MapEvents;
-using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MapEvents.Patches;
 using HarmonyLib;
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -139,35 +136,6 @@ internal class DefaultMobilePartyAIModelPatches
         if (persistedDisableTimes.Count == 0)
             PersistedDisablePlayerAttackTimes.Remove(attackerParty);
     }
-
-    // Vanilla suppresses attacks when IsMainParty && nearby.Party.EstimatedStrength > attacker.Party.EstimatedStrength.
-    [HarmonyPatch(nameof(DefaultMobilePartyAIModel.GetBestInitiativeBehavior))]
-    [HarmonyTranspiler]
-    internal static IEnumerable<CodeInstruction> ReplaceStrongerMainPartyCheck(IEnumerable<CodeInstruction> instructions)
-    {
-        var codes = new List<CodeInstruction>(instructions);
-        var isMainParty = AccessTools.PropertyGetter(typeof(MobileParty), nameof(MobileParty.IsMainParty));
-        int matches = codes.Count(code => code.Calls(isMainParty));
-        if (matches != 2)
-            throw new InvalidOperationException($"Expected two IsMainParty reads in GetBestInitiativeBehavior, found {matches}.");
-
-        var party = AccessTools.PropertyGetter(typeof(MobileParty), nameof(MobileParty.Party));
-        var strength = AccessTools.PropertyGetter(typeof(PartyBase), nameof(PartyBase.EstimatedStrength));
-        int index = codes.FindIndex(code => code.Calls(isMainParty));
-        if (index + 4 >= codes.Count || !codes[index + 3].Calls(party) || !codes[index + 4].Calls(strength))
-            throw new InvalidOperationException("Expected the first IsMainParty read to guard the stronger-party comparison.");
-
-        // The server has no main party on the map. Keep the second read for vanilla's ally-strength sum.
-        codes[index] = new CodeInstruction(codes[index])
-        {
-            opcode = OpCodes.Call,
-            operand = AccessTools.Method(typeof(DefaultMobilePartyAIModelPatches), nameof(IsActivePlayerParty))
-        };
-        return codes;
-    }
-
-    // Parked offline player parties are inactive and cannot suppress an attack.
-    private static bool IsActivePlayerParty(MobileParty party) => party.IsActive && party.IsPlayerParty();
 
     [HarmonyPatch(nameof(DefaultMobilePartyAIModel.ShouldConsiderAttacking))]
     [HarmonyPostfix]
