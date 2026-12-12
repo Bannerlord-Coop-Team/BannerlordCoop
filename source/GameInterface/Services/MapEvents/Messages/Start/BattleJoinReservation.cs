@@ -8,12 +8,14 @@ public readonly struct BattleJoinAccepted : IEvent
     public readonly string InstanceId;
     public readonly string ControllerId;
     public readonly Guid ReservationId;
+    public readonly bool MissionStartIssued;
 
-    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId)
+    public BattleJoinAccepted(string instanceId, string controllerId, Guid reservationId, bool missionStartIssued = false)
     {
         InstanceId = instanceId;
         ControllerId = controllerId;
         ReservationId = reservationId;
+        MissionStartIssued = missionStartIssued;
     }
 }
 

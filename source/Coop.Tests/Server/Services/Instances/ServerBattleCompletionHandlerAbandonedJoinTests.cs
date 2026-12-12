@@ -133,11 +133,13 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
         Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
     }
 
-    [Fact]
-    public void ExpiredJoin_ConcludesTheHeldBattle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExpiredJoin_ConcludesTheHeldBattle(bool missionStartIssued)
     {
         handler.JoinReservationTimeout = TimeSpan.Zero;
-        Reserve(RegisterPlayer(JoinerControllerId, port: 52304), out _);
+        Reserve(RegisterPlayer(JoinerControllerId, port: 52304), out _, missionStartIssued);
         HostLeaves();
         Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
 
@@ -176,10 +178,10 @@ public class ServerBattleCompletionHandlerAbandonedJoinTests : IDisposable
     }
 
     // Accepts a join for the given peer, which the handler holds as pending until it resolves.
-    private void Reserve(NetPeer peer, out Guid reservationId)
+    private void Reserve(NetPeer peer, out Guid reservationId, bool missionStartIssued = false)
     {
         reservationId = Guid.NewGuid();
-        Publish(peer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
+        Publish(peer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId, missionStartIssued));
     }
 
     // Registers a connected player for the controller and returns its peer.

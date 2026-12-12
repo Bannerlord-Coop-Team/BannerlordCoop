@@ -64,6 +64,7 @@ internal class BattleMissionStartHandler : IHandler
     private readonly HideoutRaidHandler hideoutRaids;
     private readonly ISiegeKeepRoster keepRoster;
     private static long attackMissionStartSequence;
+    private bool recordedMissionInitiator;
 
     // Server-side: the complete mission initializer chosen once per map event and reused for late entrants.
     private readonly ConcurrentDictionary<string, MissionInitializerRecord> mapEventMissionInitializers =
@@ -111,6 +112,12 @@ internal class BattleMissionStartHandler : IHandler
         messageBroker.Unsubscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
         messageBroker.Unsubscribe<BattleMissionEntryAbandoned>(Handle_BattleMissionEntryAbandoned);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
+
+        if (recordedMissionInitiator)
+        {
+            recordedMissionInitiator = false;
+            ServerBattleModeArbiter.Reset();
+        }
     }
 
     private void Handle_BattleMissionEntryAbandoned(MessagePayload<BattleMissionEntryAbandoned> payload)
@@ -300,6 +307,7 @@ internal class BattleMissionStartHandler : IHandler
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                     return;
                 }
+                recordedMissionInitiator = true;
 
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
@@ -352,6 +360,12 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
+                if (isNewMissionClaim && participants.Count == 0)
+                {
+                    ServerBattleModeArbiter.ReleaseMission(payload.What.MapEventId);
+                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
+                    return;
+                }
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -449,7 +463,7 @@ internal class BattleMissionStartHandler : IHandler
         foreach (var participant in participants)
         {
             messageBroker.Publish(participant.Peer,
-                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid()));
+                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid(), missionStartIssued: true));
         }
     }
 
