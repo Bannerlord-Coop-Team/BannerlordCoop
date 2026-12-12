@@ -465,7 +465,7 @@ internal sealed partial class LordBarterHandler : IHandler
     /// <summary>
     /// Whether a DIFFERENT peer already holds a live authorization against this lord. Expired entries
     /// do not reserve anything, so a player who walked away cannot block the lord for the rest of the
-    /// session - the authorization lifetime is what releases it.
+    /// session. A map party authorization also stops reserving once its conversation hold is gone.
     /// </summary>
     private bool IsTargetHeldByAnotherPeer(NetPeer peer, string targetHeroId)
     {
@@ -492,8 +492,8 @@ internal sealed partial class LordBarterHandler : IHandler
 
     private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
         conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
-        objectManager.TryGetObject(engagement.EngagerPartyId, out PartyBase engagerParty) &&
-        objectManager.TryGetObject(contextId, out PartyBase contextParty) &&
+        objectManager.TryGetObjectWithLogging(engagement.EngagerPartyId, out PartyBase engagerParty) &&
+        objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
         conversationPartyTracker.IsHolding(peer, engagerParty, contextParty);
 
     private bool TryGetAuthorization(

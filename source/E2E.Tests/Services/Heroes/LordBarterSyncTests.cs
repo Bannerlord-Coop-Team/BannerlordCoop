@@ -1905,10 +1905,6 @@ public class LordBarterSyncTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
-    /// <summary>
-    /// A barter authorized through the army leader's hold stops reserving the member once another player
-    /// holds that member directly, so the leftover authorization cannot lock that player out.
-    /// </summary>
     [Fact]
     public void MapPartyBarter_WithArmyMember_LeaderAuthorizationDoesNotBlockThePlayerHoldingTheMember()
     {
@@ -1962,6 +1958,20 @@ public class LordBarterSyncTests : MapEventTestBase
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
             Assert.Null(result.Reason);
             Assert.True(result.Accepted);
+
+            Server.NetworkSentMessages.Clear();
+            clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId,
+                PeaceConversationContext.MapParty,
+                member.PartyId,
+                LordBarterKind.Generic,
+                Array.Empty<PeaceBarterTerm>(),
+                requestOne)));
+            TestEnvironment.FlushCoalescer();
+
+            var leftoverResult = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.False(leftoverResult.Accepted);
+            Assert.Equal("The conversation hold on the lord's party ended or belongs to another party.", leftoverResult.Reason);
         }
         finally
         {
