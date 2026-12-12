@@ -2,6 +2,7 @@
 using Moq;
 using NAudio.Wave;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -55,7 +56,10 @@ public class WindowsVoiceCaptureFactoryTests
         bool eventReturned = false;
         input.Setup(x => x.StopRecording()).Callback(() =>
         {
-            var callback = Task.Run(() => input.Raise(x => x.RecordingStopped += null, new StoppedEventArgs()));
+            // A busy thread pool must not look like a callback blocked on the capture lock.
+            var callback = Task.Factory.StartNew(
+                () => input.Raise(x => x.RecordingStopped += null, new StoppedEventArgs()),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             eventReturned = callback.Wait(TimeSpan.FromSeconds(5));
             input.Verify(x => x.Dispose(), Times.Never);
         });
