@@ -1,6 +1,4 @@
-﻿using Common.Logging;
-using Serilog;
-using System;
+﻿using System;
 using TaleWorlds.Core;
 
 namespace GameInterface.Serialization.External
@@ -8,8 +6,6 @@ namespace GameInterface.Serialization.External
     [Serializable]
     public class ItemObjectBinaryPackage : BinaryPackageBase<ItemObject>
     {
-        private static readonly ILogger StaticLogger = LogManager.GetLogger<ItemObjectBinaryPackage>();
-
         public string stringId;
 
         public ItemObjectBinaryPackage(ItemObject obj, IBinaryPackageFactory binaryPackageFactory) : base(obj, binaryPackageFactory)
@@ -31,8 +27,7 @@ namespace GameInterface.Serialization.External
             // An id-only package has no fields, so a receiver missing the item gets null rather than a blank item
             if (stringId != null)
             {
-                Object = ResolveObject<ItemObject>(stringId);
-                if (Object == null) StaticLogger.Warning("Item {ItemId} is not registered on this side, so it unpacks as null", stringId);
+                BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
                 return;
             }
 
