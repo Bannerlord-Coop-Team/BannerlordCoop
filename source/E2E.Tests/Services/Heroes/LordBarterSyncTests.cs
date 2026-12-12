@@ -1838,15 +1838,15 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     /// <summary>
-    /// Vanilla's army menu talks to an attached member while the encounter, and so the hold, stays on
-    /// the army leader's party. That hold covers a barter with the member, but not with a member still
-    /// on its way to the army.
+    /// Vanilla's army menu talks to an attached member while the Coop conversation hold stays on the
+    /// army leader's party. That hold covers a barter with the member, but not with a member still on
+    /// its way to the army.
     /// </summary>
     [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, "The conversation hold on the lord's party ended or belongs to another party.")]
-    public void MapPartyBarter_WithArmyMember_IsCoveredByTheHoldOnTheAttachedArmyLeader(
-        bool memberAttached, string? expectedReason)
+    [InlineData(true, true, null)]
+    [InlineData(false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
+        bool memberAttached, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -1882,7 +1882,7 @@ public class LordBarterSyncTests : MapEventTestBase
             TestEnvironment.FlushCoalescer();
 
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
-            Assert.Equal(memberAttached, result.Accepted);
+            Assert.Equal(expectedAccepted, result.Accepted);
             Assert.Equal(expectedReason, result.Reason);
         }
         finally

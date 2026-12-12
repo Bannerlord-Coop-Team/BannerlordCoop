@@ -534,7 +534,9 @@ internal sealed class MarriageBarterHandler : IHandler
             return false;
         }
 
-        return engagement.PartyId == contextId && engagement.EngagerPartyId == playerPartyId;
+        return engagement.EngagerPartyId == playerPartyId &&
+               objectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty) &&
+               ConversationPartyHold.IsHeldFor(heldParty, counterpartyParty);
     }
 
     private bool TryBuildMarriageBarter(

@@ -694,13 +694,11 @@ internal sealed partial class LordBarterHandler : IHandler
             return false;
         }
 
-        // Vanilla's army menu talks to an attached member while the encounter holds the army leader's party.
-        var armyLeaderParty = requestedParty.MobileParty.AttachedTo?.Party;
         if (!objectManager.TryGetId(playerParty, out var playerPartyId) ||
             !conversationPartyTracker.TryGetEngagement(peer, out var engagement) ||
             engagement.EngagerPartyId != playerPartyId ||
             !objectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty) ||
-            (heldParty != requestedParty && heldParty != armyLeaderParty))
+            !ConversationPartyHold.IsHeldFor(heldParty, requestedParty))
         {
             reason = "The conversation hold on the lord's party ended or belongs to another party.";
             return false;

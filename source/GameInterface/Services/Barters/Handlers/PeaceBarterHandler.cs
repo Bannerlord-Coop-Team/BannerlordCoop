@@ -229,8 +229,9 @@ internal sealed class PeaceBarterHandler : IHandler
                 targetPartyBase.MobileParty.MapEvent != null ||
                 !objectManager.TryGetId(playerParty, out var playerPartyId) ||
                 !conversationPartyTracker.TryGetEngagement(peer, out var engagement) ||
-                engagement.PartyId != request.ContextId ||
-                engagement.EngagerPartyId != playerPartyId)
+                engagement.EngagerPartyId != playerPartyId ||
+                !objectManager.TryGetObject(engagement.PartyId, out PartyBase heldParty) ||
+                !ConversationPartyHold.IsHeldFor(heldParty, targetPartyBase))
             {
                 reason = NetworkPeaceBarterResult.InactiveEncounterReason;
                 return false;

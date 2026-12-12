@@ -4311,6 +4311,70 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>
+    /// A peace offer to an army member made from vanilla's army menu runs under the Coop conversation
+    /// hold on the army leader's party, which covers the member only while it is attached.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, NetworkPeaceBarterResult.InactiveEncounterReason)]
+    public void NpcPeaceBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
+        bool memberAttached, bool expectedAccepted, string? expectedReason)
+    {
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (_, leaderMobilePartyId, leaderPartyId) = CreateAiPartyWithRegisteredLeader();
+        var (memberHeroId, memberMobilePartyId, memberPartyId) = CreateAiPartyWithRegisteredLeader();
+        MakePartiesHostile(playerPartyId, memberPartyId);
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leaderMobilePartyId, out var leaderParty));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(memberMobilePartyId, out var memberParty));
+            playerHero.Gold = 1_000_000;
+            memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
+            memberParty.AttachedTo = memberAttached ? leaderParty : null;
+            Assert.True(ConversationPartyHold.TryEngage(
+                Server.Resolve<ConversationPartyTracker>(),
+                client.NetPeer,
+                playerPartyId,
+                leaderParty,
+                leaderPartyId,
+                engagerIsDefender: true));
+        });
+        TestEnvironment.FlushCoalescer();
+
+        Server.NetworkSentMessages.Clear();
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestPeaceBarter(
+            memberHeroId,
+            PeaceConversationContext.MapParty,
+            memberPartyId,
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    playerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: 500_000),
+            },
+            requestId: "army-member-peace")));
+
+        var result = Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>().Single();
+        Assert.Equal(expectedAccepted, result.Accepted);
+        Assert.Equal(expectedReason, result.Reason);
+
+        Server.Call(() => ConversationPartyHold.EndEngagement(Server.Resolve<ConversationPartyTracker>(), client.NetPeer));
+        Server.PumpGameThread();
+    }
+
     [Fact]
     public void NpcPeaceBarter_BesiegerWithQueuedAssault_DoesNotLoseEncounterBeforeSubmission()
     {

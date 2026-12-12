@@ -169,6 +169,14 @@ internal static class ConversationPartyHold
     }
 
     /// <summary>
+    /// True when a hold on <paramref name="heldParty"/> covers <paramref name="party"/>: the party itself, or the army
+    /// leader it is attached to, because the Coop conversation hold stays on the leader's party while vanilla's army
+    /// menu talks to its attached members.
+    /// </summary>
+    public static bool IsHeldFor(PartyBase heldParty, PartyBase party)
+        => heldParty == party || heldParty == party.MobileParty?.AttachedTo?.Party;
+
+    /// <summary>
     /// Reverts a hold so the party resumes normal AI at its next behavior re-evaluation. Called on engagement end
     /// and by <see cref="ConversationPartyTracker.Dispose"/> for holds that outlive the session.
     /// </summary>
