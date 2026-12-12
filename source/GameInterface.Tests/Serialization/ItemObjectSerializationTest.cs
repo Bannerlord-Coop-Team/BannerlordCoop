@@ -83,10 +83,10 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
             // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
             MBObjectManager.Instance.RegisterObject(itemObject);
-            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
-
             try
             {
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
@@ -110,10 +110,10 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             ItemObject itemObject = new ItemObject("My Missing Listed Item");
 
             MBObjectManager.Instance.RegisterObject(itemObject);
-            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
-
             try
             {
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 

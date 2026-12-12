@@ -87,16 +87,16 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             missing.Value = 1000;
             ItemObject fish = MBObjectManager.Instance.CreateObject<ItemObject>();
             fish.Value = 4;
-            // A game-list item packs as its id alone, so removing it here leaves the receiver without it
-            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
-            ItemRoster itemRoster = new ItemRoster
-            {
-                new ItemRosterElement(new EquipmentElement(grain), 3),
-                new ItemRosterElement(new EquipmentElement(missing), 2),
-                new ItemRosterElement(new EquipmentElement(fish), 5),
-            };
             try
             {
+                // A game-list item packs as its id alone, so removing it here leaves the receiver without it
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
+                ItemRoster itemRoster = new ItemRoster
+                {
+                    new ItemRosterElement(new EquipmentElement(grain), 3),
+                    new ItemRosterElement(new EquipmentElement(missing), 2),
+                    new ItemRosterElement(new EquipmentElement(fish), 5),
+                };
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
                 objectManager.Remove(missing);
