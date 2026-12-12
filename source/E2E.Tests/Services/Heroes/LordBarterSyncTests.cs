@@ -1898,6 +1898,7 @@ public class LordBarterSyncTests : MapEventTestBase
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 100_000;
+        const int initialMemberGold = 50;
         var clientOne = Clients.First();
         var clientTwo = Clients.Skip(1).First();
         var playerOne = CreatePartyWithRegisteredLeader();
@@ -1916,6 +1917,10 @@ public class LordBarterSyncTests : MapEventTestBase
             new GoldBarterBehavior().RegisterEvents();
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
             heroTwo.Gold = initialPlayerGold;
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerOne.HeroId, out var heroOne));
+            heroOne.Gold = 0;
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(member.HeroId, out var memberHero));
+            memberHero.Gold = initialMemberGold;
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
@@ -1928,7 +1933,19 @@ public class LordBarterSyncTests : MapEventTestBase
         {
             clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
                 requestOne, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
+            Server.NetworkSentMessages.Clear();
+            // Player one cannot afford this, so a term refusal (not a missing authorization) proves the authorization was stored
+            clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId,
+                PeaceConversationContext.MapParty,
+                member.PartyId,
+                LordBarterKind.Generic,
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerOne.HeroId, null, null, true, offeredGold) },
+                requestOne)));
             TestEnvironment.FlushCoalescer();
+            var unaffordable = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.False(unaffordable.Accepted);
+            Assert.NotEqual("The lord barter is no longer authorized.", unaffordable.Reason);
             Server.Call(() =>
             {
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
@@ -1955,6 +1972,8 @@ public class LordBarterSyncTests : MapEventTestBase
             {
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerTwo.HeroId, out var heroTwo));
                 Assert.Equal(initialPlayerGold - offeredGold, heroTwo.Gold);
+                Assert.True(Server.ObjectManager.TryGetObject<Hero>(member.HeroId, out var memberHero));
+                Assert.Equal(initialMemberGold + offeredGold, memberHero.Gold);
             });
 
             Server.NetworkSentMessages.Clear();
