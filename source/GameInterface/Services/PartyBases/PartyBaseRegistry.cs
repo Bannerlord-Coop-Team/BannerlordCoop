@@ -28,6 +28,8 @@ internal class PartyBaseRegistry : AutoRegistryBase<PartyBase>
         foreach (var party in MobileParty.All)
         {
             if (party?.Party == null) continue;
+            // The army screen can inline the Ships getter, so repair missing lists from older saves here.
+            party.Party._ships ??= new MBList<Ship>();
             RegisterExistingObject(party.StringId, party.Party);
         }
 
