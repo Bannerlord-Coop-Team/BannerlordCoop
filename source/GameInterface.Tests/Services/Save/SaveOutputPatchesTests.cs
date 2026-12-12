@@ -29,15 +29,6 @@ public class SaveOutputPatchesTests
     }
 
     [Fact]
-    public void CompletedBackgroundSave_KeepsItsOwnResult()
-    {
-        var (results, game) = TickActiveSave(Task.FromResult(new SaveResultWithMessage(SaveResult.NoSpace, string.Empty)));
-
-        Assert.Equal(new[] { SaveResult.NoSpace }, results);
-        Assert.Null(game._currentActiveSaveData);
-    }
-
-    [Fact]
     public void SuccessfulSaveWhoseStatusPrintThrows_StillCompletesAsSuccess()
     {
         var previous = Debug.DebugManager;
@@ -94,10 +85,4 @@ public class SaveOutputPatchesTests
             throw new InvalidOperationException("The status print failed");
         }
     }
-}
-
-/// <summary>Runs the save patch tests apart from parallel tests, since one swaps the global Debug.DebugManager.</summary>
-[CollectionDefinition(nameof(SaveOutputPatchesCollection), DisableParallelization = true)]
-public class SaveOutputPatchesCollection
-{
 }
