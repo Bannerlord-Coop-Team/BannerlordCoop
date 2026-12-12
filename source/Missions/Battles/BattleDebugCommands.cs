@@ -138,7 +138,7 @@ internal static class BattleDebugCommands
     {
         public string Prefix => "coop.debug.battle";
         public string Name => "siege_interaction_target";
-        public string Description => "Finds an existing visible machine without changing its eligibility.";
+        public string Description => "Finds a visible machine with an eligible standing point. Dismount before selecting a target.";
         public CoopCommandSide Side => CoopCommandSide.Client;
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
@@ -194,13 +194,14 @@ internal static class BattleDebugCommands
 
         public string Prefix => "coop.debug.battle";
         public string Name => "siege_interaction_request";
-        public string Description => "Routes a siege interaction to the participating client. Use capture, man, handler-stop and restore to test a machine claim.";
+        public string Description => "For a ram claim, use a non-host attacker controlling only their hero. Dismount with machine id 0, " +
+            "then run siege_interaction_target. Check the ram is host-owned before capture and man. Finish with handler-stop and restore.";
         public CoopCommandSide Side => CoopCommandSide.Server;
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
             new ExpectedArgs("controller_id", "Connected siege participant. Attackers can dismount, capture, man, handler-stop and restore."),
             new ExpectedArgs("request_id", "Unique native input request."),
-            new ExpectedArgs("machine_id", "Native mission object id from dump_machines."),
+            new ExpectedArgs("machine_id", "Use 0 for dismount, then the id from siege_interaction_target."),
             new ExpectedArgs("action", "capture, prepare-arrows, dismount, stage, approach, aim, watch, use, man, handler-stop, fire, attack, stop or restore."),
             new ExpectedArgs("standing_point", "Existing standing point index.", isRequired: false)
         };

@@ -395,6 +395,12 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
             return new { available = false };
         int machineId = machine.Id.Id;
         bool claimed = claimedMachines.TryGetValue(machineId, out var claimant);
+        int hostEpoch = session.HostEpoch;
+        int authorityEpoch = GetSnapshotAuthorityEpoch(machineId);
+        int authorityRevision = GetAuthorityRevision(machineId);
+        // Promotion keeps the inherited owner at revision zero without the original grant reason.
+        bool grantKnown = claimed && session.IsLocalHost && authorityEpoch == hostEpoch && authorityRevision > 0 &&
+            GetAuthorityHostController(machineId) == session.OwnControllerId;
         bool localUser = false;
         bool localMover = false;
         foreach (var point in machine.StandingPoints)
@@ -407,10 +413,9 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         {
             available = true, machineId, sessionId = session.InstanceId,
             observerControllerId = session.OwnControllerId, hostControllerId = session.HostControllerId,
-            hostEpoch = session.HostEpoch, authorityEpoch = GetSnapshotAuthorityEpoch(machineId),
-            authorityRevision = GetAuthorityRevision(machineId), authorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown,
+            hostEpoch, authorityEpoch, authorityRevision, authorityKnown = SiegeMissionAuthorityGate.IsAuthorityKnown,
             simulator = claimed ? claimant : session.HostControllerId, claimed,
-            proximityGrant = session.IsLocalHost ? (bool?)proximityGrants.Contains(machineId) : null,
+            proximityGrant = grantKnown ? (bool?)proximityGrants.Contains(machineId) : null,
             simulatedLocally = SiegeMissionAuthorityGate.IsMachineSimulatedLocally(machineId),
             localUser, localMover,
             contested = machine is SiegeWeapon weapon && weapon.IsDisabledForBattleSideAI(weapon.Side),

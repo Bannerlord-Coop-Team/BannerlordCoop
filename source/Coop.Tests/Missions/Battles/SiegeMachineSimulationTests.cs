@@ -584,11 +584,32 @@ public class SiegeMachineSimulationTests : IDisposable
             using var host = CreateReplica("host", true, 5, hostBroker, replies);
             hostBroker.Publish(this, claim);
             GameThread.Run(() => { }, blocking: true);
-            Assert.Equal("peer", Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(replies)).ControllerId);
+            var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(replies));
+            Assert.Equal("peer", grant.ControllerId);
             var observed = Newtonsoft.Json.Linq.JObject.FromObject(host.ObserveMachineAuthority(hostRam));
             Assert.True(observed.Value<bool?>("claimed"));
             Assert.Equal("peer", observed.Value<string>("simulator"));
             Assert.False(observed.Value<bool?>("proximityGrant"));
+
+            // A successor receives the owner but not the reason for the grant.
+            SiegeMissionAuthorityGate.IsLocalAuthority = false;
+            var successorBroker = new TestMessageBroker();
+            using var successor = CreateReplica("successor", false, 5, successorBroker, new List<IMessage>());
+            successorBroker.Publish(this, grant);
+            GameThread.Run(() => { }, blocking: true);
+            var session = Mock.Get(ReadField<IBattleSession>(successor, "session"));
+            session.SetupGet(s => s.IsLocalHost).Returns(true);
+            session.SetupGet(s => s.HostEpoch).Returns(6);
+            SiegeMissionAuthorityGate.IsLocalAuthority = true;
+            var inherited = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(hostRam));
+            Assert.Equal("peer", inherited.Value<string>("simulator"));
+            Assert.Null(inherited.Value<bool?>("proximityGrant"));
+
+            OnGameThread(successor, "ReannounceAuthorityAfterPromotion");
+            var reannounced = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(hostRam));
+            Assert.Equal("peer", reannounced.Value<string>("simulator"));
+            Assert.Equal(6, reannounced.Value<int>("authorityEpoch"));
+            Assert.Null(reannounced.Value<bool?>("proximityGrant"));
         }
         finally
         {
