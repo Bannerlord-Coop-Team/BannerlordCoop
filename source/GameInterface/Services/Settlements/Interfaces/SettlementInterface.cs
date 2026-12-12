@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.Settlements.Interfaces;
 
@@ -126,7 +127,15 @@ internal class SettlementInterface : ISettlementInterface
         if (PlayerEncounter.Current != null) return;
 
         PlayerEncounter.Start();
-        PlayerEncounter.Current.Init(party.Party, settlementParty, settlement);
+        var encounter = PlayerEncounter.Current;
+        encounter.Init(party.Party, settlementParty, settlement);
+
+        // Replicated entry makes SetupFields treat the visitor as a defender. The retreat has no owner for GetDefaultFaceIdle to check.
+        if (settlement.SettlementComponent is RetirementSettlementComponent)
+        {
+            encounter.PlayerSide = BattleSideEnum.Attacker;
+            encounter.OpponentSide = BattleSideEnum.Defender;
+        }
     }
 
     public void PartySetSail(MobileParty party, Settlement settlement)
