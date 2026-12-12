@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.Save.Patches;
+using GameInterface.Tests.Bootstrap;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,8 @@ using Xunit;
 namespace GameInterface.Tests.Services.Save;
 
 /// <summary>Ticks vanilla Game with a background save in progress and the PrintStatus finalizer applied.</summary>
+// Swaps the global Debug.DebugManager, so it runs apart from every parallel test
+[Collection(nameof(SaveOutputPatchesCollection))]
 public class SaveOutputPatchesTests
 {
     [Fact]
@@ -32,6 +35,24 @@ public class SaveOutputPatchesTests
 
         Assert.Equal(new[] { SaveResult.NoSpace }, results);
         Assert.Null(game._currentActiveSaveData);
+    }
+
+    [Fact]
+    public void SuccessfulSaveWhoseStatusPrintThrows_StillCompletesAsSuccess()
+    {
+        var previous = Debug.DebugManager;
+        Debug.DebugManager = new ThrowingPrintDebugger();
+        try
+        {
+            var (results, game) = TickActiveSave(Task.FromResult(SaveResultWithMessage.Default));
+
+            Assert.Equal(new[] { SaveResult.Success }, results);
+            Assert.Null(game._currentActiveSaveData);
+        }
+        finally
+        {
+            Debug.DebugManager = previous;
+        }
     }
 
     private static (List<SaveResult> Results, Game Game) TickActiveSave(Task<SaveResultWithMessage> backgroundSave)
@@ -59,4 +80,15 @@ public class SaveOutputPatchesTests
 
         return (results, game);
     }
+
+    private sealed class ThrowingPrintDebugger : TestDebugger, IDebugManager
+    {
+        void IDebugManager.Print(string message, int logLevel, Debug.DebugColor color, ulong debugFilter)
+            => throw new InvalidOperationException("The status print failed");
+    }
+}
+
+[CollectionDefinition(nameof(SaveOutputPatchesCollection), DisableParallelization = true)]
+public class SaveOutputPatchesCollection
+{
 }
