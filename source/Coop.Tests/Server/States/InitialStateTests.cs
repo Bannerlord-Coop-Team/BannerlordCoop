@@ -1,10 +1,10 @@
 ﻿using Autofac;
 using Common.Messaging;
 using Coop.Core.Server;
+using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.States;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Messages;
-using GameInterface.Services.MapEvents;
 using Moq;
 using System.Collections.Generic;
 using Xunit;
@@ -54,23 +54,28 @@ namespace Coop.Tests.Server.States
         }
 
         [Fact]
-        public void CampaignReady_PatchesLifetimesBeforeCleaningLoadedMapEvents()
+        public void CampaignReady_RepairsLoadedSaveAfterPatchingLifetimesAndBeforeRunning()
         {
             var calls = new List<string>();
+            var serverLogic = serverComponent.Container.Resolve<IServerLogic>();
+            var initialState = Assert.IsType<InitialServerState>(serverLogic.State);
             var registryManager = serverComponent.Container.Resolve<Mock<IRegistryManager>>();
-            var mapEventLoadCleaner = serverComponent.Container.Resolve<Mock<IMapEventLoadCleaner>>();
+            var loadedSaveRepairer = serverComponent.Container.Resolve<Mock<ILoadedSaveRepairer>>();
             registryManager.Setup(manager => manager.RegisterAllGameObjects())
                 .Callback(() => calls.Add("register"));
-            mapEventLoadCleaner.Setup(cleaner => cleaner.CleanUpLoadedMapEvents())
-                .Callback(() => calls.Add("clean"));
             registryManager.Setup(manager => manager.PatchLifetimes())
                 .Callback(() => calls.Add("patch"));
+            loadedSaveRepairer.Setup(repairer => repairer.RepairLoadedSave())
+                .Callback(() =>
+                {
+                    Assert.Same(initialState, serverLogic.State);
+                    calls.Add("repair");
+                });
 
-            var initialState = Assert.IsType<InitialServerState>(
-                serverComponent.Container.Resolve<IServerLogic>().State);
             initialState.Handle_CampaignReady(new MessagePayload<CampaignReady>(null, new CampaignReady()));
 
-            Assert.Equal(new[] { "register", "patch", "clean" }, calls);
+            Assert.Equal(new[] { "register", "patch", "repair" }, calls);
+            Assert.IsType<ServerRunningState>(serverLogic.State);
         }
     }
 }
