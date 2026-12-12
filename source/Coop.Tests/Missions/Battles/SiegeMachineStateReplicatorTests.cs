@@ -249,7 +249,7 @@ public class SiegeMachineStateReplicatorTests
         _ = new SurrogateCollection();
         var ladderFrame = new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f));
         var motion = new SiegeLadderMotion(1.73f, 0.42f, (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic,
-            -0.5f, ladderFrame, 17, 0.96f);
+            -0.5f, ladderFrame, 17, 0.96f, new Vec3(-2f, 0.5f, 4f));
         var original = new NetworkSiegeLadderAnimationState(12, motion, 4, "peer-a", 3);
 
         NetworkSiegeLadderAnimationState result;
@@ -271,13 +271,13 @@ public class SiegeMachineStateReplicatorTests
     }
 
     [Theory]
-    [InlineData((int)SiegeLadder.LadderState.OnLand)]
-    [InlineData((int)SiegeLadder.LadderState.BeingRaised)]
-    public void LadderPose_RoundTripsThroughJoinsGrantsAndReleases(int ladderState)
+    [InlineData((int)SiegeLadder.LadderState.OnLand, (int)SiegeLadder.LadderAnimationState.Static)]
+    [InlineData((int)SiegeLadder.LadderState.BeingRaised, (int)SiegeLadder.LadderAnimationState.PhysicallyDynamic)]
+    public void LadderPose_RoundTripsThroughJoinsGrantsAndReleases(int ladderState, int animationState)
     {
         _ = new SurrogateCollection();
-        var motion = new SiegeLadderMotion(1f, 0.35f, (int)SiegeLadder.LadderAnimationState.Animated, -0.5f,
-            new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f)), 17, 0.96f);
+        var motion = new SiegeLadderMotion(1f, 0.35f, animationState, -0.5f,
+            new MatrixFrame(Mat3.Identity, new Vec3(1f, 2f, 3f)), 17, 0.96f, new Vec3(-2f, 0.5f, 4f));
         var pose = new SiegeLadderPose(motion, ladderState, 2);
         var join = ProtoBuf.Serializer.DeepClone(new NetworkSiegeMachineState(12, 100f, 0, -1, -1, -1f, false,
             -1, -1000f, -1000f, 4, senderControllerId: "owner", authorityRevision: 2, ladderPose: pose));
