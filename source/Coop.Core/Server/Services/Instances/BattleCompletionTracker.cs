@@ -38,6 +38,9 @@ public interface IBattleCompletionTracker
         out int hostEpoch,
         out int memberCount);
 
+    /// <summary>Whether the current host reported a result, even one its members do not match yet.</summary>
+    bool HasAuthoritativeReport(string instanceId);
+
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
     /// <summary>Stops waiting for unmatched members, so the host's report alone concludes the battle (Q7).</summary>
@@ -164,6 +167,15 @@ public class BattleCompletionTracker : IBattleCompletionTracker
             memberCount = instanceParticipants.Count;
             return true;
         }
+    }
+
+    public bool HasAuthoritativeReport(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return false;
+
+        lock (gate)
+            return authoritativeReports.ContainsKey(instanceId);
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)

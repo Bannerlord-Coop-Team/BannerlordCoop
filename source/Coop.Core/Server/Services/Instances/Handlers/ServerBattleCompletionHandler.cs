@@ -263,11 +263,15 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Without a result the emptied battle stays open for a new mission (BR-017), unless its side leader's Leave was
-    // refused while another player hosted it. That client does not ask again, so the Leave is applied now.
+    // refused while another player hosted it. That client does not ask again, so the Leave is applied now. A host
+    // result its members do not match yet is not "no result": it waits for its members or the kept-host deadline (Q7).
     private void ApplyRefusedFinalize(string instanceId)
     {
-        bool wasRefused = refusedFinalizes.Remove(instanceId);
-        if (!wasRefused || !objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
+        if (!refusedFinalizes.Contains(instanceId) || completionTracker.HasAuthoritativeReport(instanceId))
+            return;
+
+        refusedFinalizes.Remove(instanceId);
+        if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
         Logger.Warning("Battle {Instance} emptied after its side leader's refused Leave; it ends without a result", instanceId);
@@ -365,9 +369,13 @@ public class ServerBattleCompletionHandler : IHandler
                 entry.InstanceId,
                 entry.ControllerId,
                 entry.IsFirstMember);
-            // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
+            // A new instance of the map event must not inherit the kept-host deadline or the refused Leave of the one
+            // that emptied (BR-104).
             if (entry.IsFirstMember)
+            {
                 keptHostDeadlines.Remove(entry.InstanceId);
+                refusedFinalizes.Remove(entry.InstanceId);
+            }
             RemovePendingJoiner(entry.InstanceId, entry.ControllerId, Guid.Empty);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });

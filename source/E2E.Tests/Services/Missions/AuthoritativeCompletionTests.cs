@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -175,7 +176,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     {
         var mapEventId = SetupAlliedPlayersWithHost();
         Server.Call(() => Server.Resolve<IBattleHostRegistry>().Set(mapEventId,
-            new BattleHostAssignment(GuestControllerId, new string[0])));
+            new BattleHostAssignment(GuestControllerId, Array.Empty<string>())));
         SetMockPlayerEncounter(Clients.First());
         SetMockPlayerEncounter(Clients.Last());
         var disabled = MapEventDisabledMethods

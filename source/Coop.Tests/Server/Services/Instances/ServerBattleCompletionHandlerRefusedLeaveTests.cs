@@ -1,0 +1,169 @@
+﻿using Common;
+using Common.Messaging;
+using Common.Network;
+using Common.Tests.Utils;
+using Coop.Core.Server.Services.Instances;
+using Coop.Core.Server.Services.Instances.Handlers;
+using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.TroopSupply;
+using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
+using LiteNetLib;
+using Missions.Messages;
+using Moq;
+using Serilog;
+using System;
+using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.Core;
+using Xunit;
+
+namespace Coop.Tests.Server.Services.Instances;
+
+/// <summary>
+/// A side leader's refused finalize, against the real completion tracker: it waits for an unresolved result, and a new
+/// mission of the battle does not inherit it.
+/// </summary>
+public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
+{
+    private const string MapEventId = "map-event-refused-leave";
+    private const string HostControllerId = "host";
+    private const string LeaderControllerId = "leader";
+    private const string JoinerControllerId = "joiner";
+
+    private static readonly ConstructorInfo PeerConstructor = typeof(NetPeer).GetConstructor(
+        BindingFlags.NonPublic | BindingFlags.Instance,
+        binder: null,
+        new[] { typeof(NetManager), typeof(IPEndPoint), typeof(int) },
+        modifiers: null)!;
+
+    private readonly TestMessageBroker broker = new();
+    private readonly Mock<IBattleHostRegistry> hostRegistry = new();
+    private readonly PlayerManager playerManager;
+    private readonly MissionManager missionManager;
+    private readonly ServerBattleCompletionHandler handler;
+    private readonly NetPeer hostPeer;
+    private readonly NetPeer leaderPeer;
+
+    /// <summary>Puts the host and the side leader in the battle, then refuses the leader's Leave.</summary>
+    public ServerBattleCompletionHandlerRefusedLeaveTests()
+    {
+        playerManager = new PlayerManager(
+            Mock.Of<ILogger>(),
+            Mock.Of<IObjectManager>(),
+            Mock.Of<IControllerIdProvider>(),
+            broker);
+        missionManager = new MissionManager(playerManager);
+
+        var objectManager = new Mock<IObjectManager>();
+        var mapEvent = (MapEvent)RuntimeHelpers.GetUninitializedObject(typeof(MapEvent));
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(MapEventId, out mapEvent)).Returns(true);
+
+        handler = new ServerBattleCompletionHandler(
+            broker,
+            Mock.Of<INetwork>(),
+            missionManager,
+            objectManager.Object,
+            playerManager,
+            hostRegistry.Object,
+            new BattleCompletionTracker(),
+            Mock.Of<IBattleTroopReserveBuilder>());
+
+        hostPeer = RegisterPlayer(HostControllerId, port: 52310);
+        leaderPeer = RegisterPlayer(LeaderControllerId, port: 52311);
+        Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
+        Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
+        Publish(this, new MapEventFinalizeRefused(MapEventId));
+    }
+
+    /// <summary>Unsubscribes the handler under test.</summary>
+    public void Dispose() => handler.Dispose();
+
+    // A kept host's result that the leader contradicts is not settled when the mission empties: Q7 concludes it later.
+    [Fact]
+    public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()
+    {
+        SetAssignment(keptAfterResult: false);
+        Publish(hostPeer, new NetworkBattleResultReady(MapEventId, BattleState.DefenderVictory, hostEpoch: 1));
+        Publish(leaderPeer, new NetworkBattleResultReady(MapEventId, BattleState.AttackerVictory, hostEpoch: 1));
+        Retreats(hostPeer, HostControllerId);
+        SetAssignment(keptAfterResult: true);
+        handler.KeptHostReportTimeout = TimeSpan.Zero;
+        Publish(this, new BattleHostAssignmentChanged(MapEventId));
+
+        Retreats(leaderPeer, LeaderControllerId);
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Publish(this, new CampaignTick());
+
+        var conclusion = Assert.Single(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
+        Assert.Equal(BattleState.DefenderVictory, conclusion.BattleState);
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // A join held the first abandonment, so the joiner's mission is a new one that needs its own Leave (BR-104).
+    [Fact]
+    public void NewMissionAfterAHeldAbandonment_DoesNotApplyTheOldRefusal()
+    {
+        SetAssignment(keptAfterResult: false);
+        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, Guid.NewGuid()));
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+
+        Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
+        Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
+        Retreats(joinerPeer, JoinerControllerId);
+
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // The server's assignment for the battle, with the host's result kept after it left or not.
+    private void SetAssignment(bool keptAfterResult)
+    {
+        var assignment = new BattleHostAssignment(HostControllerId, Array.Empty<string>(), epoch: 1, isNaval: true,
+            keptAfterResult: keptAfterResult);
+        hostRegistry.Setup(registry => registry.TryGet(MapEventId, out assignment)).Returns(true);
+    }
+
+    // Retreats a member from the mission and tells the handler, as the membership handler does.
+    private void Retreats(NetPeer peer, string controllerId)
+    {
+        Assert.True(missionManager.TryLeaveMission(peer, controllerId, MapEventId, out var departure));
+        Publish(this, new MissionMemberDeparted(
+            controllerId, MapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
+    }
+
+    // Publishes a message and waits for the handler's game-thread work to run.
+    private void Publish<T>(object source, T message) where T : IMessage
+    {
+        broker.Publish(source, message);
+        GameThread.Run(() => { }, blocking: true);
+    }
+
+    // Registers a connected player for the controller and returns its peer.
+    private NetPeer RegisterPlayer(string controllerId, int port)
+    {
+        var peer = CreatePeer(port);
+        var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+        Assert.True(playerManager.AddPlayer(player));
+        Assert.True(playerManager.TrySetPeer(player, peer));
+        return peer;
+    }
+
+    // Builds a detached peer for the given port.
+    private static NetPeer CreatePeer(int port) => (NetPeer)PeerConstructor.Invoke(new object[]
+    {
+        new NetManager(null),
+        new IPEndPoint(IPAddress.Loopback, port),
+        port,
+    });
+}
