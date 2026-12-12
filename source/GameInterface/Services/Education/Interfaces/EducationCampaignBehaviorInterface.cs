@@ -387,7 +387,8 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
     {
         if (parent == null) return "none";
 
-        return $"{parent.StringId} ({string.Join(", ", Attributes.All.Select(attribute => $"{attribute.StringId} {parent.GetAttributeValue(attribute)}"))})";
+        var values = string.Join(", ", Attributes.All.Select(attribute => $"{attribute.StringId} {parent.GetAttributeValue(attribute)}"));
+        return $"{parent.StringId} ({values})";
     }
 
     public void OnFinalize(Hero child, short target, EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions)
