@@ -264,6 +264,7 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
                 if (quest != null)
                 {
                     var logs = data.Logs ?? Array.Empty<IssueJournalEntry>();
+                    var lastRow = quest.JournalEntries.LastOrDefault();
                     if (descriptor is ISpecializedEndingJournalDescriptor)
                     {
                         var remaining = quest.JournalEntries.ToList();
@@ -300,7 +301,10 @@ internal class FinalizationCoordinator : IHandler, IIssueFinalizationReplay
                         foreach (var log in logs)
                             quest._journalEntries.Add(log.ToJournalLog());
                     }
-                    CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
+                    // Vanilla marks the last row unread on each QuestLogAdded without a duplicate check, and the map bar
+                    // throws on a repeated row every frame, so a snapshot that left the last row in place must not raise it.
+                    if (quest.JournalEntries.LastOrDefault() != lastRow)
+                        CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
                 }
                 else
                 {
