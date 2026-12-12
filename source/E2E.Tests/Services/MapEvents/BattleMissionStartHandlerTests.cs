@@ -3,15 +3,12 @@ using Common;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Messages;
-using Coop.Core.Server.Services.Instances.Handlers;
 using GameInterface;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Start;
-using GameInterface.Services.MapEvents.TroopSupply;
-using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using HarmonyLib;
@@ -42,8 +39,10 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
     {
     }
 
-    [Fact]
-    public void AttackMissionStart_WoundedLateRequesterOpensMissionWithOriginalInitiator()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttackMissionStart_LateRequesterEntersWithOriginalInitiator(bool isWounded)
     {
         var firstClient = Clients.First();
         var secondClient = Clients.Last();
@@ -54,20 +53,14 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         TestEnvironment.ConnectRegisteredPlayer(secondClient, "SecondAttacker");
         PrepareAttackMission(battle.MapEventId, firstHeroId);
 
-        // The first start removes the wounded bystander and cancels their encounter reservation.
-        JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
-        Server.Call(() =>
-        {
-            Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 1;
-            Server.SimulateMessage(secondClient.NetPeer, new BattleJoinAccepted(battle.MapEventId, "SecondAttacker", Guid.NewGuid()));
-        });
         var firstStart = Assert.Single(RequestAttack(firstClient.NetPeer, battle.MapEventId, firstPartyId));
         Assert.Equal(firstPartyId, firstStart.InitiatingPartyId);
-        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
 
         JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
         var troopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         SeedPartyTroopOnAll(secondPartyId, troopId, 3);
+        int hitPoints = isWounded ? 1 : 100;
+        Server.Call(() => Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = hitPoints);
         var starts = RequestAttack(secondClient.NetPeer, battle.MapEventId, secondPartyId);
         Assert.Equal(2, starts.Length);
         Assert.All(starts, start => Assert.Equal(firstPartyId, start.InitiatingPartyId));
@@ -85,10 +78,10 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             {
                 Campaign.Current.MainParty = secondClient.GetRegisteredObject<MobileParty>(secondPartyId);
                 var hero = secondClient.GetRegisteredObject<Hero>(secondHeroId);
-                hero.HitPoints = 1;
+                hero.HitPoints = hitPoints;
                 Game.Current.PlayerTroop = hero.CharacterObject;
                 Campaign.Current.PlayerEncounter = null;
-                Assert.True(Hero.MainHero.IsWounded);
+                Assert.Equal(isWounded, Hero.MainHero.IsWounded);
 
                 ContainerProvider.SetContainer(launcherScope);
                 secondClient.Resolve<IMessageBroker>().Publish(Server.NetPeer, lateStart);
@@ -106,10 +99,8 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AttackMissionStart_LastEntrantDisconnectingLetsAnotherPartyStart(bool enteredMission)
+    [Fact]
+    public void AttackMissionStart_LastMissionMemberDisconnectingLetsAnotherPartyInitiate()
     {
         var firstClient = Clients.First();
         var secondClient = Clients.Last();
@@ -121,8 +112,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
         PrepareAttackMission(battle.MapEventId, firstHeroId);
         Assert.Single(RequestAttack(firstClient.NetPeer, battle.MapEventId, firstPartyId));
 
-        if (enteredMission)
-            Server.SimulateMessage(firstClient.NetPeer, new NetworkMissionEntered("FirstAttacker", battle.MapEventId, 0));
+        Server.SimulateMessage(firstClient.NetPeer, new NetworkMissionEntered("FirstAttacker", battle.MapEventId, 0));
 
         Server.Call(() =>
         {
@@ -130,71 +120,13 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
             Server.SimulateMessage(this, new PlayerDisconnected(firstClient.NetPeer, default));
         }, MapEventDisabledMethods);
         Server.PumpGameThread();
+        Assert.False(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
+        Assert.Null(ServerBattleModeArbiter.GetMissionInitiator(battle.MapEventId));
 
         JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
         PrepareAttackMission(battle.MapEventId, secondHeroId);
         var restarted = Assert.Single(RequestAttack(secondClient.NetPeer, battle.MapEventId, secondPartyId));
         Assert.Equal(secondPartyId, restarted.InitiatingPartyId);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AttackMissionStart_ExpiredReservationKeepsClaimUntilClientEntersOrDisconnects(bool entersMission)
-    {
-        var client = Clients.First();
-        var (heroId, partyId) = CreatePlayerHeroParty("SlowAttacker");
-        var battle = CreateServerMapEvent(attackerId: partyId);
-        TestEnvironment.ConnectRegisteredPlayer(client, "SlowAttacker");
-        PrepareAttackMission(battle.MapEventId, heroId);
-        Server.Resolve<ServerBattleCompletionHandler>().JoinReservationTimeout = TimeSpan.Zero;
-        Assert.Single(RequestAttack(client.NetPeer, battle.MapEventId, partyId));
-
-        Server.SimulateMessage(this, new CampaignTick());
-
-        Assert.False(ServerBattleModeArbiter.TryClaimSimulation(battle.MapEventId));
-        if (entersMission)
-        {
-            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered("SlowAttacker", battle.MapEventId, 0));
-            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMissionCredentialIssued>());
-        }
-        else
-        {
-            Server.Call(() =>
-            {
-                Server.Resolve<IPlayerManager>().ClearPeer(client.NetPeer);
-                Server.SimulateMessage(this, new PlayerDisconnected(client.NetPeer, default));
-            }, MapEventDisabledMethods);
-            Server.PumpGameThread();
-            Assert.True(ServerBattleModeArbiter.TryClaimSimulation(battle.MapEventId));
-        }
-    }
-
-    [Fact]
-    public void AttackMissionStart_DisconnectDuringPreparationRejectsStartWithNoRecipients()
-    {
-        var client = Clients.First();
-        var (heroId, partyId) = CreatePlayerHeroParty("DisconnectingAttacker");
-        var battle = CreateServerMapEvent(attackerId: partyId);
-        TestEnvironment.ConnectRegisteredPlayer(client, "DisconnectingAttacker");
-        PrepareAttackMission(battle.MapEventId, heroId);
-
-        var playerManager = Server.Resolve<IPlayerManager>();
-        var reserveBuilder = new Mock<IBattleTroopReserveBuilder>();
-        reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), It.IsAny<MobileParty>()))
-            .Callback(() => playerManager.ClearPeer(client.NetPeer));
-        using var broker = new MessageBroker();
-        using var handler = new BattleMissionStartHandler(broker, Server.ObjectManager, playerManager,
-            Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
-            reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
-        handler.GetOrCreateMissionInitializerSnapshot(battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
-
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() => broker.Publish(client.NetPeer, new NetworkBattleStartRequest(
-            Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId)), MapEventDisabledMethods);
-
-        Assert.False(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
-        Assert.False(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
     }
 
     [Fact]
@@ -211,8 +143,7 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
 
         Assert.True(ServerBattleModeArbiter.TryClaimMission(battle.MapEventId, out var isNewClaim));
         Assert.True(isNewClaim);
-        Assert.True(ServerBattleModeArbiter.TryRecordMissionInitiator(battle.MapEventId, "next-session-party", out var initiator));
-        Assert.Equal("next-session-party", initiator);
+        Assert.Null(ServerBattleModeArbiter.GetMissionInitiator(battle.MapEventId));
         ServerBattleModeArbiter.ReleaseMission(battle.MapEventId);
     }
 

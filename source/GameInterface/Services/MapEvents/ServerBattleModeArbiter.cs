@@ -34,18 +34,28 @@ internal static class ServerBattleModeArbiter
     public static bool TryClaimMission(string mapEventId, out bool isNewClaim) =>
         TryClaim(mapEventId, Mode.Mission, out isNewClaim);
 
-    /// <summary>Records the first party to prepare a mission start, or returns the one already recorded.</summary>
-    public static bool TryRecordMissionInitiator(string mapEventId, string requestingPartyId, out string initiatingPartyId)
+    /// <summary>Reads the initiating party of the current mission claim, if a start has been accepted.</summary>
+    public static string GetMissionInitiator(string mapEventId)
     {
-        initiatingPartyId = null;
+        if (mapEventId == null) return null;
+
+        lock (lockObj)
+        {
+            return claims.TryGetValue(mapEventId, out var current) ? current.InitiatingPartyId : null;
+        }
+    }
+
+    /// <summary>Records the party of the first accepted start on an existing mission claim.</summary>
+    public static bool TryRecordMissionInitiator(string mapEventId, string initiatingPartyId)
+    {
         if (mapEventId == null) return false;
 
         lock (lockObj)
         {
-            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission)
+            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission ||
+                current.InitiatingPartyId != null)
                 return false;
 
-            initiatingPartyId = current.InitiatingPartyId ?? requestingPartyId;
             claims[mapEventId] = (Mode.Mission, initiatingPartyId);
             return true;
         }
@@ -121,16 +131,13 @@ internal static class ServerBattleModeArbiter
     /// Release a live-mission claim after the final mission member leaves. Returns false when the event is unclaimed
     /// or already belongs to a simulation, so a duplicate mission departure cannot clear a newer simulation claim.
     /// </summary>
-    /// <param name="mapEventId">The map event's registry id.</param>
-    /// <param name="requireInitiator">For pending join cancellation, leave claims still preparing their first start intact.</param>
-    public static bool ReleaseMission(string mapEventId, bool requireInitiator = false)
+    public static bool ReleaseMission(string mapEventId)
     {
         if (mapEventId == null) return false;
 
         lock (lockObj)
         {
-            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission ||
-                (requireInitiator && current.InitiatingPartyId == null))
+            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission)
                 return false;
 
             claims.Remove(mapEventId);

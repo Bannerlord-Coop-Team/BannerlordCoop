@@ -39,7 +39,7 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly IBattleCompletionTracker completionTracker;
     private readonly IBattleTroopReserveBuilder reserveBuilder;
     private readonly object pendingJoinersGate = new object();
-    private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime? ExpiresUtc, bool MissionStartIssued)>> pendingJoiners = new();
+    private readonly Dictionary<string, Dictionary<Guid, (string ControllerId, NetPeer Peer, DateTime ExpiresUtc)>> pendingJoiners = new();
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
@@ -130,7 +130,7 @@ public class ServerBattleCompletionHandler : IHandler
             if (!IsSupportedBattleResult(instanceId, result.BattleState))
                 return;
 
-            bool canConclude = !HasJoinersHoldingConclusion(instanceId);
+            bool canConclude = !HasPendingJoiners(instanceId);
             bool isCurrentHostResult =
                 currentMembers.Contains(controllerId) &&
                 controllerId == assignment.HostControllerId &&
@@ -203,16 +203,15 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Concludes the battle once its reports agree, holding it while an accepted join has not entered yet.
-    private void TryConcludeReportedBattle(string instanceId, bool reservationRemoved = false)
+    private void TryConcludeReportedBattle(string instanceId)
     {
         lock (pendingJoinersGate)
         {
-            bool joinersHoldConclusion = HasJoinersHoldingConclusion(instanceId);
+            bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
-                if (!joinersHoldConclusion && !TryConcludeAbandonedBattle(instanceId) &&
-                    reservationRemoved && !pendingJoiners.ContainsKey(instanceId))
-                    messageBroker.Publish(this, new BattleMissionEntryAbandoned(instanceId));
+                if (!hasPendingJoiners)
+                    TryConcludeAbandonedBattle(instanceId);
 
                 return;
             }
@@ -226,7 +225,7 @@ public class ServerBattleCompletionHandler : IHandler
                     assignment.HostControllerId,
                     assignment.Epoch,
                     out var concludedState,
-                    !joinersHoldConclusion,
+                    !hasPendingJoiners,
                     hostKept: assignment.KeptAfterResult))
             {
                 return;
@@ -241,7 +240,7 @@ public class ServerBattleCompletionHandler : IHandler
 
     // Concludes an emptied battle from its retained reports. Callers hold it while a join is pending, and the
     // cancel, refusal and expiry paths call back in once the join is released.
-    private bool TryConcludeAbandonedBattle(string instanceId)
+    private void TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
                 instanceId,
@@ -249,18 +248,16 @@ public class ServerBattleCompletionHandler : IHandler
                 out var abandonedEpoch,
                 out var abandonedMemberCount))
         {
-            return false;
+            return;
         }
 
         ConcludeAbandonedBattle(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
-        return true;
     }
 
-    private bool HasJoinersHoldingConclusion(string instanceId)
+    private bool HasPendingJoiners(string instanceId)
     {
         lock (pendingJoinersGate)
-            return pendingJoiners.TryGetValue(instanceId, out var joiners) &&
-                joiners.Values.Any(joiner => joiner.ExpiresUtc.HasValue);
+            return pendingJoiners.TryGetValue(instanceId, out var joiners) && joiners.Count > 0;
     }
 
     private void Handle_BattleJoinAccepted(MessagePayload<BattleJoinAccepted> payload)
@@ -281,23 +278,14 @@ public class ServerBattleCompletionHandler : IHandler
 
                 if (!pendingJoiners.TryGetValue(reservation.InstanceId, out var joiners))
                 {
-                    joiners = new Dictionary<Guid, (string, NetPeer, DateTime?, bool)>();
+                    joiners = new Dictionary<Guid, (string, NetPeer, DateTime)>();
                     pendingJoiners[reservation.InstanceId] = joiners;
-                }
-
-                if (reservation.MissionStartIssued)
-                {
-                    var previousStart = joiners.FirstOrDefault(joiner => joiner.Value.MissionStartIssued &&
-                        joiner.Value.ControllerId == reservation.ControllerId && ReferenceEquals(joiner.Value.Peer, peer));
-                    if (previousStart.Value.MissionStartIssued)
-                        joiners.Remove(previousStart.Key);
                 }
 
                 joiners[reservation.ReservationId] = (
                     reservation.ControllerId,
                     peer,
-                    DateTime.UtcNow + JoinReservationTimeout,
-                    reservation.MissionStartIssued);
+                    DateTime.UtcNow + JoinReservationTimeout);
             }
         });
     }
@@ -307,11 +295,11 @@ public class ServerBattleCompletionHandler : IHandler
         var cancellation = payload.What;
         RunSerialized(() =>
         {
-            bool reservationRemoved = RemovePendingJoiner(
+            RemovePendingJoiner(
                 cancellation.InstanceId,
                 cancellation.ControllerId,
                 cancellation.ReservationId);
-            TryConcludeReportedBattle(cancellation.InstanceId, reservationRemoved);
+            TryConcludeReportedBattle(cancellation.InstanceId);
         });
     }
 
@@ -330,7 +318,7 @@ public class ServerBattleCompletionHandler : IHandler
             int released = RemovePeerReservations(mapEventId, controllerId, peer);
             if (released == 0)
             {
-                // The player already entered or has no outstanding start to release.
+                // The reservation already expired or the player entered, so there is nothing left to release.
                 Logger.Information("Refused field battle open from {Controller} for {Instance} had no pending join to release",
                     controllerId, mapEventId);
                 return;
@@ -338,7 +326,7 @@ public class ServerBattleCompletionHandler : IHandler
 
             Logger.Information("Released {Count} pending join(s) for {Controller} in {Instance}: the client refused to open the field battle",
                 released, controllerId, mapEventId);
-            TryConcludeReportedBattle(mapEventId, reservationRemoved: true);
+            TryConcludeReportedBattle(mapEventId);
         });
     }
 
@@ -383,7 +371,7 @@ public class ServerBattleCompletionHandler : IHandler
             }
 
             foreach (var instanceId in changedInstances)
-                TryConcludeReportedBattle(instanceId, reservationRemoved: true);
+                TryConcludeReportedBattle(instanceId);
         });
     }
 
@@ -490,19 +478,10 @@ public class ServerBattleCompletionHandler : IHandler
                         .ToList();
                     foreach (var reservationId in expired)
                     {
-                        var reservation = entry.Value[reservationId];
-                        if (reservation.MissionStartIssued)
-                        {
-                            // The client can still enter an issued start after it stops delaying the result.
-                            reservation.ExpiresUtc = null;
-                            entry.Value[reservationId] = reservation;
-                        }
-                        else
-                        {
-                            entry.Value.Remove(reservationId);
-                        }
+                        var controllerId = entry.Value[reservationId].ControllerId;
+                        entry.Value.Remove(reservationId);
                         Logger.Warning("Battle join reservation for {Controller} in {Instance} expired after {Timeout}",
-                            reservation.ControllerId, entry.Key, JoinReservationTimeout);
+                            controllerId, entry.Key, JoinReservationTimeout);
                     }
 
                     if (expired.Count > 0)
@@ -513,7 +492,7 @@ public class ServerBattleCompletionHandler : IHandler
             }
 
             foreach (var instanceId in changedInstances)
-                TryConcludeReportedBattle(instanceId, reservationRemoved: true);
+                TryConcludeReportedBattle(instanceId);
 
             ExpireKeptHostDeadlines(now);
 
@@ -564,14 +543,12 @@ public class ServerBattleCompletionHandler : IHandler
         Logger.Warning("Battle conclusion for {Instance} was not applied; reopening it for retry", mapEventId);
     }
 
-    private bool RemovePendingJoiner(string instanceId, string controllerId, Guid reservationId)
+    private void RemovePendingJoiner(string instanceId, string controllerId, Guid reservationId)
     {
         lock (pendingJoinersGate)
         {
             if (!pendingJoiners.TryGetValue(instanceId, out var joiners))
-                return false;
-
-            int previousCount = joiners.Count;
+                return;
 
             if (reservationId != Guid.Empty)
             {
@@ -593,8 +570,6 @@ public class ServerBattleCompletionHandler : IHandler
 
             if (joiners.Count == 0)
                 pendingJoiners.Remove(instanceId);
-
-            return joiners.Count < previousCount;
         }
     }
 

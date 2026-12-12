@@ -101,7 +101,6 @@ internal class BattleMissionStartHandler : IHandler
         messageBroker.Subscribe<NetworkBattleStartRequest>(Handle_NetworkBattleStartRequest);
         messageBroker.Subscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
         messageBroker.Subscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
-        messageBroker.Subscribe<BattleMissionEntryAbandoned>(Handle_BattleMissionEntryAbandoned);
         messageBroker.Subscribe<MapEventFinalized>(Handle_MapEventFinalized);
     }
 
@@ -110,7 +109,6 @@ internal class BattleMissionStartHandler : IHandler
         messageBroker.Unsubscribe<NetworkBattleStartRequest>(Handle_NetworkBattleStartRequest);
         messageBroker.Unsubscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
         messageBroker.Unsubscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
-        messageBroker.Unsubscribe<BattleMissionEntryAbandoned>(Handle_BattleMissionEntryAbandoned);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
 
         if (recordedMissionInitiator)
@@ -118,13 +116,6 @@ internal class BattleMissionStartHandler : IHandler
             recordedMissionInitiator = false;
             ServerBattleModeArbiter.Reset();
         }
-    }
-
-    private void Handle_BattleMissionEntryAbandoned(MessagePayload<BattleMissionEntryAbandoned> payload)
-    {
-        var mapEventId = payload.What.MapEventId;
-        if (ServerBattleModeArbiter.ReleaseMission(mapEventId, requireInitiator: true))
-            network.SendAll(new NetworkBattleModeSet(mapEventId, (int)BattleStartMode.Unclaimed));
     }
 
     /// <summary>The battle ended — drop its cached mission inputs (server-side; a no-op on a client's empty maps).</summary>
@@ -262,6 +253,8 @@ internal class BattleMissionStartHandler : IHandler
                     ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                     startAccepted = true;
+                    recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
+                        payload.What.MapEventId, payload.What.AttackerPartyId);
                     network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
@@ -283,7 +276,7 @@ internal class BattleMissionStartHandler : IHandler
                             mapEvent,
                             payload.What.AttackerPartyId))
                     {
-                        ServerBattleModeArbiter.ReleaseMission(payload.What.MapEventId);
+                        ServerBattleModeArbiter.Release(payload.What.MapEventId);
                         network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                         return;
                     }
@@ -299,16 +292,8 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
-                // Removing wounded parties above can cancel encounter reservations before the first start is ready.
-                operation = "record mission initiator";
-                if (!ServerBattleModeArbiter.TryRecordMissionInitiator(
-                        payload.What.MapEventId, payload.What.AttackerPartyId, out var initiatingPartyId))
-                {
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
-                    return;
-                }
-                recordedMissionInitiator = true;
-
+                string initiatingPartyId = ServerBattleModeArbiter.GetMissionInitiator(payload.What.MapEventId)
+                    ?? payload.What.AttackerPartyId;
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
@@ -360,12 +345,6 @@ internal class BattleMissionStartHandler : IHandler
 
                 operation = "snapshot mission participants";
                 var participants = GetMissionParticipants(payload.What.MapEventId, mapEvent);
-                if (isNewMissionClaim && participants.Count == 0)
-                {
-                    ServerBattleModeArbiter.ReleaseMission(payload.What.MapEventId);
-                    network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
-                    return;
-                }
 
                 operation = "reserve mission participants";
                 ReserveMissionParticipants(payload.What.MapEventId, participants);
@@ -376,6 +355,8 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
+                recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
+                    payload.What.MapEventId, payload.What.AttackerPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -392,7 +373,7 @@ internal class BattleMissionStartHandler : IHandler
                 if (!startAccepted)
                 {
                     if (isNewMissionClaim)
-                        ServerBattleModeArbiter.ReleaseMission(payload.What.MapEventId);
+                        ServerBattleModeArbiter.Release(payload.What.MapEventId);
 
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, false));
                 }
@@ -463,7 +444,7 @@ internal class BattleMissionStartHandler : IHandler
         foreach (var participant in participants)
         {
             messageBroker.Publish(participant.Peer,
-                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid(), missionStartIssued: true));
+                new BattleJoinAccepted(mapEventId, participant.ControllerId, Guid.NewGuid()));
         }
     }
 
