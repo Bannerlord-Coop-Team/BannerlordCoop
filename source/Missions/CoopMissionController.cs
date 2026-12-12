@@ -88,7 +88,8 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         using (coopMissionComponent.BattleBenchmark.Measure(BattleBenchmarkSection.MovementApply))
             coopMissionComponent.AgentMovementHandler.Interpolator.Tick(dt);
 
-        // Movement can clear defend and stance input. Reapply them before the native tick.
+        // Movement can clear defend and stance input. Reapply them before the native tick without
+        // restarting the guard command, so native animation keeps its own timeline.
         coopMissionComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
 
         // Capture the main player's raw defend input before native Agent processing can rewrite it.
