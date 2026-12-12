@@ -190,3 +190,14 @@ jobs:
       - name: Run E2E Test Shard
         working-directory: source
         run: sh ../.github/scripts/run-e2e-shard.sh "${{ matrix.shard }}" "${{ strategy.job-total }}"
+
+  e2e-result:
+    name: E2E Tests
+    needs: e2e
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every shard to pass
+        run: test "${{ needs.e2e.result }}" = "success"
