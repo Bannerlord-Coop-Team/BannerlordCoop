@@ -2,14 +2,21 @@
 using System.Collections.Generic;
 using System.Linq;
 using Common.Messaging;
+using Common.Network;
 using Common.Util;
+using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.PlayerCaptivityService.Messages;
+using GameInterface.Services.Players;
 using HarmonyLib;
 using Missions.Battles;
+using Missions.Messages;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 using Xunit;
@@ -70,47 +77,131 @@ public class BattleSharedWavePolicyTests : MissionTestEnvironment
     [InlineData(0, false)]
     [InlineData(0, true)]
     [InlineData(21, true)]
-    public void EmptyLocalDefenderReserve_EndsFieldMissionOnlyWhenServerConfirmsNoDefenders(
+    public void EmptyLocalDefenderReserve_FinalizesBothMissionsOnlyWhenServerConfirmsNoDefenders(
         int defenderTotal, bool replyAfterStart)
     {
-        var (battleId, _) = SetupCoopBattle("attacker", "defender");
-        var client = Clients.First();
-        client.Call(() =>
+        var (host, peer) = (Clients.First(), Clients.Last());
+        bool noDefenders = defenderTotal == 0;
+        var (battleId, partyIds) = noDefenders
+            ? SetupCoopBattle("host", "unconnected-defender", "ally")
+            : SetupCoopBattle("host", "defender");
+        string peerId = noDefenders ? "ally" : "defender";
+        SetControllerId(peer, peerId);
+        var troopId = CreateRegisteredObject<CharacterObject>();
+        Server.Call(() =>
         {
-            using var fixture = new MissionEngineFixture();
-            using var engine = new HeadlessSpawnEngine();
-            var mission = fixture.CreateMission(client);
-            var budget = new BattleAgentBudget();
-            var defender = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, client.ObjectManager, budget);
-            var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, client.ObjectManager, budget);
-            attacker.SetReserve(new[] { new PartyReserve("attacker-party", 0, new[]
-            {
-                new TroopReserveEntry(1, "main-hero", formationClass: 0),
-            }, isReceiverPlayerParty: true) }, 1, 1, ServerBattleSize, snapshotRevision: 1);
+            var party = Server.GetRegisteredObject<MapEvent>(battleId).DefenderSide.Parties.Single();
+            var troop = Server.GetRegisteredObject<CharacterObject>(troopId);
+            party.Party.MemberRoster.Clear();
+            party.Party.MemberRoster.AddToCounts(troop, 21, woundedCount: 21 - defenderTotal);
+            party.Update();
+        });
 
-            var handler = new CoopBattleMissionSpawnHandler(defender, attacker,
-                client.Resolve<IMessageBroker>(), BattleSideEnum.Attacker)
+        using (var fixture = new MissionEngineFixture())
+        {
+            var peerMission = EnterFieldMission(fixture, peer, peerId, partyIds.Last(), battleId);
+            // Both clients share the supplier registry in-process. Discard the peer's buffered reply.
+            CoopTroopSupplierRegistry.ClearBattle(battleId);
+            var hostMission = EnterFieldMission(fixture, host, "host", partyIds[0], battleId);
+            try
             {
-                Mission = mission.Shell,
-                _mapEvent = client.GetRegisteredObject<MapEvent>(battleId),
-                _missionAgentSpawnLogic = CreateSpawnLogic(mission.Shell),
-            };
-
-            if (replyAfterStart)
-            {
-                handler.AfterStart();
-                handler.OnMissionTick(0.1f);
-                Assert.False(handler.IsSized);
-                Assert.False(mission.EndMissionCalled);
+                RunHostSpawn(host, hostMission, battleId, defenderTotal, replyAfterStart);
+                Server.Call(() =>
+                {
+                    Assert.Equal(!noDefenders, Server.ObjectManager.TryGetObject<MapEvent>(battleId, out _));
+                    foreach (var id in partyIds)
+                        Assert.Equal(noDefenders, Server.GetRegisteredObject<MobileParty>(id).MapEvent == null);
+                });
+                Assert.Equal(noDefenders ? 2 : 0, Server.NetworkSentMessages.GetMessages<NetworkEndBattleMission>().Count());
+                Assert.Equal(noDefenders, hostMission.EndMissionCalled);
+                Assert.Equal(noDefenders, peerMission.EndMissionCalled);
+                if (!noDefenders) return;
             }
+            finally
+            {
+                // The headless engine records EndMission. Drive the real leave callbacks before returning to the map.
+                foreach (var client in Clients)
+                    client.Call(() =>
+                    {
+                        Mission.Current.GetMissionBehavior<CoopBattleController>().OnEndMissionInternal();
+                        Mission.Current.GetMissionBehavior<BattleResultReadyLogic>().OnEndMissionInternal();
+                    });
+            }
+        }
 
-            defender.SetReserve(Array.Empty<PartyReserve>(), defenderTotal, 0, ServerBattleSize, snapshotRevision: 1);
+        foreach (var client in Clients)
+        {
+            Assert.Single(client.NetworkSentMessages.GetMessages<NetworkMissionLeft>());
+            client.Call(() =>
+            {
+                client.Resolve<IMessageBroker>().Publish(this, new CampaignTick());
+                Assert.False(client.ObjectManager.TryGetObject<MapEvent>(battleId, out _));
+                Assert.Null(MobileParty.MainParty.MapEvent);
+            });
+        }
+    }
+
+    private void RunHostSpawn(EnvironmentInstance host, MockMission mission, string battleId,
+        int defenderTotal, bool replyAfterStart)
+    {
+        using var engine = new HeadlessSpawnEngine();
+        var budget = new BattleAgentBudget();
+        var defender = new CoopTroopSupplier(battleId, BattleSideEnum.Defender, host.ObjectManager, budget);
+        var attacker = new CoopTroopSupplier(battleId, BattleSideEnum.Attacker, host.ObjectManager, budget);
+        CoopTroopSupplierRegistry.Register(defender);
+        CoopTroopSupplierRegistry.Register(attacker);
+        Assert.True(attacker.IsPopulated);
+        Assert.False(defender.IsPopulated);
+
+        var handler = new CoopBattleMissionSpawnHandler(defender, attacker,
+            host.Resolve<IMessageBroker>(), BattleSideEnum.Attacker)
+        {
+            Mission = mission.Shell,
+            _missionAgentSpawnLogic = CreateSpawnLogic(mission.Shell),
+        };
+        host.Call(() =>
+        {
+            handler._mapEvent = host.GetRegisteredObject<MapEvent>(battleId);
+            if (!replyAfterStart) return;
+            handler.AfterStart();
+            handler.OnMissionTick(0.1f);
+            Assert.False(handler.IsSized);
+            Assert.False(mission.EndMissionCalled);
+        });
+
+        MakeMissionReady(host, battleId);
+        AssertHost(Server, battleId, "host");
+        Assert.True(defender.IsPopulated);
+        Assert.Equal(defenderTotal, defender.SideTotalTroops);
+        Assert.Equal(0, defender.TotalTroops);
+        host.Call(() =>
+        {
             if (!replyAfterStart) handler.AfterStart();
             handler.OnMissionTick(0.1f);
-
-            Assert.Equal(defenderTotal == 0, mission.EndMissionCalled);
             Assert.Equal(defenderTotal > 0, handler.IsSized);
+        }, MapEventDisabledMethods);
+    }
+
+    private MockMission EnterFieldMission(MissionEngineFixture fixture, EnvironmentInstance client,
+        string controllerId, string partyId, string battleId)
+    {
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer(controllerId, client.NetPeer));
+        MockMission mission = null!;
+        client.Call(() =>
+        {
+            Campaign.Current.MainParty = client.GetRegisteredObject<MobileParty>(partyId);
+            Assert.NotNull(MobileParty.MainParty.MapEvent);
+            mission = fixture.CreateMission(client);
+            mission.Shell.CurrentState = Mission.State.Continuing;
+            var controller = client.Resolve<CoopBattleController>();
+            controller.Mission = mission.Shell;
+            mission.Shell.MissionBehaviors.Add(controller);
+            mission.Shell.MissionBehaviors.Add(new BattleResultReadyLogic(controller.ResultCommitter,
+                controller.SiegeEngineStateReporter, client.Resolve<IMessageBroker>(), controller.Session,
+                controller.Deployment, client.Resolve<INetwork>()) { Mission = mission.Shell });
         });
+        EnterBattle(client, battleId, missionReady: false);
+        return mission;
     }
 
     private List<MissionSpawnPhase>[] RunJointInitWithLocalWaveOption(int localWaveOptionIndex)

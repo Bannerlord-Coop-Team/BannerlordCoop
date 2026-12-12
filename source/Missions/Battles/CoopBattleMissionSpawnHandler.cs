@@ -4,6 +4,7 @@ using Common.Messaging;
 using GameInterface;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.MapEvents;
+using GameInterface.Services.MapEvents.Messages.Leave;
 using GameInterface.Services.MapEvents.TroopSupply;
 using Missions.Messages;
 using SandBox.Missions.MissionLogics;
@@ -147,17 +148,24 @@ public class CoopBattleMissionSpawnHandler : SandBoxMissionSpawnHandler
     private bool HasEmptyFieldBattleSide(SideSizing sizing)
         => sizing.Ready && (sizing.DefenderOwned == 0 || sizing.AttackerOwned == 0) && _mapEvent.IsFieldBattle;
 
-    // Keep deployment closed and end through the attached mission lifecycle.
     private void AbortInvalidBattle(SideSizing sizing)
     {
+        // Only the elected host can finalize a shared battle. Keep the others eligible if the host changes.
+        bool emptyFieldSide = HasEmptyFieldBattleSide(sizing);
+        if (emptyFieldSide && !base.Mission.GetMissionBehavior<CoopBattleController>().Session.IsLocalHost) return;
+
         _invalidBattleAbortRequested = true;
         Logger.Error("[BattleSync] Ending invalid battle (side={Side}, party={PartyId}, Def populated={DefP}, Atk populated={AtkP}, Def total={Def}, Atk total={Atk})",
             _playerSide, GetLocalPlayerPartyId(), sizing.DefenderPopulated, sizing.AttackerPopulated,
             sizing.DefenderOwned, sizing.AttackerOwned);
-        var message = HasEmptyFieldBattleSide(sizing)
-            ? "One side has no troops fit to fight. Returning to the campaign map."
-            : InvalidPlayerReserveMessage;
-        _messageBroker.Publish(this, new SendInformationMessage(message));
+        if (emptyFieldSide)
+        {
+            // Finalizing releases the parties and sends NetworkEndBattleMission to every participant.
+            _messageBroker.Publish(this, new MapEventFinalizeAttempted(_mapEvent));
+            return;
+        }
+
+        _messageBroker.Publish(this, new SendInformationMessage(InvalidPlayerReserveMessage));
         base.Mission.EndMission();
     }
 
