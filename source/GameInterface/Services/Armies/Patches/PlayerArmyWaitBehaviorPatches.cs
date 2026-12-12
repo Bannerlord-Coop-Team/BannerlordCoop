@@ -179,7 +179,7 @@ internal class PlayerArmyWaitBehaviorPatches
 
     [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_leave_on_consequence))]
     [HarmonyPrefix]
-    private static bool WaitMenuLeavePrefix(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
+    private static bool WaitMenuLeavePrefix()
     {
         if (PlayerEncounter.Current != null)
         {
@@ -194,13 +194,12 @@ internal class PlayerArmyWaitBehaviorPatches
             MessageBroker.Instance.Publish(MobileParty.MainParty, new EndSettlementEncounterAttempted(MobileParty.MainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+        MobileParty.MainParty.Army = null;
         return false;
     }
     [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixwait_menu_army_abandon_on_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
+    private static bool WaitMenuAbandonPrefix(PlayerArmyWaitBehavior __instance)
     {
         MessageBroker.Instance.Publish(__instance, new ChangeClanInfluence(Clan.PlayerClan, (int)(float)Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy()));
         if (PlayerEncounter.Current != null)
@@ -211,9 +210,7 @@ internal class PlayerArmyWaitBehaviorPatches
         {
             GameMenu.ExitToLast();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        ArmyPatches.RemoveMobilePartyInArmy(MobileParty.MainParty, MobileParty.MainParty.Army, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+        MobileParty.MainParty.Army = null;
         return false;
     }
 }
