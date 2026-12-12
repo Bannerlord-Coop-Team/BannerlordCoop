@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
+using GameInterface.Services.GameDebug.Messages;
 using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameState;
@@ -114,8 +115,12 @@ public class GarrisonRosterXpTests : SyncTestBase
                 var command = new PartyScreenLogic.PartyCommand();
                 command.FillForTransferTroop(PartyScreenLogic.PartyRosterSide.Left, type, troop, moved, 0, -1);
                 using (new AllowedThread())
-                    logic.TransferTroop(command, false);
+                    logic.AddCommand(command);
                 Assert.Equal(count, client.GetRegisteredObject<TroopRoster>(rosterId).GetTroopCount(troop));
+                Assert.False(logic.IsDoneActive());
+                Assert.True(logic.IsCancelActive());
+                var notice = Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
+                Assert.Equal(logic.DoneReasonString, notice.Text);
                 Assert.False(logic.DoneLogic(false));
             });
         }
@@ -126,6 +131,7 @@ public class GarrisonRosterXpTests : SyncTestBase
 
         client.Call(() =>
         {
+            Assert.True(logic.IsDoneActive());
             var troop = client.GetRegisteredObject<CharacterObject>(troopId);
             var command = new PartyScreenLogic.PartyCommand();
             command.FillForTransferTroop(PartyScreenLogic.PartyRosterSide.Left, type, troop, moved, 0, -1);

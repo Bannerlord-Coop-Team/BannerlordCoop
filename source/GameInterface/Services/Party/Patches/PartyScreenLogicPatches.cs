@@ -45,6 +45,16 @@ internal class PartyScreenLogicPatches
             handler.RequestGarrisonRosterXp(__instance, initializationData.LeftPrisonerRoster);
     }
 
+    [HarmonyPatch(nameof(PartyScreenLogic.AddCommand))]
+    [HarmonyPrefix]
+    private static void AddCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command)
+    {
+        // The screen sorts automatically on open and can query ValidateCommand without an edit.
+        if (command.Code == PartyScreenLogic.PartyCommandCode.SortTroops) return;
+        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler))
+            handler.NotifyGarrisonXpWait(__instance);
+    }
+
     [HarmonyPatch(nameof(PartyScreenLogic.ValidateCommand))]
     [HarmonyPrefix]
     public static bool ValidateCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command, ref bool __result)

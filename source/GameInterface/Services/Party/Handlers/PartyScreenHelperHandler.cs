@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Coalescing;
 using Common.Util;
 using GameInterface.Services.Clans.Messages;
+using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.ObjectManager;
@@ -14,6 +15,7 @@ using GameInterface.Services.TroopRosters.Interfaces;
 using Helpers;
 using LiteNetLib;
 using Serilog;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -21,12 +23,14 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using static GameInterface.Services.ObjectManager.ObjectManager;
 
 namespace GameInterface.Services.Party.Handlers;
 
 internal class PartyScreenHelperHandler : IHandler
 {
+    private const string WaitingForXpMessage = "Waiting for the server to update troop XP.";
     private static readonly ILogger logger = LogManager.GetLogger<PartyScreenHelperHandler>();
 
     private readonly IMessageBroker messageBroker;
@@ -37,7 +41,8 @@ internal class PartyScreenHelperHandler : IHandler
     private readonly ISendCoalescer sendCoalescer;
     private readonly IPartyScreenRosterRefresher rosterRefresher;
     private uint garrisonRequestId;
-    private (PartyScreenLogic Screen, TroopRoster Roster) pendingGarrison;
+    private (PartyScreenLogic Screen, TroopRoster Roster,
+        PartyPresentationDoneButtonConditionDelegate DoneCondition, bool Notified) pendingGarrison;
 
     public PartyScreenHelperHandler(
         IMessageBroker messageBroker,
@@ -210,12 +215,22 @@ internal class PartyScreenHelperHandler : IHandler
     {
         if (!objectManager.TryGetHandleWithLogging(roster, out var rosterId)) return;
 
-        pendingGarrison = (screen, roster);
+        pendingGarrison = (screen, roster, screen.PartyPresentationDoneButtonConditionDelegate, false);
+        var waiting = Tuple.Create(false, new TextObject("{=!}" + WaitingForXpMessage));
+        screen.PartyPresentationDoneButtonConditionDelegate = (_, _, _, _, _, _) => waiting;
         network.SendAll(new NetworkRequestGarrisonRosterXp(rosterId, ++garrisonRequestId));
     }
 
     internal bool IsWaitingForGarrisonXp(PartyScreenLogic screen)
         => pendingGarrison.Screen != null && ReferenceEquals(pendingGarrison.Screen, screen);
+
+    internal void NotifyGarrisonXpWait(PartyScreenLogic screen)
+    {
+        if (!IsWaitingForGarrisonXp(screen) || pendingGarrison.Notified) return;
+
+        pendingGarrison.Notified = true;
+        messageBroker.Publish(this, new SendInformationMessage(WaitingForXpMessage));
+    }
 
     private void Handle_NetworkRequestGarrisonRosterXp(MessagePayload<NetworkRequestGarrisonRosterXp> obj)
     {
@@ -249,7 +264,7 @@ internal class PartyScreenHelperHandler : IHandler
         {
             // Cancel and reopen can request the same roster again before the first reply arrives.
             if (reply.RequestId != garrisonRequestId) return;
-            var (screen, roster) = pendingGarrison;
+            var (screen, roster, doneCondition, _) = pendingGarrison;
             if (screen == null) return;
 
             if (reply.XpByCharacter != null && screen == PartyScreenRosterRefresher.GetOpenLogic(Game.Current?.GameStateManager))
@@ -268,7 +283,9 @@ internal class PartyScreenHelperHandler : IHandler
                 }
             }
 
+            screen.PartyPresentationDoneButtonConditionDelegate = doneCondition;
             pendingGarrison = default;
+            PartyScreenRosterRefresher.RefreshDoneButton(screen);
         }, context: nameof(NetworkGarrisonRosterXp));
     }
 
