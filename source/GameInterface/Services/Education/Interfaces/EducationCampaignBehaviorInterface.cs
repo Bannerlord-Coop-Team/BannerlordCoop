@@ -211,7 +211,7 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
 
     public void LogSentChoices(Hero child, EducationCampaignBehavior.EducationStage stage, List<string> chosenOptions)
     {
-        Logger.Information("Sent education choices for {ChildId} stage {Target}: {ChosenOptions}, father {Father}, mother {Mother}",
+        Logger.Information("Submitting education choices for {ChildId} stage {Target}: {ChosenOptions}, father {Father}, mother {Mother}",
             child.StringId, stage.Target, DescribeOptions(stage, chosenOptions), DescribeAttributes(child.Father), DescribeAttributes(child.Mother));
     }
 
