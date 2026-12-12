@@ -23,6 +23,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly IClientDeferredLootScreenTracker deferredLootScreenTracker;
     private readonly IClientVillageHostileActionTracker clientVillageHostileActionTracker;
     private readonly IClientForceActionDenialTracker forceActionDenialTracker;
 
@@ -32,6 +33,7 @@ internal class ClientVillageHostileActionHandler : IHandler
         IObjectManager objectManager,
         IControllerIdProvider controllerIdProvider,
         IVillageHostileActionInterface villageHostileActionInterface,
+        IClientDeferredLootScreenTracker deferredLootScreenTracker,
         IClientVillageHostileActionTracker clientVillageHostileActionTracker,
         IClientForceActionDenialTracker forceActionDenialTracker)
     {
@@ -40,6 +42,7 @@ internal class ClientVillageHostileActionHandler : IHandler
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.deferredLootScreenTracker = deferredLootScreenTracker;
         this.clientVillageHostileActionTracker = clientVillageHostileActionTracker;
         this.forceActionDenialTracker = forceActionDenialTracker;
 
@@ -150,7 +153,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     {
         var pool = payload.What.Pool;
         GameThread.RunSafe(
-            () => villageHostileActionInterface.OpenForceTransferLootScreen(pool),
+            () => deferredLootScreenTracker.OpenForceTransferLootScreen(pool),
             context: nameof(Handle_NetworkAuthorizeForceTransfer));
     }
 

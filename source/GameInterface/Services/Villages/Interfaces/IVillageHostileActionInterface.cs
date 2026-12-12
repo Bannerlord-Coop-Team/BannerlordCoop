@@ -40,5 +40,5 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool HasPendingForceTransferForParty(string partyId);
     void GrantForceTransferPool(MobileParty attacker, ForceTransferPoolData pool);
     bool IsForceTransferPoolValid(ForceTransferPoolData pool);
-    void OpenForceTransferLootScreen(ForceTransferPoolData pool);
+    void OpenForceTransferLootScreenNow(ForceTransferPoolData pool);
 }
