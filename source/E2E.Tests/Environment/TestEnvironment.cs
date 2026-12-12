@@ -12,6 +12,7 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface;
 using GameInterface.Policies;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Tests.Services.Issues;
 using Missions;
@@ -138,6 +139,9 @@ public class TestEnvironment
         if (registerGameInterface)
         {
             builder.RegisterModule<GameInterfaceModule>();
+
+            // In every environment, because AutoSync builds its generated assembly once per process
+            builder.RegisterModule(new AddonAssemblyModule(new FixedCoopAddonLoader(new E2E.TestAddon.TestAddon())));
         }
 
         builder.RegisterInstance(TestQuestFeatureFlag.On).As<IQuestFeatureFlag>();

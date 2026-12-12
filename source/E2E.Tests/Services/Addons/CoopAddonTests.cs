@@ -1,0 +1,87 @@
+﻿using Coop.Api;
+using E2E.TestAddon;
+using E2E.Tests.Environment;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.Addons;
+
+/// <summary>Covers a mod's coop addon end to end, using the test addon every environment loads.</summary>
+public class CoopAddonTests : IDisposable
+{
+    E2ETestEnvironment TestEnvironment { get; }
+
+    public CoopAddonTests(ITestOutputHelper output)
+    {
+        TestEnvironment = new E2ETestEnvironment(output);
+    }
+
+    public void Dispose()
+    {
+        TestEnvironment.Dispose();
+    }
+
+    [Fact]
+    public void ServerSendsAddonMessage_EveryClientReceivesIt()
+    {
+        var server = TestEnvironment.Server;
+
+        server.Call(() => server.Resolve<ICoopNetwork>().SendAll(new NetworkAddonEcho("hello")));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            Assert.Equal(new[] { "hello" }, client.Resolve<AddonEchoHandler>().Received);
+        }
+    }
+
+    [Fact]
+    public void ServerCreatesAddonObjectAndSetsSyncedField_EveryClientGetsTheValue()
+    {
+        var server = TestEnvironment.Server;
+        string? thingId = null;
+
+        server.Call(() =>
+        {
+            var thing = new AddonThing();
+            Assert.True(server.ObjectManager.TryGetId(thing, out thingId));
+
+            thing.SetValue(42);
+        });
+
+        Assert.NotNull(thingId);
+        foreach (var client in TestEnvironment.Clients)
+        {
+            Assert.True(client.ObjectManager.TryGetObject<AddonThing>(thingId, out var thing));
+            Assert.Equal(42, thing.Value);
+        }
+    }
+
+    [Fact]
+    public void TryActAsPlayer_MakesMainHeroAndMainPartyThatPlayersUntilDisposed()
+    {
+        var server = TestEnvironment.Server;
+        var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+
+        server.Call(() =>
+        {
+            var party = server.GetRegisteredObject<MobileParty>(partyId);
+            var hero = party.LeaderHero;
+            Assert.True(server.ObjectManager.TryGetId(hero, out var heroId));
+            Assert.True(server.Resolve<IPlayerManager>().AddPlayer(new Player("Actor", heroId, partyId, null, null)));
+            var players = server.Resolve<ICoopPlayers>();
+
+            Assert.True(players.TryActAsPlayer(heroId, out var scope));
+            using (scope)
+            {
+                Assert.Same(hero, Hero.MainHero);
+                Assert.Same(party, MobileParty.MainParty);
+            }
+
+            Assert.NotSame(hero, Hero.MainHero);
+            Assert.False(players.TryActAsPlayer("UnknownHero", out _));
+        });
+    }
+}

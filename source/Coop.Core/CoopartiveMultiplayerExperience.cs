@@ -18,6 +18,7 @@ using Coop.Core.Common.Session.Messages;
 using Coop.Core.Server;
 using GameInterface;
 using GameInterface.AutoSync;
+using GameInterface.Services.Addons;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState;
 using GameInterface.Services.GameState.Interfaces;
@@ -481,6 +482,7 @@ namespace Coop.Core
             builder.RegisterModule<ServerModule>();
             builder.RegisterModule<GameInterfaceModule>();
             builder.RegisterModule<NavalAssemblyModule>();
+            builder.RegisterModule<AddonAssemblyModule>();
             builder.RegisterInstance(new CoopLogFile(coopLogFilePath)).As<ICoopLogFile>().SingleInstance();
             builder.RegisterInstance(new NetworkConfig
             {
@@ -660,6 +662,7 @@ namespace Coop.Core
             }
             builder.RegisterModule<GameInterfaceModule>();
             builder.RegisterModule<NavalAssemblyModule>();
+            builder.RegisterModule<AddonAssemblyModule>();
             builder.RegisterInstance(new CoopLogFile(coopLogFilePath)).As<ICoopLogFile>().SingleInstance();
 
             if (configuration != null)

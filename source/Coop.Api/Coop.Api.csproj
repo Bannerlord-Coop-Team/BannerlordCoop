@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The stable surface coop addons compile against. Public API changes are tracked in PublicAPI.*.txt; every change
+       bumps CoopAddon.CurrentApiVersion, and one that breaks older addons also raises CoopAddon.MinimumApiVersion.
+       Keep this free of game and Coop internal references. -->
+  <PropertyGroup>
+    <ProjectGuid>{545D9CC0-09A4-4018-B669-C44D65F68EFA}</ProjectGuid>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>Coop.Api</RootNamespace>
+    <AssemblyName>Coop.Api</AssemblyName>
+    <InformationalVersion>$(CoopVersion)</InformationalVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <!-- Coop.Api.xml beside the deployed dll gives addon authors the summaries on hover. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Changing the public API without updating PublicAPI.Unshipped.txt fails the build. -->
+    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017</WarningsAsErrors>
+  </PropertyGroup>
+  <!-- dotnet pack makes the package addon authors reference instead of a co-op checkout: Coop.Api to compile against,
+       with co-op's own copy loaded at runtime, and the addon analyzers. -->
+  <PropertyGroup>
+    <PackageVersion>$(CoopVersion)</PackageVersion>
+    <Description>Lets a Mount &amp; Blade II: Bannerlord mod ship its own co-op support as a coop addon.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- The package only has a ref folder, because co-op loads its own Coop.Api at runtime. -->
+    <NoWarn>$(NoWarn);NU5128;NU5131</NoWarn>
+    <AnalyzersOutput>..\Coop.Api.Analyzers\bin\$(Configuration)\netstandard2.0\Coop.Api.Analyzers.dll</AnalyzersOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>GameInterface</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Addons compile against protobuf-net, and co-op ships it at runtime. -->
+    <PackageReference Include="protobuf-net" Version="3.2.56" PrivateAssets="runtime;contentfiles;analyzers;build" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!-- Builds the analyzers first so the package can carry them. They don't run on Coop.Api itself. -->
+    <ProjectReference Include="..\Coop.Api.Analyzers\Coop.Api.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="ref\$(TargetFramework)" Visible="false" />
+    <None Include="$(OutputPath)$(AssemblyName).xml" Pack="true" PackagePath="ref\$(TargetFramework)" Visible="false" />
+    <None Include="$(AnalyzersOutput)" Pack="true" PackagePath="analyzers\dotnet\cs" Visible="false" />
+  </ItemGroup>
+</Project>

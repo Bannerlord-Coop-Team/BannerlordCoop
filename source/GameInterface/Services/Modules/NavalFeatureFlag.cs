@@ -35,7 +35,7 @@ public class NavalFeatureFlag : INavalFeatureFlag
     {
         if (!IsNavalCodeBuilt) return "this build was made without CoopNavalDlc";
 
-        var loader = new NavalAssemblyLoader(assemblyDirectory);
+        var loader = new OptionalAssemblyLoader(assemblyDirectory);
         bool loads = NavalAssemblyFiles.All(file => loader.TryLoad(file, out _));
         return loads ? null : "a naval assembly is missing or failed to load";
     }

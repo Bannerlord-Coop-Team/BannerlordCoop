@@ -65,6 +65,23 @@ public class PeerTerminatorTests
             "UnknownReason", "You have been Disconnected");
     }
 
+    [Fact]
+    public void DisconnectWithMessage_ShowsTheMessageAsWritten()
+    {
+        RunDisconnect(peer => new PeerTerminator().DisconnectWithMessage(peer, "Kicked by the server admin"),
+            PeerTerminator.MessagePrefix + "Kicked by the server admin", "Kicked by the server admin");
+    }
+
+    [Fact]
+    public void DisconnectWithMessage_TooLong_ShowsItCutToFit()
+    {
+        var message = new string('x', PeerTerminator.MaxMessageLength + 10);
+        var shown = message.Substring(0, PeerTerminator.MaxMessageLength);
+
+        RunDisconnect(peer => new PeerTerminator().DisconnectWithMessage(peer, message),
+            PeerTerminator.MessagePrefix + shown, shown);
+    }
+
     /// <summary>Connects a real client over loopback, runs <paramref name="disconnect"/> on the server peer and checks what the client reports.</summary>
     private static void RunDisconnect(Action<NetPeer> disconnect, string? expectedReason, string expectedMessage)
     {

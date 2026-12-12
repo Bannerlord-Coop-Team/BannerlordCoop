@@ -2,6 +2,7 @@
 using Common.Messaging;
 using Common.Network.Messages;
 using Common.Tests.Utils;
+using Coop.Api;
 using Coop.Core.Server.Connections;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Players.Handlers;
@@ -371,7 +372,7 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void PlayerDisconnected_PublishesConnectionStateChangedWhetherPartyExists(bool partyExists)
+    public void PlayerDisconnected_PublishesConnectionStateChangedAndPlayerLeftWhetherPartyExists(bool partyExists)
     {
         var peer = (NetPeer)FormatterServices.GetUninitializedObject(typeof(NetPeer));
         var player = CreatePlayer();
@@ -393,6 +394,8 @@ public class PlayerPartyVisibilityHandlerTests : IDisposable
         objectManager.Verify(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party), Times.Once);
         playerManager.Verify(manager => manager.ClearPeer(peer), Times.Once);
         Assert.Single(broker.GetMessagesFromType<PlayerConnectionStateChanged>());
+        var playerLeft = Assert.Single(broker.GetMessagesFromType<PlayerLeft>());
+        Assert.Equal(player.HeroId, playerLeft.HeroId);
     }
 
     [Fact]

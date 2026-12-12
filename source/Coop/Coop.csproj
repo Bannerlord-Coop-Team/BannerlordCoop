@@ -231,6 +231,10 @@
       <Project>{E474A5B5-3F73-46CB-B68C-E8FA5199950B}</Project>
       <Name>Common</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Coop.Api\Coop.Api.csproj">
+      <Project>{545D9CC0-09A4-4018-B669-C44D65F68EFA}</Project>
+      <Name>Coop.Api</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Coop.Core\Coop.Core.csproj">
       <Project>{442b73f2-b103-4ef6-8b4b-a2f36f169515}</Project>
       <Name>Coop.Core</Name>

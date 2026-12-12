@@ -3,6 +3,7 @@
 using Common;
 using Common.Messaging;
 using Common.Network;
+using Coop.Api;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections.Messages;
@@ -300,6 +301,7 @@ public class CampaignState : ClientStateBase
         messageBroker.Publish(this, new PlayerKillFeedColorResendRequested());
         loadingInterface.HideLoadingScreen();
         messageBroker.Publish(this, new ClientCampaignReady());
+        messageBroker.Publish(this, new ClientJoined());
     }
 
     internal void Handle_MissionStateEntered(MessagePayload<MissionStateEntered> obj)
