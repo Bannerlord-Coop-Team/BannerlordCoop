@@ -766,7 +766,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     [Fact]
     public void LordCounterOffer_AThrowAfterVanillaRemovesTheIssueEndsItEverywhere()
     {
-        var ownerIssue = AcceptCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true);
+        var ownerIssue = DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true, AcceptCounterOffer);
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
         Assert.Equal(IssueOutcome.LordAcceptedCounterOffer,
@@ -779,7 +779,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
     [Fact]
     public void LordCounterOffer_AThrowBeforeRemovalRejectsTheDecision()
     {
-        var ownerIssue = AcceptCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: false);
+        var ownerIssue = DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: false, AcceptCounterOffer);
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordSolutionRejected>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
@@ -787,8 +787,23 @@ public class ArtisanOverpricedGoodsTests : IDisposable
         ClientA.Call(() => Assert.False(ClientA.Resolve<ILordSolutionCoordinator>().IsDecisionPending(ownerIssue)));
     }
 
+    [Fact]
+    public void LordRefusal_AThrowAfterVanillaRemovesTheIssueStillEndsTheServersJournal()
+    {
+        QuestJournalHistoryAssertions.RegisterJournalBehavior(Instances);
+        DecideCounterOfferWithServerThrowAroundRemoval(throwAfterRemoval: true,
+            issue => issue.CompleteIssueWithLordSolutionWithRefuseCounterOffer());
+
+        Assert.Equal(IssueOutcome.LordRefusedCounterOffer,
+            Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Server.Call(() => Assert.True(Assert.Single(
+            Campaign.Current.LogEntryHistory.GameActionLogs.OfType<JournalLogEntry>()).IsEnded()));
+    }
+
+    private static void AcceptCounterOffer(IssueBase issue) => issue.CompleteIssueWithLordSolutionWithAcceptCounterOffer();
+
     // The server throws just before or just after vanilla takes the issue out of the IssueManager.
-    private IssueBase AcceptCounterOfferWithServerThrowAroundRemoval(bool throwAfterRemoval)
+    private IssueBase DecideCounterOfferWithServerThrowAroundRemoval(bool throwAfterRemoval, Action<IssueBase> decide)
     {
         ClientA.Call(() => Get<Hero>(ClientA, scenario.NotableId).Issue.StartIssueWithLordSolution());
         var ownerIssue = Get<Hero>(ClientA, scenario.NotableId).Issue;
@@ -798,7 +813,7 @@ public class ArtisanOverpricedGoodsTests : IDisposable
             prefix: throwAfterRemoval ? null : throwOnServer, postfix: throwAfterRemoval ? throwOnServer : null);
         try
         {
-            ClientA.Call(() => ownerIssue.CompleteIssueWithLordSolutionWithAcceptCounterOffer());
+            ClientA.Call(() => decide(ownerIssue));
             environment.FlushCoalescer();
         }
         finally

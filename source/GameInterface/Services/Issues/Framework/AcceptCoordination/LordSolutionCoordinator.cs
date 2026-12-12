@@ -37,12 +37,13 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
     private readonly IQuestJournalOwnerResolver journal;
     private readonly IIssueConversationGuard conversationGuard;
     private readonly IOutcomeDispatcher outcomes;
+    private readonly IIssueJournalCloser journalCloser;
     private readonly HashSet<IssueBase> pendingDecisions = new HashSet<IssueBase>();
 
     public LordSolutionCoordinator(IMessageBroker broker, INetwork network, IObjectManager objects,
         IIssueResolver resolver, IIssueOwnershipRegistry ownership, IPlayerManager players,
         IIssueAcceptPreconditions preconditions, IControllerIdProvider controller, IQuestJournalOwnerResolver journal,
-        IIssueConversationGuard conversationGuard, IOutcomeDispatcher outcomes)
+        IIssueConversationGuard conversationGuard, IOutcomeDispatcher outcomes, IIssueJournalCloser journalCloser)
     {
         this.broker = broker;
         this.network = network;
@@ -55,6 +56,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
         this.journal = journal;
         this.conversationGuard = conversationGuard;
         this.outcomes = outcomes;
+        this.journalCloser = journalCloser;
         broker.Subscribe<RequestLordSolution>(HandleRequest);
         broker.Subscribe<NetworkLordSolutionStarted>(HandleStarted);
         broker.Subscribe<NetworkLordSolutionRejected>(HandleRejected);
@@ -143,6 +145,7 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
 
                 var outcome = data.Operation == LordSolutionOperation.AcceptCounterOffer
                     ? IssueOutcome.LordAcceptedCounterOffer : IssueOutcome.LordRefusedCounterOffer;
+                var threwAfterRemoval = false;
                 try
                 {
                     switch (data.Operation)
@@ -174,8 +177,12 @@ internal class LordSolutionCoordinator : ILordSolutionCoordinator, IHandler
                         Reject(peer, data);
                         return;
                     }
+                    threwAfterRemoval = true;
                 }
                 outcomes.AnnounceIfEnded(issue, outcome);
+                // Vanilla's refusal ends the server's journal in OnIssueUpdated after IssueFinalized, so that throw skipped it.
+                if (threwAfterRemoval && data.Operation == LordSolutionOperation.RefuseCounterOffer)
+                    journalCloser.CloseJournal(issue, IssueBase.IssueUpdateDetails.IssueFinishedWithSuccess);
             }
         }, context: nameof(LordSolutionCoordinator));
     }
