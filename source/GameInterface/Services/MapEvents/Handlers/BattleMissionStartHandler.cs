@@ -355,8 +355,9 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
-                recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
-                    payload.What.MapEventId, payload.What.AttackerPartyId);
+                if (participants.Count > 0)
+                    recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
+                        payload.What.MapEventId, payload.What.AttackerPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);

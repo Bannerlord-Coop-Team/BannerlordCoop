@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.MapEvents.Logging;
 using GameInterface.Services.MapEvents.Messages.Start;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.Players;
 using GameInterface.Services.SiegeEvents;
 using HarmonyLib;
@@ -97,6 +98,51 @@ public class BattleMissionStartHandlerTests : MapEventTestBase
                 ContainerProvider.SetContainer(secondClient.Container);
             }
         });
+    }
+
+    [Fact]
+    public void AttackMissionStart_FirstDeliveredStartNamesItsRequesterAfterEmptyStart()
+    {
+        var firstClient = Clients.First();
+        var secondClient = Clients.Last();
+        var (firstHeroId, firstPartyId) = CreatePlayerHeroParty("FirstAttacker");
+        var (secondHeroId, secondPartyId) = CreatePlayerHeroParty("SecondAttacker");
+        var battle = CreateServerMapEvent(attackerId: firstPartyId);
+        TestEnvironment.ConnectRegisteredPlayer(firstClient, "FirstAttacker");
+        TestEnvironment.ConnectRegisteredPlayer(secondClient, "SecondAttacker");
+
+        var playerManager = Server.Resolve<IPlayerManager>();
+        var reserveBuilder = new Mock<IBattleTroopReserveBuilder>();
+        Server.Call(() =>
+        {
+            Server.GetRegisteredObject<Hero>(firstHeroId).HitPoints = 100;
+            Server.GetRegisteredObject<Hero>(secondHeroId).HitPoints = 100;
+            var firstParty = Server.GetRegisteredObject<MobileParty>(firstPartyId);
+            reserveBuilder.Setup(builder => builder.PrepareMissionReserves(It.IsAny<MapEvent>(), firstParty))
+                .Callback(() => playerManager.ClearPeer(firstClient.NetPeer));
+        });
+
+        using var broker = new MessageBroker();
+        using var handler = new BattleMissionStartHandler(broker, Server.ObjectManager, playerManager,
+            Server.Resolve<INetwork>(), Server.Resolve<IMapEventLogger>(), Server.Resolve<IBattleMissionInitializerResolver>(),
+            reserveBuilder.Object, Server.Resolve<IBattleHostRetentionPolicy>(), Server.Resolve<ISiegeKeepRoster>());
+        handler.GetOrCreateMissionInitializerSnapshot(battle.MapEventId, () => new MissionInitializerRecord("e2e_land_battle"));
+
+        Assert.Empty(RequestStart(firstClient.NetPeer, firstPartyId));
+        Assert.True(ServerBattleModeArbiter.IsMissionClaimed(battle.MapEventId));
+
+        JoinServerPartyToSide(battle.MapEventId, secondPartyId, BattleSideEnum.Attacker);
+        var start = Assert.Single(RequestStart(secondClient.NetPeer, secondPartyId));
+        Assert.Equal(secondPartyId, start.InitiatingPartyId);
+
+        IEnumerable<NetworkStartAttackMission> RequestStart(NetPeer peer, string partyId)
+        {
+            Server.NetworkSentMessages.Clear();
+            Server.Call(() => broker.Publish(peer, new NetworkBattleStartRequest(
+                Guid.NewGuid().ToString(), (int)BattleStartMode.Mission, battle.MapEventId, partyId)), MapEventDisabledMethods);
+            Assert.True(Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkBattleStartReply>()).Accepted);
+            return Server.NetworkSentMessages.GetMessages<NetworkStartAttackMission>();
+        }
     }
 
     [Fact]
