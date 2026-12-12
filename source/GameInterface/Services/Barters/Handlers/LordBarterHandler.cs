@@ -476,11 +476,25 @@ internal sealed partial class LordBarterHandler : IHandler
         {
             if (entry.Key == peer) continue;
             if (entry.Value.ExpiresAtUtc <= now) continue;
-            if (entry.Value.TargetHeroId == targetHeroId) return true;
+            if (entry.Value.TargetHeroId != targetHeroId) continue;
+            // A map party authorization stops reserving once its hold is gone, e.g. another player now holds the army member directly
+            if ((PeaceConversationContext)entry.Value.Context == PeaceConversationContext.MapParty &&
+                !StillHoldsMapParty(entry.Key, entry.Value.ContextId))
+            {
+                continue;
+            }
+
+            return true;
         }
 
         return false;
     }
+
+    private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
+        conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
+        objectManager.TryGetObject(engagement.EngagerPartyId, out PartyBase engagerParty) &&
+        objectManager.TryGetObject(contextId, out PartyBase contextParty) &&
+        conversationPartyTracker.IsHolding(peer, engagerParty, contextParty);
 
     private bool TryGetAuthorization(
         NetPeer peer,
@@ -962,8 +976,8 @@ internal sealed partial class LordBarterHandler : IHandler
     {
         public string RequestId { get; }
         public string TargetHeroId { get; }
-        private int Context { get; }
-        private string ContextId { get; }
+        public int Context { get; }
+        public string ContextId { get; }
         private int Kind { get; }
         public string TargetKingdomId { get; }
         public DateTime ExpiresAtUtc { get; }
