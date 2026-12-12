@@ -213,10 +213,7 @@ public class CoopLogBugReportTests : IDisposable
         var saveInterface = new Mock<ISaveInterface>();
         saveInterface
             .Setup(value => value.SaveCurrentGameToFile(BugReportServerSaveProvider.SaveName))
-            .Returns(new SaveResults(true, saveData, "campaign-id"));
-        saveInterface
-            .Setup(value => value.ReadSaveFile("coop_bug_report.json"))
-            .Returns(sidecarData);
+            .Returns(new SaveResults(true, saveData, "campaign-id", sidecarData));
         var provider = new BugReportServerSaveProvider(saveInterface.Object, Mock.Of<Serilog.ILogger>());
 
         var captured = provider.TryCapture(out var save);

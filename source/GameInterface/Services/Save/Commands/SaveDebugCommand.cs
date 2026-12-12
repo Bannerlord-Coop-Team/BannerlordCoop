@@ -2,7 +2,9 @@
 using Common.Commands;
 using Common;
 using GameInterface.Services.Heroes.Interfaces;
+using GameInterface.Services.Save.Data;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using TaleWorlds.CampaignSystem;
@@ -60,16 +62,18 @@ namespace GameInterface.Services.Save.Commands
                     return Failed("A save is already queued.");
 
                 // A fresh name prevents an old pair from hiding a suppressed or failed write.
-                if (saves.SaveFileExists(name + ".sav") || saves.SaveFileExists(name + ".json"))
+                var files = new SaveFileNames(name);
+                if (saves.SaveFileExists(files.Campaign) || saves.SaveFileExists(files.Sidecar))
                     return Failed("Save name already exists. Choose a fresh name.");
 
                 var result = saves.SaveCurrentGameToFile(name);
                 if (!result.Success)
                     return Failed("Campaign save was not written.");
-                var sidecar = saves.ReadSaveFile(name + ".json");
-                if (sidecar == null || sidecar.Length == 0)
-                    return Failed("Save pair is incomplete; both .sav and .json are required.");
-                return Succeeded($"Saved {name}.sav ({result.Data.Length} bytes) and {name}.json ({sidecar.Length} bytes).");
+                if (result.SidecarReadError != null)
+                    ExceptionDispatchInfo.Capture(result.SidecarReadError).Throw();
+                if (!result.HasSidecar)
+                    return Failed($"Save pair is incomplete; both {SaveFileNames.CampaignExtension} and {SaveFileNames.SidecarExtension} are required.");
+                return Succeeded($"Saved {files.Campaign} ({result.Data.Length} bytes) and {files.Sidecar} ({result.SidecarData.Length} bytes).");
             }
         }
 
