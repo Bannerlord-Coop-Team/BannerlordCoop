@@ -16,7 +16,8 @@ namespace GameInterface.Services.MapEvents;
 /// <remarks>
 /// One engagement per player, and one player per target: a party someone else already holds cannot be engaged,
 /// hostile or not. Every server-side consequence of a map conversation is authorised only as "this peer holds an
-/// engagement with this party", so a shared hold would let two players each apply the same one-shot outcome.
+/// engagement with this party" (or, for barters, with the army it is attached to, see <see cref="IsHolding"/>), so a
+/// shared hold would let two players each apply the same one-shot outcome.
 /// </remarks>
 internal sealed class ConversationPartyTracker : IHandler
 {
@@ -55,7 +56,7 @@ internal sealed class ConversationPartyTracker : IHandler
 
     /// <summary>
     /// Object manager shared with the engagement guards, so per-frame checks reuse the DI-wired instance instead
-    /// of resolving it from the container on every call. The tracker itself never uses it.
+    /// of resolving it from the container on every call. <see cref="IsHolding"/> uses it too.
     /// </summary>
     internal IObjectManager ObjectManager { get; }
 
@@ -170,8 +171,9 @@ internal sealed class ConversationPartyTracker : IHandler
             }
 
             // One engager per party. Every server-side consequence of a map conversation is validated
-            // only as "this peer holds an engagement with this party" (LordBarterHandler,
-            // PeaceBarterHandler, MarriageBarterHandler, BanditBarterHandler), so a shared hold lets
+            // only as "this peer holds an engagement with this party" (BanditBarterHandler, and through
+            // IsHolding, which also covers attached army members, LordBarterHandler, PeaceBarterHandler
+            // and MarriageBarterHandler), so a shared hold lets
             // two players each apply the same one-shot outcome - e.g. two players persuading the same
             // lord, both paying, and the lord defecting twice.
             if (engagements.Values.Any(x => x.PartyId == partyId)) return false;
