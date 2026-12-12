@@ -84,10 +84,8 @@ namespace GameInterface.Services.Kingdoms
         private readonly Dictionary<KingdomDecision, KingdomDecisionVoteState> DecisionStates = new Dictionary<KingdomDecision, KingdomDecisionVoteState>();
         private readonly HashSet<KingdomDecision> LocalSubmittedDecisions = new HashSet<KingdomDecision>();
         private readonly List<DecisionItemBaseVM> ActiveDecisionItems = new List<DecisionItemBaseVM>();
-        private readonly HashSet<DecisionItemBaseVM> SettlementResultItems = new();
         private readonly List<PendingKingdomDecisionVote> PendingRemoteVotes = new List<PendingKingdomDecisionVote>();
         private readonly List<KingdomDecisionRoundStatusData> PendingRoundStatuses = new List<KingdomDecisionRoundStatusData>();
-        private readonly Queue<(KingdomDecisionVoteState State, string OutcomeKey)> PendingSettlementDecisionResults = new();
 
         private readonly IPlayerManager playerManager;
         private readonly IObjectManager objectManager;
@@ -95,6 +93,7 @@ namespace GameInterface.Services.Kingdoms
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IKingdomDecisionOutcomeOrder outcomeOrder;
         private readonly IKingdomDecisionRoundPresentation roundPresentation;
+        private readonly IKingdomDecisionResultPresentation resultPresentation;
         private readonly Timer votingRoundTimer;
         private int isDisposed;
 
@@ -104,7 +103,8 @@ namespace GameInterface.Services.Kingdoms
             IMessageBroker messageBroker,
             IKingdomDecisionOutcomeResolver outcomeResolver,
             IKingdomDecisionOutcomeOrder outcomeOrder,
-            IKingdomDecisionRoundPresentation roundPresentation)
+            IKingdomDecisionRoundPresentation roundPresentation,
+            IKingdomDecisionResultPresentation resultPresentation)
         {
             this.playerManager = playerManager;
             this.objectManager = objectManager;
@@ -112,6 +112,7 @@ namespace GameInterface.Services.Kingdoms
             this.outcomeResolver = outcomeResolver;
             this.outcomeOrder = outcomeOrder;
             this.roundPresentation = roundPresentation;
+            this.resultPresentation = resultPresentation;
 
             if (ModInformation.IsServer)
             {
@@ -124,10 +125,9 @@ namespace GameInterface.Services.Kingdoms
             DecisionStates.Clear();
             LocalSubmittedDecisions.Clear();
             ActiveDecisionItems.Clear();
-            SettlementResultItems.Clear();
             PendingRemoteVotes.Clear();
             PendingRoundStatuses.Clear();
-            PendingSettlementDecisionResults.Clear();
+            resultPresentation.Reset();
         }
 
         public void RegisterDecision(KingdomDecision decision)
@@ -359,7 +359,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return null;
 
-            string baseTitle = GetBaseDecisionTitle(decisionItem);
+            string baseTitle = roundPresentation.GetBaseDecisionTitle(decisionItem);
             int? remainingSeconds = TryGetRemainingSeconds(decisionItem);
             string title = roundPresentation.FormatTitle(baseTitle, remainingSeconds);
             decisionItem.TitleText = title;
@@ -474,7 +474,7 @@ namespace GameInterface.Services.Kingdoms
         public void RegisterDecisionItem(DecisionItemBaseVM decisionItem)
         {
             if (decisionItem == null || ActiveDecisionItems.Contains(decisionItem) ||
-                SettlementResultItems.Contains(decisionItem)) return;
+                resultPresentation.IsShowing(decisionItem)) return;
 
             KingdomDecision decision = decisionItem.KingdomDecisionMaker?._decision;
             if (decision != null)
@@ -504,7 +504,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return;
             ActiveDecisionItems.Remove(decisionItem);
-            SettlementResultItems.Remove(decisionItem);
+            resultPresentation.Remove(decisionItem);
         }
 
         public bool HandleVoteRequest(string controllerId, KingdomDecisionVoteData voteData)
@@ -663,7 +663,10 @@ namespace GameInterface.Services.Kingdoms
 
             if (isSettlementResult && IsLocalPlayerEligible(decision))
             {
-                ShowOrQueueSettlementDecisionResult(state, outcomeKey);
+                resultPresentation.ShowOrQueue(
+                    state, outcomeKey, ActiveDecisionItems,
+                    () => IsLocalPlayerEligible(decision),
+                    item => ApplyAuthoritativeOutcomes(state, item));
                 return;
             }
 
@@ -687,78 +690,19 @@ namespace GameInterface.Services.Kingdoms
             return outcomeResolver.TryGetOutcome(result, state.Election, objectManager, out outcome);
         }
 
-        private void ShowOrQueueSettlementDecisionResult(KingdomDecisionVoteState state, string outcomeKey)
-        {
-            bool shown = false;
-            foreach (DecisionItemBaseVM item in ActiveDecisionItems.ToArray())
-            {
-                if (!item.IsActive || item.KingdomDecisionMaker._decision != state.Decision) continue;
-                if (TryShowSettlementDecisionResult(state, outcomeKey, item)) shown = true;
-            }
-
-            if (!shown) PendingSettlementDecisionResults.Enqueue((state, outcomeKey));
-        }
-
         public bool TryGetPendingSettlementDecisionResult(out KingdomDecision decision)
         {
-            foreach (var (state, _) in PendingSettlementDecisionResults)
-            {
-                if (!IsLocalPlayerEligible(state.Decision)) continue;
-
-                decision = state.Decision;
-                return true;
-            }
-
-            decision = null;
-            return false;
+            return resultPresentation.TryGetPending(out decision);
         }
 
         public bool TryShowPendingSettlementDecisionResult(DecisionItemBaseVM item)
         {
-            while (PendingSettlementDecisionResults.Count > 0)
-            {
-                var (state, outcomeKey) = PendingSettlementDecisionResults.Peek();
-                if (!IsLocalPlayerEligible(state.Decision))
-                {
-                    PendingSettlementDecisionResults.Dequeue();
-                    continue;
-                }
-
-                if (state.Decision != item.KingdomDecisionMaker._decision) return false;
-
-                PendingSettlementDecisionResults.Dequeue();
-                ApplyAuthoritativeOutcomes(state, item);
-                return TryShowSettlementDecisionResult(state, outcomeKey, item);
-            }
-
-            return false;
-        }
-
-        private bool TryShowSettlementDecisionResult(KingdomDecisionVoteState state, string outcomeKey, DecisionItemBaseVM item)
-        {
-            KingdomElection election = item.KingdomDecisionMaker;
-            // Vanilla marks the winner by reference to an option on this ballot.
-            if (!outcomeResolver.TryGetOutcomeByKey(outcomeKey, election, objectManager, out DecisionOutcome winner))
-            {
-                Logger.Warning("Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
-                    outcomeKey, state.KingdomId, state.DecisionIndex);
-                return false;
-            }
-
-            ActiveDecisionItems.Remove(item);
-            SettlementResultItems.Add(item);
-            // ExecuteDone reads _chosenOutcome, and _finalSelectionDone prevents RefreshCanEndDecision from enabling voting.
-            election._chosenOutcome = winner;
-            item._finalSelectionDone = true;
-            item.CanEndDecision = false;
-            item.TitleText = GetBaseDecisionTitle(item);
-            item.OnKingdomDecisionConcluded(election._decision, winner, isPlayerInvolved: true);
-            return true;
+            return resultPresentation.TryShowPending(item);
         }
 
         public bool IsShowingSettlementDecisionResult(DecisionItemBaseVM decisionItem)
         {
-            return SettlementResultItems.Contains(decisionItem);
+            return resultPresentation.IsShowing(decisionItem);
         }
 
         public void ClearDecisionState(string kingdomId, int decisionIndex)
@@ -2056,18 +2000,6 @@ namespace GameInterface.Services.Kingdoms
                 (int)Math.Ceiling((state.RoundDeadlineUtc.Value - DateTime.UtcNow).TotalSeconds));
         }
 
-        private static string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem)
-        {
-            KingdomElection election = decisionItem?.KingdomDecisionMaker;
-            KingdomDecision decision = election?._decision;
-            if (decision == null) return decisionItem.TitleText;
-
-            string baseTitle = election._chooser == Clan.PlayerClan
-                ? decision.GetChooseTitle()?.ToString()
-                : decision.GetSupportTitle()?.ToString();
-            return baseTitle ?? string.Empty;
-        }
-
         private void ApplyAuthoritativeOutcomes(KingdomDecisionVoteState state, DecisionItemBaseVM decisionItem = null)
         {
             if (state?.OrderedOutcomeKeys == null || state.OrderedOutcomeKeys.Length == 0) return;
@@ -2268,7 +2200,7 @@ namespace GameInterface.Services.Kingdoms
             votingRoundTimer?.Dispose();
         }
 
-        private class KingdomDecisionVoteState
+        private class KingdomDecisionVoteState : IKingdomDecisionIdentity
         {
             public string KingdomId { get; private set; }
             public KingdomDecision Decision { get; }
