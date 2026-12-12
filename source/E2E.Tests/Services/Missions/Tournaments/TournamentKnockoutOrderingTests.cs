@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Common.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
@@ -15,6 +16,40 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 public class TournamentKnockoutOrderingTests : MissionTestEnvironment
 {
     public TournamentKnockoutOrderingTests(ITestOutputHelper output) : base(output) { }
+
+    [Fact]
+    public void RuntimeStateWithoutRider_KeepsLivingMountOnObserver()
+    {
+        using var fixture = new MissionEngineFixture();
+        var observer = Clients.First();
+        SetControllerId(observer, "observer");
+        observer.Call(() =>
+        {
+            var mock = fixture.CreateMission(observer);
+            var controller = observer.Resolve<CoopTournamentController>();
+            Guid riderId = Guid.NewGuid();
+            Guid mountId = Guid.NewGuid();
+            Configure(controller, CreateManifest(Guid.NewGuid(), riderId, mountId));
+            var registry = observer.Resolve<INetworkAgentRegistry>();
+            Agent rider = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop));
+            Agent mount = mock.SpawnMount(rider);
+            Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
+            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+
+            var horse = new TournamentAgentRuntimeData(
+                mountId, 75, Array.Empty<TournamentMissionWeaponData>(), currentEquipment: null);
+            var state = new NetworkTournamentRuntimeState(
+                "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
+                new[] { horse }, Array.Empty<TournamentWorldItemRuntimeData>());
+            observer.Resolve<IMessageBroker>().Publish(this, state);
+
+            Assert.False(registry.TryGetAgentInfo(riderId, out _));
+            Assert.False(rider.IsActive());
+            Assert.True(registry.TryGetAgentInfo(mountId, out var info));
+            Assert.True(info.Agent.IsActive(), "Runtime reconciliation faded the living horse");
+            Assert.Equal(75f, info.Agent.Health);
+        });
+    }
 
     [Fact]
     public void RiderKnockout_KeepsLivingMountOnOwnerAndHost()

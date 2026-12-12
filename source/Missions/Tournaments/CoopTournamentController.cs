@@ -838,6 +838,7 @@ public class CoopTournamentController : CoopMissionController
                 damage?.Sequence ?? 0);
             receivedKnockoutSequences.TryAccept(session.OwnControllerId, sequence);
             network.SendAll(message);
+            // Vanilla TournamentFightMissionController.OnAgentRemoved keeps the riderless horse.
             coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
         }
 
@@ -881,7 +882,7 @@ public class CoopTournamentController : CoopMissionController
         applyingRuntimeState = true;
         try
         {
-            if (agent != null && agent.IsActive()) agent.FadeOut(false, hideMount: false);
+            if (agent != null && agent.IsActive()) agent.FadeOut(hideInstantly: false, hideMount: false);
             registry.RemoveAgent(message.AgentId);
         }
         finally
@@ -1590,7 +1591,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        if (agent != null && agent.IsActive()) agent.FadeOut(false, hideMount: false);
+        if (agent != null && agent.IsActive()) agent.FadeOut(hideInstantly: false, hideMount: false);
         registry.RemoveAgent(agentId);
     }
 
@@ -1923,11 +1924,9 @@ public class CoopTournamentController : CoopMissionController
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out var info)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryTransferAuthority(snapshot.HostControllerId, data.AgentId)) continue;
             if (data.MountAgentId != Guid.Empty)
-                coopMissionComponent.AgentRegistry.TryTransferAuthority(snapshot.HostControllerId, data.MountAgentId);
-            WakeTransferredAgent(info.Agent);
+                TransferHostAgent(data.MountAgentId);
+            TransferHostAgent(data.AgentId);
         }
     }
 
@@ -1942,19 +1941,21 @@ public class CoopTournamentController : CoopMissionController
             contestant.IsReplaced;
     }
 
-    private void WakeTransferredAgent(Agent agent)
+    private void TransferHostAgent(Guid agentId)
     {
-        if (agent == null || agent.IsMount || !agent.IsActive() || !session.IsLocalHost) return;
+        var registry = coopMissionComponent.AgentRegistry;
+        if (!registry.TryGetAgentInfo(agentId, out var info) ||
+            !registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
+
+        Agent agent = info.Agent;
+        if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
-        if (agent.MountAgent != null)
-        {
-            coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent.MountAgent);
-            agent.MountAgent.SetMaximumSpeedLimit(-1f, isMultiplier: false);
-            agent.MountAgent.Controller = AgentControllerType.AI;
-        }
+        if (agent.IsMount)
+            agent.SetMaximumSpeedLimit(-1f, isMultiplier: false);
         agent.Controller = AgentControllerType.AI;
-        AgentAiWaker.Wake(agent);
+        if (!agent.IsMount)
+            AgentAiWaker.Wake(agent);
     }
 
     private void ResumeHostFight()
