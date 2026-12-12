@@ -172,6 +172,63 @@ public class HideoutMapEventTests : MapEventTestBase
     }
 
     [Fact]
+    public void BanditEntersHideout_RevealsOnlyWhenPlayerPartyInSeeingRange()
+    {
+        var (_, playerPartyId) = CreatePlayerHeroParty("bandit-entry-spotter");
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
+            playerParty.IsActive = true;
+            playerParty.Position = new CampaignVec2(new Vec2(10000f, 10000f), true);
+
+            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+            settlement._position = new CampaignVec2(Vec2.Zero, true);
+            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
+            settlement.SetSettlementComponent(hideout);
+            hideout.OnInit();
+
+            var requiredBanditParties = System.Math.Max(
+                1,
+                Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt);
+            MobileParty banditParty = null!;
+            for (var i = 0; i < requiredBanditParties; i++)
+            {
+                var banditClan = GameObjectCreator.CreateInitializedObject<Clan>();
+                banditClan.Culture = GameObjectCreator.CreateInitializedObject<CultureObject>();
+                banditParty = BanditPartyComponent.CreateBanditParty(
+                    $"E2EBanditEntrySpotter{i}",
+                    banditClan,
+                    hideout,
+                    isBossParty: false,
+                    pt: null,
+                    new CampaignVec2(Vec2.Zero, true));
+                banditParty.CurrentSettlement = settlement;
+            }
+            Assert.True(hideout.IsInfested);
+
+            var gameStarted = Campaign.Current.GameStarted;
+            Campaign.Current.GameStarted = true;
+            try
+            {
+                var behavior = new BanditSpawnCampaignBehavior();
+
+                // The server reads every active party as visible, so a distant player must not reveal it.
+                behavior.OnSettlementEntered(banditParty, settlement, null);
+                Assert.False(settlement.IsVisible);
+
+                playerParty.Position = new CampaignVec2(Vec2.Zero, true);
+                behavior.OnSettlementEntered(banditParty, settlement, null);
+                Assert.True(settlement.IsVisible);
+            }
+            finally
+            {
+                Campaign.Current.GameStarted = gameStarted;
+            }
+        });
+    }
+
+    [Fact]
     public void ConsequenceRequests_ApplyMissionPreparationCooldownAndClearRewardsOnServer()
     {
         const string controllerId = "hideout-consequences";
