@@ -76,12 +76,13 @@ internal class MapEventPatches
     [HarmonyPostfix]
     private static void Postfix_AddInvolvedPartyInternal(MapEvent __instance, MapEventParty mapEventParty)
     {
-        // Broadcast the involved parties to clients when a player joins, OR when an AI party joins as a
-        // reinforcement while the join window is still open (InteractionPatches.IsWithinAiJoinWindow). Parties
-        // not controlled by the server are player parties. The window is only ever populated on the server, so
-        // an AI join broadcast stays server-driven; AI joins after the window simply aren't propagated.
+        // Broadcast when a player joins, or when an AI party joins a live player battle. IsClosedToAiJoins
+        // already enforces the join window at admission, so this sends whatever was admitted.
         bool isPlayerJoin = mapEventParty.Party.MobileParty?.IsPlayerParty() == true;
-        if (!isPlayerJoin && !InteractionPatches.IsWithinAiJoinWindow(__instance))
+        bool isLiveAiJoin = ModInformation.IsServer &&
+            __instance.ContainsPlayerParty() &&
+            !InteractionPatches.IsInitializingBattle(__instance);
+        if (!isPlayerJoin && !isLiveAiJoin)
             return;
 
         var message = new MapEventInvolvedPartiesAdded(
@@ -854,7 +855,8 @@ internal class InteractionPatches
 
     internal static bool IsClosedToAiJoins(MapEvent mapEvent)
     {
-        if (mapEvent.IsRaidHostileAction() && MapEventConfig.AllowRaidAiIntervention)
+        // A raid's looting phase stays open to AI defenders, while its battles respect the join window.
+        if (mapEvent.IsUnopposedVillageRaid() && MapEventConfig.AllowRaidAiIntervention)
             return false;
 
         return mapEvent.ContainsPlayerParty() && !IsInitializingBattle(mapEvent) && !IsWithinAiJoinWindow(mapEvent);

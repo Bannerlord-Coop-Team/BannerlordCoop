@@ -748,7 +748,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
 
             Assert.Equal(
                 damageToPlayerMultiplier,
-                Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, attacker));
+                GetVanillaDifficultyMultiplier(victim, attacker));
         });
     }
 
@@ -791,7 +791,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
 
             Assert.Equal(
                 expectedMultiplier,
-                Mission.Current.GetDamageMultiplierOfCombatDifficulty(mount, attacker));
+                GetVanillaDifficultyMultiplier(mount, attacker));
             float multiplier = 1f;
             controller.ApplyRemotePlayerDifficulty(mount, ref multiplier);
             Assert.Equal(expectedMultiplier, multiplier);
@@ -812,7 +812,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
             Agent victim = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
 
-            Assert.Equal(1f, Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, null));
+            Assert.Equal(1f, GetVanillaDifficultyMultiplier(victim, null));
         });
     }
 
@@ -858,7 +858,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
                 new[] { victimContestant, CreateNpcContestant("attacker-slot") },
                 agents);
 
-            Assert.Equal(1f, Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, attacker));
+            Assert.Equal(1f, GetVanillaDifficultyMultiplier(victim, attacker));
         });
     }
 
@@ -900,7 +900,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
 
             Assert.Equal(
                 expectedMultiplier,
-                Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, attacker));
+                GetVanillaDifficultyMultiplier(victim, attacker));
         });
     }
 
@@ -1278,6 +1278,35 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
         return (victim, attacker);
     }
 
+    private static float GetVanillaDifficultyMultiplier(Agent victim, Agent attacker)
+    {
+        // The patched difficulty model can inline the agent getters past the fixture shims.
+        Assert.True(AgentMirror.TryGet(victim, out var mirror));
+        NativeAgentFields.Back(victim, mirror);
+        if (mirror.RiderAgent is { } rider)
+        {
+            Assert.True(AgentMirror.TryGet(rider, out var riderMirror));
+            NativeAgentFields.Back(rider, riderMirror);
+            victim._cachedRiderAgent = rider;
+        }
+
+        var mission = Mission.Current;
+        var previousMission = Mission._current;
+        var previousMainAgent = mission._mainAgent;
+        // The main-agent branch can also inline the mission getters past the fixture.
+        Mission._current = mission;
+        mission._mainAgent = mission.MainAgent;
+        try
+        {
+            return mission.GetDamageMultiplierOfCombatDifficulty(victim, attacker);
+        }
+        finally
+        {
+            mission._mainAgent = previousMainAgent;
+            Mission._current = previousMission;
+        }
+    }
+
     // Vanilla GetAttackCollisionResults builds AttackInformation with the mission's difficulty multiplier.
     private static void ComputeVanillaStrikeDamage(
         Agent victim,
@@ -1289,7 +1318,7 @@ public class TournamentDamageReplayTests : MissionTestEnvironment
         {
             VictimAgentAbsorbedDamageRatio = 1f,
             DamageMultiplierOfBone = 1f,
-            CombatDifficultyMultiplier = Mission.Current.GetDamageMultiplierOfCombatDifficulty(victim, attacker)
+            CombatDifficultyMultiplier = GetVanillaDifficultyMultiplier(victim, attacker)
         };
         MissionCombatMechanicsHelper.ComputeBlowDamage(
             in attackInformation,

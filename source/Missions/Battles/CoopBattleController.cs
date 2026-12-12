@@ -127,6 +127,7 @@ public class CoopBattleController : CoopMissionController
         IMissionWeaponDataMapper missionWeaponDataMapper,
         ISiegeGateHitApplier siegeGateHitApplier,
         IRangedSiegeWeaponPresentation rangedSiegeWeaponPresentation,
+        ISiegeLadderPresentation siegeLadderPresentation,
         IBattleTeamResolver teamResolver,
         IBattleAgentFader agentFader,
         IBattlePlayerPartyResolver playerParties,
@@ -225,7 +226,8 @@ public class CoopBattleController : CoopMissionController
         // — a superseded hosting generation is dropped consistently across both. The policy is a
         // per-battle transient (see MissionModule), so this controller's per-battle lifetime resets it.
         siegeEngineDeployment = new SiegeEngineDeploymentReplicator(network, messageBroker, session, hostEpochPolicy);
-        siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry, hostEpochPolicy, rangedSiegeWeaponPresentation);
+        siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry,
+            hostEpochPolicy, rangedSiegeWeaponPresentation, siegeLadderPresentation);
         siegeWeaponFire = new SiegeWeaponFireReplicator(network, messageBroker, coopMissionComponent.AgentRegistry, session, siegeMachineState, siegeGateHitApplier, hostEpochPolicy, rangedSiegeWeaponPresentation);
         supplyReporter = new SupplyProgressReporter(relayNetwork, session);
 
@@ -475,7 +477,27 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
-        routReporter.OnAgentFleeing(affectedAgent);
+        // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
+        try
+        {
+            replicator.FlushPendingFormationOf(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "[BattleSync] Failed to flush formation for fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+
+        bool panicSent = false;
+        try
+        {
+            panicSent = routReporter.TryReportFleeing(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
+            Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+        replicator.SetFleeingClearCovered(affectedAgent, panicSent);
     }
 
     public override void OnScoreHit(

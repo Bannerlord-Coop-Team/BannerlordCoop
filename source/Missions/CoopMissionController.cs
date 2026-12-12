@@ -8,6 +8,7 @@ using Missions.Agents.Handlers;
 using Missions.Battles;
 #if DEBUG
 using Missions.Diagnostics;
+using TaleWorlds.Core;
 #endif
 using Missions.Messages;
 using Serilog;
@@ -87,8 +88,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
         using (coopMissionComponent.BattleBenchmark.Measure(BattleBenchmarkSection.MovementApply))
             coopMissionComponent.AgentMovementHandler.Interpolator.Tick(dt);
 
-        // Continuous movement setters can replace defend input after the mission boundary. Restore the held
-        // flags without restarting the guard command so native animation keeps its own timeline.
+        // Movement can clear defend and stance input. Reapply them before the native tick.
         coopMissionComponent.AgentActionHandler.RefreshRemoteGuardStatesAfterMovement();
 
         // Capture the main player's raw defend input before native Agent processing can rewrite it.
@@ -178,6 +178,34 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     protected virtual void OnLeaving() { }
 
     public override void OnRemoveBehavior() => OnEndMissionInternal();
+
+#if DEBUG
+    public override void OnAgentHit(
+        Agent affectedAgent,
+        Agent affectorAgent,
+        in MissionWeapon affectorWeapon,
+        in Blow blow,
+        in AttackCollisionData attackCollisionData)
+    {
+        base.OnAgentHit(affectedAgent, affectorAgent, in affectorWeapon, in blow, in attackCollisionData);
+        if (MissionActionDiagnostics.AnimationTraceEnabled)
+        {
+            MissionActionDiagnostics.RecordAnimationReaction(
+                coopMissionComponent.AgentRegistry, affectedAgent, affectorAgent,
+                attackCollisionData.CollisionResult.ToString(), blow.InflictedDamage);
+        }
+    }
+
+    public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow killingBlow)
+    {
+        if (MissionActionDiagnostics.AnimationTraceEnabled)
+        {
+            MissionActionDiagnostics.RecordAnimationReaction(
+                coopMissionComponent.AgentRegistry, affectedAgent, affectorAgent, agentState.ToString(), 0);
+        }
+        base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
+    }
+#endif
 
     public override void OnAgentDeleted(Agent affectedAgent)
     {
