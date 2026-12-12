@@ -14,6 +14,7 @@ using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Settlements.Interfaces;
 using GameInterface.Services.SiegeEvents.Patches;
 using GameInterface.Services.Villages.Messages;
@@ -153,10 +154,9 @@ internal class BattleFinalizeHandler : IHandler
             {
                 Logger.Information("Refused finalize of {MapEventId} from non-host peer {PeerId}",
                     payload.What.MapEventId, requester.Id);
-                // Vanilla ends a battle only on its side leader's Leave, so only that refusal is kept.
-                if (requestingPlayer != null &&
-                    objectManager.TryGetObject<MobileParty>(requestingPlayer.MobilePartyId, out var requestingParty) &&
-                    requestingParty.Party.MapEventSide?.LeaderParty == requestingParty.Party)
+                // Coop's Leave sends a finalize only for the side leader; joiners leave through
+                // PlayerLeaveBattleAttempted. So only a side leader's refusal is kept.
+                if (LeadsItsSide(requestingPlayer))
                     messageBroker.Publish(this, new MapEventFinalizeRefused(payload.What.MapEventId));
                 return;
             }
@@ -230,6 +230,14 @@ internal class BattleFinalizeHandler : IHandler
         }
 
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
+    }
+
+    private bool LeadsItsSide(Player player)
+    {
+        if (player == null || !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party))
+            return false;
+
+        return party.Party.MapEventSide?.LeaderParty == party.Party;
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

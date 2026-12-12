@@ -202,8 +202,8 @@ public class AuthoritativeCompletionTests : MapEventTestBase
 
     /// <summary>
     /// A guest that does not lead its side has its finalize refused too, as when its local mission ended early and ran
-    /// vanilla's FinalizeEvent. Vanilla only ends a battle on its side leader's Leave, so the battle stays open for a
-    /// new mission once the mission empties without a result.
+    /// vanilla's FinalizeEvent. Coop's Leave sends a finalize only for the side leader, and joiners leave through
+    /// PlayerLeaveBattleAttempted, so the battle stays open for a new mission once the mission empties without a result.
     /// </summary>
     [Fact]
     public void RefusedGuestFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
