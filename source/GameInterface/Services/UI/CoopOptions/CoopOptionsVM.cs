@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using GameInterface.Localization;
 using GameInterface.Services.UI.CoopOptions.Providers.UITab;
 using GameInterface.Configuration;
 using GameInterface.Services.CampaignService.Messages;
@@ -6,6 +7,7 @@ using GameInterface.Services.UI.CoopOptions.Providers;
 using GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 using GameInterface.Services.UI.CoopOptions.Providers.VoiceTab;
 using GameInterface.Services.UI.Donate;
+using GameInterface.Services.UI.Patches;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,13 +27,13 @@ public class CoopOptionsVM : ViewModel
     private CoopOptionsTabVM selectedTab;
     private bool finalized;
 
-    public string MovieTextHeader => new TextObject("{=str_coop_options_header}Coop Options").ToString();
+    public string MovieTextHeader => EscapeMenuCoopOptionsPatch.CoopOptionsText.ToString();
     public string ApplyButtonText => new TextObject("{=str_coop_options_apply}Apply").ToString();
-    public string CommunityText => new TextObject("{=str_coop_common_join_community}Join the Community").ToString();
-    public string CreditsButtonText => new TextObject("{=str_coop_common_credits}Credits").ToString();
-    public string DonateButtonText => new TextObject("{=str_coop_common_donate}Donate").ToString();
-    public string RentServerButtonText => new TextObject("{=str_coop_common_rent_server}Rent a Server").ToString();
-    public string DiscordButtonText => new TextObject("{=str_coop_common_discord}Discord").ToString();
+    public string CommunityText => SharedTexts.JoinCommunity;
+    public string CreditsButtonText => SharedTexts.Credits;
+    public string DonateButtonText => SharedTexts.Donate;
+    public string RentServerButtonText => SharedTexts.RentServer;
+    public string DiscordButtonText => SharedTexts.Discord;
 
     public CoopOptionsVM(
         ICoopOptionsStore optionsStore,

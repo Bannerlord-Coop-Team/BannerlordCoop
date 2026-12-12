@@ -74,10 +74,12 @@ public sealed class SteamLobbyListItemVM : ViewModel
     [DataSourceProperty]
     public string StatusText => IsCompatible
         ? new TextObject("{=str_coop_connect_compatible}Compatible").ToString()
-        : new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString();
+        : IncompatibleText;
 
     [DataSourceProperty]
-    public string IncompatibleHintText => new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString() + " (i)";
+    public string IncompatibleHintText => IncompatibleText + " (i)";
+
+    private static string IncompatibleText => new TextObject("{=str_coop_connect_incompatible}Incompatible").ToString();
 
     [DataSourceProperty]
     public string StatusColor => IsCompatible ? CompatibleStatusColor : IncompatibleStatusColor;

@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="그 왕국" /> <!-- That kingdom -->
     <string id="coop_platform_name" text="플랫폼 이름" /> <!-- Platform Name -->
     <string id="coop_platform_unknown" text="알 수 없는 플랫폼 이름" /> <!-- Unknown platform name -->
-    <string id="coop_player_list_close_label" text="닫기" /> <!-- Close -->
     <string id="coop_player_list_online_count" text="온라인 플레이어: {COUNT}" /> <!-- Players Online: {COUNT} -->
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
 {PLATFORM}
@@ -268,6 +267,7 @@ Enrolled competitors:
     <string id="str_coop_clanless" text="클랜 없음" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="허용" /> <!-- Allow -->
     <string id="str_coop_common_close" text="닫기" /> <!-- Close -->
+    <string id="str_coop_common_continue" text="계속" /> <!-- Continue -->
     <string id="str_coop_common_credits" text="크레딧" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="후원하기" /> <!-- Donate -->
@@ -283,13 +283,11 @@ Enrolled competitors:
     <string id="str_coop_connect_filter_any_password" text="비밀번호 무관" /> <!-- Any Password -->
     <string id="str_coop_connect_filter_no_password" text="비밀번호 없음" /> <!-- No Password -->
     <string id="str_coop_connect_filter_password_required" text="비밀번호 필요" /> <!-- Password Required -->
-    <string id="str_coop_connect_header" text="협동 샌드박스 참여" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_connect_hide" text="숨기기" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="호스트 이름" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="호스트 이름 입력..." /> <!-- Type a host name... -->
     <string id="str_coop_connect_incompatible" text="호환되지 않음" /> <!-- Incompatible -->
     <string id="str_coop_connect_invalid_address" text="오류: 올바른 서버 주소를 입력하십시오 (포트는 선택 사항)" /> <!-- ERROR: Enter a valid server address with an optional port -->
-    <string id="str_coop_connect_join" text="참여" /> <!-- Join -->
     <string id="str_coop_connect_lobbies_header" text="호스팅 중인 Steam 서버 (서버 {SERVER_COUNT}개, 플레이어 {PLAYER_COUNT}명)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT} 페이지" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="최소 플레이어 수" /> <!-- Minimum Players -->
@@ -428,7 +426,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_hideout_join_failed" text="이 은신처 공격에 참여할 수 없습니다." /> <!-- Unable to join this hideout attack. -->
     <string id="str_coop_hideout_mission_open_failed" text="은신처 임무를 열 수 없습니다. 다시 공격에 참여해 볼 수 있습니다." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
     <string id="str_coop_hideout_server_no_answer" text="서버가 은신처 요청에 응답하지 않았습니다. 다시 시도하십시오." /> <!-- The server has not answered the hideout request. Try again. -->
-    <string id="str_coop_host_continue" text="계속" /> <!-- Continue -->
     <string id="str_coop_host_host" text="호스트" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="이 서버의 비밀번호를 설정할 수 있습니다(선택 사항). 누구나 참여할 수 있게 하려면 비워 두십시오." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
     <string id="str_coop_host_visibility_body" text="이 서버를 찾을 수 있는 대상을 선택하십시오." /> <!-- Choose who can discover this server. -->
@@ -547,7 +544,6 @@ If you enjoy the project and would like to support its development, consider don
 {MODULES}
 
 Continue at your own risk. -->
-    <string id="str_coop_modules_unsupported_continue" text="계속" /> <!-- Continue -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="다시 표시하지 않음" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="추가 모듈 감지됨" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="해상 전투를 시작할 수 없습니다." /> <!-- Unable to start the naval battle. -->

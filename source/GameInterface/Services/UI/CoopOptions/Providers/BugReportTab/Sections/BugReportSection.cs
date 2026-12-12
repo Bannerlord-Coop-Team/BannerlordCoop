@@ -20,7 +20,7 @@ public class BugReportSection : CoopOptionsSectionVM
     }
 
     public override string Id => SectionId;
-    public string TitleText => new TextObject("{=str_coop_options_tab_bug_report}Bug Report").ToString();
+    public string TitleText => BugReportOptionsTabProvider.TabName;
     public string DescriptionText => new TextObject("{=str_coop_options_bug_report_description}Configure the co-op bug-report escape-menu option.").ToString();
     public string ShowBugReportButtonText => new TextObject("{=str_coop_options_show_bug_report_button}Show bug report menu option").ToString();
 

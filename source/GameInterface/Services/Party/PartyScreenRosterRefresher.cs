@@ -481,8 +481,9 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
 
     private static void NotifyPendingChangesReset()
     {
-        Logger.Information("Party updated. Pending changes reset.");
-        MBInformationManager.AddQuickInformation(new TextObject(PendingChangesResetMessage));
+        var message = new TextObject(PendingChangesResetMessage);
+        Logger.Information(message.ToString());
+        MBInformationManager.AddQuickInformation(message);
     }
 
     /// <summary>

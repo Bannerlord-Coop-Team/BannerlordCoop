@@ -41,11 +41,14 @@ public sealed class FixedTownNpcConversationBehavior : CampaignBehaviorBase
 
             string dialogueToken = $"coop_fixed_town_npc_{definition.CharacterId}";
             // A coop_dialogue that carries its own {=id} stays translatable
+            string greetingText = definition.Dialogue.StartsWith("{=", StringComparison.Ordinal)
+                ? definition.Dialogue
+                : "{=!}" + definition.Dialogue;
             starter.AddDialogLine(
                 dialogueToken + "_greeting",
                 RootToken,
                 dialogueToken,
-                definition.Dialogue.StartsWith("{=", StringComparison.Ordinal) ? definition.Dialogue : "{=!}" + definition.Dialogue,
+                greetingText,
                 () => IsConversationCharacter(
                     definition.CharacterId,
                     CharacterObject.OneToOneConversationCharacter),

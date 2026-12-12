@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="That kingdom" />
     <string id="coop_platform_name" text="Platform Name" />
     <string id="coop_platform_unknown" text="Unknown platform name" />
-    <string id="coop_player_list_close_label" text="Close" />
     <string id="coop_player_list_online_count" text="Players Online: {COUNT}" />
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" />
     <string id="coop_player_list_title" text="Players in Server" />
@@ -261,6 +260,7 @@
     <string id="str_coop_clanless" text="Clanless" />
     <string id="str_coop_common_allow" text="Allow" />
     <string id="str_coop_common_close" text="Close" />
+    <string id="str_coop_common_continue" text="Continue" />
     <string id="str_coop_common_credits" text="Credits" />
     <string id="str_coop_common_discord" text="Discord" />
     <string id="str_coop_common_donate" text="Donate" />
@@ -276,13 +276,11 @@
     <string id="str_coop_connect_filter_any_password" text="Any Password" />
     <string id="str_coop_connect_filter_no_password" text="No Password" />
     <string id="str_coop_connect_filter_password_required" text="Password Required" />
-    <string id="str_coop_connect_header" text="Join Co-op Sandbox" />
     <string id="str_coop_connect_hide" text="Hide" />
     <string id="str_coop_connect_host_name" text="Host Name" />
     <string id="str_coop_connect_host_search_placeholder" text="Type a host name..." />
     <string id="str_coop_connect_incompatible" text="Incompatible" />
     <string id="str_coop_connect_invalid_address" text="ERROR: Enter a valid server address with an optional port" />
-    <string id="str_coop_connect_join" text="Join" />
     <string id="str_coop_connect_lobbies_header" text="Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players)" />
     <string id="str_coop_connect_lobby_page" text="Page {CURRENT_PAGE} of {PAGE_COUNT}" />
     <string id="str_coop_connect_minimum_players" text="Minimum Players" />
@@ -409,7 +407,6 @@
     <string id="str_coop_hideout_join_failed" text="Unable to join this hideout attack." />
     <string id="str_coop_hideout_mission_open_failed" text="Unable to open the hideout mission. You can try joining the attack again." />
     <string id="str_coop_hideout_server_no_answer" text="The server has not answered the hideout request. Try again." />
-    <string id="str_coop_host_continue" text="Continue" />
     <string id="str_coop_host_host" text="Host" />
     <string id="str_coop_host_password_body" text="Set an optional password for this server. Leave it blank to allow anyone to join." />
     <string id="str_coop_host_visibility_body" text="Choose who can discover this server." />
@@ -524,7 +521,6 @@
     <string id="str_coop_modules_save_has_naval" text="Save '{SAVE_NAME}' was made with NavalDLC, which War Sails off can't load. Host a save made without NavalDLC, or turn War Sails on." />
     <string id="str_coop_modules_save_missing_naval" text="Save '{SAVE_NAME}' was made without NavalDLC and a campaign can't gain it later. Host a save made with NavalDLC, or turn War Sails off." />
     <string id="str_coop_modules_unsupported_body" text="Bannerlord Coop may be unstable when used with additional modules. The following active modules are not supported:&#xA;&#xA;{MODULES}&#xA;&#xA;Continue at your own risk." />
-    <string id="str_coop_modules_unsupported_continue" text="Continue" />
     <string id="str_coop_modules_unsupported_dont_show_again" text="Don't Show Again" />
     <string id="str_coop_modules_unsupported_title" text="Additional Modules Detected" />
     <string id="str_coop_naval_setup_failed" text="Unable to start the naval battle." />

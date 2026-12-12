@@ -147,7 +147,7 @@ internal sealed class BugReportOverlay : GlobalLayer, IBugReportOverlay
         }
         catch (Exception)
         {
-            dataSource.SetSubmissionError(new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString());
+            dataSource.SetSubmissionError(BugReportVM.SendFailedText);
             FocusForm();
         }
     }

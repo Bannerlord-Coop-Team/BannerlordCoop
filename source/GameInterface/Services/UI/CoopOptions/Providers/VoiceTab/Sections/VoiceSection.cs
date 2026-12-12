@@ -35,7 +35,7 @@ public sealed class VoiceSection : CoopOptionsSectionVM, ICoopKeybindingSection
         ActivationSelector = new SelectorVM<SelectorItemVM>(
             new[]
             {
-                new TextObject("{=str_coop_options_voice_push_to_talk}Push to talk").ToString(),
+                VoicePushToTalkKeyVM.NameText,
                 new TextObject("{=str_coop_options_voice_activation}Voice activation").ToString(),
             },
             (int)this.settings.Activation, null);

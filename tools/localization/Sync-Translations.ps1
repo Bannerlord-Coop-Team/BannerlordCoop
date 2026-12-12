@@ -53,22 +53,23 @@ function Test-ModId([string]$id) {
     return $id.StartsWith('str_coop_') -or $id.StartsWith('coop_')
 }
 
-# Yields an Id/Text/Where entry per mod string in source/**/*.cs, adding a conflict for any the scan can't read whole.
-function Get-CSharpStrings([string]$repoRoot, $conflicts) {
+# Yields an Id/Text/Where entry per mod string in source/**/*.cs, and a Conflict entry for any the scan can't read whole.
+function Get-CSharpStrings([string]$repoRoot) {
     $csFiles = Get-ChildItem -Path (Join-Path $repoRoot 'source') -Filter '*.cs' -Recurse |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $_.FullName -notmatch '[\\/][^\\/]*Tests[^\\/]*[\\/]' }
+    # A regular (non-verbatim) C# string literal that starts with {=id}, plus any literals "+"-concatenated onto it.
+    $literal = '"((?:[^"\\\r\n]|\\.)*)"'
+    $pattern = '(?<![@$])"\{=([A-Za-z0-9_.\-]+)\}((?:[^"\\\r\n]|\\.)*)"((?:\s*\+\s*' + $literal + ')*)'
     $joined = New-Object regex '\G\s*\+'
     foreach ($file in $csFiles) {
         $content = [IO.File]::ReadAllText($file.FullName)
-        # A regular (non-verbatim) C# string literal that starts with {=id}, plus any literals "+"-concatenated onto it.
-        $literal = '"((?:[^"\\\r\n]|\\.)*)"'
-        $pattern = '(?<![@$])"\{=([A-Za-z0-9_.\-]+)\}((?:[^"\\\r\n]|\\.)*)"((?:\s*\+\s*' + $literal + ')*)'
         $read = @{}
         foreach ($m in [regex]::Matches($content, $pattern)) {
-            $read[$m.Index + 1] = $true
+            $tokenIndex = $m.Index + 1  # the "{=" after the opening quote
+            $read[$tokenIndex] = $true
             if (-not (Test-ModId $m.Groups[1].Value)) { continue }
             if ($joined.IsMatch($content, $m.Index + $m.Length)) {
-                $conflicts.Add("Id '$($m.Groups[1].Value)' in $($file.Name) is joined to a non-literal; the script would read only part of its text.")
+                [pscustomobject]@{ Conflict = "Id '$($m.Groups[1].Value)' in $($file.Name) is joined to a non-literal; the script would read only part of its text." }
             }
             $text = $m.Groups[2].Value
             foreach ($part in [regex]::Matches($m.Groups[3].Value, $literal)) { $text += $part.Groups[1].Value }
@@ -77,7 +78,7 @@ function Get-CSharpStrings([string]$repoRoot, $conflicts) {
         # Ids in $"..." or @"..." literals don't match the pattern above, so they would silently go untranslated.
         foreach ($token in [regex]::Matches($content, '\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}')) {
             if (-not $read.Contains($token.Index)) {
-                $conflicts.Add("Id '$($token.Groups[1].Value)' in $($file.Name) is not in a plain string literal the script can read.")
+                [pscustomobject]@{ Conflict = "Id '$($token.Groups[1].Value)' in $($file.Name) is not in a plain string literal the script can read." }
             }
         }
     }
@@ -98,10 +99,13 @@ function Get-XmlStrings([string]$repoRoot) {
     }
 }
 
-function Get-ModStrings([string]$repoRoot, $conflicts) {
+# Returns the mod's Strings (id => English, sorted by id) and the Conflicts that make them unreliable.
+function Get-ModStrings([string]$repoRoot) {
     $strings = [ordered]@{}
     $sources = @{}
-    foreach ($entry in @(Get-CSharpStrings $repoRoot $conflicts) + @(Get-XmlStrings $repoRoot)) {
+    $conflicts = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @(Get-CSharpStrings $repoRoot) + @(Get-XmlStrings $repoRoot)) {
+        if ($entry.Conflict) { $conflicts.Add($entry.Conflict); continue }
         if ($strings.Contains($entry.Id)) {
             if ($strings[$entry.Id] -ne $entry.Text) {
                 $conflicts.Add("Id '$($entry.Id)' has different text in $($sources[$entry.Id]) and $($entry.Where).")
@@ -116,7 +120,7 @@ function Get-ModStrings([string]$repoRoot, $conflicts) {
     $ids = [string[]]@($strings.Keys)
     [Array]::Sort($ids, [StringComparer]::Ordinal)
     foreach ($id in $ids) { $sorted[$id] = $strings[$id] }
-    return $sorted
+    return @{ Strings = $sorted; Conflicts = $conflicts }
 }
 
 function Read-Translations([string]$path) {
@@ -225,8 +229,9 @@ if ($MyInvocation.InvocationName -ne '.') {
 
     $stale = New-Object System.Collections.Generic.List[string]
     $outdated = New-Object System.Collections.Generic.List[string]
-    $conflicts = New-Object System.Collections.Generic.List[string]
-    $modStrings = Get-ModStrings $repoRoot $conflicts
+    $scan = Get-ModStrings $repoRoot
+    $modStrings = $scan.Strings
+    $conflicts = $scan.Conflicts
     Write-Host "Found $($modStrings.Count) mod strings."
 
     if ($conflicts.Count -gt 0) {

@@ -318,19 +318,20 @@ public class BattleShipCaptureReplicator : IBattleShipCaptureReplicator
     /// <summary>The player-facing words for a capture refusal.</summary>
     internal static string DescribeReason(ShipCaptureRefusal reason)
     {
-        switch (reason)
+        TextObject words = reason switch
         {
-            case ShipCaptureRefusal.NotVacant: return new TextObject("{=str_coop_battle_ship_capture_not_vacant}its crew still holds it").ToString();
-            case ShipCaptureRefusal.Busy: return new TextObject("{=str_coop_battle_ship_capture_busy}it is changing hands, try again").ToString();
-            case ShipCaptureRefusal.AlreadyCaptured: return new TextObject("{=str_coop_battle_ship_capture_already_captured}someone captured it first").ToString();
-            case ShipCaptureRefusal.NotEnemy: return new TextObject("{=str_coop_battle_ship_capture_not_enemy}it is not an enemy ship").ToString();
-            case ShipCaptureRefusal.CannotBeTakenOver: return new TextObject("{=str_coop_battle_ship_capture_cannot_be_taken}it can't be taken over").ToString();
-            case ShipCaptureRefusal.CaptorHullInvalid: return new TextObject("{=str_coop_battle_ship_capture_captor_hull_invalid}your own ship can't take it").ToString();
-            case ShipCaptureRefusal.NoAnswer: return new TextObject("{=str_coop_battle_ship_capture_no_answer}nobody answered, try again").ToString();
-            case ShipCaptureRefusal.SwapUnavailable: return new TextObject("{=str_coop_battle_ship_capture_swap_unavailable}the ships can't change hands here").ToString();
-            case ShipCaptureRefusal.NotAuthority: return new TextObject("{=str_coop_battle_ship_capture_not_authority}it changed hands, try again").ToString();
-            default: return new TextObject("{=str_coop_battle_ship_capture_not_in_battle}you are not in the battle").ToString();
-        }
+            ShipCaptureRefusal.NotVacant => new TextObject("{=str_coop_battle_ship_capture_not_vacant}its crew still holds it"),
+            ShipCaptureRefusal.Busy => new TextObject("{=str_coop_battle_ship_capture_busy}it is changing hands, try again"),
+            ShipCaptureRefusal.AlreadyCaptured => new TextObject("{=str_coop_battle_ship_capture_already_captured}someone captured it first"),
+            ShipCaptureRefusal.NotEnemy => new TextObject("{=str_coop_battle_ship_capture_not_enemy}it is not an enemy ship"),
+            ShipCaptureRefusal.CannotBeTakenOver => new TextObject("{=str_coop_battle_ship_capture_cannot_be_taken}it can't be taken over"),
+            ShipCaptureRefusal.CaptorHullInvalid => new TextObject("{=str_coop_battle_ship_capture_captor_hull_invalid}your own ship can't take it"),
+            ShipCaptureRefusal.NoAnswer => new TextObject("{=str_coop_battle_ship_capture_no_answer}nobody answered, try again"),
+            ShipCaptureRefusal.SwapUnavailable => new TextObject("{=str_coop_battle_ship_capture_swap_unavailable}the ships can't change hands here"),
+            ShipCaptureRefusal.NotAuthority => new TextObject("{=str_coop_battle_ship_capture_not_authority}it changed hands, try again"),
+            _ => new TextObject("{=str_coop_battle_ship_capture_not_in_battle}you are not in the battle")
+        };
+        return words.ToString();
     }
 
     // Whether this client simulates the hull now.

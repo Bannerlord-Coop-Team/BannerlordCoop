@@ -13,6 +13,7 @@ using Coop.LiveTesting;
 #endif
 using Coop.UI.LoadGameUI;
 using GameInterface;
+using GameInterface.Localization;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Handlers;
 using GameInterface.Services.Modules.Validators;
@@ -56,6 +57,8 @@ namespace Coop
     internal class CoopMod : NoHarmonyLoader
     {
         public static UpdateableList Updateables => UpdateablesHolder.List;
+
+        private static TextObject HostSandboxText => new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox");
 
         // Kept out of CoopMod's type initializer, which runs before the constructor's check for a foreign Common.dll
         private static class UpdateablesHolder
@@ -553,8 +556,8 @@ namespace Coop
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
                     isServer
-                        ? new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox")
-                        : new TextObject("{=str_coop_menu_join_sandbox}Join Co-op Sandbox"),
+                        ? HostSandboxText
+                        : SharedTexts.JoinSandbox,
                     9990,
                     () =>
                     {
@@ -575,7 +578,7 @@ namespace Coop
 #else
             CoopCampaign = new InitialStateOption(
                     "CoOp Campaign",
-                    new TextObject("{=str_coop_menu_host_sandbox}Host Co-op Sandbox"),
+                    HostSandboxText,
                     9990,
                     () =>
                     {
@@ -593,7 +596,7 @@ namespace Coop
             JoinCoopGame =
                 new InitialStateOption(
                   "Join Coop Game",
-                  new TextObject("{=str_coop_menu_join_sandbox}Join Co-op Sandbox"),
+                  SharedTexts.JoinSandbox,
                   9991,
                   JoinWindow,
               () => { return (false, new TextObject("")); }

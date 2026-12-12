@@ -43,11 +43,12 @@ public class ReceivingSavedDataState : ClientStateBase
     internal void Handle_NetworkGameSaveDataProgress(MessagePayload<NetworkGameSaveDataProgress> obj)
     {
         int remaining = obj.What.PacketsRemaining;
-        string description = remaining > 0
+        TextObject template = remaining > 0
             ? new TextObject("{=str_coop_connection_waiting_for_save_data_remaining}Waiting for host save data... {COUNT} save packets remaining")
-                .SetTextVariable("COUNT", remaining.ToString("N0", CultureInfo.InvariantCulture))
-                .ToString()
-            : new TextObject("{=str_coop_connection_save_data_received}Host save data received.").ToString();
+            : new TextObject("{=str_coop_connection_save_data_received}Host save data received.");
+        string description = template
+            .SetTextVariable("COUNT", remaining.ToString("N0", CultureInfo.InvariantCulture))
+            .ToString();
 
         loadingInterface.SetLoadingMessage(
             JoinAttemptPresentation.JoiningCampaignTitle,

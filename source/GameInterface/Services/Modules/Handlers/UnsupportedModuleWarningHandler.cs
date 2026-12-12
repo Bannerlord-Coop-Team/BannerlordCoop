@@ -1,4 +1,5 @@
-﻿using System;
+﻿using GameInterface.Localization;
+using System;
 using System.Linq;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
@@ -81,7 +82,7 @@ public class UnsupportedModuleWarningHandler
             BuildPromptText(unsupportedModuleLabels),
             true,
             true,
-            new TextObject("{=str_coop_modules_unsupported_continue}Continue").ToString(),
+            SharedTexts.Continue,
             new TextObject("{=str_coop_modules_unsupported_dont_show_again}Don't Show Again").ToString(),
             null,
             SupressWarning));

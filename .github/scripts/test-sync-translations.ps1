@@ -36,11 +36,25 @@ try {
     if ((Get-GermanGreeting) -ne 'Hello there') { throw 'Changed English did not reset its translation' }
     Write-Host 'PASS: changed English resets its translation'
 
-    [IO.File]::WriteAllText($sourcePath, 'class Greeting { object Text = new TextObject($"{=str_coop_test_greeting}Hello {name}"); }')
+    $xmlPath = Join-Path $testRoot 'deploy/ModuleData/global_strings.xml'
+    [IO.File]::WriteAllText($xmlPath, '<base><strings><string id="str_coop_test_farewell" text="{=str_coop_test_farewell}Bye" /></strings></base>')
+    & $sync -RepoRoot $testRoot *> $null
+    if ((Read-Translations $germanPath)['str_coop_test_farewell'].Text -ne 'Bye') { throw 'An XML-only id did not reach the language files' }
+    Write-Host 'PASS: an XML-only id reaches the language files'
+
+    [IO.File]::WriteAllText($xmlPath, '<base><strings><string id="str_coop_test_greeting" text="{=str_coop_test_greeting}Hi" /></strings></base>')
+    $conflicts = (Get-ModStrings $testRoot).Conflicts
+    if (-not ($conflicts | Where-Object { $_ -like "*str_coop_test_greeting*different text*" })) { throw 'Conflicting English for one id was not reported' }
     $failure = $null
     try { & $sync -RepoRoot $testRoot -Check *> $null } catch { $failure = $_.Exception.Message }
-    if (-not $failure) { throw 'An id in an interpolated string was skipped silently' }
-    Write-Host 'PASS: an id the scan cannot read fails the run'
+    if (-not $failure) { throw 'Conflicting English did not fail the run' }
+    Write-Host 'PASS: conflicting English for one id fails the run'
+    Remove-Item -LiteralPath $xmlPath
+
+    [IO.File]::WriteAllText($sourcePath, 'class Greeting { object Text = new TextObject($"{=str_coop_test_greeting}Hello {name}"); }')
+    $conflicts = (Get-ModStrings $testRoot).Conflicts
+    if (-not ($conflicts | Where-Object { $_ -like '*str_coop_test_greeting*not in a plain string literal*' })) { throw 'An id in an interpolated string was skipped silently' }
+    Write-Host 'PASS: an id the scan cannot read is reported'
 } finally {
     $resolvedRoot = [IO.Path]::GetFullPath($testRoot)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())

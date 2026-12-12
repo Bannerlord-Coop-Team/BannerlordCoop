@@ -1,4 +1,5 @@
 ﻿using GameInterface.Services.BugReporting.Messages;
+using GameInterface.Services.UI.Patches;
 using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -8,6 +9,8 @@ namespace GameInterface.Services.UI.BugReporting;
 /// <summary>Backs the in-game bug-report button and submission form.</summary>
 internal sealed class BugReportVM : ViewModel
 {
+    internal static string SendFailedText => new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString();
+
     private readonly Func<string, string, bool> submit;
     private string summary = string.Empty;
     private string description = string.Empty;
@@ -26,7 +29,7 @@ internal sealed class BugReportVM : ViewModel
     public event Action Submitted;
 
     [DataSourceProperty]
-    public string ButtonText => new TextObject("{=str_coop_bugreport_report_bug}Report Coop Bug").ToString();
+    public string ButtonText => EscapeMenuCoopOptionsPatch.ReportBugText.ToString();
 
     [DataSourceProperty]
     public string TitleText => ButtonText;
@@ -165,7 +168,7 @@ internal sealed class BugReportVM : ViewModel
         }
         catch (Exception)
         {
-            ValidationMessage = new TextObject("{=str_coop_bugreport_send_failed}The bug report could not be sent.").ToString();
+            ValidationMessage = SendFailedText;
             return;
         }
 

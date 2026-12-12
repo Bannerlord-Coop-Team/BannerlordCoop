@@ -267,9 +267,9 @@ public static class PlayerPartyInteractionDialogState
             case PlayerPartyInteractionPhase.ProposalPending:
                 return GetProposalText();
             case PlayerPartyInteractionPhase.HostileDemandConfirm:
-                return new TextObject("{=coop_player_party_hostile_prompt}Eh? What do you want?").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostilePromptText).ToString();
             case PlayerPartyInteractionPhase.HostileDemandPending:
-                return new TextObject("{=coop_player_party_hostile_offer_bubble}I offer you one chance to surrender or die").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostileDemandText).ToString();
             case PlayerPartyInteractionPhase.TradeActive:
                 return new TextObject("{=str_coop_interaction_review_trade}Let us review the trade.").ToString();
             case PlayerPartyInteractionPhase.OfferServices:
@@ -596,18 +596,18 @@ public static class PlayerPartyInteractionDialogState
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return new TextObject("{=str_coop_interaction_trade_proposal}I have a proposal that may benefit us both.").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.TradeProposalText).ToString();
             case PlayerPartyInteractionProposal.JoinClan:
-                return new TextObject("{=str_coop_interaction_join_clan}I wish to offer my services in your clan.").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.JoinClanText).ToString();
             case PlayerPartyInteractionProposal.Vassal:
-                return new TextObject("{=str_coop_interaction_swear_allegiance}I wish to swear my allegiance to your majesty.").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.SwearAllegianceText).ToString();
             case PlayerPartyInteractionProposal.Mercenary:
                 var mercenaryProposalText = new TextObject("{=coop_player_party_mercenary_proposal}{OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept?");
                 mercenaryProposalText.SetTextVariable("OTHER_NAME", OtherPlayerName);
                 mercenaryProposalText.SetTextVariable("MERCENARY_AWARD", MercenaryAwardMultiplier);
                 return mercenaryProposalText.ToString();
             case PlayerPartyInteractionProposal.HostileDemand:
-                return new TextObject("{=coop_player_party_hostile_offer_bubble}I offer you one chance to surrender or die").ToString();
+                return new TextObject(PlayerPartyInteractionCampaignBehavior.HostileDemandText).ToString();
             case PlayerPartyInteractionProposal.PatrilinealMarriage:
                 return GameTexts.FindText("str_coop_marriage_patrilineal_request").ToString();
             case PlayerPartyInteractionProposal.MatrilinealMarriage:

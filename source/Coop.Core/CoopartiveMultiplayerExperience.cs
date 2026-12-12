@@ -18,6 +18,7 @@ using Coop.Core.Common.Session.Messages;
 using Coop.Core.Server;
 using GameInterface;
 using GameInterface.AutoSync;
+using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.GameState;
 using GameInterface.Services.GameState.Interfaces;
@@ -318,7 +319,7 @@ namespace Coop.Core
             passwordInquiryPending = true;
 
             InformationManager.ShowTextInquiry(new TextInquiryData(
-                new TextObject("{=str_coop_session_password_title}Server Password").ToString(),
+                SharedTexts.ServerPasswordTitle,
                 new TextObject("{=str_coop_session_password_required}This server requires a password.").ToString(),
                 true,
                 true,
@@ -344,8 +345,7 @@ namespace Coop.Core
                     bool valid = ConnectionPassword.IsValid(password);
                     return Tuple.Create(valid, valid
                         ? string.Empty
-                        : new TextObject("{=str_coop_session_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
-                            .SetTextVariable("MAX_LENGTH", ConnectionPassword.MaxLength).ToString());
+                        : SharedTexts.PasswordTooLong(ConnectionPassword.MaxLength));
                 }));
         }
 
@@ -516,7 +516,7 @@ namespace Coop.Core
 
             loadingInterface.ShowLoadingScreen(
                 JoinAttemptPresentation.HostingTitle,
-                new TextObject("{=str_coop_connection_applying_patches}Applying patches...").ToString());
+                JoinAttemptPresentation.ApplyingPatchesText);
 
             PatchAllOffGameThread(gameInterface, loadingInterface, () =>
             {
@@ -703,7 +703,7 @@ namespace Coop.Core
                 // Marshalled: Steam callbacks arrive off the game thread.
                 GameThread.RunSafe(
                     () => loadingInterface.ShowLoadingScreen(presentation.Title,
-                        new TextObject("{=str_coop_connection_applying_patches}Applying patches...").ToString()),
+                        JoinAttemptPresentation.ApplyingPatchesText),
                     context: "PrimeJoinAttemptLoadingScreen");
 
                 PatchAllOffGameThread(gameInterface, loadingInterface, () =>

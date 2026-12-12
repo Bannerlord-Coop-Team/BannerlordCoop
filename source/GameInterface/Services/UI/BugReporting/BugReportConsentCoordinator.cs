@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.UI.CoopOptions;
+﻿using GameInterface.Localization;
+using GameInterface.Services.UI.CoopOptions;
 using System;
 using System.Text.Json.Serialization;
 using TaleWorlds.Library;
@@ -64,8 +65,8 @@ public class BugReportConsentCoordinator
             PromptText,
             true,
             true,
-            new TextObject("{=str_coop_common_allow}Allow").ToString(),
-            new TextObject("{=str_coop_common_no_thanks}No thanks").ToString(),
+            SharedTexts.Allow,
+            SharedTexts.NoThanks,
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

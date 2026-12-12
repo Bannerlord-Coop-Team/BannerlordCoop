@@ -8,6 +8,7 @@ using Common.Serialization;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common.Network;
 using Coop.Core.Common.Services.Connection.Messages;
+using Coop.Core.Common.Session;
 using Coop.Core.Common.Session.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using LiteNetLib;
@@ -187,7 +188,7 @@ public class CoopClient : CoopNetworkBase, ICoopClient
             case ConnectionRejectCode.IncorrectPassword:
                 return new TextObject("{=str_coop_connection_rejected_incorrect_password}The server password is incorrect.").ToString();
             case ConnectionRejectCode.ServerRestarting:
-                return new TextObject("{=str_coop_connection_server_restarting}The server is restarting. Try again in a few minutes.").ToString();
+                return JoinAttemptPresentation.ServerRestartingText;
             default:
                 return new TextObject("{=str_coop_connection_rejected}The server rejected the connection.").ToString();
         }

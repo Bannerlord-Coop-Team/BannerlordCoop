@@ -101,7 +101,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.ShowLoadingScreen(
                 joinAttempt.Title,
-                new TextObject("{=str_coop_connection_applying_patches}Applying patches...").ToString());
+                JoinAttemptPresentation.ApplyingPatchesText);
             gameInterface.PatchAll();
         }
         catch (Exception e)

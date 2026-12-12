@@ -1,4 +1,5 @@
-﻿using System;
+﻿using GameInterface.Localization;
+using System;
 using System.Linq;
 using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Library;
@@ -16,7 +17,7 @@ internal sealed class PlayerListVM : ViewModel
     [DataSourceProperty] public string PlatformHeading => new TextObject("{=coop_platform_name}Platform Name").ToString();
     [DataSourceProperty] public string HeroHeading => new TextObject("{=coop_hero_name}Hero Name").ToString();
     [DataSourceProperty] public string StatusHeading => new TextObject("{=coop_player_status}Status").ToString();
-    [DataSourceProperty] public string CloseText => new TextObject("{=coop_player_list_close_label}Close").ToString();
+    [DataSourceProperty] public string CloseText => SharedTexts.Close;
     [DataSourceProperty] public float PanelHeight => 236f + (56f * Math.Min(8, Math.Max(2, Rows.Count)));
     [DataSourceProperty] public string OnlineSummary
     {
@@ -83,7 +84,8 @@ internal sealed class PlayerListRowVM : ViewModel
     public string ControllerId => entry.ControllerId;
     [DataSourceProperty] public bool IsOnline => entry.Online;
     [DataSourceProperty] public bool IsOffline => !entry.Online;
-    public string PresenceText => new TextObject(entry.Online ? "{=coop_player_online}Online" : "{=coop_player_offline}Offline").ToString();
+    public string PresenceText => entry.Online ? new TextObject("{=coop_player_online}Online").ToString() : OfflineText;
+    private static string OfflineText => new TextObject("{=coop_player_offline}Offline").ToString();
     [DataSourceProperty] public float RowOpacity => entry.Online ? 1f : 0.55f;
     [DataSourceProperty] public bool IsAlternate
     {
@@ -106,7 +108,7 @@ internal sealed class PlayerListRowVM : ViewModel
     [DataSourceProperty] public string HeroName => string.IsNullOrWhiteSpace(entry.HeroName)
         ? new TextObject("{=coop_hero_unassigned}Hero not assigned").ToString() : entry.HeroName;
     [DataSourceProperty] public string Status => !entry.Online
-        ? new TextObject("{=coop_player_offline}Offline").ToString()
+        ? OfflineText
         : ActivityText(entry.Activity);
 
     // Initializes the display fields for a single stable controller identity.

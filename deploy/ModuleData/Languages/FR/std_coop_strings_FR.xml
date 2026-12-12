@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="Ce royaume" /> <!-- That kingdom -->
     <string id="coop_platform_name" text="Nom de plateforme" /> <!-- Platform Name -->
     <string id="coop_platform_unknown" text="Nom de plateforme inconnu" /> <!-- Unknown platform name -->
-    <string id="coop_player_list_close_label" text="Fermer" /> <!-- Close -->
     <string id="coop_player_list_online_count" text="Joueurs en ligne : {COUNT}" /> <!-- Players Online: {COUNT} -->
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
 {PLATFORM}
@@ -268,6 +267,7 @@ Enrolled competitors:
     <string id="str_coop_clanless" text="Sans clan" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Autoriser" /> <!-- Allow -->
     <string id="str_coop_common_close" text="Fermer" /> <!-- Close -->
+    <string id="str_coop_common_continue" text="Continuer" /> <!-- Continue -->
     <string id="str_coop_common_credits" text="Crédits" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="Faire un don" /> <!-- Donate -->
@@ -283,13 +283,11 @@ Enrolled competitors:
     <string id="str_coop_connect_filter_any_password" text="Tout mot de passe" /> <!-- Any Password -->
     <string id="str_coop_connect_filter_no_password" text="Sans mot de passe" /> <!-- No Password -->
     <string id="str_coop_connect_filter_password_required" text="Mot de passe requis" /> <!-- Password Required -->
-    <string id="str_coop_connect_header" text="Rejoindre un bac à sable coop" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_connect_hide" text="Masquer" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="Nom de l'hôte" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="Saisissez un nom d'hôte..." /> <!-- Type a host name... -->
     <string id="str_coop_connect_incompatible" text="Incompatible" /> <!-- Incompatible -->
     <string id="str_coop_connect_invalid_address" text="ERREUR : saisissez une adresse de serveur valide, avec un port facultatif" /> <!-- ERROR: Enter a valid server address with an optional port -->
-    <string id="str_coop_connect_join" text="Rejoindre" /> <!-- Join -->
     <string id="str_coop_connect_lobbies_header" text="Serveurs Steam hébergés ({SERVER_COUNT} serveurs ; {PLAYER_COUNT} joueurs)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="Page {CURRENT_PAGE} sur {PAGE_COUNT}" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="Joueurs minimum" /> <!-- Minimum Players -->
@@ -428,7 +426,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_hideout_join_failed" text="Impossible de rejoindre cette attaque de repaire." /> <!-- Unable to join this hideout attack. -->
     <string id="str_coop_hideout_mission_open_failed" text="Impossible d'ouvrir la mission du repaire. Vous pouvez réessayer de rejoindre l'attaque." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
     <string id="str_coop_hideout_server_no_answer" text="Le serveur n'a pas répondu à la demande concernant le repaire. Réessayez." /> <!-- The server has not answered the hideout request. Try again. -->
-    <string id="str_coop_host_continue" text="Continuer" /> <!-- Continue -->
     <string id="str_coop_host_host" text="Héberger" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="Définissez un mot de passe facultatif pour ce serveur. Laissez vide pour permettre à tout le monde de le rejoindre." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
     <string id="str_coop_host_visibility_body" text="Choisissez qui peut découvrir ce serveur." /> <!-- Choose who can discover this server. -->
@@ -547,7 +544,6 @@ If you enjoy the project and would like to support its development, consider don
 {MODULES}
 
 Continue at your own risk. -->
-    <string id="str_coop_modules_unsupported_continue" text="Continuer" /> <!-- Continue -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="Ne plus afficher" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="Modules supplémentaires détectés" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="Impossible de lancer la bataille navale." /> <!-- Unable to start the naval battle. -->

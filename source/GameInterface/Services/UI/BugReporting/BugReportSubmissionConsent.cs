@@ -1,4 +1,5 @@
-﻿using Serilog;
+﻿using GameInterface.Localization;
+using Serilog;
 using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -55,8 +56,8 @@ public class BugReportSubmissionConsent : IBugReportSubmissionConsent
             PromptText,
             true,
             true,
-            new TextObject("{=str_coop_common_allow}Allow").ToString(),
-            new TextObject("{=str_coop_common_no_thanks}No thanks").ToString(),
+            SharedTexts.Allow,
+            SharedTexts.NoThanks,
             () =>
             {
                 SaveDecision(true);

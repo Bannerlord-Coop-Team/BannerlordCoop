@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Conversations;
 using GameInterface.Services.MapEvents.Extensions;
@@ -374,7 +375,7 @@ internal class PvPInteractionClientHandler : IHandler
         }
 
         var name = string.IsNullOrEmpty(attackerName)
-            ? new TextObject("{=str_coop_interaction_another_player}Another player").ToString()
+            ? SharedTexts.AnotherPlayer
             : attackerName;
 
         // Button-less popup: the defender cannot dismiss it themselves; it is closed programmatically when the

@@ -24,6 +24,7 @@ internal class DisableArenaMasterCampaignBehavior
     public static bool OnGameLoadFinishedPrefix() => ModInformation.IsClient;
 
     private static readonly bool ArenasDisabled = true;
+    private static TextObject ComingSoonText => new TextObject("{=str_coop_arena_coming_soon}COMING SOON");
 
     [HarmonyPatch(nameof(ArenaMasterCampaignBehavior.game_menu_enter_practice_fight_on_condition))]
     [HarmonyPrefix]
@@ -32,7 +33,7 @@ internal class DisableArenaMasterCampaignBehavior
         args.optionLeaveType = GameMenuOption.LeaveType.PracticeFight;
         if (ArenasDisabled)
         {
-            args.Tooltip = new TextObject("{=str_coop_arena_coming_soon}COMING SOON");
+            args.Tooltip = ComingSoonText;
             args.IsEnabled = false;
             __result = true;
             return false;
@@ -72,7 +73,7 @@ internal class DisableArenaMasterCampaignBehavior
         hint = new TextObject("");
         if (ArenasDisabled)
         {
-            hint = new TextObject("{=str_coop_arena_coming_soon}COMING SOON");
+            hint = ComingSoonText;
             return false;
         }
 

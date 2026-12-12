@@ -81,14 +81,14 @@ public class InitialServerState : ServerStateBase
 
         loadingInterface.SetLoadingMessage(
             JoinAttemptPresentation.HostingTitle,
-            new TextObject("{=str_coop_connection_registering_campaign_objects}Registering campaign objects...").ToString());
+            JoinAttemptPresentation.RegisteringCampaignObjectsText);
 
         // Register all objects after main party is removed to keep order
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
             JoinAttemptPresentation.HostingTitle,
-            new TextObject("{=str_coop_connection_applying_object_lifetimes}Applying synced object lifetimes...").ToString());
+            JoinAttemptPresentation.ApplyingObjectLifetimesText);
         registryManager.PatchLifetimes();
         mapEventLoadCleaner.CleanUpLoadedMapEvents();
         leaderlessClanResolver.RepairLoadedClans();

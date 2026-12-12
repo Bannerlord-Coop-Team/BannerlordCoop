@@ -1,4 +1,5 @@
-﻿using GameInterface.Services.UI.CoopOptions;
+﻿using GameInterface.Localization;
+using GameInterface.Services.UI.CoopOptions;
 using System;
 using System.Text.Json.Serialization;
 using TaleWorlds.Library;
@@ -60,7 +61,7 @@ public class CrashReportingConsentCoordinator
             true,
             true,
             new TextObject("{=str_coop_crashreport_enable}Enable").ToString(),
-            new TextObject("{=str_coop_common_no_thanks}No thanks").ToString(),
+            SharedTexts.NoThanks,
             () => RecordDecision(true),
             () => RecordDecision(false)));
     }

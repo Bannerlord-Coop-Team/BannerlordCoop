@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Patches;
@@ -1043,7 +1044,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
                     "ForceTransfer supplies screen denied, dummy roster empty (Settlement={SettlementId}, Request={RequestId})",
                     pool.SettlementId,
                     pool.RequestId);
-                messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_village_nothing_left_to_give}The village has nothing left to give.").ToString()));
+                messageBroker.Publish(this, new SendInformationMessage(SharedTexts.VillageNothingLeftToGive));
                 return;
             }
 

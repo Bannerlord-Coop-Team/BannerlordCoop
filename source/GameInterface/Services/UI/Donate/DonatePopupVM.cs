@@ -1,4 +1,5 @@
-﻿using System;
+﻿using GameInterface.Localization;
+using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
@@ -25,7 +26,7 @@ public class DonatePopupVM : ViewModel
     public string BuyMeACoffeeButtonText => new TextObject("{=str_coop_donate_buy_coffee}Buy a Coffee").ToString();
     public string AfdianButtonText => "Afdian";
     public string BoostyButtonText => "Boosty";
-    public string CloseButtonText => new TextObject("{=str_coop_common_close}Close").ToString();
+    public string CloseButtonText => SharedTexts.Close;
 
     // Opens the general Patreon join page.
     public void ActionPatreon() => CommunityLinks.OpenPatreon();

@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using Common.Network;
 using Common.Network.Session;
+using GameInterface.Localization;
 using GameInterface.Services.UI.Messages;
 using SandBox.View;
 using SandBox.ViewModelCollection.SaveLoad;
@@ -77,7 +78,7 @@ namespace Coop.UI.LoadGameUI
                 isExitShown: true,
                 minSelectableOptionCount: 1,
                 maxSelectableOptionCount: 1,
-                new TextObject("{=str_coop_host_continue}Continue").ToString(),
+                SharedTexts.Continue,
                 new TextObject("{=3CpNUnVl}Cancel").ToString(),
                 selected => ShowPasswordInquiry((ServerVisibility)selected.Single().Identifier),
                 _ => { }),
@@ -87,7 +88,7 @@ namespace Coop.UI.LoadGameUI
         private void ShowPasswordInquiry(ServerVisibility visibility)
         {
             InformationManager.ShowTextInquiry(new TextInquiryData(
-                new TextObject("{=str_coop_session_password_title}Server Password").ToString(),
+                SharedTexts.ServerPasswordTitle,
                 new TextObject("{=str_coop_host_password_body}Set an optional password for this server. Leave it blank to allow anyone to join.").ToString(),
                 true,
                 true,
@@ -104,8 +105,7 @@ namespace Coop.UI.LoadGameUI
             bool valid = ConnectionPassword.IsValid(password);
             return Tuple.Create(valid, valid
                 ? string.Empty
-                : new TextObject("{=str_coop_session_password_too_long}Password cannot exceed {MAX_LENGTH} characters")
-                    .SetTextVariable("MAX_LENGTH", ConnectionPassword.MaxLength).ToString());
+                : SharedTexts.PasswordTooLong(ConnectionPassword.MaxLength));
         }
 
         private void StartHosting(string password, ServerVisibility visibility)

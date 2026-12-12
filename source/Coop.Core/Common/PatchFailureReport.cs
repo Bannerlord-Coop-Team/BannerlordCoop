@@ -29,7 +29,8 @@ public class PatchFailureReport : IPatchFailureReport
 {
     internal const int MaxPopupLength = 300;
     internal static string Headline => new TextObject("{=str_coop_connection_patch_failed}Coop could not apply its patches.").ToString();
-    internal static string Fallback => $"{Headline} {new TextObject("{=str_coop_connection_patch_see_log}See the coop log for details.").ToString()}";
+    private static string SeeLogText => new TextObject("{=str_coop_connection_patch_see_log}See the coop log for details.").ToString();
+    internal static string Fallback => $"{Headline} {SeeLogText}";
 
     // Load messages are localized, but the assembly display name inside them is not.
     private static readonly Regex DisplayName = new Regex(@"(?<name>[\w.\-]+), Version=(?<version>\d+(?:\.\d+){1,3})");

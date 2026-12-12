@@ -3,6 +3,7 @@ using Common.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.Network.Session.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.Donate;
 using GameInterface.Services.UI.Messages;
@@ -64,17 +65,17 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     private int steamLobbyPageIndex;
     private bool isIpHidden = true;
 
-    public string JoinButtonText => new TextObject("{=str_coop_connect_join}Join").ToString();
+    public string JoinButtonText => new TextObject("{=es0Y3Bxc}Join").ToString();
     public string RefreshButtonText => new TextObject("{=str_coop_connect_refresh}Refresh").ToString();
     public string SearchButtonText => new TextObject("{=str_coop_connect_search}Search").ToString();
     public string PreviousPageButtonText => new TextObject("{=str_coop_connect_previous_page}Previous").ToString();
     public string NextPageButtonText => new TextObject("{=str_coop_connect_next_page}Next").ToString();
-    public string DiscordButtonText => new TextObject("{=str_coop_common_discord}Discord").ToString();
-    public string RentServerButtonText => new TextObject("{=str_coop_common_rent_server}Rent a Server").ToString();
-    public string DonateButtonText => new TextObject("{=str_coop_common_donate}Donate").ToString();
-    public string CreditsButtonText => new TextObject("{=str_coop_common_credits}Credits").ToString();
-    public string MovieTextHeader => new TextObject("{=str_coop_connect_header}Join Co-op Sandbox").ToString();
-    public string CommunityText => new TextObject("{=str_coop_common_join_community}Join the Community").ToString();
+    public string DiscordButtonText => SharedTexts.Discord;
+    public string RentServerButtonText => SharedTexts.RentServer;
+    public string DonateButtonText => SharedTexts.Donate;
+    public string CreditsButtonText => SharedTexts.Credits;
+    public string MovieTextHeader => SharedTexts.JoinSandbox.ToString();
+    public string CommunityText => SharedTexts.JoinCommunity;
     public string SteamLobbiesHeaderText =>
         new TextObject("{=str_coop_connect_lobbies_header}Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players)")
             .SetTextVariable("SERVER_COUNT", filteredSteamLobbyCount)
@@ -94,7 +95,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     public string HostSearchPlaceholderText => new TextObject("{=str_coop_connect_host_search_placeholder}Type a host name...").ToString();
     public string PasswordFilterLabelText => new TextObject("{=str_coop_connect_password_filter}Password").ToString();
     public string MinimumPlayersFilterLabelText => new TextObject("{=str_coop_connect_minimum_players}Minimum Players").ToString();
-    public string HostColumnText => new TextObject("{=str_coop_connect_host_name}Host Name").ToString();
+    public string HostColumnText => HostSearchLabelText;
     public string ConnectedPlayersColumnText => new TextObject("{=str_coop_connect_connected_players}Connected Players").ToString();
     public string PasswordColumnText => new TextObject("{=str_coop_connect_access}Access").ToString();
     public string CompatibilityColumnText => new TextObject("{=str_coop_connect_status}Status").ToString();

@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="その王国" /> <!-- That kingdom -->
     <string id="coop_platform_name" text="プラットフォーム名" /> <!-- Platform Name -->
     <string id="coop_platform_unknown" text="不明なプラットフォーム名" /> <!-- Unknown platform name -->
-    <string id="coop_player_list_close_label" text="閉じる" /> <!-- Close -->
     <string id="coop_player_list_online_count" text="オンラインのプレイヤー：{COUNT}" /> <!-- Players Online: {COUNT} -->
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
 {PLATFORM}
@@ -268,6 +267,7 @@ Enrolled competitors:
     <string id="str_coop_clanless" text="クランなし" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="許可" /> <!-- Allow -->
     <string id="str_coop_common_close" text="閉じる" /> <!-- Close -->
+    <string id="str_coop_common_continue" text="続ける" /> <!-- Continue -->
     <string id="str_coop_common_credits" text="クレジット" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="寄付" /> <!-- Donate -->
@@ -283,13 +283,11 @@ Enrolled competitors:
     <string id="str_coop_connect_filter_any_password" text="パスワード指定なし" /> <!-- Any Password -->
     <string id="str_coop_connect_filter_no_password" text="パスワードなし" /> <!-- No Password -->
     <string id="str_coop_connect_filter_password_required" text="パスワードが必要です" /> <!-- Password Required -->
-    <string id="str_coop_connect_header" text="協力プレイのサンドボックスに参加" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_connect_hide" text="非表示" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="ホスト名" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="ホスト名を入力..." /> <!-- Type a host name... -->
     <string id="str_coop_connect_incompatible" text="互換性なし" /> <!-- Incompatible -->
     <string id="str_coop_connect_invalid_address" text="エラー：有効なサーバーアドレスを入力してください（ポートは任意）" /> <!-- ERROR: Enter a valid server address with an optional port -->
-    <string id="str_coop_connect_join" text="参加" /> <!-- Join -->
     <string id="str_coop_connect_lobbies_header" text="ホストされているSteamサーバー（{SERVER_COUNT}サーバー、{PLAYER_COUNT}プレイヤー）" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT}ページ" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="最小プレイヤー数" /> <!-- Minimum Players -->
@@ -428,7 +426,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_hideout_join_failed" text="この隠れ家への攻撃に参加できません。" /> <!-- Unable to join this hideout attack. -->
     <string id="str_coop_hideout_mission_open_failed" text="隠れ家のミッションを開けません。もう一度攻撃への参加を試すことができます。" /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
     <string id="str_coop_hideout_server_no_answer" text="サーバーが隠れ家のリクエストに応答していません。もう一度お試しください。" /> <!-- The server has not answered the hideout request. Try again. -->
-    <string id="str_coop_host_continue" text="続ける" /> <!-- Continue -->
     <string id="str_coop_host_host" text="ホスト" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="このサーバーのパスワードを任意で設定できます。誰でも参加できるようにするには空欄のままにしてください。" /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
     <string id="str_coop_host_visibility_body" text="このサーバーを見つけられるユーザーを選択してください。" /> <!-- Choose who can discover this server. -->
@@ -547,7 +544,6 @@ If you enjoy the project and would like to support its development, consider don
 {MODULES}
 
 Continue at your own risk. -->
-    <string id="str_coop_modules_unsupported_continue" text="続ける" /> <!-- Continue -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="二度と表示しない" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="追加のモジュールが検出されました" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="海戦を開始できません。" /> <!-- Unable to start the naval battle. -->

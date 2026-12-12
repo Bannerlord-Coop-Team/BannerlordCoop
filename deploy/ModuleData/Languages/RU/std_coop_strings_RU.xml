@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="Это королевство" /> <!-- That kingdom -->
     <string id="coop_platform_name" text="Имя на платформе" /> <!-- Platform Name -->
     <string id="coop_platform_unknown" text="Имя на платформе неизвестно" /> <!-- Unknown platform name -->
-    <string id="coop_player_list_close_label" text="Закрыть" /> <!-- Close -->
     <string id="coop_player_list_online_count" text="Игроков в сети: {COUNT}" /> <!-- Players Online: {COUNT} -->
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
 {PLATFORM}
@@ -268,6 +267,7 @@ Enrolled competitors:
     <string id="str_coop_clanless" text="Без клана" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Разрешить" /> <!-- Allow -->
     <string id="str_coop_common_close" text="Закрыть" /> <!-- Close -->
+    <string id="str_coop_common_continue" text="Продолжить" /> <!-- Continue -->
     <string id="str_coop_common_credits" text="Создатели" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="Поддержать" /> <!-- Donate -->
@@ -283,13 +283,11 @@ Enrolled competitors:
     <string id="str_coop_connect_filter_any_password" text="С паролем и без" /> <!-- Any Password -->
     <string id="str_coop_connect_filter_no_password" text="Без пароля" /> <!-- No Password -->
     <string id="str_coop_connect_filter_password_required" text="С паролем" /> <!-- Password Required -->
-    <string id="str_coop_connect_header" text="Присоединиться к кооперативной песочнице" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_connect_hide" text="Скрыть" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="Имя хоста" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="Введите имя хоста..." /> <!-- Type a host name... -->
     <string id="str_coop_connect_incompatible" text="Несовместимо" /> <!-- Incompatible -->
     <string id="str_coop_connect_invalid_address" text="ОШИБКА: введите корректный адрес сервера (порт необязателен)" /> <!-- ERROR: Enter a valid server address with an optional port -->
-    <string id="str_coop_connect_join" text="Присоединиться" /> <!-- Join -->
     <string id="str_coop_connect_lobbies_header" text="Серверы Steam (серверов: {SERVER_COUNT}; игроков: {PLAYER_COUNT})" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="Страница {CURRENT_PAGE} из {PAGE_COUNT}" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="Минимум игроков" /> <!-- Minimum Players -->
@@ -428,7 +426,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_hideout_join_failed" text="Не удалось присоединиться к атаке на укрытие." /> <!-- Unable to join this hideout attack. -->
     <string id="str_coop_hideout_mission_open_failed" text="Не удалось открыть миссию в укрытии. Можно попробовать присоединиться к атаке снова." /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
     <string id="str_coop_hideout_server_no_answer" text="Сервер не ответил на запрос об укрытии. Попробуйте снова." /> <!-- The server has not answered the hideout request. Try again. -->
-    <string id="str_coop_host_continue" text="Продолжить" /> <!-- Continue -->
     <string id="str_coop_host_host" text="Запустить" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="Задайте необязательный пароль для этого сервера. Оставьте поле пустым, чтобы присоединиться мог любой." /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
     <string id="str_coop_host_visibility_body" text="Выберите, кто сможет найти этот сервер." /> <!-- Choose who can discover this server. -->
@@ -547,7 +544,6 @@ If you enjoy the project and would like to support its development, consider don
 {MODULES}
 
 Continue at your own risk. -->
-    <string id="str_coop_modules_unsupported_continue" text="Продолжить" /> <!-- Continue -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="Больше не показывать" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="Обнаружены дополнительные модули" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="Не удалось начать морское сражение." /> <!-- Unable to start the naval battle. -->

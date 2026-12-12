@@ -6,6 +6,13 @@ namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
 
 public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
 {
+    internal const string HostilePromptText = "{=coop_player_party_hostile_prompt}Eh? What do you want?";
+    internal const string HostileDemandText = "{=coop_player_party_hostile_offer_bubble}I offer you one chance to surrender or die";
+    internal const string TradeProposalText = "{=str_coop_interaction_trade_proposal}I have a proposal that may benefit us both.";
+    internal const string JoinClanText = "{=str_coop_interaction_join_clan}I wish to offer my services in your clan.";
+    internal const string SwearAllegianceText = "{=str_coop_interaction_swear_allegiance}I wish to swear my allegiance to your majesty.";
+    internal const string LeaveNowText = "{=str_coop_interaction_leave_now}I must leave now.";
+
     private const string RootToken = "start";
     private const string InitialToken = "coop_player_party_interaction_initial";
     private const string ServiceToken = "coop_player_party_interaction_services";
@@ -108,7 +115,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_hostile_confirm_line",
             HostileConfirmToken,
             HostileConfirmToken,
-            "{=coop_player_party_hostile_prompt}Eh? What do you want?",
+            HostilePromptText,
             () => IsPhase(PlayerPartyInteractionPhase.HostileDemandConfirm),
             null,
             PlayerPartyDialogPriority,
@@ -118,7 +125,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_hostile_responder_line",
             RootToken,
             ResponderToken,
-            "{=coop_player_party_hostile_offer_bubble}I offer you one chance to surrender or die",
+            HostileDemandText,
             () => IsPhase(PlayerPartyInteractionPhase.HostileDemandPending),
             null,
             PlayerPartyDialogPriority,
@@ -138,7 +145,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_trade",
             InitialToken,
             InitiatorWaitToken,
-            "{=str_coop_interaction_trade_proposal}I have a proposal that may benefit us both.",
+            TradeProposalText,
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
@@ -196,7 +203,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_join_clan",
             ServiceToken,
             ServiceToken,
-            "{=str_coop_interaction_join_clan}I wish to offer my services in your clan.",
+            JoinClanText,
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.JoinClan),
             PlayerPartyInteractionDialogState.ConfirmClanJoin,
             PlayerPartyDialogPriority,
@@ -207,7 +214,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_vassal",
             ServiceToken,
             InitiatorWaitToken,
-            "{=str_coop_interaction_swear_allegiance}I wish to swear my allegiance to your majesty.",
+            SwearAllegianceText,
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.Vassal),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.Vassal),
             PlayerPartyDialogPriority,
@@ -318,7 +325,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_leave_initial",
             InitialToken,
             CloseToken,
-            "{=str_coop_interaction_leave_now}I must leave now.",
+            LeaveNowText,
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.Leave),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.Leave),
             PlayerPartyDialogPriority,
@@ -340,7 +347,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_leave_responder",
             ResponderToken,
             CloseToken,
-            "{=str_coop_interaction_leave_now}I must leave now.",
+            LeaveNowText,
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.Leave),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.Leave),
             PlayerPartyDialogPriority,

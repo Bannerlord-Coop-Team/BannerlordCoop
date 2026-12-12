@@ -25,7 +25,6 @@
     <string id="coop_kingdom_full_other" text="该王国" /> <!-- That kingdom -->
     <string id="coop_platform_name" text="平台名称" /> <!-- Platform Name -->
     <string id="coop_platform_unknown" text="未知平台名称" /> <!-- Unknown platform name -->
-    <string id="coop_player_list_close_label" text="关闭" /> <!-- Close -->
     <string id="coop_player_list_online_count" text="在线玩家：{COUNT}" /> <!-- Players Online: {COUNT} -->
     <string id="coop_player_list_presence_names" text="{PRESENCE}&#xA;{PLATFORM}&#xA;{HERO}" /> <!-- {PRESENCE}
 {PLATFORM}
@@ -268,6 +267,7 @@ Enrolled competitors:
     <string id="str_coop_clanless" text="无家族" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="允许" /> <!-- Allow -->
     <string id="str_coop_common_close" text="关闭" /> <!-- Close -->
+    <string id="str_coop_common_continue" text="继续" /> <!-- Continue -->
     <string id="str_coop_common_credits" text="制作人员表" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="捐助" /> <!-- Donate -->
@@ -283,13 +283,11 @@ Enrolled competitors:
     <string id="str_coop_connect_filter_any_password" text="不限密码" /> <!-- Any Password -->
     <string id="str_coop_connect_filter_no_password" text="无密码" /> <!-- No Password -->
     <string id="str_coop_connect_filter_password_required" text="需要密码" /> <!-- Password Required -->
-    <string id="str_coop_connect_header" text="加入合作沙盒模式" /> <!-- Join Co-op Sandbox -->
     <string id="str_coop_connect_hide" text="隐藏" /> <!-- Hide -->
     <string id="str_coop_connect_host_name" text="主机名称" /> <!-- Host Name -->
     <string id="str_coop_connect_host_search_placeholder" text="输入主机名称……" /> <!-- Type a host name... -->
     <string id="str_coop_connect_incompatible" text="不兼容" /> <!-- Incompatible -->
     <string id="str_coop_connect_invalid_address" text="错误：请输入有效的服务器地址，端口可选" /> <!-- ERROR: Enter a valid server address with an optional port -->
-    <string id="str_coop_connect_join" text="加入" /> <!-- Join -->
     <string id="str_coop_connect_lobbies_header" text="Steam 托管服务器（{SERVER_COUNT}个服务器；{PLAYER_COUNT}名玩家）" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="第{CURRENT_PAGE}页，共{PAGE_COUNT}页" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="最少玩家数" /> <!-- Minimum Players -->
@@ -428,7 +426,6 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_hideout_join_failed" text="无法加入此次藏身处进攻。" /> <!-- Unable to join this hideout attack. -->
     <string id="str_coop_hideout_mission_open_failed" text="无法打开藏身处场景。你可以再次尝试加入进攻。" /> <!-- Unable to open the hideout mission. You can try joining the attack again. -->
     <string id="str_coop_hideout_server_no_answer" text="服务器尚未回应藏身处请求。请重试。" /> <!-- The server has not answered the hideout request. Try again. -->
-    <string id="str_coop_host_continue" text="继续" /> <!-- Continue -->
     <string id="str_coop_host_host" text="主持" /> <!-- Host -->
     <string id="str_coop_host_password_body" text="为此服务器设置一个可选密码。留空则允许任何人加入。" /> <!-- Set an optional password for this server. Leave it blank to allow anyone to join. -->
     <string id="str_coop_host_visibility_body" text="选择谁可以发现此服务器。" /> <!-- Choose who can discover this server. -->
@@ -547,7 +544,6 @@ If you enjoy the project and would like to support its development, consider don
 {MODULES}
 
 Continue at your own risk. -->
-    <string id="str_coop_modules_unsupported_continue" text="继续" /> <!-- Continue -->
     <string id="str_coop_modules_unsupported_dont_show_again" text="不再显示" /> <!-- Don't Show Again -->
     <string id="str_coop_modules_unsupported_title" text="检测到其他模组" /> <!-- Additional Modules Detected -->
     <string id="str_coop_naval_setup_failed" text="无法开始海战。" /> <!-- Unable to start the naval battle. -->
