@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Common.Logging;
 using Common.Messaging;
+using Common.PacketHandlers;
+using Common.Serialization;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.TroopSupply;
@@ -9,8 +12,10 @@ using GameInterface.Services.MapEvents.TroopSupply.Messages;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using Common.Network;
+using Common.Network.Session;
 using GameInterface.Services.Entity;
 using GameInterface.Services.MapEvents;
+using LiteNetLib;
 using Missions;
 using Missions.Agents;
 using Missions.Battles;
@@ -200,6 +205,62 @@ public class BattleInstanceLifecycleTests : MissionTestEnvironment
                 client.NetworkSentMessages.GetMessageCount<NetworkBattleRetreated>());
             Assert.Equal(1, client.NetworkSentMessages.GetMessageCount<NetworkMissionLeft>());
             agentRegistry.Verify(registry => registry.Clear(), Times.Once);
+        });
+    }
+
+    [Fact]
+    public void RejectedUpdateStream_LeavesTheBattleAndClearsRemoteAuthority()
+    {
+        using var fixture = new MissionEngineFixture();
+        var (mapEventId, _) = SetupCoopBattle("A", "B");
+        var client = Clients.First();
+
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.Shell.CurrentState = Mission.State.Continuing;
+            var controller = client.Resolve<CoopBattleController>();
+            controller.Mission = mission.Shell;
+            mission.Shell.MissionBehaviors.Add(controller);
+            Assert.True(controller.Session.TryBegin(mapEventId));
+
+            var broker = client.Resolve<IMessageBroker>();
+            var context = client.Resolve<IMissionContext>();
+            var serializer = client.Resolve<ICommonSerializer>();
+            using var transport = new LiteNetP2PClient(
+                Mock.Of<INetworkConfig>(config => config.IsTunneled), Mock.Of<IRelayNetwork>(), context,
+                serializer, broker, client.Resolve<IPacketManager>(), client.Resolve<IMessagePacketHandler>(),
+                client.Resolve<IControllerIdProvider>(), Mock.Of<ISteamMissionBridge>(),
+                client.Resolve<IMovementPacketCompressor>(), new ReliableMessageBatcher<string>(serializer),
+                () => new ReceivePathDiagnostics());
+            transport.ConnectToInstance(mapEventId);
+            broker.Publish(Server.NetPeer, new NetworkMissionPeerEntered("B", mapEventId, 0, Guid.NewGuid()));
+
+            var registry = controller.MissionComponent.AgentRegistry;
+            var puppet = mission.Shell.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            var agentId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("B", agentId, puppet));
+
+            var relay = client.Resolve<ClientRelayPacketHandler>();
+            relay.HandlePacket(Server.NetPeer, RelayPacket.EntryBarrier(mapEventId, context.Generation));
+            var marker = Guid.NewGuid();
+            relay.HandlePacket(Server.NetPeer, new RelayPacket(DeliveryMethod.ReliableOrdered, mapEventId, "B",
+                serializer.Serialize(new NetworkMissionRelayBarrier("B", marker))));
+            relay.HandlePacket(Server.NetPeer, new RelayPacket(DeliveryMethod.ReliableOrdered, mapEventId, "B",
+                serializer.Serialize(new NetworkMissionRelayBarrier("B", marker, directPayloadCount: 1))));
+
+            Assert.True(context.IsUpdateStreamIncomplete("B"));
+            controller.OnPreMissionTick(0f);
+            Assert.True(mission.EndMissionCalled);
+
+            // The headless engine records EndMission. Drive the same behavior callback native teardown calls next.
+            controller.OnEndMissionInternal();
+            var leave = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkMissionLeft>());
+            Assert.Equal(mapEventId, leave.InstanceId);
+            Assert.Equal("A", leave.ControllerId);
+            Assert.Empty(context.ControllersInMission);
+            Assert.False(registry.TryGetAgentInfo(agentId, out _));
         });
     }
 

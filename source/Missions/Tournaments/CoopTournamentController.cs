@@ -159,6 +159,7 @@ public class CoopTournamentController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Tournament)
     {
         MapTimeView = mapTimeView;

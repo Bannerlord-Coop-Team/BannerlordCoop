@@ -23,6 +23,7 @@ public interface IMissionContext : IDisposable
     void RemovePeer(NetPeer peer);
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
 
+    bool HasIncompleteUpdateStreams { get; }
     void MarkUpdateStreamIncomplete(string controllerId);
     bool IsUpdateStreamIncomplete(string controllerId);
 
@@ -161,6 +162,14 @@ public class MissionContext : IMissionContext, IHandler
         lock (gate)
         {
             return idToPeer.TryGetValue(controllerId, out netPeer);
+        }
+    }
+
+    public bool HasIncompleteUpdateStreams
+    {
+        get
+        {
+            lock (gate) return incompleteStreams.Count > 0;
         }
     }
 

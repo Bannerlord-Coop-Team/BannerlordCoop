@@ -141,6 +141,7 @@ public class CoopBattleController : CoopMissionController
             messageBroker,
             objectManager,
             coopMissionComponent,
+            missionContext,
             Missions.Agents.Handlers.MovementCadenceProfile.Battle)
     {
         MapTimeView = mapTimeView;

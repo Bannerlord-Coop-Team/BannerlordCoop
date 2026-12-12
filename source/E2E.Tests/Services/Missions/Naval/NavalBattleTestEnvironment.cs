@@ -531,6 +531,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public void MarkUpdateStreamIncomplete(string controllerId) => incompleteStreams.Add(controllerId);
 
+        public bool HasIncompleteUpdateStreams => incompleteStreams.Count > 0;
+
         public bool IsUpdateStreamIncomplete(string controllerId) => incompleteStreams.Contains(controllerId);
 
         public bool TryGetPeer(string controllerId, out LiteNetLib.NetPeer netPeer)

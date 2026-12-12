@@ -1057,6 +1057,8 @@ public class LiteNetP2PClient : INatPunchListener, INetEventListener, IUpdateabl
         List<(NetPeer Peer, bool Mapped)> failedPeers;
         lock (peerGate)
         {
+            if (instanceId == null) return;
+
             if (receivedDirectStreams.TryGetValue(barrier.ControllerId, out var direct) &&
                 direct.Id == barrier.Id && direct.RelayPrefixReceived &&
                 Interlocked.Read(ref direct.Published) == expected)
