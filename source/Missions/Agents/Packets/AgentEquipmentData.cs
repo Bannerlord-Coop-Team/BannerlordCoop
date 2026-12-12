@@ -8,6 +8,24 @@ namespace Missions.Agents.Packets
     [ProtoContract(SkipConstructor = true)]
     public readonly struct AgentEquipmentData : IEquatable<AgentEquipmentData>
     {
+        internal static bool TryReadWieldedWeaponClass(Agent agent, out WeaponClass weaponClass)
+        {
+            weaponClass = WeaponClass.Undefined;
+            var index = agent.GetPrimaryWieldedItemIndex();
+            if (index < EquipmentIndex.WeaponItemBeginSlot) return true;
+
+            var equipment = agent.Equipment;
+            if (index >= EquipmentIndex.NumAllWeaponSlots || equipment?._weaponSlots == null
+                || equipment._weaponSlots.Length <= (int)index) return false;
+
+            var weapon = equipment[index];
+            if (weapon.IsEmpty) return true;
+            var primary = weapon.Item.PrimaryWeapon;
+            if (primary == null) return false;
+            weaponClass = primary.WeaponClass;
+            return true;
+        }
+
         public AgentEquipmentData(Agent agent)
         {
             if (!TryRead(agent, out EquipmentIndex mainHandIndex,

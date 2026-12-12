@@ -374,15 +374,18 @@ public class AgentActionHandler : IAgentActionHandler
         bool guardedControllerRoleChanged = guardWasOrIsHeld && state.IsPlayerControlled != isPlayerControlled;
         bool action0Changed = !hadState || state.Action0 != actionChannels.Channel0.Index;
         bool action1Changed = !hadState || state.Action1 != actionChannels.Channel1.Index;
+        bool isOrderIssuer = agent == Mission.Current.MainAgent;
+        bool orderGesture = IsOrderGestureOwnedByVoice(isOrderIssuer, actionChannels);
         bool action0Discrete = IsDiscreteAction(actionChannels.Channel0);
         bool action1Discrete = IsDiscreteAction(actionChannels.Channel1);
 
         // Native command actions are untyped, so recognize the main agent's order gesture by action name.
-        if (agent == Mission.Current.MainAgent)
+        if (isOrderIssuer)
         {
             action0Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel0.Index);
             action1Discrete |= AgentActionData.IsOrderGestureAction(actionChannels.Channel1.Index);
         }
+        action1Discrete &= !orderGesture;
 
         // Point-driven location performances replicate semantically. Only non-point ambient actions use this stream.
         bool locationAmbientAgent =
@@ -487,13 +490,13 @@ public class AgentActionHandler : IAgentActionHandler
                 locationAmbientAgent,
                 hadState && state.Action0WasExplicitlyDiscrete,
                 action0SpeedChanged)
-            || HasPublishableActionChanged(
+            || (!orderGesture && HasPublishableActionChanged(
                 action1Changed,
                 omittedGuardChannel == 1 || action1GuardLocomotionChurn,
                 action1Discrete,
                 locationAmbientAgent,
                 hadState && state.Action1WasExplicitlyDiscrete,
-                action1SpeedChanged);
+                action1SpeedChanged));
         bool broadcast = shouldPublishState || discreteActionChanged;
         state.HasObservation = true;
         state.PilotSeat = pilotSeat;
@@ -551,7 +554,8 @@ public class AgentActionHandler : IAgentActionHandler
             publishAction1Speed ? action1Speed : (float?)null,
             equipment,
             omittedGuardChannel,
-            crouchMode);
+            crouchMode,
+            omitOrderGesture: orderGesture);
         state.SentGuardReaction = hasGuardReaction;
         state.AwaitingMountedGuardPose = awaitingMountedGuardPose;
         _localAgentStates[info.AgentId] = state;
@@ -637,7 +641,8 @@ public class AgentActionHandler : IAgentActionHandler
                     action1Speed: omittedGuardChannel == 1 ? null : AgentActionData.GetCurrentActionSpeed(agent, 1),
                     capturedEquipment: hasEquipment ? equipment : null,
                     omittedGuardChannel: omittedGuardChannel,
-                    crouchMode: crouchMode);
+                    crouchMode: crouchMode,
+                    omitOrderGesture: IsOrderGestureOwnedByVoice(agent == Mission.Current.MainAgent, actionChannels));
                 (actions ??= new List<AgentActionData>()).Add(
                     PrepareEquipmentSnapshot(
                         info,
@@ -959,6 +964,9 @@ public class AgentActionHandler : IAgentActionHandler
     // Ranged siege use is also Other; recognize its actions without publishing ordinary locomotion.
     private static bool IsDiscreteAction(AgentActionData.ActionChannel action) =>
         IsDiscreteActionType(action.Type) || AgentActionData.IsRangedSiegeUsageAction(action.Index);
+
+    private static bool IsOrderGestureOwnedByVoice(bool isMainAgent, AgentActionData.ActionChannels actions) =>
+        isMainAgent && AgentActionData.IsNativeOrderGestureAction(actions.Channel1.Index);
 
     private static bool IsDiscreteActionType(Agent.ActionCodeType type) =>
         type != Agent.ActionCodeType.Other && type != Agent.ActionCodeType.Idle;
