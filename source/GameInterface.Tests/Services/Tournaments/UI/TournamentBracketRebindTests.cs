@@ -15,6 +15,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Tournaments.UI;
 
+[Collection(nameof(ViewModelCacheCollection))]
 public class TournamentBracketRebindTests
 {
     public TournamentBracketRebindTests()
