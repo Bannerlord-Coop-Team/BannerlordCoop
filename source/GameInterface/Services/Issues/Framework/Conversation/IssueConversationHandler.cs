@@ -78,7 +78,7 @@ internal sealed class IssueConversationHandler : IHandler
         {
             if (peer == null || !playerManager.TryGetPlayer(peer, out var player) ||
                 !objectManager.TryGetObjectWithLogging<Hero>(payload.What.IssueOwnerId, out var giver) ||
-                !TryRegister(peer, payload.What.IssueOwnerId, player.ControllerId, giver))
+                !TryRegister(payload.What.IssueOwnerId, player.ControllerId, giver))
             {
                 if (peer != null) network.Send(peer, new NetworkIssueConversationDenied(payload.What.IssueOwnerId));
                 return;
@@ -100,25 +100,32 @@ internal sealed class IssueConversationHandler : IHandler
         Logger.Warning("Server denied issue conversation for {IssueOwnerId}", payload.What.IssueOwnerId);
     }
 
-    private bool TryRegister(NetPeer peer, string issueOwnerId, string controllerId, Hero giver)
+    private bool TryRegister(string issueOwnerId, string controllerId, Hero giver)
     {
         if (string.IsNullOrEmpty(controllerId) || !IsEligible(giver.Issue) ||
             string.IsNullOrEmpty(giver.Issue.StringId) ||
-            !IsRequesterPresent(peer, controllerId, giver)) return false;
+            !IsRequesterPresent(controllerId, giver)) return false;
 
         tracker.Register(issueOwnerId, controllerId, giver.Issue.StringId);
         return true;
     }
 
-    private bool IsRequesterPresent(NetPeer peer, string controllerId, Hero giver)
+    private bool IsRequesterPresent(string controllerId, Hero giver)
     {
         if (!playerManager.TryGetPlayer(controllerId, out var player) ||
             !objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party)) return false;
 
         if (giver.CurrentSettlement != null) return party.CurrentSettlement == giver.CurrentSettlement;
 
-        var giverParty = giver.PartyBelongedTo?.Party;
-        return giverParty != null && partyTracker.IsHolding(peer, party.Party, giverParty);
+        var giverParty = giver.PartyBelongedTo;
+        if (giverParty?.Party == null || !objectManager.TryGetId(party.Party, out var requesterPartyId)) return false;
+        if (objectManager.TryGetId(giverParty.Party, out var giverPartyId) &&
+            partyTracker.IsEngagerParty(giverPartyId, requesterPartyId)) return true;
+
+        var leader = giverParty.Army?.LeaderParty;
+        return leader?.AttachedParties.Contains(giverParty) == true &&
+            objectManager.TryGetId(leader.Party, out var leaderPartyId) &&
+            partyTracker.IsEngagerParty(leaderPartyId, requesterPartyId);
     }
 
     private bool IsEligible(TaleWorlds.CampaignSystem.Issues.IssueBase issue)

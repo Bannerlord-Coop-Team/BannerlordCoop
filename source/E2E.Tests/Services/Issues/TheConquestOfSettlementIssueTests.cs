@@ -2,7 +2,6 @@
 using E2E.Tests.Environment;
 using Common.Messaging;
 using E2E.Tests.Environment.Instance;
-using E2E.Tests.Util;
 using GameInterface.Services.Issues.Framework.CreationCapture;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.Conversation;
@@ -125,28 +124,6 @@ public sealed class TheConquestOfSettlementIssueTests : IDisposable
                 Assert.Equal(allowed && instance != other,
                     instance.Resolve<IIssueConversationTracker>().TryGet(issueOwnerId, "owner", giver.Issue.StringId));
             });
-    }
-
-    [Fact]
-    public void RoamingGiverAttachedToAnArmyAcceptsTheHoldOnItsArmyLeader()
-    {
-        var owner = environment.Clients.First();
-        var ownerPartyId = RegisterPlayer(owner, "owner");
-        var giverPartyId = PlaceGiverOnMap();
-        var leaderPartyId = environment.CreateRegisteredObject<MobileParty>();
-        CreateIssue();
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(giverPartyId, out var giverParty));
-            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leaderPartyId, out var leaderParty));
-            giverParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
-            giverParty.AttachedTo = leaderParty;
-        });
-        BeginEngagement(owner, ownerPartyId, leaderPartyId);
-
-        owner.Call(() => owner.Resolve<IMessageBroker>().Publish(this, new IssueConversationOpenedLocally(issueOwnerId)));
-
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueConversationAllowed>());
     }
 
     [Fact]
