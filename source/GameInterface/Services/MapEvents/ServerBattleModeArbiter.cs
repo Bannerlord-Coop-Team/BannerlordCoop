@@ -19,7 +19,7 @@ internal static class ServerBattleModeArbiter
     private enum Mode { Mission, Simulation }
 
     private static readonly object lockObj = new();
-    private static readonly Dictionary<string, Mode> modes = new();
+    private static readonly Dictionary<string, (Mode Mode, string InitiatingPartyId)> claims = new();
 
     /// <summary>
     /// Try to claim the event for a live mission. Succeeds if the event is unclaimed or already a mission (another
@@ -33,6 +33,23 @@ internal static class ServerBattleModeArbiter
     /// </summary>
     public static bool TryClaimMission(string mapEventId, out bool isNewClaim) =>
         TryClaim(mapEventId, Mode.Mission, out isNewClaim);
+
+    /// <summary>Records the first party to prepare a mission start, or returns the one already recorded.</summary>
+    public static bool TryRecordMissionInitiator(string mapEventId, string requestingPartyId, out string initiatingPartyId)
+    {
+        initiatingPartyId = null;
+        if (mapEventId == null) return false;
+
+        lock (lockObj)
+        {
+            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission)
+                return false;
+
+            initiatingPartyId = current.InitiatingPartyId ?? requestingPartyId;
+            claims[mapEventId] = (Mode.Mission, initiatingPartyId);
+            return true;
+        }
+    }
 
     /// <summary>
     /// Try to claim the event for an auto-resolve simulation. Succeeds if the event is unclaimed or already a
@@ -51,7 +68,7 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            return modes.ContainsKey(mapEventId);
+            return claims.ContainsKey(mapEventId);
         }
     }
 
@@ -63,10 +80,10 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            if (!modes.TryGetValue(mapEventId, out var current))
+            if (!claims.TryGetValue(mapEventId, out var current))
                 return false;
 
-            mode = current == Mode.Mission
+            mode = current.Mode == Mode.Mission
                 ? BattleStartMode.Mission
                 : BattleStartMode.Simulation;
             return true;
@@ -80,7 +97,7 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            return modes.TryGetValue(mapEventId, out var mode) && mode == Mode.Mission;
+            return claims.TryGetValue(mapEventId, out var claim) && claim.Mode == Mode.Mission;
         }
     }
 
@@ -91,10 +108,10 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            if (modes.TryGetValue(mapEventId, out var current))
-                return current == mode;
+            if (claims.TryGetValue(mapEventId, out var current))
+                return current.Mode == mode;
 
-            modes[mapEventId] = mode;
+            claims[mapEventId] = (mode, null);
             isNewClaim = true;
             return true;
         }
@@ -104,16 +121,19 @@ internal static class ServerBattleModeArbiter
     /// Release a live-mission claim after the final mission member leaves. Returns false when the event is unclaimed
     /// or already belongs to a simulation, so a duplicate mission departure cannot clear a newer simulation claim.
     /// </summary>
-    public static bool ReleaseMission(string mapEventId)
+    /// <param name="mapEventId">The map event's registry id.</param>
+    /// <param name="requireInitiator">For pending join cancellation, leave claims still preparing their first start intact.</param>
+    public static bool ReleaseMission(string mapEventId, bool requireInitiator = false)
     {
         if (mapEventId == null) return false;
 
         lock (lockObj)
         {
-            if (!modes.TryGetValue(mapEventId, out var current) || current != Mode.Mission)
+            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Mission ||
+                (requireInitiator && current.InitiatingPartyId == null))
                 return false;
 
-            modes.Remove(mapEventId);
+            claims.Remove(mapEventId);
             return true;
         }
     }
@@ -125,7 +145,7 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            modes.Remove(mapEventId);
+            claims.Remove(mapEventId);
         }
     }
 
@@ -137,7 +157,7 @@ internal static class ServerBattleModeArbiter
     {
         lock (lockObj)
         {
-            modes.Clear();
+            claims.Clear();
         }
     }
 
@@ -150,9 +170,9 @@ internal static class ServerBattleModeArbiter
 
         lock (lockObj)
         {
-            if (!modes.TryGetValue(mapEventId, out var current) || current != Mode.Simulation) return false;
+            if (!claims.TryGetValue(mapEventId, out var current) || current.Mode != Mode.Simulation) return false;
             
-            modes.Remove(mapEventId);
+            claims.Remove(mapEventId);
             return true;
         }
     }

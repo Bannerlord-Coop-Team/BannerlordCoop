@@ -203,15 +203,15 @@ public class ServerBattleCompletionHandler : IHandler
     }
 
     // Concludes the battle once its reports agree, holding it while an accepted join has not entered yet.
-    private void TryConcludeReportedBattle(string instanceId)
+    private void TryConcludeReportedBattle(string instanceId, bool reservationRemoved = false)
     {
         lock (pendingJoinersGate)
         {
             bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
-                if (!hasPendingJoiners)
-                    TryConcludeAbandonedBattle(instanceId);
+                if (!hasPendingJoiners && !TryConcludeAbandonedBattle(instanceId) && reservationRemoved)
+                    messageBroker.Publish(this, new BattleMissionEntryAbandoned(instanceId));
 
                 return;
             }
@@ -240,7 +240,7 @@ public class ServerBattleCompletionHandler : IHandler
 
     // Concludes an emptied battle from its retained reports. Callers hold it while a join is pending, and the
     // cancel, refusal and expiry paths call back in once the join is released.
-    private void TryConcludeAbandonedBattle(string instanceId)
+    private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
                 instanceId,
@@ -248,10 +248,11 @@ public class ServerBattleCompletionHandler : IHandler
                 out var abandonedEpoch,
                 out var abandonedMemberCount))
         {
-            return;
+            return false;
         }
 
         ConcludeAbandonedBattle(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        return true;
     }
 
     private bool HasPendingJoiners(string instanceId)
@@ -295,11 +296,11 @@ public class ServerBattleCompletionHandler : IHandler
         var cancellation = payload.What;
         RunSerialized(() =>
         {
-            RemovePendingJoiner(
+            bool reservationRemoved = RemovePendingJoiner(
                 cancellation.InstanceId,
                 cancellation.ControllerId,
                 cancellation.ReservationId);
-            TryConcludeReportedBattle(cancellation.InstanceId);
+            TryConcludeReportedBattle(cancellation.InstanceId, reservationRemoved);
         });
     }
 
@@ -326,7 +327,7 @@ public class ServerBattleCompletionHandler : IHandler
 
             Logger.Information("Released {Count} pending join(s) for {Controller} in {Instance}: the client refused to open the field battle",
                 released, controllerId, mapEventId);
-            TryConcludeReportedBattle(mapEventId);
+            TryConcludeReportedBattle(mapEventId, reservationRemoved: true);
         });
     }
 
@@ -371,7 +372,7 @@ public class ServerBattleCompletionHandler : IHandler
             }
 
             foreach (var instanceId in changedInstances)
-                TryConcludeReportedBattle(instanceId);
+                TryConcludeReportedBattle(instanceId, reservationRemoved: true);
         });
     }
 
@@ -492,7 +493,7 @@ public class ServerBattleCompletionHandler : IHandler
             }
 
             foreach (var instanceId in changedInstances)
-                TryConcludeReportedBattle(instanceId);
+                TryConcludeReportedBattle(instanceId, reservationRemoved: true);
 
             ExpireKeptHostDeadlines(now);
 
@@ -543,12 +544,14 @@ public class ServerBattleCompletionHandler : IHandler
         Logger.Warning("Battle conclusion for {Instance} was not applied; reopening it for retry", mapEventId);
     }
 
-    private void RemovePendingJoiner(string instanceId, string controllerId, Guid reservationId)
+    private bool RemovePendingJoiner(string instanceId, string controllerId, Guid reservationId)
     {
         lock (pendingJoinersGate)
         {
             if (!pendingJoiners.TryGetValue(instanceId, out var joiners))
-                return;
+                return false;
+
+            int previousCount = joiners.Count;
 
             if (reservationId != Guid.Empty)
             {
@@ -570,6 +573,8 @@ public class ServerBattleCompletionHandler : IHandler
 
             if (joiners.Count == 0)
                 pendingJoiners.Remove(instanceId);
+
+            return joiners.Count < previousCount;
         }
     }
 

@@ -30,9 +30,13 @@ internal record NetworkStartSiegeMission : ICommand
     [ProtoMember(9)]
     public bool IsLordsHall { get; }
 
+    /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
+    [ProtoMember(10)]
+    public string WoundedEntryPartyId { get; }
+
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string initiatingPartyId,
-        string settlementId, bool isSallyOut = false, bool isLordsHall = false)
+        string settlementId, bool isSallyOut = false, bool isLordsHall = false, string woundedEntryPartyId = null)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
@@ -43,6 +47,7 @@ internal record NetworkStartSiegeMission : ICommand
         SettlementId = settlementId;
         IsSallyOut = isSallyOut;
         IsLordsHall = isLordsHall;
+        WoundedEntryPartyId = woundedEntryPartyId;
     }
 }
 

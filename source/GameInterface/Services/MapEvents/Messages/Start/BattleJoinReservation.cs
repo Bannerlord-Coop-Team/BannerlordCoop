@@ -30,3 +30,14 @@ public readonly struct BattleJoinCancelled : IEvent
         ReservationId = reservationId;
     }
 }
+
+/// <summary>The last pending entrant backed out of a battle with no mission members or result to apply.</summary>
+public readonly struct BattleMissionEntryAbandoned : IEvent
+{
+    public readonly string MapEventId;
+
+    public BattleMissionEntryAbandoned(string mapEventId)
+    {
+        MapEventId = mapEventId;
+    }
+}

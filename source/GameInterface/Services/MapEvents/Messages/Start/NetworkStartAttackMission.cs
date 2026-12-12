@@ -29,8 +29,12 @@ internal readonly struct NetworkStartAttackMission : ICommand
     [ProtoMember(7)]
     public readonly bool IsDirectAssault;
 
+    /// <summary>The party whose explicit start request allows it to enter while wounded.</summary>
+    [ProtoMember(8)]
+    public readonly string WoundedEntryPartyId;
+
     public NetworkStartAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, bool isHideout = false, bool isDirectAssault = false)
+        string initiatingPartyId, bool isHideout = false, bool isDirectAssault = false, string woundedEntryPartyId = null)
     {
         MapEventId = mapEventId;
         RandomTerrainSeed = missionInitializer.RandomTerrainSeed;
@@ -39,5 +43,6 @@ internal readonly struct NetworkStartAttackMission : ICommand
         MissionInitializer = missionInitializer;
         IsHideout = isHideout;
         IsDirectAssault = isDirectAssault;
+        WoundedEntryPartyId = woundedEntryPartyId;
     }
 }
