@@ -7,11 +7,14 @@ namespace GameInterface.AutoSync.Builders;
 
 public class AutoSyncPropertyBuilder : AutoSyncBuilderBase
 {
+    private readonly AutoSyncRegistry autoSyncRegistry;
+
     public AutoSyncPropertyBuilder(
         IAutoRegistryFactory autoRegistryFactory,
         AutoSyncRegistry autoSyncRegistry,
         AutoSyncConstantsBuilder autoSyncConstantsBuilder) : base(autoSyncRegistry, autoSyncConstantsBuilder, autoRegistryFactory)
     {
+        this.autoSyncRegistry = autoSyncRegistry;
     }
     public string GetPrefix(Debuggable<PropertyInfo> propertyItem) => AutoSyncUtils.GetPrefix(propertyItem);
 
@@ -66,7 +69,8 @@ public class AutoSyncPropertyBuilder : AutoSyncBuilderBase
             DeserializeMethod = serializerNames.deserialize,
             Interface = propertyInfo.PropertyType.IsInterface,
             Debug = propertyItem.Debug,
-            Coalesce = propertyItem.Coalesce
+            Coalesce = propertyItem.Coalesce,
+            CustomApply = autoSyncRegistry.ValuePropertyAppliers.ContainsKey((propertyInfo.DeclaringType, propertyInfo.Name))
         };
     }
 }

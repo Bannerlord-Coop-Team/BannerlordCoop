@@ -22,6 +22,8 @@
 
 {{~ if ReadOnly ~}}
 var {{MemberName}}FieldInfo = AccessTools.Field(typeof({{MemberDeclaringType}}), "{{MemberName}}");
+{{~ else if CustomApply ~}}
+var apply{{MemberName}} = AutoSyncRegistry.GetValuePropertyApplier<{{MemberDeclaringType}}, {{MemberType}}>("{{MemberName}}");
 {{~ end ~}}
 
 SubscribeNetwork<byte[], {{ MemberDeclaringTypeName}}_{{ MemberName }}_SetNetworkMessage>((instance, data) => 
@@ -33,6 +35,8 @@ SubscribeNetwork<byte[], {{ MemberDeclaringTypeName}}_{{ MemberName }}_SetNetwor
 {{~ if ReadOnly ~}}
 	var value = {{DeserializeMethod}}(data.Value);
 	{{MemberName}}FieldInfo.SetValue(instance, value);
+{{~ else if CustomApply ~}}
+	apply{{MemberName}}(instance, RawSerializer.Deserialize<{{MemberType}}>(data.Value));
 {{~ else ~}}
 	using (new AllowedThread())
 	{

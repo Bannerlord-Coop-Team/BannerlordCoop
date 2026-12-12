@@ -6,6 +6,7 @@ using Coop.Core.Server.Services.Heroes.Handlers;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Heroes;
+using GameInterface.Services.Heroes.Handlers;
 using GameInterface.Services.Heroes.Messages;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -346,11 +347,13 @@ public class HeroCreationTests : IDisposable
         }
     }
 
-    // Drops the field sync on the server, so only the initialization message can give clients the CharacterObject.
     [Fact]
-    public void ServerCreateSpecialHero_WhenCharacterObjectSyncIsLost_InitializationRestoresItOnClients()
+    public void ServerCreateSpecialHero_WhenCharacterObjectSyncIsLost_AppliesLatestHealthAtInitialization()
     {
+        using var hitPointSets = new MethodCallRecorder(Priority.Normal, runOriginal: true,
+            AccessTools.PropertySetter(typeof(Hero), nameof(Hero.HitPoints)));
         Hero? serverHero = null;
+        // Omit the field sync and hold the initialization message until both clients have received the HP updates.
         TestEnvironment.Server.Call(() =>
         {
             var characterObject = GameObjectCreator.CreateInitializedObject<CharacterObject>();
@@ -358,8 +361,29 @@ public class HeroCreationTests : IDisposable
             characterObject.Culture.DefaultStealthEquipmentRoster = GameObjectCreator.CreateInitializedObject<MBEquipmentRoster>();
             characterObject.Culture.DefaultStealthEquipmentRoster.AllEquipments[0]._itemSlots[0].Item = GameObjectCreator.CreateInitializedObject<ItemObject>();
             serverHero = HeroCreator.CreateSpecialHero(characterObject);
-        }, new[] { AccessTools.Method(typeof(ServerHeroFieldsHandler), "Handle", new[] { typeof(MessagePayload<CharacterObjectChanged>) }) });
+            serverHero.HitPoints = 20;
+            serverHero.HitPoints = 37;
+        }, new[]
+        {
+            AccessTools.Method(typeof(ServerHeroFieldsHandler), "Handle", new[] { typeof(MessagePayload<CharacterObjectChanged>) }),
+            AccessTools.Method(typeof(HeroCreatorHandler), "Handle_InitializeNewHero"),
+        });
         Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
+
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var stub));
+                Assert.Null(stub.CharacterObject);
+                Assert.Equal(1, stub.HitPoints);
+            });
+            Assert.Equal(0, hitPointSets.CountFor(client));
+        }
+
+        TestEnvironment.Server.Call(() =>
+            MessageBroker.Instance.Publish(this, new InitializeNewHero(serverHero!)));
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -369,7 +393,21 @@ public class HeroCreationTests : IDisposable
                 Assert.True(client.ObjectManager.TryGetObject<Hero>(heroId, out var hero));
                 Assert.NotNull(hero.CharacterObject);
                 Assert.Single(Hero.AllAliveHeroes.Concat(Hero.DeadOrDisabledHeroes), listed => listed == hero);
+                Assert.Equal(37, hero.HitPoints);
             });
+            Assert.Equal(1, hitPointSets.CountFor(client));
+        }
+
+        TestEnvironment.Server.Call(() =>
+        {
+            serverHero!.HitPoints = 51;
+            MessageBroker.Instance.Publish(this, new CharacterObjectChanged(serverHero.CharacterObject, serverHero));
+        });
+        foreach (var client in TestEnvironment.Clients)
+        {
+            client.PumpGameThread();
+            client.Call(() => Assert.Equal(51, client.GetRegisteredObject<Hero>(heroId).HitPoints));
+            Assert.Equal(2, hitPointSets.CountFor(client));
         }
     }
 
