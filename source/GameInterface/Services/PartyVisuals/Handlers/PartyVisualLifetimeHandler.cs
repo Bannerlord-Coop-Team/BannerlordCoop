@@ -6,11 +6,12 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PartyVisuals.Extensions;
 using GameInterface.Services.PartyVisuals.Interfaces;
 using GameInterface.Services.PartyVisuals.Messages;
+using GameInterface.Services.UI.Messages;
 using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.PartyVisuals.Handlers;
 
-/// <summary>Applies replicated party visuals and forwards headless party destruction.</summary>
+/// <summary>Applies replicated party visuals, forwards headless party destruction and keeps map nameplates in step.</summary>
 public class PartyVisualLifetimeHandler : IHandler
 {
     private readonly IMessageBroker messageBroker;
@@ -28,6 +29,7 @@ public class PartyVisualLifetimeHandler : IHandler
         messageBroker.Subscribe<NetworkCreatePartyVisual>(Handle);
         messageBroker.Subscribe<MobilePartyDestroyed>(Handle);
         messageBroker.Subscribe<NetworkDestroyPartyVisual>(Handle);
+        messageBroker.Subscribe<SwitchedPlayer>(Handle);
     }
 
     public void Dispose()
@@ -35,6 +37,7 @@ public class PartyVisualLifetimeHandler : IHandler
         messageBroker.Unsubscribe<NetworkCreatePartyVisual>(Handle);
         messageBroker.Unsubscribe<MobilePartyDestroyed>(Handle);
         messageBroker.Unsubscribe<NetworkDestroyPartyVisual>(Handle);
+        messageBroker.Unsubscribe<SwitchedPlayer>(Handle);
     }
 
     private void Handle(MessagePayload<NetworkCreatePartyVisual> payload)
@@ -53,7 +56,15 @@ public class PartyVisualLifetimeHandler : IHandler
                 // A naval visual only builds its ship while the party is marked dirty, which the party's old visual already cleared
                 mobileParty.SetNavalVisualAsDirty();
             }
+
+            // A party coming back can miss the visibility event its nameplate is built from
+            partyVisuals.RefreshNameplate(mobileParty);
         }, context: $"create party visual {payload.What.MobilePartyHandle}");
+    }
+
+    private void Handle(MessagePayload<SwitchedPlayer> payload)
+    {
+        GameThread.RunSafe(partyVisuals.ResetNameplates, context: "reset party nameplates");
     }
 
     private void Handle(MessagePayload<MobilePartyDestroyed> payload)
