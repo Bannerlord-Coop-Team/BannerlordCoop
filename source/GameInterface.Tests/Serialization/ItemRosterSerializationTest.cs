@@ -88,7 +88,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             ItemObject fish = MBObjectManager.Instance.CreateObject<ItemObject>();
             fish.Value = 4;
             // A game-list item packs as its id alone, so removing it here leaves the receiver without it
-            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
             ItemRoster itemRoster = new ItemRoster
             {
                 new ItemRosterElement(new EquipmentElement(grain), 3),

@@ -83,7 +83,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
             // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
             MBObjectManager.Instance.RegisterObject(itemObject);
-            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
             try
             {
@@ -110,7 +110,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             ItemObject itemObject = new ItemObject("My Missing Listed Item");
 
             MBObjectManager.Instance.RegisterObject(itemObject);
-            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
             try
             {
