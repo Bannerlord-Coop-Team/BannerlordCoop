@@ -170,12 +170,8 @@ internal sealed class ConversationPartyTracker : IHandler
                 return true;
             }
 
-            // One engager per party. Every server-side consequence of a map conversation is validated
-            // only as "this peer holds an engagement with this party" (BanditBarterHandler, and through
-            // IsHolding, which also covers attached army members, LordBarterHandler, PeaceBarterHandler
-            // and MarriageBarterHandler), so a shared hold lets
-            // two players each apply the same one-shot outcome - e.g. two players persuading the same
-            // lord, both paying, and the lord defecting twice.
+            // One engager per party. Map conversation outcomes are validated as "this peer holds this party"
+            // (see IsHolding), so a shared hold would let two players each pay a lord and defect him twice.
             if (engagements.Values.Any(x => x.PartyId == partyId)) return false;
 
             engagements.Add(engagerKey, new Engagement(

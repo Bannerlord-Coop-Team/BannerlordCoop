@@ -1840,13 +1840,13 @@ public class LordBarterSyncTests : MapEventTestBase
     /// <summary>
     /// Vanilla's army menu talks to an attached member while the Coop conversation hold stays on the
     /// army leader's party. That hold covers a barter with the member, but not with a member still on
-    /// its way to the army.
+    /// its way to the army or one another player holds directly.
     /// </summary>
     [Theory]
     [InlineData(true, false, true, null)]
     [InlineData(false, false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
     [InlineData(true, true, false, "The conversation hold on the lord's party ended or belongs to another party.")]
-    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
+    public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldUnlessDetachedOrHeldByAnother(
         bool memberAttached, bool memberHeldByAnotherPlayer, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();

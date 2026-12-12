@@ -490,6 +490,7 @@ internal sealed partial class LordBarterHandler : IHandler
         return false;
     }
 
+    // Uses the engagement's own engager party, since only whether the hold still covers the context party matters here
     private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
         conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
         objectManager.TryGetObjectWithLogging(engagement.EngagerPartyId, out PartyBase engagerParty) &&
