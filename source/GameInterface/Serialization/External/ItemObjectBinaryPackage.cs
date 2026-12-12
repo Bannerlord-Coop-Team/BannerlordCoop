@@ -1,4 +1,6 @@
-﻿using System;
+﻿using GameInterface.Registry.Auto;
+using GameInterface.Services.ItemObjects;
+using System;
 using TaleWorlds.Core;
 using TaleWorlds.ObjectSystem;
 
@@ -19,9 +21,9 @@ namespace GameInterface.Serialization.External
             stringId = ResolveId(Object);
 
             // Only the game's item list (ItemObjectRegistry.RegisterAllObjects) is on every peer, so send those as their id.
-            // Created_ is the id AutoRegistryHandler gives a runtime item, which a peer may not have created yet
-            bool onEveryPeer = stringId == "ItemObject_" + Object.StringId &&
-                               !Object.StringId.StartsWith("Created_") &&
+            // AutoRegistryHandler gives a runtime item a Created_ id, which a peer may not have created yet
+            bool onEveryPeer = stringId == ItemObjectRegistry.IdPrefix + Object.StringId &&
+                               !Object.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
                                MBObjectManager.Instance?.GetObject<ItemObject>(Object.StringId) == Object;
             if (onEveryPeer) return;
 
@@ -31,7 +33,8 @@ namespace GameInterface.Serialization.External
         protected override void UnpackInternal()
         {
             // An id-only package has no fields to fall back on, so a receiver missing the item logs it and gets null
-            if (stringId != null && StoredFields.Count == 0)
+            bool idOnly = StoredFields.Count == 0;
+            if (idOnly)
             {
                 _ = BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
                 return;

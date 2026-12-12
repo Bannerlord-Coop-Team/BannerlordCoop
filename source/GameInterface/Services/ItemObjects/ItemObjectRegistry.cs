@@ -13,7 +13,7 @@ namespace GameInterface.Services.ItemObjects;
 
 public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
 {
-    private const string IdPrefix = nameof(ItemObject) + "_";
+    internal const string IdPrefix = nameof(ItemObject) + "_";
     private readonly HashSet<uint> handlesKnownToClients = new();
     private bool seededKnownHandles;
 

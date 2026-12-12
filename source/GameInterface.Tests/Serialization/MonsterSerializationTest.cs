@@ -81,7 +81,9 @@ public class MonsterSerializationTest : IDisposable
         Assert.True(objectManager.AddExisting("Monster_" + stringId, monster));
         var horse = new HorseComponent { Monster = monster, BodyLength = 37, ChargeDamage = 19 };
         var item = new ItemObject("mount_" + stringId) { ItemComponent = horse };
+        Assert.True(objectManager.AddExisting("ItemObject_" + item.StringId, item));
         var package = RoundTrip<ItemObjectBinaryPackage>(item);
+        Assert.True(objectManager.Remove(item));
 
         var unpacked = package.Unpack<ItemObject>(factory);
 
@@ -90,6 +92,28 @@ public class MonsterSerializationTest : IDisposable
         Assert.Same(monster, unpacked.HorseComponent.Monster);
         Assert.Equal(37, unpacked.HorseComponent.BodyLength);
         Assert.Equal(19, unpacked.HorseComponent.ChargeDamage);
+    }
+
+    [Theory]
+    [InlineData("horse")]
+    [InlineData("camel")]
+    public void Item_ExistingReference_SkipsNestedHorseUnpack(string stringId)
+    {
+        var monster = CreateMonster(stringId);
+        Assert.True(objectManager.AddExisting("Monster_" + stringId, monster));
+        var horse = new HorseComponent { Monster = monster, BodyLength = 37 };
+        var item = new ItemObject("mount_" + stringId) { ItemComponent = horse };
+        Assert.True(objectManager.AddExisting("ItemObject_" + item.StringId, item));
+        var package = RoundTrip<ItemObjectBinaryPackage>(item);
+        horse.BodyLength = 42;
+        Assert.True(objectManager.Remove(monster));
+
+        var unpacked = package.Unpack<ItemObject>(factory);
+
+        Assert.Same(item, unpacked);
+        Assert.Same(horse, unpacked.HorseComponent);
+        Assert.Same(monster, unpacked.HorseComponent.Monster);
+        Assert.Equal(42, unpacked.HorseComponent.BodyLength);
     }
 
     [Fact]

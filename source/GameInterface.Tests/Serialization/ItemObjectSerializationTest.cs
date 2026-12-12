@@ -1,7 +1,9 @@
 ﻿using Autofac;
 using Common.Serialization;
+using GameInterface.Registry.Auto;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
@@ -80,7 +82,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
             // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
             MBObjectManager.Instance.RegisterObject(itemObject);
-            objectManager.AddExisting("ItemObject_" + itemObject.StringId, itemObject);
+            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject);
 
             try
             {
@@ -100,18 +102,14 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             }
         }
 
-        [Theory]
-        [InlineData("Created_2131", "ItemObject_Created_2131", true)]
-        [InlineData("crafted_item_2131", "crafted_item_2131", true)]
-        [InlineData("unlisted_item_2131", "ItemObject_unlisted_item_2131", false)]
-        public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId, bool inGameList)
+        [Fact]
+        public void ItemObject_GameListItem_MissingOnReceiver_UnpacksNull()
         {
             var objectManager = container.Resolve<IObjectManager>();
-            ItemObject itemObject = new ItemObject(stringId);
-            itemObject.Value = 2131;
+            ItemObject itemObject = new ItemObject("My Missing Listed Item");
 
-            if (inGameList) MBObjectManager.Instance.RegisterObject(itemObject);
-            objectManager.AddExisting(coopId, itemObject);
+            MBObjectManager.Instance.RegisterObject(itemObject);
+            objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject);
 
             try
             {
@@ -123,16 +121,60 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
                 var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-                ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
-
-                Assert.NotNull(newItemObject);
-                Assert.NotSame(itemObject, newItemObject);
-                Assert.Equal(2131, newItemObject.Value);
+                Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
             }
             finally
             {
-                if (inGameList) MBObjectManager.Instance.UnregisterObject(itemObject);
+                MBObjectManager.Instance.UnregisterObject(itemObject);
             }
+        }
+
+        [Theory]
+        [InlineData(AutoRegistryFactory.CreatedIdPrefix + "2131", ItemObjectRegistry.IdPrefix + AutoRegistryFactory.CreatedIdPrefix + "2131")]
+        [InlineData("crafted_item_2131", "crafted_item_2131")]
+        public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId)
+        {
+            ItemObject itemObject = new ItemObject(stringId);
+
+            MBObjectManager.Instance.RegisterObject(itemObject);
+
+            try
+            {
+                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, coopId);
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(itemObject);
+            }
+        }
+
+        [Fact]
+        public void ItemObject_UnlistedItem_MissingOnReceiver_UnpacksFieldCopy()
+        {
+            ItemObject itemObject = new ItemObject("unlisted_item_2131");
+
+            AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemObjectRegistry.IdPrefix + itemObject.StringId);
+        }
+
+        private void AssertMissingOnReceiverUnpacksFieldCopy(ItemObject itemObject, string coopId)
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            itemObject.Value = 2131;
+            objectManager.AddExisting(coopId, itemObject);
+
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+
+            objectManager.Remove(itemObject);
+
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
+
+            Assert.NotNull(newItemObject);
+            Assert.NotSame(itemObject, newItemObject);
+            Assert.Equal(2131, newItemObject.Value);
         }
     }
 }
