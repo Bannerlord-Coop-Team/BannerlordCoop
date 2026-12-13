@@ -7,6 +7,7 @@ using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Rafts.Interfaces;
 using HarmonyLib;
 using Serilog;
 using System.Collections.Generic;
@@ -116,6 +117,12 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
+        if (partyBelongedTo is { IsActive: true, IsInRaftState: true, LeaderHero: null } &&
+            ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
+        {
+            raftFleet.ResumeRaft(partyBelongedTo);
+        }
+
         if (victim.GovernorOf != null)
         {
             ChangeGovernorAction.RemoveGovernorOf(victim);
