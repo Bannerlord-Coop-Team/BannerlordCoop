@@ -26,19 +26,30 @@ namespace GameInterface.Services.Locations.Patches;
 internal class LocationCharacterGuardPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LocationCharacterGuardPatches>();
+    [ThreadStatic] private static LocationCharacter passageEntry;
+
+    internal static bool IsPassageMove(LocationCharacter entry) => ReferenceEquals(entry, passageEntry);
 
     // On clients, settlement-NPC hero moves come from server broadcasts. The local player's own
     // accompanying companions are the exception: vanilla owns their location/AI lifecycle on this client.
     // Blocking other hero moves prevents ghost agents that have no authoritative roster entry.
     [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
     [HarmonyPrefix]
-    static bool ChangeLocationPrefix(LocationCharacter locationCharacter)
+    static bool ChangeLocationPrefix(LocationCharacter locationCharacter, Location fromLocation,
+        Location toLocation, out LocationCharacter __state)
     {
+        __state = passageEntry;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
+        // Moving between two locations removes the NPC from the source without killing it.
+        passageEntry = fromLocation != null && toLocation != null ? locationCharacter : null;
         return locationCharacter?.Character?.IsHero != true || IsLocalPlayerPartyCharacter(locationCharacter);
     }
+
+    [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
+    [HarmonyFinalizer]
+    static void ChangeLocationFinalizer(LocationCharacter __state) => passageEntry = __state;
 
     // Let vanilla spawn and drive this client's accompanying companions. Other clients never run this
     // local player's LocationEncounter; they receive the companions as controller-less P2P puppets.

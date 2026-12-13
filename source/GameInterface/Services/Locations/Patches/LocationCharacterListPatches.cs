@@ -5,6 +5,7 @@ using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations.Messages;
+using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using SandBox.Missions.MissionLogics.Towns;
 using Serilog;
@@ -23,6 +24,7 @@ namespace GameInterface.Services.Locations.Patches;
 /// every mutation; clients are blocked from mutating server-owned hero entries but retain vanilla
 /// ownership of their own accompanying companions and non-hero ambience, because both lifecycles
 /// only run on the machine whose player is visiting.
+/// The elected mission host requests removal of synced NPCs by entry id.
 /// </summary>
 [HarmonyPatch(typeof(Location))]
 internal class LocationCharacterListPatches
@@ -68,20 +70,30 @@ internal class LocationCharacterListPatches
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (locationCharacter?.Character == null) return true;
 
+        string entryId = null;
         if (ModInformation.IsClient)
         {
-            if (locationCharacter.Character.IsHero == false ||
-                LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
+            if (LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
+            if (locationCharacter.Character.IsHero)
+            {
+                Logger.Debug("Client removal of hero {Hero} from location {Location} blocked",
+                    locationCharacter.Character.StringId, __instance.StringId);
+                return false;
+            }
 
-            Logger.Debug("Client removal of hero {Hero} from location {Location} blocked",
-                locationCharacter.Character.StringId, __instance.StringId);
-            return false;
+            entryId = SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter);
+            if (entryId == null || CampaignMission.Current?.Location != __instance) return true;
+            if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
+            if (!authority.IsCoopLocationMissionActive || LocationCharacterGuardPatches.IsPassageMove(locationCharacter)) return true;
+
+            if (!authority.IsLocalHostConfirmed || !__instance.ContainsCharacter(locationCharacter)) return false;
         }
 
         MessageBroker.Instance.Publish(__instance,
-            new LocationCharacterRemoved(__instance, locationCharacter.Character));
+            new LocationCharacterRemoved(__instance, locationCharacter.Character, entryId));
 
-        return true;
+        // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
+        return ModInformation.IsServer;
     }
 
     [HarmonyPatch(nameof(Location.RemoveAllCharacters), new Type[0])]
@@ -188,13 +200,19 @@ internal class LocationCharacterListPatches
         SyncedLocationCharacters.Register(locationCharacter, entryId);
     }
 
-    public static void RemoveLocationCharacter(Location location, CharacterObject character)
+    public static void RemoveLocationCharacter(IObjectManager objectManager, NetworkRemoveLocationCharacter removal)
     {
-        GameThread.Run(() =>
+        GameThread.RunSafe(() =>
         {
+            if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
+            if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
             using (new AllowedThread())
             {
-                var entry = SyncedLocationCharacters.Find(location, character);
+                // Only mission deaths carry an entry id; replaying their fade by template can despawn a survivor.
+                bool missionHandledDeath = removal.EntryId != null;
+                var entry = missionHandledDeath
+                    ? SyncedLocationCharacters.FindById(location, removal.EntryId)
+                    : SyncedLocationCharacters.Find(location, character);
                 if (entry == null)
                 {
                     Logger.Debug("No roster entry for {Character} in location {Location}",
@@ -202,7 +220,7 @@ internal class LocationCharacterListPatches
                     return;
                 }
 
-                RemoveEntry(location, entry);
+                RemoveEntry(location, entry, notifyMission: !missionHandledDeath);
             }
         });
     }
@@ -213,13 +231,13 @@ internal class LocationCharacterListPatches
     /// encounter whenever any mission runs, so missions without one (field battles) fall back to
     /// the plain removal.
     /// </summary>
-    internal static void RemoveEntry(Location location, LocationCharacter entry)
+    internal static void RemoveEntry(Location location, LocationCharacter entry, bool notifyMission = true)
     {
         SyncedLocationCharacters.Unregister(entry);
 
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        if (location._ownerComplex == null ||
+        if (!notifyMission || location._ownerComplex == null ||
             (CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null))
         {
             location.RemoveLocationCharacter(entry);

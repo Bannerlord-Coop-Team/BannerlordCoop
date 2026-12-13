@@ -120,7 +120,10 @@ public class LocationHandler : IHandler
         if (objectManager.TryGetIdWithLogging(obj.Location, out var locationId) == false) return;
         if (objectManager.TryGetIdWithLogging(obj.Character, out var characterId) == false) return;
 
-        network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId));
+        if (ModInformation.IsClient)
+            network.SendAll(new NetworkRequestRemoveLocationCharacter(locationId, obj.EntryId));
+        else
+            network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId, obj.EntryId));
     }
 
     private void Handle_AllLocationCharactersRemoved(MessagePayload<AllLocationCharactersRemoved> payload)
@@ -167,12 +170,7 @@ public class LocationHandler : IHandler
 
     private void Handle_NetworkRemoveLocationCharacter(MessagePayload<NetworkRemoveLocationCharacter> payload)
     {
-        var obj = payload.What;
-
-        if (objectManager.TryGetObjectWithLogging(obj.LocationId, out Location location) == false) return;
-        if (objectManager.TryGetObjectWithLogging(obj.CharacterId, out CharacterObject character) == false) return;
-
-        LocationCharacterListPatches.RemoveLocationCharacter(location, character);
+        LocationCharacterListPatches.RemoveLocationCharacter(objectManager, payload.What);
     }
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)

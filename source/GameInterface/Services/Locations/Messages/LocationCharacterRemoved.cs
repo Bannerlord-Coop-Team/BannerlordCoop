@@ -11,10 +11,12 @@ public readonly struct LocationCharacterRemoved : IEvent
 {
     public readonly Location Location;
     public readonly CharacterObject Character;
+    public readonly string EntryId;
 
-    public LocationCharacterRemoved(Location location, CharacterObject character)
+    public LocationCharacterRemoved(Location location, CharacterObject character, string entryId = null)
     {
         Location = location;
         Character = character;
+        EntryId = entryId;
     }
 }

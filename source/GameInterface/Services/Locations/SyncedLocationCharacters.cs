@@ -6,11 +6,17 @@ using TaleWorlds.CampaignSystem.Settlements.Locations;
 
 namespace GameInterface.Services.Locations;
 
+/// <summary>Removes one server-owned NPC by its roster identity, never by template.</summary>
+public interface ILocationNpcRoster : IGameAbstraction
+{
+    bool TryRemoveMissionNpc(Location location, string entryId, out LocationCharacter entry);
+}
+
 /// <summary>
 /// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
 /// server id because several entries can share a template and roster positions change on removal.
 /// </summary>
-internal static class SyncedLocationCharacters
+internal sealed class SyncedLocationCharacters : ILocationNpcRoster
 {
     private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
     private static long nextEntryId;
@@ -27,6 +33,14 @@ internal static class SyncedLocationCharacters
     internal static LocationCharacter FindById(Location location, string entryId) =>
         string.IsNullOrEmpty(entryId) ? null : location.GetCharacterList()?.FirstOrDefault(entry =>
             syncedCharacters.TryGetValue(entry, out var id) && id == entryId);
+
+    /// <summary>Removes exactly the requested server NPC. The caller publishes the mission-specific removal.</summary>
+    public bool TryRemoveMissionNpc(Location location, string entryId, out LocationCharacter entry)
+    {
+        entry = FindById(location, entryId);
+        // A crafted add can register a hero; never remove heroes through the mission NPC route.
+        return entry?.Character?.IsHero == false && location._characterList.Remove(entry);
+    }
 
     public static void Register(LocationCharacter locationCharacter, string entryId)
     {

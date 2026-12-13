@@ -1,10 +1,14 @@
 ﻿using Common.Util;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Core.Server.Services.Instances;
 using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
+using HarmonyLib;
+using Moq;
 using SandBox;
+using SandBox.Missions.MissionLogics;
 using System.IO;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -12,6 +16,7 @@ using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
@@ -86,13 +91,14 @@ public class LocationCharacterListSyncTests : IDisposable
         });
     }
 
-    private SettlementClientFixture EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
+    private (SettlementClientFixture host, Location serverLocation) EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
     {
         var (instanceId, _) = TestEnvironment.CreateSettlement(controllerIds);
         string locationId = instanceId.Split('|')[1];
         var characterId = CreateSyncedCharacter();
         for (int index = 0; index < count; index++) AddCharacterToLocation(locationId, characterId);
-        return TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
+        var host = TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
+        return (host, TestEnvironment.Server.GetRegisteredObject<Location>(locationId));
     }
 
     private static LocationCharacterData SpawnLastNpcAndGetRosterData(SettlementClientFixture host)
@@ -182,9 +188,62 @@ public class LocationCharacterListSyncTests : IDisposable
     }
 
     [Fact]
+    public void MissionNpcPassageMove_KeepsServerEntry()
+    {
+        var otherId = TestEnvironment.CreateRegisteredObject<Location>();
+        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A");
+        var serverEntry = Assert.Single(serverLocation.GetCharacterList());
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            var other = host.Instance.GetRegisteredObject<Location>(otherId);
+            var entry = Assert.Single(host.Location.GetCharacterList());
+            using var calls = new MethodCallRecorder(Priority.First, true,
+                AccessTools.Method(typeof(Location), nameof(Location.RemoveLocationCharacter)),
+                AccessTools.Method(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation)));
+            LocationComplex.Current.ChangeLocation(entry, host.Location, other);
+            Assert.Contains(nameof(Location.RemoveLocationCharacter), calls.CallsFor(host.Instance));
+            Assert.Same(entry, Assert.Single(other.GetCharacterList()));
+        });
+
+        Assert.Same(serverEntry, Assert.Single(serverLocation.GetCharacterList()));
+        Assert.Empty(host.Location.GetCharacterList());
+    }
+
+    [Fact]
+    public void ClientRemovesMissionNpc_AfterMembershipEnds_KeepsRoster()
+    {
+        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A");
+        var server = TestEnvironment.Server;
+        server.Call(() => Assert.True(server.Resolve<IMissionManager>().TryLeaveMission(
+            host.Instance.NetPeer, host.ControllerId, host.InstanceId, out _)));
+
+        host.Instance.Call(() => host.Location.RemoveLocationCharacter(Assert.Single(host.Location.GetCharacterList())));
+
+        Assert.Single(serverLocation.GetCharacterList());
+        Assert.Single(host.Location.GetCharacterList());
+    }
+
+    [Fact]
+    public void NonHostMissionMember_RequestsNpcRemoval_KeepsServerAndClientRosters()
+    {
+        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A", "B");
+        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
+        var data = SpawnLastNpcAndGetRosterData(host);
+        var server = TestEnvironment.Server;
+
+        server.Call(() => server.Resolve<IMessageBroker>().Publish(peer.Instance.NetPeer,
+            new NetworkRequestRemoveLocationCharacter(data.LocationId, data.EntryId)));
+
+        Assert.Single(serverLocation.GetCharacterList());
+        Assert.Single(host.Location.GetCharacterList());
+        Assert.Single(peer.Location.GetCharacterList());
+    }
+
+    [Fact]
     public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
     {
-        var host = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
         var data = SpawnLastNpcAndGetRosterData(host);
         peer.Instance.Call(() =>
@@ -198,7 +257,7 @@ public class LocationCharacterListSyncTests : IDisposable
     [Fact]
     public void PeerRebuiltNpc_KeepsIdThroughSnapshotAndAdd()
     {
-        var host = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
         var data = SpawnLastNpcAndGetRosterData(host);
         peer.Instance.Call(() =>
@@ -213,6 +272,30 @@ public class LocationCharacterListSyncTests : IDisposable
             broker.Publish(this, new NetworkAddLocationCharacter(data));
             Assert.Same(rebuilt, Assert.Single(peer.Location.GetCharacterList()));
         });
+    }
+
+    [Fact]
+    public void OnAgentRemoved_SecondNpcOfSameTemplate_KeepsFirstOnServerAndBothClients()
+    {
+        var (host, serverLocation) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
+        var serverSurvivor = serverLocation.GetCharacterList().First();
+        var hostSurvivor = host.Location.GetCharacterList().First();
+        var peerSurvivor = peer.Location.GetCharacterList().First();
+
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            var victim = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
+            var logic = ObjectHelper.SkipConstructor<MissionLocationLogic>();
+            logic.OnAgentRemoved(victim, null, AgentState.Killed, default);
+        });
+
+        Assert.Same(serverSurvivor, Assert.Single(serverLocation.GetCharacterList()));
+        Assert.Same(hostSurvivor, Assert.Single(host.Location.GetCharacterList()));
+        Assert.Same(peerSurvivor, Assert.Single(peer.Location.GetCharacterList()));
+        Mock.Get(host.Instance.CampaignMissionContext).Verify(mission => mission.OnCharacterLocationChanged(
+            It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }
 
     [Fact]
