@@ -36,30 +36,30 @@ internal class PartyScreenLogicPatches
     [HarmonyPostfix]
     private static void InitializePostfix(PartyScreenLogic __instance, PartyScreenLogicInitializationData initializationData)
     {
-        if (ModInformation.IsServer || !ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler)) return;
+        if (ModInformation.IsServer || !ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler)) return;
 
-        // The dungeon belongs to the settlement, separate from its garrison party.
+        // The garrison party owns the troops, but the settlement owns the dungeon prisoners.
         if (initializationData.LeftOwnerParty?.MobileParty?.IsGarrison == true)
-            handler.RequestGarrisonRosterXp(__instance, initializationData.LeftMemberRoster);
+            handler.RequestRosterXp(__instance, initializationData.LeftMemberRoster);
         else if (initializationData.LeftPrisonerRoster?.OwnerParty?.IsSettlement == true)
-            handler.RequestGarrisonRosterXp(__instance, initializationData.LeftPrisonerRoster);
+            handler.RequestRosterXp(__instance, initializationData.LeftPrisonerRoster);
     }
 
     [HarmonyPatch(nameof(PartyScreenLogic.AddCommand))]
     [HarmonyPrefix]
     private static void AddCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command)
     {
-        // The screen sorts automatically on open and can query ValidateCommand without an edit.
+        // Sorting on open is automatic, so it must not show the waiting message.
         if (command.Code == PartyScreenLogic.PartyCommandCode.SortTroops) return;
-        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler))
-            handler.NotifyGarrisonXpWait(__instance);
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler))
+            handler.NotifyRosterXpWait(__instance);
     }
 
     [HarmonyPatch(nameof(PartyScreenLogic.ValidateCommand))]
     [HarmonyPrefix]
     public static bool ValidateCommandPrefix(PartyScreenLogic __instance, PartyScreenLogic.PartyCommand command, ref bool __result)
     {
-        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler) && handler.IsWaitingForGarrisonXp(__instance))
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
         {
             __result = false;
             return false;
@@ -100,11 +100,21 @@ internal class PartyScreenLogicPatches
         }
     }
 
+    [HarmonyPatch(nameof(PartyScreenLogic.IsDoneActive))]
+    [HarmonyPostfix]
+    private static void IsDoneActivePostfix(PartyScreenLogic __instance, ref bool __result)
+    {
+        if (!ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) || !handler.IsWaitingForRosterXp(__instance)) return;
+
+        __result = false;
+        __instance.DoneReasonString = SettlementRosterXpHandler.WaitingForXpMessage;
+    }
+
     [HarmonyPatch(nameof(PartyScreenLogic.DoneLogic))]
     [HarmonyPrefix]
     public static bool DoneLogicPrefix(PartyScreenLogic __instance, ref bool __result, bool isForced)
     {
-        if (ContainerProvider.TryResolve<PartyScreenHelperHandler>(out var handler) && handler.IsWaitingForGarrisonXp(__instance))
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
         {
             __result = false;
             return false;

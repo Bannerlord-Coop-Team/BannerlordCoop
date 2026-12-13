@@ -3,9 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
-using Common.Util;
 using GameInterface.Services.Clans.Messages;
-using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.MapEventParties;
 using GameInterface.Services.ObjectManager;
@@ -15,7 +13,6 @@ using GameInterface.Services.TroopRosters.Interfaces;
 using Helpers;
 using LiteNetLib;
 using Serilog;
-using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -23,14 +20,12 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
-using TaleWorlds.Localization;
 using static GameInterface.Services.ObjectManager.ObjectManager;
 
 namespace GameInterface.Services.Party.Handlers;
 
 internal class PartyScreenHelperHandler : IHandler
 {
-    private const string WaitingForXpMessage = "Waiting for the server to update troop XP.";
     private static readonly ILogger logger = LogManager.GetLogger<PartyScreenHelperHandler>();
 
     private readonly IMessageBroker messageBroker;
@@ -39,10 +34,6 @@ internal class PartyScreenHelperHandler : IHandler
     private readonly ITroopRosterInterface troopRosterInterface;
     private readonly IPlayerManager playerManager;
     private readonly ISendCoalescer sendCoalescer;
-    private readonly IPartyScreenRosterRefresher rosterRefresher;
-    private uint garrisonRequestId;
-    private (PartyScreenLogic Screen, TroopRoster Roster,
-        PartyPresentationDoneButtonConditionDelegate DoneCondition, bool Notified) pendingGarrison;
 
     public PartyScreenHelperHandler(
         IMessageBroker messageBroker,
@@ -50,7 +41,6 @@ internal class PartyScreenHelperHandler : IHandler
         INetwork network,
         ITroopRosterInterface troopRosterInterface,
         IPlayerManager playerManager,
-        IPartyScreenRosterRefresher rosterRefresher,
         ISendCoalescer sendCoalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -59,13 +49,10 @@ internal class PartyScreenHelperHandler : IHandler
         this.troopRosterInterface = troopRosterInterface;
         this.playerManager = playerManager;
         this.sendCoalescer = sendCoalescer;
-        this.rosterRefresher = rosterRefresher;
         messageBroker.Subscribe<NewClanPartyScreenClosed>(Handle_NewClanPartyScreenClosed);
         messageBroker.Subscribe<CreateClanPartyAfterScreenClose>(Handle_CreateClanPartyAfterScreenClose);
         messageBroker.Subscribe<GarrisonDonated>(Handle_GarrisonDonated);
         messageBroker.Subscribe<DonateToGarrison>(Handle_DonateToGarrison);
-        messageBroker.Subscribe<NetworkGarrisonRosterXp>(Handle_NetworkGarrisonRosterXp);
-        messageBroker.Subscribe<NetworkRequestGarrisonRosterXp>(Handle_NetworkRequestGarrisonRosterXp);
         messageBroker.Subscribe<GarrisonManaged>(Handle_GarrisonManaged);
         messageBroker.Subscribe<DoManageGarrison>(Handle_DoManageGarrison);
         messageBroker.Subscribe<PrisonersReleasedAndTaken>(Handle_PrisonersReleasedAndTaken);
@@ -78,8 +65,6 @@ internal class PartyScreenHelperHandler : IHandler
         messageBroker.Unsubscribe<CreateClanPartyAfterScreenClose>(Handle_CreateClanPartyAfterScreenClose);
         messageBroker.Unsubscribe<GarrisonDonated>(Handle_GarrisonDonated);
         messageBroker.Unsubscribe<DonateToGarrison>(Handle_DonateToGarrison);
-        messageBroker.Unsubscribe<NetworkGarrisonRosterXp>(Handle_NetworkGarrisonRosterXp);
-        messageBroker.Unsubscribe<NetworkRequestGarrisonRosterXp>(Handle_NetworkRequestGarrisonRosterXp);
         messageBroker.Unsubscribe<GarrisonManaged>(Handle_GarrisonManaged);
         messageBroker.Unsubscribe<DoManageGarrison>(Handle_DoManageGarrison);
         messageBroker.Unsubscribe<PrisonersReleasedAndTaken>(Handle_PrisonersReleasedAndTaken);
@@ -209,84 +194,6 @@ internal class PartyScreenHelperHandler : IHandler
                 }
             }
         });
-    }
-
-    internal void RequestGarrisonRosterXp(PartyScreenLogic screen, TroopRoster roster)
-    {
-        if (!objectManager.TryGetHandleWithLogging(roster, out var rosterId)) return;
-
-        pendingGarrison = (screen, roster, screen.PartyPresentationDoneButtonConditionDelegate, false);
-        var waiting = Tuple.Create(false, new TextObject("{=!}" + WaitingForXpMessage));
-        screen.PartyPresentationDoneButtonConditionDelegate = (_, _, _, _, _, _) => waiting;
-        network.SendAll(new NetworkRequestGarrisonRosterXp(rosterId, ++garrisonRequestId));
-    }
-
-    internal bool IsWaitingForGarrisonXp(PartyScreenLogic screen)
-        => pendingGarrison.Screen != null && ReferenceEquals(pendingGarrison.Screen, screen);
-
-    internal void NotifyGarrisonXpWait(PartyScreenLogic screen)
-    {
-        if (!IsWaitingForGarrisonXp(screen) || pendingGarrison.Notified) return;
-
-        pendingGarrison.Notified = true;
-        messageBroker.Publish(this, new SendInformationMessage(WaitingForXpMessage));
-    }
-
-    private void Handle_NetworkRequestGarrisonRosterXp(MessagePayload<NetworkRequestGarrisonRosterXp> obj)
-    {
-        var request = obj.What;
-        if (obj.Who is not NetPeer peer) return;
-
-        GameThread.RunSafe(() =>
-        {
-            var xpByCharacter = new Dictionary<uint, int>();
-            if (objectManager.TryGetObjectWithLogging<TroopRoster>(request.RosterId, out var roster))
-            {
-                // Earlier count changes can carry xp. Send their deltas before the absolute values.
-                sendCoalescer?.FlushInstance(request.RosterId, network);
-                for (int i = 0; i < roster.Count; i++)
-                {
-                    var element = roster.GetElementCopyAtIndex(i);
-                    if (element.Character.IsHero) continue;
-                    if (!objectManager.TryGetHandleWithLogging(element.Character, out var characterId)) continue;
-                    xpByCharacter[characterId] = element.Xp;
-                }
-            }
-
-            network.Send(peer, new NetworkGarrisonRosterXp(request.RequestId, xpByCharacter));
-        }, context: nameof(NetworkRequestGarrisonRosterXp));
-    }
-
-    private void Handle_NetworkGarrisonRosterXp(MessagePayload<NetworkGarrisonRosterXp> obj)
-    {
-        var reply = obj.What;
-        GameThread.RunSafe(() =>
-        {
-            // Cancel and reopen can request the same roster again before the first reply arrives.
-            if (reply.RequestId != garrisonRequestId) return;
-            var (screen, roster, doneCondition, _) = pendingGarrison;
-            if (screen == null) return;
-
-            if (reply.XpByCharacter != null && screen == PartyScreenRosterRefresher.GetOpenLogic(Game.Current?.GameStateManager))
-            {
-                using (new AllowedThread())
-                {
-                    foreach (var pair in reply.XpByCharacter)
-                    {
-                        if (!objectManager.TryGetObjectWithLogging<CharacterObject>(pair.Key, out var character)) continue;
-                        int index = roster.FindIndexOfTroop(character);
-                        if (index < 0 || roster.GetElementXp(index) == pair.Value) continue;
-
-                        rosterRefresher.TryApply(roster, character,
-                            (target, troop) => target.SetElementXp(target.FindIndexOfTroop(troop), pair.Value));
-                    }
-                }
-            }
-
-            screen.PartyPresentationDoneButtonConditionDelegate = doneCondition;
-            pendingGarrison = default;
-            PartyScreenRosterRefresher.RefreshDoneButton(screen);
-        }, context: nameof(NetworkGarrisonRosterXp));
     }
 
     private void Handle_GarrisonManaged(MessagePayload<GarrisonManaged> obj)
