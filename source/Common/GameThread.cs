@@ -320,13 +320,13 @@ public class GameThread : IUpdateable
 
         List<QueuedAction> toBeRun;
         int backlog;
-        CancellationToken? first;
+        CancellationToken first;
         lock (current.gate)
         {
             backlog = current.queue.Count;
             // Instrumentation counts empty frames, so only skip them when it is off.
             if (backlog == 0 && !Instrument) return;
-            first = backlog > 0 ? current.queue.Peek().Cancellation : null;
+            first = backlog > 0 ? current.queue.Peek().Cancellation : m_AmbientCancellation.Value;
 
             // Not a reused field: a nested pump drains again while this batch is still running.
             toBeRun = new List<QueuedAction>(backlog);
@@ -337,7 +337,8 @@ public class GameThread : IUpdateable
             }
         }
 
-        using IDisposable batchCancellation = ActivateBatchCancellation(first);
+        // Queued work usually shares one session, so activating the first token lets RunQueuedTask skip its per-action scope.
+        using IDisposable batchCancellation = ActivateCancellationIfChanged(first);
 
         if (!Instrument)
         {
@@ -441,15 +442,15 @@ public class GameThread : IUpdateable
     {
         int backlog;
         long frameEnd;
-        CancellationToken? first;
+        CancellationToken first;
         lock (queue.gate)
         {
             backlog = queue.queue.Count;
             frameEnd = queue.removedTaskCount + backlog;
-            first = backlog > 0 ? queue.queue.Peek().Cancellation : null;
+            first = backlog > 0 ? queue.queue.Peek().Cancellation : m_AmbientCancellation.Value;
         }
 
-        using IDisposable batchCancellation = ActivateBatchCancellation(first);
+        using IDisposable batchCancellation = ActivateCancellationIfChanged(first);
 
         long started = Stopwatch.GetTimestamp();
         int actionsRun = 0;
@@ -1014,10 +1015,6 @@ public class GameThread : IUpdateable
     // Returns null (nothing to dispose) when the token already matches: each AsyncLocal write copies the execution context.
     private static IDisposable ActivateCancellationIfChanged(CancellationToken cancellation) =>
         cancellation == m_AmbientCancellation.Value ? null : ActivateCancellation(cancellation);
-
-    // Queued work usually shares one session, so activating the first token lets RunQueuedTask skip its per-action scope.
-    private static IDisposable ActivateBatchCancellation(CancellationToken? first) =>
-        first.HasValue ? ActivateCancellationIfChanged(first.Value) : null;
 
     /// <summary>
     /// Selects the queue owned by one isolated runtime while the scope is active. Production uses the

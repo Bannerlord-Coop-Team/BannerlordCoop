@@ -42,6 +42,7 @@ public class GameThreadDrainBudgetTests : IDisposable
         ended.Cancel();
         using var otherSession = new CancellationTokenSource();
         bool sameSessionActionRan = false;
+        bool otherSessionActionEntered = false;
         bool otherSessionActionRan = false;
         bool sessionRestoredActionRan = false;
         bool pumpSessionRanAfterDrain = false;
@@ -52,6 +53,7 @@ public class GameThreadDrainBudgetTests : IDisposable
         {
             GameThread.EnqueueSafe(() =>
             {
+                otherSessionActionEntered = true;
                 otherSession.Cancel();
                 GameThread.Run(() => otherSessionActionRan = true);
             });
@@ -64,8 +66,39 @@ public class GameThreadDrainBudgetTests : IDisposable
         }
 
         Assert.True(sameSessionActionRan);
+        Assert.True(otherSessionActionEntered);
         Assert.False(otherSessionActionRan);
         Assert.True(sessionRestoredActionRan);
+        Assert.False(pumpSessionRanAfterDrain);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchFromThePumpSession_RestoresThePumpSessionAfterAnotherSessionsAction(bool limited)
+    {
+        var queue = new GameThread.QueueContext();
+        using var active = GameThread.ActivateQueue(queue);
+        GameThread.Instance.MarkGameThread();
+        using var budget = limited ? GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1)) : null;
+        using var pumpSession = new CancellationTokenSource();
+        bool sessionlessActionRan = false;
+        bool pumpSessionRanAfterDrain = false;
+
+        // The first action matches the pump, so no batch scope opens and only the last action's own scope restores it.
+        using (GameThread.ActivateCancellation(pumpSession.Token))
+        {
+            GameThread.EnqueueSafe(() => { });
+        }
+        GameThread.EnqueueSafe(() => sessionlessActionRan = true);
+        using (GameThread.ActivateCancellation(pumpSession.Token))
+        {
+            GameThread.Instance.Update(TimeSpan.Zero);
+            pumpSession.Cancel();
+            GameThread.Run(() => pumpSessionRanAfterDrain = true);
+        }
+
+        Assert.True(sessionlessActionRan);
         Assert.False(pumpSessionRanAfterDrain);
     }
 
