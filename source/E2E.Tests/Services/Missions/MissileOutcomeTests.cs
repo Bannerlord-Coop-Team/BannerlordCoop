@@ -471,13 +471,16 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
-    // #4878: a missile stuck in a body becomes a pickable item on every client when the victim turns into a corpse.
+    // #4878: a thrown weapon stuck in a body becomes a pickable item on every client when the victim turns into a
+    // corpse. Arrows stuck first give it a different attachment index on each client, and vanilla skips them.
     [Fact]
     public void BodyMissilePickupFromCorpse_RetiresTheOtherClientCopy()
     {
         RunClients((shooter, peer, native) =>
         {
             shooter.Weapon.Item.ItemFlags |= ItemFlags.CanBePickedUpFromCorpse;
+            shooter.Instance.Call(() => shooter.StickArrows(1));
+            peer.Instance.Call(() => peer.StickArrows(2));
             peer.Receive(shooter.Shoot());
             peer.Instance.Call(() => peer.Handler.DrainPendingShots());
             NetworkMissileOutcome? outcome = null;
@@ -488,13 +491,19 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
             });
             peer.Receive(outcome!);
-            peer.Instance.Call(() => peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0));
+            SpawnedItemEntity? peerItem = null;
+            peer.Instance.Call(() =>
+            {
+                peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0);
+                Assert.True(peer.Items.TryGet(outcome!.WorldItemId, out peerItem));
+                Assert.True(peer.Spawner.IsPresent(peerItem));
+            });
             NetworkWeaponPickedup? pickedUp = null;
             shooter.Instance.Call(() =>
             {
                 shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0);
-                SpawnedItemEntity item = Assert.Single(shooter.Spawner.Frames.Keys);
-                shooter.Spawner.TryRemove(item);
+                Assert.True(shooter.Items.TryGet(outcome!.WorldItemId, out var item));
+                Assert.True(shooter.Spawner.TryRemove(item));
                 shooter.Broker.Publish(this, new WeaponPickedup(shooter.Shooter, item, EquipmentIndex.Weapon0,
                     shooter.Weapon.Item, null, null,
                     new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
@@ -507,6 +516,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             peer.Instance.Call(() =>
             {
                 Assert.Empty(peer.Items.GetAll());
+                Assert.True(peer.Spawner.IsRemoved(peerItem!));
                 Assert.Equal(1, native.PickupCalls);
             });
         });
@@ -1110,6 +1120,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     {
         private readonly ItemObject shield = MissileShotReplayTests.CreateItem("missile_outcome_shield",
             WeaponClass.LargeShield, WeaponFlags.HasHitPoints | WeaponFlags.CanBlockRanged, usingTableau: false);
+        private readonly ItemObject arrow = MissileShotReplayTests.CreateItem("missile_outcome_arrow",
+            WeaponClass.Arrow, WeaponFlags.RangedWeapon | WeaponFlags.Consumable, usingTableau: false);
         private readonly NativeFixture native;
         public EnvironmentInstance Instance { get; }
         public MockMission Mission { get; }
@@ -1190,6 +1202,15 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }
 
         public void HoldShield(EquipmentIndex slot) => Victim.Equipment[slot] = new MissionWeapon(shield, null, null);
+
+        public void StickArrows(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                MatrixFrame frame = MatrixFrame.Identity;
+                Victim.AttachWeaponToBone(new MissionWeapon(arrow, null, null), null, 0, ref frame);
+            }
+        }
 
         public void Receive(IMessage message)
         {
@@ -1570,8 +1591,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             ref SpawnedItemEntity __result)
         {
             MissionWeapon weapon = agent.GetAttachedWeapon(attachedWeaponIndex);
-            current.Spawners[__instance].TrySpawn(ref weapon, Mission.WeaponSpawnFlags.AsMissile, false, 0f,
-                agent.GetAttachedWeaponFrame(attachedWeaponIndex), out __result);
+            Assert.True(current.Spawners[__instance].TrySpawn(ref weapon, Mission.WeaponSpawnFlags.AsMissile, false, 0f,
+                agent.GetAttachedWeaponFrame(attachedWeaponIndex), out __result));
             return false;
         }
         private static bool AttachShield(Agent __instance, EquipmentIndex slotIndex, ref MatrixFrame attachLocalFrame)
@@ -1627,7 +1648,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 ? frame : current.EntityFrames[parent.Pointer].TransformToParent(in frame);
             return false;
         }
-        private static bool Pickup() { current.PickupCalls++; return false; }
+        // Vanilla deletes a world item once its pickup succeeds.
+        private static bool Pickup(SpawnedItemEntity worldItem)
+        {
+            current.PickupCalls++;
+            if (current.ItemSpawners.TryGetValue(worldItem, out var spawner)) spawner.TryRemove(worldItem);
+            return false;
+        }
         private static bool AvailableItem(ref bool __result) { __result = true; return false; }
         private static bool Equip(Agent __instance, EquipmentIndex slotIndex, ref MissionWeapon weapon)
         {

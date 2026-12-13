@@ -34,6 +34,7 @@ public interface IMissileHandler : IHandler
     Guid PrepareCollision(Mission.Missile missile, ref Mission.MissileCollisionReaction reaction);
     void ReportCollision(Guid worldItemId, Mission.Missile missile, Mission.MissileCollisionReaction reaction,
         MatrixFrame frame, Agent victim, bool shield, sbyte boneIndex, MissionObject parent);
+    void ForgetDeletedAgent(Agent agent);
 }
 
 /// <inheritdoc/>
@@ -283,20 +284,33 @@ public partial class MissileHandler : IMissileHandler
             CreateMissileItemId(shot.AgentId, shot.ShotSequence)));
     }
 
-    // [Game thread] Each client turns its own copy of a missile stuck in a body into a pickable item when the victim
-    // becomes a corpse, so the copies take the shot's id the same way a missile stuck in the ground does.
+    // [Game thread] Each client turns its own copy of a thrown weapon stuck in a body into a pickable item when the
+    // victim becomes a corpse, so the copies take the shot's id the same way a missile stuck in the ground does.
     private void Handle_MissileItemSpawnedOnCorpse(MessagePayload<MissileItemSpawnedOnCorpse> payload)
     {
         MissileItemSpawnedOnCorpse spawned = payload.What;
-        var attachment = (spawned.Agent, spawned.AttachedWeaponIndex);
-        if (disposed || !bodyMissileItemIds.TryGetValue(attachment, out Guid worldItemId)) return;
+        if (disposed || !bodyMissileItemIds.TryGetValue(spawned.Agent, out var itemIds)
+            || !itemIds.TryGetValue(spawned.AttachedWeaponIndex, out Guid worldItemId)) return;
 
-        bodyMissileItemIds.Remove(attachment);
+        itemIds.Remove(spawned.AttachedWeaponIndex);
         messageBroker.Publish(this, new MissileItemIdentified(spawned.Item, worldItemId));
     }
 
-    private void RecordBodyMissile(Agent victim, Guid worldItemId) =>
-        bodyMissileItemIds[(victim, victim.GetAttachedWeaponsCount() - 1)] = worldItemId;
+    // Vanilla's OnAgentAddedAsCorpse spawns only attachments that can be picked up from a corpse (never arrows or
+    // bolts), so only those need the shot's id.
+    private void RecordBodyMissile(Agent victim, Guid worldItemId)
+    {
+        int index = victim.GetAttachedWeaponsCount() - 1;
+        if (!victim.GetAttachedWeapon(index).Item.ItemFlags.HasAnyFlag(ItemFlags.CanBePickedUpFromCorpse)) return;
+
+        if (!bodyMissileItemIds.TryGetValue(victim, out var itemIds))
+            bodyMissileItemIds[victim] = itemIds = new Dictionary<int, Guid>();
+        itemIds[index] = worldItemId;
+    }
+
+    // [Game thread] Releases the ids kept for a deleted agent, including ones a late outcome added after its corpse
+    // spawn and ones for an agent that never became a corpse. Not on deregistration, which comes before the corpse spawn.
+    public void ForgetDeletedAgent(Agent agent) => bodyMissileItemIds.Remove(agent);
 
     // [Game thread] The engine removed a missile. Hits, vanished misses and drops all end here, so whatever is
     // still kept for this index belongs to a missile that no longer exists and must not outlive it.

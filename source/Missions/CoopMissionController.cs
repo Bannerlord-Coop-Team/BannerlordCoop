@@ -210,6 +210,7 @@ public abstract class CoopMissionController : MissionBehavior, IDisposable
     public override void OnAgentDeleted(Agent affectedAgent)
     {
         coopMissionComponent.AgentRegistry.ForgetCosmeticAgent(affectedAgent);
+        coopMissionComponent.MissileHandler.ForgetDeletedAgent(affectedAgent);
         base.OnAgentDeleted(affectedAgent);
     }
 

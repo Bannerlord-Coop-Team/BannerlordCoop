@@ -32,8 +32,8 @@ public class MissileItemDropPatch
 }
 
 /// <summary>
-/// Reports the world item a missile stuck in an agent becomes when the agent turns into a corpse, so the missile
-/// handler can give it the shot's shared identity.
+/// Reports the world item a thrown weapon stuck in an agent becomes when the agent turns into a corpse, so the
+/// missile handler can give it the shot's shared identity.
 /// </summary>
 [HarmonyPatch(typeof(Mission), nameof(Mission.SpawnAttachedWeaponOnCorpse))]
 [HarmonyPatchCategory(MissionModule.WeaponDropPatchCategory)]
@@ -41,8 +41,6 @@ public class MissileCorpseItemPatch
 {
     static void Postfix(Mission __instance, Agent agent, int attachedWeaponIndex, SpawnedItemEntity __result)
     {
-        if (__result == null) return;
-
         MessageBroker.Instance.Publish(__instance,
             new MissileItemSpawnedOnCorpse(agent, attachedWeaponIndex, __result));
     }

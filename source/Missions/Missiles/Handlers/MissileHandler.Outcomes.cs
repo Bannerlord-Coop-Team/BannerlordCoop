@@ -30,7 +30,7 @@ public partial class MissileHandler
     private readonly Dictionary<Guid, (NetworkMissileOutcome Message, DateTime Expires)> pendingOutcomes = new();
     private readonly Dictionary<SpawnedItemEntity, Guid> bouncingItems = new();
     // Vanilla appends each body attachment and spawns it by that index when the agent becomes a corpse.
-    private readonly Dictionary<(Agent Agent, int AttachedWeaponIndex), Guid> bodyMissileItemIds = new();
+    private readonly Dictionary<Agent, Dictionary<int, Guid>> bodyMissileItemIds = new();
     private readonly HashSet<int> missingSceneParentIds = new();
     private long sentOutcomes;
     private long skippedOutcomes;
