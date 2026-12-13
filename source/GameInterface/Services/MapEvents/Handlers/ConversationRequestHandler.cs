@@ -399,6 +399,12 @@ internal class ConversationRequestHandler : IHandler
     private bool TryAcceptPlayerVersusPlayer(
         NetPeer requestingPeer, NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
     {
+        // Sallying out from a settlement uses the encounter restart to start the battle against its camp leader.
+        if (request.Source == ConversationRestartSource.EncounterManager && !request.ArmyTalkEncounter &&
+            attacker.MapEvent == null && defender.MapEvent == null &&
+            attacker.MobileParty.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == defender.MobileParty)
+            return true;
+
         if (IsInSiege(attacker.MobileParty) || IsInSiege(defender.MobileParty))
         {
             Logger.Debug(

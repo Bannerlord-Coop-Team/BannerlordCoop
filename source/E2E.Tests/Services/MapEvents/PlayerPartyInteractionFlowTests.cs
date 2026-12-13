@@ -3561,6 +3561,43 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
+    public void SallyOutConsequence_PlayerBesieger_StartsAuthoritativeSallyOut()
+    {
+        var (client, _, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
+        PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
+        PrepareClientSiegeEncounter(client, defenderPartyId, siege.SettlementId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(defenderPartyId, out var defender));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(siege.SettlementId, out var settlement));
+            defender.MobileParty._currentSettlement = settlement;
+        });
+
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        client.Call(InvokeSallyOutConsequence, WithoutNetworkDelivery());
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConversation>());
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), WithoutNetworkDelivery());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+        var approval = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+
+        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
+        client.Call(() => client.SimulateMessage(Server.NetPeer, approval), MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) })));
+
+        var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
+            Assert.True(mapEvent.IsSallyOut);
+            Assert.Same(mapEvent, PlayerEncounter.Current._mapEvent);
+        });
+    }
+
+    [Fact]
     public void BreakInContinuation_ServerEntryPrecedesApprovalAndOpensPendingSiegeEncounter()
     {
         var (client, _, playerPartyId, _) = CreateTwoPlayerParties();
