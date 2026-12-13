@@ -1,7 +1,6 @@
 ﻿using Common.Messaging;
 using ProtoBuf;
 using System;
-using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Messages;
@@ -28,11 +27,13 @@ public class NetworkApplyBattleDamage : IEvent
     public long MissileShotSequence { get; }
     [ProtoMember(7)]
     public bool IsMissile { get; }
-    /// <summary>The original missile weapon used by vanilla to select the combat skill reward.</summary>
-    [ProtoMember(8)]
-    public WeaponComponentData AttackerWeapon { get; }
     [ProtoMember(9)]
     public string SourceControllerId { get; }
+    /// <summary>The missile's item and usage, which vanilla's hit reward reads to pick the combat skill.</summary>
+    [ProtoMember(10)]
+    public string MissileItemId { get; }
+    [ProtoMember(11)]
+    public int MissileUsageIndex { get; }
 
     [ProtoIgnore]
     public Blow Blow { get; private set; }
@@ -46,7 +47,8 @@ public class NetworkApplyBattleDamage : IEvent
         bool isMissile,
         bool isMount = false,
         long missileShotSequence = 0,
-        WeaponComponentData attackerWeapon = null,
+        string missileItemId = null,
+        int missileUsageIndex = 0,
         string sourceControllerId = null)
     {
         VictimAgentId = victimAgentId;
@@ -55,7 +57,8 @@ public class NetworkApplyBattleDamage : IEvent
         IsMount = isMount;
         MissileShotSequence = missileShotSequence;
         IsMissile = isMissile;
-        AttackerWeapon = attackerWeapon;
+        MissileItemId = missileItemId;
+        MissileUsageIndex = missileUsageIndex;
         SourceControllerId = sourceControllerId;
     }
 

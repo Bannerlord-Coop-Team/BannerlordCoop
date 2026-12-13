@@ -20,6 +20,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 
 namespace Missions.Battles;
 
@@ -112,7 +113,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         public BattlePuppetHit Hit { get; }
         public Guid AttackerId { get; }
         public long ShotSequence { get; }
-        public WeaponComponentData AttackerWeapon { get; }
+        public string MissileItemId { get; }
+        public int MissileUsageIndex { get; }
         public long ReadyEpoch { get; }
         public long GuardCandidateId { get; }
 
@@ -120,14 +122,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             BattlePuppetHit hit,
             Guid attackerId,
             long shotSequence,
-            WeaponComponentData attackerWeapon,
+            string missileItemId,
+            int missileUsageIndex,
             long readyEpoch,
             long guardCandidateId)
         {
             Hit = hit;
             AttackerId = attackerId;
             ShotSequence = shotSequence;
-            AttackerWeapon = attackerWeapon;
+            MissileItemId = missileItemId;
+            MissileUsageIndex = missileUsageIndex;
             ReadyEpoch = readyEpoch;
             GuardCandidateId = guardCandidateId;
         }
@@ -261,12 +265,16 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
 
         long shotSequence = 0;
-        WeaponComponentData attackerWeapon = null;
+        string missileItemId = null;
+        int missileUsageIndex = 0;
         if (payload.What.Blow.IsMissile)
         {
             int missileIndex = payload.What.Blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
             if (Mission.Current?._missilesDictionary.TryGetValue(missileIndex, out var missile) == true)
-                attackerWeapon = missile.Weapon.CurrentUsageItem;
+            {
+                missileItemId = missile.Weapon.Item?.StringId;
+                missileUsageIndex = missile.Weapon.CurrentUsageIndex;
+            }
             else
                 Logger.Error("Failed to resolve routed missile weapon at source index {MissileIndex}", missileIndex);
 
@@ -299,7 +307,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             payload.What,
             attackerId,
             shotSequence,
-            attackerWeapon,
+            missileItemId,
+            missileUsageIndex,
             guardedHitWindow.Epoch + 1,
             guardCandidateId);
 
@@ -422,7 +431,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             blow.IsMissile,
             isMount,
             pending.ShotSequence,
-            pending.AttackerWeapon,
+            pending.MissileItemId,
+            pending.MissileUsageIndex,
             session.OwnControllerId);
     }
 
@@ -735,7 +745,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         Agent mountBeforeBlow = victim.IsMount ? null : victim.MountAgent;
         try
         {
-            BattleSpawnGate.RunWithRoutedBlow(damage.AttackerWeapon, damage.SourceControllerId,
+            BattleSpawnGate.RunWithRoutedBlow(ResolveMissileWeapon(damage), damage.SourceControllerId,
                 () => victim.RegisterBlow(blow, in collisionData));
         }
         finally
@@ -810,6 +820,22 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             RequestSurvivingHeroHealth(hero, healthAfter);
         }
+    }
+
+    private static WeaponComponentData ResolveMissileWeapon(NetworkApplyBattleDamage damage)
+    {
+        if (string.IsNullOrEmpty(damage.MissileItemId))
+            return null;
+
+        ItemObject item = MBObjectManager.Instance.GetObject<ItemObject>(damage.MissileItemId);
+        if (item == null || damage.MissileUsageIndex < 0 || damage.MissileUsageIndex >= item.Weapons.Count)
+        {
+            Logger.Warning("[BattleDamage] Routed missile weapon {ItemId} usage {UsageIndex} was not found",
+                damage.MissileItemId, damage.MissileUsageIndex);
+            return null;
+        }
+
+        return item.Weapons[damage.MissileUsageIndex];
     }
 
     // Agent health reaches Hero.HitPoints only at the agent's removal, so the hero's health owner asks the server to mirror

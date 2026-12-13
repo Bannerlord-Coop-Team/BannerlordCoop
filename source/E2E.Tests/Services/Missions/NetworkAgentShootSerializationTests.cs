@@ -144,7 +144,6 @@ public class NetworkAgentShootSerializationTests
         };
         blow.WeaponRecord._isMissile = true;
         blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = 42;
-        var attackerWeapon = new WeaponComponentData(null, WeaponClass.Arrow, default);
         AttackCollisionData collisionData = default;
         var mapper = new BattleDamageDataMapper();
         BattleDamageData damageData = mapper.Pack(in blow, in collisionData);
@@ -155,7 +154,8 @@ public class NetworkAgentShootSerializationTests
             damageData,
             blow.IsMissile,
             missileShotSequence: 4_500_000_123L,
-            attackerWeapon: attackerWeapon,
+            missileItemId: "western_javelin_t2",
+            missileUsageIndex: 1,
             sourceControllerId: "collision-peer");
 
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
@@ -173,7 +173,7 @@ public class NetworkAgentShootSerializationTests
         Assert.True(result.IsMissile);
         Assert.Equal(4_500_000_123L, result.MissileShotSequence);
         Assert.Equal("collision-peer", result.SourceControllerId);
-        Assert.NotNull(result.AttackerWeapon);
-        Assert.Equal(WeaponClass.Arrow, result.AttackerWeapon.WeaponClass);
+        Assert.Equal("western_javelin_t2", result.MissileItemId);
+        Assert.Equal(1, result.MissileUsageIndex);
     }
 }

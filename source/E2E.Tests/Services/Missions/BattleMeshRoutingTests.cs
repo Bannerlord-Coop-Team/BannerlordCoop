@@ -6,6 +6,7 @@ using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
 using Missions;
 using Missions.Battles;
@@ -13,6 +14,7 @@ using Missions.Messages;
 using Missions.Missiles.Handlers;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -87,6 +89,67 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         Assert.Equal(100f, puppetMirror.Health); // never applied on the attacker — the puppet's life is the owner's
 
         GC.KeepAlive(ownerController);
+        GC.KeepAlive(attackerController);
+    }
+
+    [Fact]
+    public void RoutedMissileHit_GivesTheOwnerTheMissileUsageForTheHitReward()
+    {
+        using var fixture = new MissionEngineFixture();
+        var attacker = Clients.First();
+        var owner = Clients.Skip(1).First();
+        ItemObject javelin = MissileShotReplayTests.CreateItem("routed_missile_javelin", WeaponClass.OneHandedPolearm,
+            WeaponFlags.MeleeWeapon, usingTableau: false);
+        javelin.AddWeapon(new WeaponComponentData(javelin, WeaponClass.Javelin,
+            WeaponFlags.RangedWeapon | WeaponFlags.Consumable), null);
+        MBObjectManager.Instance.RegisterObject(javelin);
+
+        var victimId = Guid.NewGuid();
+        Agent victimOnOwner = null;
+        MockMission ownerMission = null;
+        WeaponComponentData routedWeapon = null;
+        CoopBattleController ownerController = null;
+        CoopBattleController attackerController = null;
+
+        owner.Call(() =>
+        {
+            ownerMission = fixture.CreateMission(owner);
+            ownerController = owner.Resolve<CoopBattleController>();
+            victimOnOwner = ownerMission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            owner.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", victimId, victimOnOwner);
+            ownerMission.RegisteredBlow = (_, _) => routedWeapon = BattleSpawnGate.RoutedAttackerWeapon;
+        });
+
+        attacker.Call(() =>
+        {
+            var mock = fixture.CreateMission(attacker);
+            attackerController = attacker.Resolve<CoopBattleController>();
+            Agent victimPuppet = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+                .Controller(AgentControllerType.None));
+            attacker.Resolve<INetworkAgentRegistry>().TryRegisterAgent("owner", victimId, victimPuppet);
+
+            const int missileIndex = 42;
+            var thrown = new MissionWeapon(javelin, null, null) { CurrentUsageIndex = 1 };
+            mock.RegisterMissile(missileIndex, null, thrown);
+            var blow = new Blow(0) { InflictedDamage = 30, DamageType = DamageTypes.Pierce };
+            blow.WeaponRecord._isMissile = true;
+            blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = missileIndex;
+            attacker.Resolve<IMessageBroker>().Publish(this, new BattlePuppetHit(victimPuppet, null, blow, default));
+            GetDamageRouter(attackerController).Tick(0.016f);
+        });
+
+        // A routed missile hit waits out the projectile's presentation before the owner applies it.
+        owner.Call(() =>
+        {
+            for (int i = 0; i < 10; i++)
+                GetDamageRouter(ownerController).Tick(0.1f);
+        });
+
+        Assert.True(AgentMirror.TryGet(victimOnOwner, out var ownerMirror));
+        Assert.Equal(70f, ownerMirror.Health);
+        Assert.Same(javelin.Weapons[1], routedWeapon);
+
         GC.KeepAlive(attackerController);
     }
 
