@@ -28,7 +28,7 @@ public static class AgentExtensions
 
     /// <summary>
     /// The cached visuals' visibility flag, or null before valid visuals exist. Skips the AgentVisuals getter, which hydrates the
-    /// weak-reference cache.
+    /// weak-reference cache; the weak reference itself is null on an agent built without its constructor, as E2E agents are.
     /// </summary>
     public static bool? CachedVisualsVisible(this Agent agent)
     {

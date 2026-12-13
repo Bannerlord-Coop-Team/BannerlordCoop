@@ -34,7 +34,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     private const float StalledSeconds = 10f;
     // Spear reach plus puppet interpolation lag; a melee blow from farther came from an attacker drawn somewhere else.
     private const float MeleeReachMetres = 8f;
-    // NavalTeamAgents.UnassignAgentAux parks agents 500 m up, and nothing in a battle stands this high.
+    // NavalTeamAgents.UnassignAgentAux and NavalShipEngine.ParkingHeight park agents 500 m up; nothing in a battle stands this high.
     private const float ParkedHeight = 400f;
     private const float AttackerLogIntervalSeconds = 10f;
     private const int MaxSamples = 5;
@@ -102,7 +102,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
 
     /// <summary>
     /// The spawner's stalled records once they have stayed non-empty for StalledSeconds after the local commit, else 0; before the
-    /// commit crew still waits for hulls that spawn only after this client's deployment. <paramref name="since"/> is -1 when idle.
+    /// commit, crew still waits for hulls that spawn only after this client's deployment. <paramref name="since"/> is -1 when idle.
     /// </summary>
     internal static int StalledRecords(int stalled, bool committed, float now, ref float since)
     {
@@ -194,8 +194,9 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
         return height > ParkedHeight ? Problem.Parked : Problem.None;
     }
 
-    // Both switches vanilla turns off to hide an agent: the render check and the cached visuals' visibility.
-    private static bool IsDrawn(Agent agent) => agent.GetRenderCheckEnabled() && agent.CachedVisualsVisible() != false;
+    // Both switches vanilla turns off to hide an agent, the render check and the cached visuals' visibility; unknown visuals
+    // count as drawn.
+    private static bool IsDrawn(Agent agent) => agent.GetRenderCheckEnabled() && agent.CachedVisualsVisible() is not false;
 
     // Native reads are only safe while the agent still belongs to the running mission.
     private static bool IsNativeAlive(Agent agent) => agent != null && agent.Mission != null && agent.Mission == Mission.Current;
