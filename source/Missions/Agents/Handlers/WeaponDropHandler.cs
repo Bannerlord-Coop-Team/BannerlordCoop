@@ -9,6 +9,7 @@ using Missions.Agents.Packets;
 using Missions.Missiles.Message;
 using Serilog;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -148,6 +149,13 @@ public class WeaponDropHandler : IWeaponDropHandler
     private readonly Queue<Guid> pendingResyncRequestOrder = new Queue<Guid>();
     private readonly Queue<(NetworkWeaponDropped Message, long ReceivedAt)> deferredMissionDrops =
         new Queue<(NetworkWeaponDropped Message, long ReceivedAt)>();
+    // The engine drops a dead agent's weapons after its death deregistered it, so this keeps who the agent was
+    // until native deletion. Filled on whichever thread deregisters, read on the game thread.
+    private readonly ConcurrentDictionary<Agent, CoopAgentInfo> deregisteredAgents =
+        new ConcurrentDictionary<Agent, CoopAgentInfo>();
+    // Owner drops applied for a deregistered agent, whose own native death drop for that slot may still follow.
+    private readonly HashSet<(Guid AgentId, EquipmentIndex Slot)> appliedDeathDrops =
+        new HashSet<(Guid AgentId, EquipmentIndex Slot)>();
     private readonly CancellationTokenSource expiryCancellation = new CancellationTokenSource();
     private Func<bool> isLocalHost = () => false;
     private float pruneElapsedSeconds;
@@ -197,6 +205,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Subscribe<WeaponPickupApplied>(HandleWeaponPickupApplied);
         messageBroker.Subscribe<PendingWorldItemPickupsRejected>(HandlePendingWorldItemPickupsRejected);
         messageBroker.Subscribe<MissileItemIdentified>(HandleMissileItemIdentified);
+        networkAgentRegistry.AgentRemoved += RememberDeregisteredAgent;
     }
 
     ~WeaponDropHandler()
@@ -218,6 +227,9 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Unsubscribe<WeaponPickupApplied>(HandleWeaponPickupApplied);
         messageBroker.Unsubscribe<PendingWorldItemPickupsRejected>(HandlePendingWorldItemPickupsRejected);
         messageBroker.Unsubscribe<MissileItemIdentified>(HandleMissileItemIdentified);
+        networkAgentRegistry.AgentRemoved -= RememberDeregisteredAgent;
+        deregisteredAgents.Clear();
+        appliedDeathDrops.Clear();
         deferredMissionDrops.Clear();
         pendingDrops.Clear();
         activeDrops.Clear();
@@ -275,20 +287,46 @@ public class WeaponDropHandler : IWeaponDropHandler
 
         pruneElapsedSeconds = 0f;
         PruneUnavailableWorldItems();
+        ForgetDeletedAgents();
+    }
+
+    private void RememberDeregisteredAgent(CoopAgentInfo agentInfo)
+    {
+        deregisteredAgents[agentInfo.Agent] = agentInfo;
+    }
+
+    // Native deletion and a mission reset forget the cosmetic identity, and with it any death drop still to come.
+    private void ForgetDeletedAgents()
+    {
+        foreach (Agent agent in deregisteredAgents.Keys)
+        {
+            if (networkAgentRegistry.TryGetCosmeticAgentId(agent, out _) ||
+                !deregisteredAgents.TryRemove(agent, out CoopAgentInfo forgotten))
+                continue;
+
+            appliedDeathDrops.RemoveWhere(drop => drop.AgentId == forgotten.AgentId);
+        }
     }
 
     private void HandleWeaponDropped(MessagePayload<WeaponDropped> payload)
     {
         WeaponDropped dropped = payload.What;
-        if (!networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out CoopAgentInfo agentInfo))
+        bool registered = networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out CoopAgentInfo agentInfo);
+        if (!registered && (dropped.Agent == null || !deregisteredAgents.TryGetValue(dropped.Agent, out agentInfo)))
         {
             Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
             return;
         }
 
-        if (!networkAgentRegistry.IsLocallyControlled(dropped.Agent))
+        bool locallyControlled = registered
+            ? networkAgentRegistry.IsLocallyControlled(dropped.Agent)
+            : agentInfo.CurrentAuthority == controllerIdProvider?.ControllerId;
+        if (!locallyControlled)
         {
-            TrackObservedDrop(agentInfo.AgentId, dropped);
+            if (!registered && appliedDeathDrops.Remove((agentInfo.AgentId, dropped.EquipmentIndex)))
+                RemoveDuplicateDeathDrop(agentInfo.AgentId, dropped);
+            else
+                TrackObservedDrop(agentInfo.AgentId, dropped);
             return;
         }
 
@@ -693,6 +731,55 @@ public class WeaponDropHandler : IWeaponDropHandler
         return true;
     }
 
+    // The owner's drop arrived first and already gave this slot its world item, consumed or not, so the native
+    // death drop only made a copy. Removed on a later frame, since the engine is still inside its drop callback.
+    private void RemoveDuplicateDeathDrop(Guid agentId, WeaponDropped dropped)
+    {
+        SpawnedItemEntity duplicate = dropped.DroppedItem;
+        if (duplicate == null) return;
+
+        GameThread.EnqueueSafe(
+            () =>
+            {
+                if (!worldItemSpawner.TryRemove(duplicate))
+                    Logger.Error(
+                        "[WeaponDrop] Failed to remove duplicate death drop agent={AgentId} slot={EquipmentIndex}",
+                        agentId,
+                        dropped.EquipmentIndex);
+            },
+            context: nameof(RemoveDuplicateDeathDrop));
+    }
+
+    // The owner's drop names a world item that is already gone here, retired or picked up by a newer transition, so
+    // a native copy of it is a duplicate: discard one already observed, or else expect one from a death drop to come.
+    private void SettleNativeCopyOfGoneItem(NetworkWeaponDropped message, MissionWeapon canonical)
+    {
+        if (!TryTakeObservedDrop(
+                message.AgentId,
+                message.EquipmentIndex,
+                canonical,
+                expectsWorldItem: true,
+                out ObservedDrop observed))
+        {
+            ExpectNativeDeathDrop(message);
+            return;
+        }
+
+        DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, "retired-before-drop");
+        ResolveObservedWorldItemIdentity(observed, message.WorldItemId);
+    }
+
+    // Call only once the owner's drop has applied without consuming an observation: a deregistered agent's native
+    // death drop for that slot may still follow and would only copy the item.
+    private void ExpectNativeDeathDrop(NetworkWeaponDropped message)
+    {
+        if (!networkAgentRegistry.TryGetAgentInfo(message.AgentId, out _) &&
+            networkAgentRegistry.TryGetCosmeticAgent(message.AgentId, out _))
+        {
+            appliedDeathDrops.Add((message.AgentId, message.EquipmentIndex));
+        }
+    }
+
     private void TrackObservedDrop(Guid agentId, WeaponDropped dropped)
     {
         var key = (agentId, dropped.EquipmentIndex);
@@ -836,21 +923,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             (retiredWorldItemIds.Contains(message.WorldItemId) ||
              consumedWorldItemIds.Contains(message.WorldItemId)))
         {
-            bool hadRetiredObservation = TryTakeObservedDrop(
-                message.AgentId,
-                message.EquipmentIndex,
-                canonical,
-                expectsWorldItem: true,
-                out ObservedDrop retiredObservation);
-            if (hadRetiredObservation)
-            {
-                DiscardObservedDrop(
-                    retiredObservation,
-                    message.AgentId,
-                    message.EquipmentIndex,
-                    "retired-before-drop");
-                ResolveObservedWorldItemIdentity(retiredObservation, message.WorldItemId);
-            }
+            SettleNativeCopyOfGoneItem(message, canonical);
             if (hasAgent &&
                 ((transitionState != null && transitionState.IsPreDrop) ||
                  (expiredWhileDeferred && transitionState == null)))
@@ -925,6 +998,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             }
 
             RecordApplied(message, registeredItem);
+            ExpectNativeDeathDrop(message);
             ForwardAcceptedDrop(message);
             return;
         }
@@ -1423,6 +1497,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         {
             if (!preserveSourceSlot && agentInfo != null)
                 ApplyRetiredDropTransition(message, agentInfo);
+            SettleNativeCopyOfGoneItem(message, canonical);
             TrackAppliedDropId(message.DropId);
             TrackConsumedDropId(message.DropId);
             MarkLiveDropApplied(message.WorldItemId);
@@ -1459,6 +1534,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         }
 
         RecordApplied(message, registeredItem);
+        ExpectNativeDeathDrop(message);
         Logger.Debug(
             "[WeaponDrop] Materialized drop after newer pickup transition={DropId} worldItem={WorldItemId}",
             message.DropId,
