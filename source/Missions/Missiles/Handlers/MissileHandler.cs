@@ -105,6 +105,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Subscribe<AgentShoot>(AgentShootSend);
         messageBroker.Subscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Subscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Subscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Subscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Subscribe<NetworkMissileOutcome>(ReceiveOutcome);
         messageBroker.Subscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
@@ -121,6 +122,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Unsubscribe<AgentShoot>(AgentShootSend);
         messageBroker.Unsubscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Unsubscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Unsubscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Unsubscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Unsubscribe<NetworkMissileOutcome>(ReceiveOutcome);
         messageBroker.Unsubscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
@@ -133,6 +135,7 @@ public partial class MissileHandler : IMissileHandler
         completedOutcomeOrder.Clear();
         pendingOutcomes.Clear();
         bouncingItems.Clear();
+        bodyMissileItemIds.Clear();
         missingSceneParentIds.Clear();
         while (pendingShots.TryDequeue(out _)) { }
     }
@@ -279,6 +282,21 @@ public partial class MissileHandler : IMissileHandler
             dropped.Item,
             CreateMissileItemId(shot.AgentId, shot.ShotSequence)));
     }
+
+    // [Game thread] Each client turns its own copy of a missile stuck in a body into a pickable item when the victim
+    // becomes a corpse, so the copies take the shot's id the same way a missile stuck in the ground does.
+    private void Handle_MissileItemSpawnedOnCorpse(MessagePayload<MissileItemSpawnedOnCorpse> payload)
+    {
+        MissileItemSpawnedOnCorpse spawned = payload.What;
+        var attachment = (spawned.Agent, spawned.AttachedWeaponIndex);
+        if (disposed || !bodyMissileItemIds.TryGetValue(attachment, out Guid worldItemId)) return;
+
+        bodyMissileItemIds.Remove(attachment);
+        messageBroker.Publish(this, new MissileItemIdentified(spawned.Item, worldItemId));
+    }
+
+    private void RecordBodyMissile(Agent victim, Guid worldItemId) =>
+        bodyMissileItemIds[(victim, victim.GetAttachedWeaponsCount() - 1)] = worldItemId;
 
     // [Game thread] The engine removed a missile. Hits, vanished misses and drops all end here, so whatever is
     // still kept for this index belongs to a missile that no longer exists and must not outlive it.

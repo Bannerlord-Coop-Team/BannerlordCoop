@@ -29,6 +29,8 @@ public partial class MissileHandler
     private readonly Queue<Guid> completedOutcomeOrder = new();
     private readonly Dictionary<Guid, (NetworkMissileOutcome Message, DateTime Expires)> pendingOutcomes = new();
     private readonly Dictionary<SpawnedItemEntity, Guid> bouncingItems = new();
+    // Vanilla appends each body attachment and spawns it by that index when the agent becomes a corpse.
+    private readonly Dictionary<(Agent Agent, int AttachedWeaponIndex), Guid> bodyMissileItemIds = new();
     private readonly HashSet<int> missingSceneParentIds = new();
     private long sentOutcomes;
     private long skippedOutcomes;
@@ -78,6 +80,7 @@ public partial class MissileHandler
 
         if (reaction == Mission.MissileCollisionReaction.Stick && victim != null)
         {
+            if (!shield) RecordBodyMissile(victim, worldItemId);
             if (!networkAgentRegistry.TryGetCosmeticAgentId(victim, out Guid victimId))
             {
                 Logger.Warning("Failed to get Agent id for missile attachment to {Agent}", victim);
@@ -300,7 +303,10 @@ public partial class MissileHandler
             }
             // A cosmetic id can outlive the visual entity. Finish the outcome and remove the missile if it is gone.
             else if (agentVisualActionAccessor.HasVisualEntity(victim))
+            {
                 victim.AttachWeaponToBone(weapon, null, (sbyte)message.BoneIndex, ref frame);
+                RecordBodyMissile(victim, message.WorldItemId);
+            }
             else
                 Logger.Debug("[MissileOutcome] skipped body attach for {VictimId}: victim has no visual entity", message.VictimId);
         }

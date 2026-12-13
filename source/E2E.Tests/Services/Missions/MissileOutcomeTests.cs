@@ -471,6 +471,47 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    // #4878: a missile stuck in a body becomes a pickable item on every client when the victim turns into a corpse.
+    [Fact]
+    public void BodyMissilePickupFromCorpse_RetiresTheOtherClientCopy()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            shooter.Weapon.Item.ItemFlags |= ItemFlags.CanBePickedUpFromCorpse;
+            peer.Receive(shooter.Shoot());
+            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+            });
+            peer.Receive(outcome!);
+            peer.Instance.Call(() => peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0));
+            NetworkWeaponPickedup? pickedUp = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0);
+                SpawnedItemEntity item = Assert.Single(shooter.Spawner.Frames.Keys);
+                shooter.Spawner.TryRemove(item);
+                shooter.Broker.Publish(this, new WeaponPickedup(shooter.Shooter, item, EquipmentIndex.Weapon0,
+                    shooter.Weapon.Item, null, null,
+                    new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
+                    0, 1, 1, 0, true, shooter.Weapon));
+                pickedUp = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.Equal(outcome!.WorldItemId, pickedUp.WorldItemId);
+            });
+            shooter.Instance.PumpGameThread();
+            peer.Receive(pickedUp!);
+            peer.Instance.Call(() =>
+            {
+                Assert.Empty(peer.Items.GetAll());
+                Assert.Equal(1, native.PickupCalls);
+            });
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1261,6 +1302,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             Patch(typeof(Mission), nameof(Mission.RemoveMissileAsClient), nameof(RemoveMissile));
             Patch(typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromMissile), nameof(DropMissile));
             Patch(typeof(Agent), nameof(Agent.AttachWeaponToBone), nameof(AttachBody));
+            Patch(typeof(Mission), nameof(Mission.SpawnAttachedWeaponOnCorpse), nameof(SpawnOnCorpse));
             Patch(typeof(Agent), nameof(Agent.AttachWeaponToWeapon), nameof(AttachShield));
             Patch(typeof(Agent), nameof(Agent.GetOffhandWieldedItemIndex), nameof(Offhand));
             Patch(typeof(Mission), "get_MissionObjects", nameof(ReadMissionObjects));
@@ -1370,6 +1412,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             {
                 (typeof(MissileCollisionPatch), typeof(Mission), nameof(Mission.HandleMissileCollisionReaction)),
                 (typeof(MissileItemDropPatch), typeof(Mission), nameof(Mission.SpawnWeaponAsDropFromMissile)),
+                (typeof(MissileCorpseItemPatch), typeof(Mission), nameof(Mission.SpawnAttachedWeaponOnCorpse)),
                 (typeof(MissileRemovedPatch), typeof(Mission), nameof(Mission.OnMissileRemoved)),
                 (typeof(MissilePhysicsSettledPatch), typeof(SpawnedItemEntity), nameof(SpawnedItemEntity.DisableDynamicBody)),
 #if DEBUG
@@ -1516,9 +1559,19 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             __result = item.Id;
             return false;
         }
-        private static bool AttachBody(Agent __instance, sbyte boneIndex, ref MatrixFrame attachLocalFrame)
+        private static bool AttachBody(Agent __instance, MissionWeapon weapon, sbyte boneIndex,
+            ref MatrixFrame attachLocalFrame)
         {
             current.Attachments.Add(new Attachment(__instance, false, boneIndex, attachLocalFrame));
+            (__instance._attachedWeapons ??= new()).Add((weapon, attachLocalFrame, boneIndex));
+            return false;
+        }
+        private static bool SpawnOnCorpse(Mission __instance, Agent agent, int attachedWeaponIndex,
+            ref SpawnedItemEntity __result)
+        {
+            MissionWeapon weapon = agent.GetAttachedWeapon(attachedWeaponIndex);
+            current.Spawners[__instance].TrySpawn(ref weapon, Mission.WeaponSpawnFlags.AsMissile, false, 0f,
+                agent.GetAttachedWeaponFrame(attachedWeaponIndex), out __result);
             return false;
         }
         private static bool AttachShield(Agent __instance, EquipmentIndex slotIndex, ref MatrixFrame attachLocalFrame)
