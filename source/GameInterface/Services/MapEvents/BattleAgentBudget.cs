@@ -8,7 +8,8 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>
 /// BR-110: the Bannerlord engine can only render a maximum of <see cref="MaxRenderedAgents"/> agents, so no
 /// coop spawn path may push a mission's live agent count — humans and mounts alike — past that ceiling. Spawn
-/// systems consult the remaining capacity before spawning and defer what does not fit.
+/// systems consult the remaining capacity before spawning and defer what does not fit. Reinforcements also
+/// stay within the configured battle size, which counts active humans only (see <see cref="RemainingBattleSizeSlots"/>).
 /// </summary>
 public interface IBattleAgentBudget
 {
@@ -36,6 +37,11 @@ public interface IBattleAgentBudget
     /// the equipment the origin's troop fights in (a hero's battle equipment, a regular's character
     /// equipment). A null origin spawns nothing and costs 0.</summary>
     int SlotsForOrigin(IAgentOriginBase origin);
+
+    /// <summary>Troops <paramref name="mission"/> can still field under <paramref name="battleSize"/>: the battle
+    /// size minus active humans on both sides, never below 0. Unlike <see cref="CountLiveAgents"/>, mounts and
+    /// removed agents do not count.</summary>
+    int RemainingBattleSizeSlots(Mission mission, int battleSize);
 }
 
 /// <inheritdoc cref="IBattleAgentBudget"/>
@@ -50,9 +56,6 @@ public class BattleAgentBudget : IBattleAgentBudget
 {
     /// <inheritdoc/>
     public int MaxRenderedAgents => 2000;
-
-    public static bool IsActiveHuman(Agent agent)
-        => agent != null && agent.IsActive() && agent.IsHuman;
 
     /// <inheritdoc/>
     public int CountLiveAgents(Mission mission)
@@ -92,5 +95,16 @@ public class BattleAgentBudget : IBattleAgentBudget
             ? null
             : (character.IsHero ? character.HeroObject.BattleEquipment : character.Equipment);
         return SlotsForEquipment(equipment);
+    }
+
+    /// <inheritdoc/>
+    public int RemainingBattleSizeSlots(Mission mission, int battleSize)
+    {
+        int activeHumans = 0;
+        foreach (var agent in mission.Agents)
+        {
+            if (agent.IsActive() && agent.IsHuman) activeHumans++;
+        }
+        return Math.Max(0, battleSize - activeHumans);
     }
 }

@@ -28,12 +28,11 @@ internal class MissionSpawnCapacityPatch
     private static void Prefix(MissionBattleSideSpawnContext __instance, ref int number, bool isReinforcement)
     {
         if (!BattleSpawnConfig.Enabled || !BattleSpawnGate.IsCoopBattleActive) return;
-        var mission = Mission.Current;
-        bool liveReinforcement = isReinforcement && mission != null;
-        if (liveReinforcement && __instance._troopSupplier is CoopTroopSupplier supplier)
-            number = ClampReinforcements(mission, supplier.BattleSize, number);
-
         if (!ContainerProvider.TryResolve<IBattleAgentBudget>(out var budget)) return;
+
+        var mission = Mission.Current;
+        if (isReinforcement && __instance._troopSupplier is CoopTroopSupplier supplier)
+            number = ClampReinforcements(mission, budget, supplier.BattleSize, number);
 
         number = ClampSpawnNumber(mission, budget, number,
             __instance._reservedTroops, __instance.SpawnWithHorses, __instance.ForceSpawnPlayerMounted);
@@ -41,7 +40,7 @@ internal class MissionSpawnCapacityPatch
 
     /// <summary>Limit a reinforcement drip to the slots left under <paramref name="battleSize"/> after
     /// counting active humans on both sides. Mounts do not count toward this limit.</summary>
-    internal static int ClampReinforcements(Mission mission, int battleSize, int number)
+    internal static int ClampReinforcements(Mission mission, IBattleAgentBudget budget, int battleSize, int number)
     {
         if (number <= 0 || battleSize <= 0) return number;
 
@@ -49,13 +48,7 @@ internal class MissionSpawnCapacityPatch
         bool roomForAll = mission.Agents.Count <= battleSize - number;
         if (roomForAll) return number;
 
-        int remaining = battleSize;
-        foreach (var agent in mission.Agents)
-        {
-            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
-            if (--remaining == 0) return 0;
-        }
-        return Math.Min(number, remaining);
+        return Math.Min(number, budget.RemainingBattleSizeSlots(mission, battleSize));
     }
 
     /// <summary>Clamp a native drip of <paramref name="number"/> troops to the mission's live remaining

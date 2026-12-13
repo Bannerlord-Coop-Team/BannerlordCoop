@@ -256,11 +256,14 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             var mount = mock.SpawnMount();
             Assert.True(AgentMirror.TryGet(mount, out var horse));
             horse.IsHuman = false;
+            var budget = new BattleAgentBudget();
 
-            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, battleSize: 2, number: 2));
+            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 5, number: 2));
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2));
+            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
             Assert.True(AgentMirror.TryGet(defender, out var removed));
             removed.IsActive = false;
-            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, battleSize: 2, number: 2));
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
         });
     }
 

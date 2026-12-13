@@ -344,11 +344,12 @@ public class ReinforcementFielder : IReinforcementFielder
 
         CountActiveOwnedHumans(out var activeOwnedDefenders, out var activeOwnedAttackers);
         CountActiveHumans(out var activeDefenders, out var activeAttackers);
+        int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize);
         var joinedFormations = new Dictionary<Formation, bool>();
         int defenderAvailable = AvailableRecoverySlots(
-            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders, battleSize, activeAttackers);
+            defenderOwnedTarget, activeOwnedDefenders, targets.Defenders, activeDefenders, battleSizeRoom);
         int attackerAvailable = AvailableRecoverySlots(
-            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers, battleSize, activeDefenders);
+            attackerOwnedTarget, activeOwnedAttackers, targets.Attackers, activeAttackers, battleSizeRoom);
         int spawned = FieldRecoverySide(BattleSideEnum.Defender, defenderAvailable, joinedFormations,
             spawnLogic.GetSpawnHorses(BattleSideEnum.Defender));
         spawned += FieldRecoverySide(BattleSideEnum.Attacker, attackerAvailable, joinedFormations,
@@ -369,7 +370,7 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
         {
             var agent = info.Agent;
-            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
+            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
 
             var side = agent.Team?.Side ?? BattleSideEnum.None;
             if (side == BattleSideEnum.Defender) defenders++;
@@ -383,19 +384,17 @@ public class ReinforcementFielder : IReinforcementFielder
         attackers = 0;
         foreach (var agent in Mission.Current.Agents)
         {
-            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
+            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
             var side = agent.Team?.Side ?? BattleSideEnum.None;
             if (side == BattleSideEnum.Defender) defenders++;
             else if (side == BattleSideEnum.Attacker) attackers++;
         }
     }
 
+    // Fills up to the tightest of the owner's target, the side's target and the battle size left by active humans.
     internal static int AvailableRecoverySlots(int ownedTarget, int activeOwned, int sideTarget, int activeSide,
-        int battleSize, int activeOpponents)
-    {
-        int sideLimit = Math.Min(sideTarget, battleSize - activeOpponents);
-        return Math.Max(0, Math.Min(ownedTarget - activeOwned, sideLimit - activeSide));
-    }
+        int battleSizeRoom)
+        => Math.Max(0, Math.Min(battleSizeRoom, Math.Min(ownedTarget - activeOwned, sideTarget - activeSide)));
 
     // Round-robin by party so every missing army party gets represented before one large reserve consumes the
     // whole side's active allocation. Exhausted parties leave the queue; the rest refill future casualty slots.

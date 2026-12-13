@@ -455,35 +455,16 @@ public class CoopBattleMissionSpawnHandlerSizingTests
     }
 
     [Fact]
-    public void LateParty_WaitsForRoomWhenTheOtherSideStillHoldsItsOldShare()
-    {
-        const int battleSize = 600;
-        var initial = ReinforcementFielder.RecoveryTargets.Calculate(300, 300, battleSize, 0.75f, 1f);
-        var refreshed = ReinforcementFielder.RecoveryTargets.Calculate(300, 600, battleSize, 0.75f, 1f);
-        Assert.Equal(400, refreshed.Attackers);
-
-        int FieldAfterRecovery(int activeDefenders)
-        {
-            int incoming = ReinforcementFielder.AvailableRecoverySlots(
-                ownedTarget: refreshed.Attackers, activeOwned: initial.Attackers,
-                sideTarget: refreshed.Attackers, activeSide: initial.Attackers,
-                battleSize: battleSize, activeOpponents: activeDefenders);
-            return activeDefenders + initial.Attackers + incoming;
-        }
-
-        Assert.Equal(battleSize, FieldAfterRecovery(initial.Defenders));
-        Assert.Equal(battleSize, FieldAfterRecovery(initial.Defenders - 1));
-    }
-
-    [Fact]
-    public void LatePartyRecovery_DoesNotExceedOwnerOrWholeSideTarget()
+    public void LatePartyRecovery_DoesNotExceedOwnerSideOrBattleSizeTarget()
     {
         Assert.Equal(5, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550, battleSize: 1000, activeOpponents: 400));
+            ownedTarget: 100, activeOwned: 95, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
         Assert.Equal(2, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598, battleSize: 1000, activeOpponents: 400));
+            ownedTarget: 100, activeOwned: 90, sideTarget: 600, activeSide: 598, battleSizeRoom: 100));
         Assert.Equal(0, ReinforcementFielder.AvailableRecoverySlots(
-            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550, battleSize: 1000, activeOpponents: 400));
+            ownedTarget: 100, activeOwned: 100, sideTarget: 600, activeSide: 550, battleSizeRoom: 100));
+        Assert.Equal(1, ReinforcementFielder.AvailableRecoverySlots(
+            ownedTarget: 100, activeOwned: 0, sideTarget: 600, activeSide: 300, battleSizeRoom: 1));
     }
 
     [Theory]

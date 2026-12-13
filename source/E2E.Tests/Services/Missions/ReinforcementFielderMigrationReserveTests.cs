@@ -27,8 +27,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     [Theory]
     [InlineData(BattleSideEnum.Attacker)]
     [InlineData(BattleSideEnum.Defender)]
-    public void Tick_FieldsOnlyTheSlotLeftByThreeOpponents(BattleSideEnum recoveringSide)
+    public void Tick_LatePartyRecovery_FillsOnlyTheBattleSizeLeftByTheOtherSide(BattleSideEnum recoveringSide)
     {
+        const int battleSize = 4;
+        const int opponents = 3;
         using var fixture = new MissionEngineFixture();
         var (mapEventId, partyIds) = SetupCoopBattle("host", "peer");
         var client = Clients.First();
@@ -45,15 +47,17 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), budget);
             var character = (CharacterObject)Game.Current.PlayerTroop;
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
-            var opponents = recoveringSide == BattleSideEnum.Attacker ? mock.DefenderTeam.Shell : mock.AttackerTeam.Shell;
-            for (int index = 0; index < 3; index++)
-                mock.SpawnAgent(new AgentBuildData(character).Team(opponents));
+            var opposingTeam = recoveringSide == BattleSideEnum.Attacker ? mock.DefenderTeam.Shell : mock.AttackerTeam.Shell;
+            for (int index = 0; index < opponents; index++)
+                mock.SpawnAgent(new AgentBuildData(character).Team(opposingTeam));
 
             var recovering = new CoopTroopSupplier(mapEventId, recoveringSide, client.ObjectManager, budget);
-            var opposing = new CoopTroopSupplier(mapEventId, opponents.Side, client.ObjectManager, budget);
+            var opposing = new CoopTroopSupplier(mapEventId, opposingTeam.Side, client.ObjectManager, budget);
             var entries = Enumerable.Range(1, 3).Select(seed => new TroopReserveEntry(seed, "troop", 0)).ToArray();
-            recovering.SetReserve(new[] { new PartyReserve("late", 0, entries) }, 3, 0, authoritativeBattleSize: 4);
-            opposing.SetReserve(Array.Empty<PartyReserve>(), 3, 0, authoritativeBattleSize: 4);
+            recovering.SetReserve(new[] { new PartyReserve("late", 0, entries) }, sideTotal: entries.Length, playerOwnedParties: 0,
+                authoritativeBattleSize: battleSize);
+            opposing.SetReserve(Array.Empty<PartyReserve>(), sideTotal: opponents, playerOwnedParties: 0,
+                authoritativeBattleSize: battleSize);
             QueueRecovery(fielder, recovering, recoveringSide, "late", entries.Select(entry =>
                 new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(entry.Seed), "late")));
 
@@ -69,7 +73,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             {
                 fielder.Tick();
 
-                Assert.Equal(4, mock.Agents.Count);
+                Assert.Equal(battleSize, mock.Agents.Count);
                 Assert.Equal(new[] { 2, 3 }, fielder.TakeMigrationReserve(recoveringSide).Select(origin => origin.UniqueSeed));
             }
             finally
