@@ -1,7 +1,6 @@
 ﻿using Common;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 
@@ -16,10 +15,11 @@ internal static class SyncedLocationCharacters
     private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
     private static long nextEntryId;
 
+    /// <summary>Only the server assigns NPC entry IDs. Clients only read them.</summary>
     internal static string GetOrAssignEntryId(LocationCharacter entry)
     {
         if (ModInformation.IsServer && !entry.Character.IsHero)
-            return syncedCharacters.GetValue(entry, _ => Interlocked.Increment(ref nextEntryId).ToString());
+            return syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
 
         return syncedCharacters.TryGetValue(entry, out var id) ? id : null;
     }

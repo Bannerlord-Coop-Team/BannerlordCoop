@@ -86,6 +86,26 @@ public class LocationCharacterListSyncTests : IDisposable
         });
     }
 
+    private SettlementClientFixture EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
+    {
+        var (instanceId, _) = TestEnvironment.CreateSettlement(controllerIds);
+        string locationId = instanceId.Split('|')[1];
+        var characterId = CreateSyncedCharacter();
+        for (int index = 0; index < count; index++) AddCharacterToLocation(locationId, characterId);
+        return TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
+    }
+
+    private static LocationCharacterData SpawnLastNpcAndGetRosterData(SettlementClientFixture host)
+    {
+        LocationCharacterData data = null!;
+        host.Instance.Call(() =>
+        {
+            var agent = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
+            Assert.True(host.Instance.Resolve<ILocationPuppetRosterBinder>().TryExtractRosterData(agent, out data));
+        });
+        return data;
+    }
+
     [Fact]
     public void ServerAddLocationCharacter_SyncAllClients()
     {
@@ -161,31 +181,10 @@ public class LocationCharacterListSyncTests : IDisposable
         }
     }
 
-    private (SettlementClientFixture host, Location serverLocation) EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
-    {
-        var (instanceId, _) = TestEnvironment.CreateSettlement(controllerIds);
-        string locationId = instanceId.Split('|')[1];
-        var characterId = CreateSyncedCharacter();
-        for (int index = 0; index < count; index++) AddCharacterToLocation(locationId, characterId);
-        var host = TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
-        return (host, TestEnvironment.Server.GetRegisteredObject<Location>(locationId));
-    }
-
-    private static LocationCharacterData SpawnLastNpcAndGetRosterData(SettlementClientFixture host)
-    {
-        LocationCharacterData data = null!;
-        host.Instance.Call(() =>
-        {
-            var agent = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
-            Assert.True(host.Instance.Resolve<ILocationPuppetRosterBinder>().TryExtractRosterData(agent, out data));
-        });
-        return data;
-    }
-
     [Fact]
     public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
     {
-        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var host = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
         var data = SpawnLastNpcAndGetRosterData(host);
         peer.Instance.Call(() =>
@@ -199,7 +198,7 @@ public class LocationCharacterListSyncTests : IDisposable
     [Fact]
     public void PeerRebuiltNpc_KeepsIdThroughSnapshotAndAdd()
     {
-        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var host = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
         var data = SpawnLastNpcAndGetRosterData(host);
         peer.Instance.Call(() =>
