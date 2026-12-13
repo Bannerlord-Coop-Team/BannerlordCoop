@@ -455,6 +455,93 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
+    public void IdleContestants_ReengageOpponentsAfterCombatStops()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
+        Agent first = Fighter(red, AgentControllerType.AI);
+        Agent remotePlayer = Fighter(red, AgentControllerType.None);
+        Agent second = Fighter(blue, AgentControllerType.AI);
+        Agent rider = Fighter(blue, AgentControllerType.AI);
+        fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, rider, second };
+        var host = ObjectHelper.SkipConstructor<CoopTournamentController>();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(host, fight);
+        typeof(CoopTournamentController).GetField("latestManifest", flags)!
+            .SetValue(host, ObjectHelper.SkipConstructor<TournamentSpawnManifestData>());
+        MethodInfo tick = typeof(CoopTournamentController).GetMethod("IsMatchReadyForResult", flags)!;
+        void Advance(float seconds) => Assert.False((bool)tick.Invoke(host, new object[] { seconds })!);
+
+        Assert.True(AgentMirror.TryGet(first, out var firstState));
+        Assert.True(AgentMirror.TryGet(second, out var secondState));
+        Assert.True(AgentMirror.TryGet(remotePlayer, out var playerState));
+        Assert.True(AgentMirror.TryGet(rider, out var riderState));
+        playerState.Position = new Vec3(10f, 0f, 0f);
+        riderState.Position = new Vec3(20f, 0f, 0f);
+        riderState.MountAgent = ObjectHelper.SkipConstructor<Agent>();
+        AgentMirror.Bind(riderState.MountAgent, new MirrorAgent { IsMount = true, RealGlobalVelocity = Vec3.Forward });
+
+        Advance(10f);
+        fight.OnScoreHit(first, second, null, true, false, default, default, 0f, 0f, 0f);
+        Advance(10f);
+        Assert.Null(firstState.TargetAgent);
+        Advance(6f);
+
+        Assert.Same(second, firstState.TargetAgent);
+        Assert.Same(first, secondState.TargetAgent);
+        Assert.Null(playerState.TargetAgent);
+        Assert.Null(riderState.TargetAgent);
+    }
+
+    [Fact]
+    public void SpectatorLeavingDuringFight_OnlyContestantKnockoutsScore()
+    {
+        using var engine = new MissionEngineFixture();
+        BannerManager.Initialize();
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight.SetAgentRemovalProvider(() => true);
+        fight._match = new TournamentMatch(4, 4, 1, TournamentGame.QualificationMode.TeamScore);
+        fight._currentTournamentAgents = new List<Agent>();
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            fight._match.AddParticipant(new TournamentParticipant(null, new UniqueTroopDescriptor(seed)), true);
+            fight._currentTournamentAgents.Add(Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI, seed));
+        }
+        fight._aliveTeams = fight._match.Teams.ToList();
+        fight._aliveParticipants = fight._match.Participants.ToList();
+        var spectator = Fighter(null, AgentControllerType.None);
+
+        fight.OnAgentRemoved(spectator, null, AgentState.Routed, default);
+
+        Assert.All(fight._match.Teams, team => Assert.Equal(0, team.Score));
+        Agent knockedOut = fight._currentTournamentAgents[0];
+        Assert.True(AgentMirror.TryGet(knockedOut, out var state));
+        state.IsActive = false;
+        NativeAgentFields.MarkRemoved(knockedOut, AgentState.Unconscious);
+        fight.OnAgentRemoved(knockedOut, fight._currentTournamentAgents[1], AgentState.Unconscious, default);
+
+        Assert.Equal(new[] { 0, 1, 1, 1 }, fight._match.Teams.Select(team => team.Score));
+        Assert.DoesNotContain(knockedOut, fight._currentTournamentAgents);
+    }
+
+    private static Agent Fighter(Team? team, AgentControllerType controller, int seed = 0)
+    {
+        var agent = ObjectHelper.SkipConstructor<Agent>();
+        var mirror = new MirrorAgent
+        {
+            Team = team!,
+            Controller = controller,
+            Origin = Mock.Of<IAgentOriginBase>(origin => origin.UniqueSeed == seed)
+        };
+        AgentMirror.Bind(agent, mirror);
+        NativeAgentFields.BackForProximityCheck(agent, mirror);
+        return agent;
+    }
+
+    [Fact]
     public void TournamentFightController_ForwardsBlockedHitToSharedGuardReactionRecorder()
     {
         var controller =

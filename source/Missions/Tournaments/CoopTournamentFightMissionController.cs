@@ -1,4 +1,7 @@
 ﻿using System;
+using System.Linq;
+using Missions.Agents.Packets;
+using Missions.Battles;
 using SandBox.Tournaments.MissionLogics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
@@ -25,6 +28,8 @@ public delegate void TournamentGuardReactionRecorder(
 /// <summary>Native fight rules with result authority handled by the coop tournament controller.</summary>
 public class CoopTournamentFightMissionController : TournamentFightMissionController
 {
+    private const float ReengageAfterSeconds = 15f;
+    private float secondsWithoutContact;
     private Func<bool> shouldProcessAgentRemoval = () => true;
     private Func<bool> leaveAllowedProvider = () => false;
     private TournamentHitProgressionRecorder hitProgressionRecorder;
@@ -42,6 +47,33 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         {
             if (agent.Health <= 0f)
                 agent.Health = 1f;
+        }
+    }
+
+    internal void ResetCombatTimer() => secondsWithoutContact = 0f;
+
+    internal void ReengageIdleContestants(float dt)
+    {
+        secondsWithoutContact += dt;
+        if (secondsWithoutContact < ReengageAfterSeconds) return;
+        ResetCombatTimer();
+
+        foreach (Agent agent in _currentTournamentAgents)
+        {
+            if (!agent.IsActive() || !agent.IsAIControlled) continue;
+            Agent mover = agent.MountAgent ?? agent;
+            if (mover.GetRealGlobalVelocity().AsVec2.Length > AgentMountData.StationarySpeedThreshold) continue;
+
+            // Different tournament teams can share the same battle side.
+            Vec3 position = agent.Position;
+            Agent opponent = _currentTournamentAgents
+                .Where(other => other.Team != agent.Team && other.IsActive())
+                .OrderBy(other => other.Position.DistanceSquared(position))
+                .FirstOrDefault();
+            if (opponent == null) continue;
+
+            AgentAiWaker.Wake(agent);
+            agent.SetTargetAgent(opponent);
         }
     }
 
@@ -72,7 +104,9 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         AgentState agentState,
         KillingBlow killingBlow)
     {
-        if (!shouldProcessAgentRemoval()) return;
+        // Spectators fade out during a live match but have no participant for vanilla to score.
+        if (!shouldProcessAgentRemoval() || !_currentTournamentAgents.Contains(affectedAgent)) return;
+        ResetCombatTimer();
         base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
     }
 
@@ -88,6 +122,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         float hitDistance,
         float shotDifficulty)
     {
+        ResetCombatTimer();
         if (affectorAgent?.IsMount == true && affectorAgent.RiderAgent != null)
             affectorAgent = affectorAgent.RiderAgent;
         guardReactionRecorder?.Invoke(

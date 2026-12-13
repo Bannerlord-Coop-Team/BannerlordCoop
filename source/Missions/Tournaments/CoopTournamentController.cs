@@ -1351,6 +1351,8 @@ public class CoopTournamentController : CoopMissionController
     {
         bool resultsWereReady = fightController._cheerStarted;
         bool matchEnded = fightController.IsMatchEnded();
+        if (!matchEnded && fightController._endTimer == null && latestManifest != null && pendingManifest == null)
+            fightController.ReengageIdleContestants(dt);
         if (!resultsWereReady && fightController._cheerStarted)
             PublishRoundResult();
         if (fightController._cheerStarted && !matchEnded)
@@ -2030,6 +2032,7 @@ public class CoopTournamentController : CoopMissionController
     {
         if (fightController == null) return;
 
+        fightController.ResetCombatTimer();
         fightController._match = null;
         fightController._currentTournamentAgents = new List<Agent>();
         fightController._currentTournamentMountAgents = new List<Agent>();
