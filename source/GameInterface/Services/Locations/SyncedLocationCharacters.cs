@@ -6,12 +6,6 @@ using TaleWorlds.CampaignSystem.Settlements.Locations;
 
 namespace GameInterface.Services.Locations;
 
-/// <summary>Removes one server-owned NPC by its roster identity, never by template.</summary>
-public interface ILocationNpcRoster : IGameAbstraction
-{
-    bool TryRemoveMissionNpc(Location location, string entryId, out LocationCharacter entry);
-}
-
 /// <summary>
 /// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
 /// server id because several entries can share a template and roster positions change on removal.

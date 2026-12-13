@@ -232,6 +232,7 @@ public class LocationCharacterListSyncTests : IDisposable
         var data = SpawnLastNpcAndGetRosterData(host);
         var server = TestEnvironment.Server;
 
+        // During handoff the former host can still have IsLocalHostConfirmed after the server promotes its successor.
         server.Call(() => server.Resolve<IMessageBroker>().Publish(peer.Instance.NetPeer,
             new NetworkRequestRemoveLocationCharacter(data.LocationId, data.EntryId)));
 
