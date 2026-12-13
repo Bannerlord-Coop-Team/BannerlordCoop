@@ -3019,7 +3019,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         RequestInteraction(parties.Client2, parties.ResponderPartyId, captorPartyId);
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+        var allowed = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+        Assert.Equal(parties.ResponderPartyId, allowed.AttackerId);
+        Assert.Equal(captorPartyId, allowed.DefenderId);
     }
 
     [Fact]
