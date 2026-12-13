@@ -16,6 +16,11 @@ internal interface ITradeSettlement
     /// Returns the roster data to apply, the net amount the hero pays, and the items and prices the trade keeps.
     /// Clears trade-gained slots in <paramref name="heroEquipments"/> when the source roster cannot supply them.
     /// </summary>
+    /// <param name="fromRoster">
+    /// The live source roster, or null for transfers without a server-managed source, such as warehouse or discard-only transfers.
+    /// In that case, settlement rebases only the party roster and passes through the submitted source data, items and total.
+    /// </param>
+    /// <param name="heroEquipments">The submitted hero equipment, or null when there is no server-managed source roster.</param>
     TradeSettlementResult Settle(
         ItemRoster partyRoster,
         ItemRoster fromRoster,
