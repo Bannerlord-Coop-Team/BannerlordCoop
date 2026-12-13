@@ -1446,14 +1446,14 @@ namespace Missions.Agents.Handlers
             {
                 if (!current.IsEmpty)
                     agent.RemoveEquippedWeapon(pickup.EquipmentIndex);
-                if (!pickup.PreviousSlotWeapon.IsEmpty)
+                if (StackedOntoSlot(pickup))
                 {
                     MissionWeapon previous = pickup.PreviousSlotWeapon;
                     agent.EquipWeaponWithNewEntity(pickup.EquipmentIndex, ref previous);
                 }
                 pickup.PreviousEquipment.Apply(agent);
             }
-            agentInfo.RecordAuthoritativeEquipment(pickup.PreviousEquipment);
+            agentInfo.RecordAuthoritativeEquipment(new AgentEquipmentData(agent));
             Logger.Warning(
                 "Rejected weapon pickup without canonical identity agent={AgentId} reason={Reason}",
                 pending.AgentId,

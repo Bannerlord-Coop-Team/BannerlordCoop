@@ -455,7 +455,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 if (!pickupFirst) client.Drops.Tick(0f);
 
                 client.Shooter.Equipment[drop.EquipmentIndex] = client.Weapon;
-                TakeDrop(client, client.Shooter, copy);
+                TakeDrop(client, client.Shooter, copy, native);
                 if (pickupFirst)
                 {
                     Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
@@ -500,7 +500,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 else Assert.True(copy!.IsRemoved);
                 Assert.True(new WeaponDropWorldItemSpawner().IsPresent(canonical));
                 Assert.False(client.Drops.IsWorldItemIdentityPending(copy));
-                TakeDrop(client, client.Shooter, canonical);
+                TakeDrop(client, client.Shooter, canonical, native);
                 var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.Equal(drop.WorldItemId, pickup.WorldItemId);
             });
@@ -519,7 +519,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             owner.Instance.Call(() =>
             {
                 Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
-                TakeDrop(owner, SpawnPicker(owner, pickerId), item);
+                TakeDrop(owner, SpawnPicker(owner, pickerId), item, native);
                 pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.True(pickup.WorldItemConsumed);
             });
@@ -532,7 +532,9 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 ReplayDeath(client);
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
                 Assert.True(client.Drops.IsWorldItemIdentityPending(copy));
-                if (competingPickup) TakeDrop(client, client.Shooter, copy);
+                if (!competingPickup) return;
+                client.Shooter.Equipment[drop.EquipmentIndex] = client.Weapon;
+                TakeDrop(client, client.Shooter, copy, native);
             });
 
             client.Receive(pickup!);
@@ -543,6 +545,12 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Same(copy!.WeaponCopy.Item, winner!.Equipment[drop.EquipmentIndex].Item);
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
+                if (competingPickup)
+                {
+                    var replaced = Assert.Single(client.Items.GetAll());
+                    Assert.Same(client.Weapon.Item, replaced.Value.WeaponCopy.Item);
+                    Assert.True(new WeaponDropWorldItemSpawner().IsPresent(replaced.Value));
+                }
                 Assert.False(new WeaponDropWorldItemSpawner().IsPresent(copy));
                 Assert.False(client.Drops.IsWorldItemIdentityPending(copy));
             });
@@ -617,19 +625,27 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 client.Instance.PumpGameThread();
                 client.Instance.Call(() =>
                 {
-                    Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-                    if (kind != WeaponClass.Banner) Assert.Empty(client.Items.GetAll());
+                    Assert.DoesNotContain(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>(),
+                        message => message.AgentId == client.VictimId);
+                    if (kind != WeaponClass.Banner) Assert.False(client.Items.GetAll().ContainsKey(drop!.WorldItemId));
                 });
             }, realParenting: true, bufferVictim: bufferVictim);
         }
         finally { BattleSpawnGate.EndBattle(); }
     }
 
-    private static void TakeDrop(Client client, Agent picker, SpawnedItemEntity copy)
+    private static void TakeDrop(Client client, Agent picker, SpawnedItemEntity copy, NativeFixture native)
     {
         var weapon = copy.WeaponCopy;
         const EquipmentIndex slot = EquipmentIndex.Weapon0;
         var previous = picker.Equipment[slot];
+        if (!previous.IsEmpty)
+        {
+            var replaced = native.DropWeapon(client, slot, picker);
+            var sent = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            Assert.True(client.Items.TryGet(sent.WorldItemId, out var registered));
+            Assert.Same(replaced, registered);
+        }
         picker.Equipment[slot] = weapon;
         client.Broker.Publish(picker, new WeaponPickedup(picker, copy, slot, weapon.Item, null, null,
             new AgentEquipmentData(slot, EquipmentIndex.None, 0), previous.IsEmpty ? (short)0 : previous.Amount,
@@ -1706,15 +1722,16 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }
 
         private WeakGameEntity dropEntity;
-        public SpawnedItemEntity DropWeapon(Client client, EquipmentIndex slot)
+        public SpawnedItemEntity DropWeapon(Client client, EquipmentIndex slot, Agent? agent = null)
         {
-            var item = (SpawnedItemEntity)AddParent(client, 91, MatrixFrame.Identity, runtime: true, worldItem: true);
+            agent ??= client.Victim;
+            var item = (SpawnedItemEntity)AddParent(client, agent == client.Victim ? 91 : 92, MatrixFrame.Identity, runtime: true, worldItem: true);
             dropEntity = item.GameEntity;
-            var state = NativeAgentDropPatch.Capture(client.Victim, slot);
-            item._weapon = client.Victim.Equipment[slot];
+            var state = NativeAgentDropPatch.Capture(agent, slot);
+            item._weapon = agent.Equipment[slot];
             item.SpawnFlags = Mission.WeaponSpawnFlags.WithPhysics;
-            client.Victim.Equipment[slot] = default;
-            NativeAgentDropPatch.Publish(client.Victim, slot, state);
+            agent.Equipment[slot] = default;
+            NativeAgentDropPatch.Publish(agent, slot, state);
             return item;
         }
         public void FailWeaponSpawn() => Patch(typeof(Mission), nameof(Mission.SpawnWeaponWithNewEntityAux), nameof(Skip));
