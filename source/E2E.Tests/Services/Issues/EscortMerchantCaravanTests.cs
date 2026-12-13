@@ -2,6 +2,7 @@
 using E2E.Tests.Environment;
 using Common;
 using Common.Messaging;
+using Common.Network;
 using Common.Network.Messages;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
@@ -13,6 +14,8 @@ using GameInterface.Services.Issues.Quests.EscortMerchantCaravan.Patches;
 using GameInterface.Services.Players;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
+using GameInterface.Services.MapEvents.Handlers;
+using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
 using LiteNetLib;
@@ -24,6 +27,7 @@ using TaleWorlds.CampaignSystem.Encyclopedia;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
 using TaleWorlds.Localization;
 using Xunit.Abstractions;
 using Issue = TaleWorlds.CampaignSystem.Issues.EscortMerchantCaravanIssueBehavior.EscortMerchantCaravanIssue;
@@ -375,6 +379,65 @@ public class EscortMerchantCaravanTests : IDisposable
             var quest = QuestOn(Owner);
             Assert.Empty(quest._visitedSettlements);
             Assert.True(quest.IsTracked(quest.QuestGiver));
+        });
+    }
+
+    [Fact]
+    public void TheCaravanResumesItsPlannedRouteAfterAnotherPlayerTalksToIt()
+    {
+        Accept();
+        const string requestId = "escort-caravan-conversation";
+        var destinationId = environment.CreateRegisteredObject<Settlement>();
+        var caravanPartyId = string.Empty;
+        var otherPartyId = string.Empty;
+        Server.Call(() =>
+        {
+            var caravan = Server.GetRegisteredObject<MobileParty>(caravanId);
+            var destination = Server.GetRegisteredObject<Settlement>(destinationId);
+            var otherParty = Server.GetRegisteredObject<MobileParty>(scenario.OtherPartyId);
+            Assert.True(Server.ObjectManager.TryGetId(caravan.Party, out caravanPartyId));
+            Assert.True(Server.ObjectManager.TryGetId(otherParty.Party, out otherPartyId));
+
+            QuestOn(Server)._questCaravanMobileParty = caravan;
+            destination.GatePosition = new CampaignVec2(new Vec2(20f, 30f), true);
+            SetPartyAiAction.GetActionForVisitingSettlement(caravan, destination,
+                MobileParty.NavigationType.Default, isFromPort: false, isTargetingPort: false);
+            caravan.Ai.SetDoNotMakeNewDecisions(true);
+            caravan.Ai.CheckPartyNeedsUpdate();
+            Assert.Equal(MoveModeType.Point, caravan.PartyMoveMode);
+        });
+
+        // Skip the client dialog so the test can end the server hold directly.
+        var withoutClientConversationOpen = new[]
+        {
+            AccessTools.Method(typeof(ConversationRequestHandler), "Handle_NetworkAllowConversation")
+        };
+        Other.Call(() => Other.Resolve<INetwork>().SendAll(new NetworkRequestConversation(
+            caravanPartyId, otherPartyId, forcePlayerOutFromSettlement: false,
+            ConversationRestartSource.PlayerEncounter, armyTalkEncounter: false, requestId: requestId)),
+            disabledMethods: withoutClientConversationOpen);
+
+        Assert.Equal(requestId, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>()).RequestId);
+        Server.Call(() =>
+        {
+            var caravan = Server.GetRegisteredObject<MobileParty>(caravanId);
+            Assert.True(caravan.Ai.IsDisabled);
+            Assert.Equal(MoveModeType.Hold, caravan.PartyMoveMode);
+        });
+
+        Other.Call(() => Other.Resolve<INetwork>().SendAll(new NetworkConversationEnded(requestId)));
+
+        Server.Call(() =>
+        {
+            var caravan = Server.GetRegisteredObject<MobileParty>(caravanId);
+            var destination = Server.GetRegisteredObject<Settlement>(destinationId);
+            caravan.Ai.CheckPartyNeedsUpdate();
+            Assert.False(caravan.Ai.IsDisabled);
+            Assert.Same(destination, caravan.TargetSettlement);
+            Assert.True(caravan.Ai.DoNotMakeNewDecisions);
+            Assert.Equal(AiBehavior.GoToSettlement, caravan.ShortTermBehavior);
+            Assert.Equal(MoveModeType.Point, caravan.PartyMoveMode);
+            Assert.Equal(destination.GatePosition, caravan.MoveTargetPoint);
         });
     }
 
