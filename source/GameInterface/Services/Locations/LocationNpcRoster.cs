@@ -45,26 +45,21 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     }
 
     public string AssignEntryId(LocationCharacter entry) =>
-        !entry.Character.IsHero ? syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString()) : null;
+        entry.Character.IsHero ? null : syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
 
     public string GetEntryId(LocationCharacter entry) =>
         syncedCharacters.TryGetValue(entry, out var id) ? id : null;
 
     public bool IsSynced(LocationCharacter entry) =>
-        entry != null && syncedCharacters.TryGetValue(entry, out _);
+        syncedCharacters.TryGetValue(entry, out _);
 
     public void Register(LocationCharacter entry, string entryId)
     {
-        if (entry == null) return;
-
         syncedCharacters.Remove(entry);
         syncedCharacters.Add(entry, entryId);
     }
 
-    public void Unregister(LocationCharacter entry)
-    {
-        if (entry != null) syncedCharacters.Remove(entry);
-    }
+    public void Unregister(LocationCharacter entry) => syncedCharacters.Remove(entry);
 
     public LocationCharacter FindById(Location location, string entryId) =>
         string.IsNullOrEmpty(entryId) ? null :
@@ -72,7 +67,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 
     public LocationCharacter Find(Location location, CharacterObject character)
     {
-        var characterList = location?.GetCharacterList();
+        var characterList = location.GetCharacterList();
         if (characterList == null) return null;
 
         return characterList.FirstOrDefault(entry => entry.Character == character && IsSynced(entry))

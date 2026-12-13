@@ -92,14 +92,20 @@ internal class LocationCharacterListPatches
 
         var decision = DecideMissionRemoval(authority, CampaignMission.Current?.Location == __instance,
             authority.IsPassageMove(locationCharacter), __instance.ContainsCharacter(locationCharacter));
-        if (decision == MissionRemoval.RunOriginal) return true;
-        if (decision == MissionRemoval.BlockNonHost)
-            Logger.Debug("Client removal of NPC {Entry} from {Location} blocked because this client is not the host",
-                entryId, __instance.StringId);
-        if (decision == MissionRemoval.Request)
-            MessageBroker.Instance.Publish(__instance, new LocationCharacterRemovalRequested(__instance, entryId));
+        switch (decision)
+        {
+            case MissionRemoval.RunOriginal:
+                return true;
+            case MissionRemoval.BlockNonHost:
+                Logger.Debug("Client removal of NPC {Entry} from {Location} blocked because this client is not the host",
+                    entryId, __instance.StringId);
+                break;
+            case MissionRemoval.Request:
+                // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
+                MessageBroker.Instance.Publish(__instance, new LocationCharacterRemovalRequested(__instance, entryId));
+                break;
+        }
 
-        // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
         return false;
     }
 
