@@ -706,6 +706,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     public void RejectedGenericBattleRecovery_RetriesAfterExplicitEntryOrBattleChange(bool explicitEntry, bool differentBattle, bool leaveBattle)
     {
         var client = Clients.First();
+        // A frozen clock keeps the arrival wait open, so only the recovery exemption lets the explicit entry out.
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
         var context = CreateEntryContext(client);
         var battle = CreateServerMapEvent();
