@@ -71,19 +71,7 @@ internal sealed class SettlementRosterXpHandler : IHandler
         {
             try
             {
-                if (!objectManager.TryGetObjectWithLogging<TroopRoster>(request.RosterId, out var roster)) return;
-
-                // Earlier count changes can carry xp. Send their deltas before the absolute values.
-                sendCoalescer?.FlushInstance(request.RosterId, network);
-                for (int i = 0; i < roster.Count; i++)
-                {
-                    var element = roster.GetElementCopyAtIndex(i);
-                    if (element.Character.IsHero) continue;
-                    if (!objectManager.TryGetHandleWithLogging(element.Character, out var characterId)) continue;
-
-                    network.Send(peer, new NetworkTroopRosterElementBatch(request.RosterId, characterId,
-                        new[] { TroopRosterElementOperation.SetXp(element.Xp) }));
-                }
+                SendRosterXp(peer, request.RosterId);
             }
             finally
             {
@@ -91,6 +79,23 @@ internal sealed class SettlementRosterXpHandler : IHandler
                 network.Send(peer, new NetworkSettlementRosterXpReady(request.RequestId));
             }
         }, context: nameof(NetworkRequestSettlementRosterXp));
+    }
+
+    private void SendRosterXp(NetPeer peer, uint rosterId)
+    {
+        if (!objectManager.TryGetObjectWithLogging<TroopRoster>(rosterId, out var roster)) return;
+
+        // Earlier count changes can carry xp. Send their deltas before the absolute values.
+        sendCoalescer?.FlushInstance(rosterId, network);
+        for (int i = 0; i < roster.Count; i++)
+        {
+            var element = roster.GetElementCopyAtIndex(i);
+            if (element.Character.IsHero) continue;
+            if (!objectManager.TryGetHandleWithLogging(element.Character, out var characterId)) continue;
+
+            network.Send(peer, new NetworkTroopRosterElementBatch(rosterId, characterId,
+                new[] { TroopRosterElementOperation.SetXp(element.Xp) }));
+        }
     }
 
     private void Handle_NetworkSettlementRosterXpReady(MessagePayload<NetworkSettlementRosterXpReady> obj)
