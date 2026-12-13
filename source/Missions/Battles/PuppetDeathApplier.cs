@@ -217,9 +217,9 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                 info.MovementId,
                 deregistered);
         }
-        else if (Logger.IsEnabled(LogEventLevel.Debug))
+        else if (appliedDeath)
         {
-            if (appliedDeath)
+            if (Logger.IsEnabled(LogEventLevel.Debug))
             {
                 Logger.Debug(
                     "[BattleDeath] Applied replicated death: agentId={AgentId} authority={Authority} " +
@@ -245,7 +245,10 @@ public class PuppetDeathApplier : IPuppetDeathApplier
                     missionMode,
                     deregistered);
             }
-            else
+        }
+        else
+        {
+            if (Logger.IsEnabled(LogEventLevel.Debug))
             {
                 Logger.Debug(
                     "[BattleDeath] Puppet was already nonliving when its death arrived: agentId={AgentId} " +
@@ -275,7 +278,8 @@ public class PuppetDeathApplier : IPuppetDeathApplier
 
     private static void LogMountState(string phase, Agent rider, Agent mount)
     {
-        if (mount == null || !Logger.IsEnabled(LogEventLevel.Debug)) return;
+        if (!Logger.IsEnabled(LogEventLevel.Debug)) return;
+        if (mount == null) return;
 
         CommonAIComponent commonAi = mount.CommonAIComponent;
         int reservedRiderIndex = commonAi?.ReservedRiderAgentIndex ?? -1;
