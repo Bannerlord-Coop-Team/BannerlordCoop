@@ -453,11 +453,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 SpawnedItemEntity item = Assert.Single(peer.Items.GetAll()).Value;
                 Assert.True(item.PhysicsStopped);
                 peer.Spawner.TryRemove(item);
-                peer.Broker.Publish(this, new WeaponPickedup(peer.Victim, item, EquipmentIndex.Weapon0,
-                    peer.Weapon.Item, null, null,
-                    new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                    0, 1, 1, 0, true, peer.Weapon));
-                pickedUp = Assert.Single(peer.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                pickedUp = peer.PickUp(peer.Victim, item);
                 Assert.True(pickedUp.IsStuckMissile);
                 Assert.Equal(outcome!.WorldItemId, pickedUp.WorldItemId);
             });
@@ -504,11 +500,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0);
                 Assert.True(shooter.Items.TryGet(outcome!.WorldItemId, out var item));
                 Assert.True(shooter.Spawner.TryRemove(item));
-                shooter.Broker.Publish(this, new WeaponPickedup(shooter.Shooter, item, EquipmentIndex.Weapon0,
-                    shooter.Weapon.Item, null, null,
-                    new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                    0, 1, 1, 0, true, shooter.Weapon));
-                pickedUp = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                pickedUp = shooter.PickUp(shooter.Shooter, item);
                 Assert.Equal(outcome!.WorldItemId, pickedUp.WorldItemId);
             });
             shooter.Instance.PumpGameThread();
@@ -527,68 +519,93 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     [Fact]
     public void TwoBodyMissilesOnOneCorpse_EachKeepsItsOwnId()
     {
+        const int FirstMissile = 7, SecondMissile = 8;
         RunClients((shooter, peer, native) =>
         {
+            // Arrange: two thrown weapons in flight, each set to stick with its own frame.
+            int[] missiles = { FirstMissile, SecondMissile };
+            MatrixFrame secondFrame = Frame(false);
+            secondFrame.origin += new Vec3(0.4f, -0.2f, 0.3f);
+            secondFrame.rotation.RotateAboutUp(1.1f);
+            MatrixFrame[] frames = { Frame(false), secondFrame };
             shooter.Weapon.Item.ItemFlags |= ItemFlags.CanBePickedUpFromCorpse;
-            NetworkAgentShoot[] shots = { shooter.Shoot(7), shooter.Shoot(8) };
-            foreach (NetworkAgentShoot shot in shots) peer.Receive(shot);
+            foreach (int missile in missiles) peer.Receive(shooter.Shoot(missile));
             peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+
+            // Act: both stick in the victim, which then turns into a corpse on both clients.
             NetworkMissileOutcome[] outcomes = Array.Empty<NetworkMissileOutcome>();
             shooter.Instance.Call(() =>
             {
-                foreach (int index in new[] { 7, 8 })
-                    shooter.Contact(shooter.Mission.Shell._missilesDictionary[index],
-                        Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
+                for (int i = 0; i < missiles.Length; i++)
+                    shooter.Contact(shooter.Mission.Shell._missilesDictionary[missiles[i]],
+                        Mission.MissileCollisionReaction.Stick, frames[i], shooter.Victim);
                 outcomes = shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>().ToArray();
+                shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0);
             });
-            Assert.Equal(2, outcomes.Length);
-            Assert.NotEqual(outcomes[0].WorldItemId, outcomes[1].WorldItemId);
             foreach (NetworkMissileOutcome outcome in outcomes) peer.Receive(outcome);
-            var peerItems = new SpawnedItemEntity[2];
+            peer.Instance.Call(() => peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0));
+
+            // Assert: on both clients each shot's id names the corpse item that stuck with that shot's frame.
+            Assert.Equal(missiles.Length, outcomes.Length);
+            Assert.NotEqual(outcomes[0].WorldItemId, outcomes[1].WorldItemId);
+            var peerItems = new SpawnedItemEntity[missiles.Length];
+            for (int i = 0; i < missiles.Length; i++)
+            {
+                shooter.Instance.Call(() =>
+                    AssertCorpseItem(shooter, outcomes[i].WorldItemId, frames[i], missiles[i], out _));
+                peer.Instance.Call(() =>
+                    AssertCorpseItem(peer, outcomes[i].WorldItemId, frames[i], missiles[i], out peerItems[i]));
+            }
+
+            // Act: pick up the first missile's item on the shooter.
+            PickUpOnShooter(0);
+
+            // Assert: only the first missile's copy is gone on the peer; the second keeps its id and stays pickable.
             peer.Instance.Call(() =>
             {
-                peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0);
-                for (int i = 0; i < 2; i++)
-                    Assert.True(peer.Items.TryGet(outcomes[i].WorldItemId, out peerItems[i]));
-                Assert.NotSame(peerItems[0], peerItems[1]);
+                Assert.True(peer.Spawner.IsRemoved(peerItems[0]), $"missile {FirstMissile}: peer copy still present");
+                Assert.True(peer.Items.TryGet(outcomes[1].WorldItemId, out var other), $"missile {SecondMissile}: id lost");
+                Assert.Same(peerItems[1], other);
+                Assert.True(peer.Spawner.IsPresent(other), $"missile {SecondMissile}: peer copy removed");
             });
-            shooter.Instance.Call(() => shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0));
 
-            for (int i = 0; i < 2; i++)
+            // Act: pick up the second missile's item.
+            PickUpOnShooter(1);
+
+            // Assert: both copies are gone on the peer.
+            peer.Instance.Call(() =>
+            {
+                Assert.True(peer.Spawner.IsRemoved(peerItems[1]), $"missile {SecondMissile}: peer copy still present");
+                Assert.Empty(peer.Items.GetAll());
+                Assert.Equal(2, native.PickupCalls);
+            });
+
+            void PickUpOnShooter(int i)
             {
                 NetworkWeaponPickedup? pickedUp = null;
                 shooter.Instance.Call(() =>
                 {
-                    Assert.True(shooter.Items.TryGet(outcomes[i].WorldItemId, out var item));
-                    Assert.True(shooter.Spawner.TryRemove(item));
-                    shooter.Broker.Publish(this, new WeaponPickedup(shooter.Shooter, item, EquipmentIndex.Weapon0,
-                        shooter.Weapon.Item, null, null,
-                        new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                        0, 1, 1, 0, true, shooter.Weapon));
-                    pickedUp = shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().Last();
-                    Assert.Equal(outcomes[i].WorldItemId, pickedUp.WorldItemId);
+                    Assert.True(shooter.Items.TryGet(outcomes[i].WorldItemId, out var item),
+                        $"missile {missiles[i]}: no shooter item");
+                    Assert.True(shooter.Spawner.TryRemove(item), $"missile {missiles[i]}: shooter item not removed");
+                    pickedUp = shooter.PickUp(shooter.Shooter, item);
+                    Assert.True(outcomes[i].WorldItemId == pickedUp.WorldItemId,
+                        $"missile {missiles[i]}: pickup sent another id");
                 });
                 shooter.Instance.PumpGameThread();
                 peer.Receive(pickedUp!);
-                peer.Instance.Call(() =>
-                {
-                    Assert.True(peer.Spawner.IsRemoved(peerItems[i]));
-                    // The other copy is untouched until its own pickup.
-                    if (i == 0)
-                    {
-                        Assert.True(peer.Items.TryGet(outcomes[1].WorldItemId, out var other));
-                        Assert.Same(peerItems[1], other);
-                        Assert.True(peer.Spawner.IsPresent(other));
-                    }
-                });
             }
-            Assert.Equal(2, shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().Count());
-            peer.Instance.Call(() =>
-            {
-                Assert.Empty(peer.Items.GetAll());
-                Assert.Equal(2, native.PickupCalls);
-            });
         });
+    }
+
+    private static void AssertCorpseItem(Client client, Guid id, MatrixFrame expected, int missile,
+        out SpawnedItemEntity item)
+    {
+        Assert.True(client.Items.TryGet(id, out item), $"missile {missile}: no corpse item for its id");
+        Assert.True(client.Spawner.Frames.TryGetValue(item, out MatrixFrame frame), $"missile {missile}: item not spawned");
+        Assert.True(expected.origin.Equals(frame.origin),
+            $"missile {missile}: id names the item at {frame.origin}, expected {expected.origin}");
+        AssertFrame(expected, frame, exact: false);
     }
 
     [Theory]
@@ -1253,6 +1270,17 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             typeof(CoopMissionController).GetField("coopMissionComponent", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(controller, component.Object);
             Mission.Shell.MissionBehaviors.Add(controller);
+        }
+
+        // Call on the game thread: publishes the picker's pickup of the item and returns the one message it sent.
+        public NetworkWeaponPickedup PickUp(Agent picker, SpawnedItemEntity item)
+        {
+            int sent = Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().Count();
+            Broker.Publish(this, new WeaponPickedup(picker, item, EquipmentIndex.Weapon0, Weapon.Item, null, null,
+                new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0), 0, 1, 1, 0, true, Weapon));
+            var pickups = Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().ToList();
+            Assert.Equal(sent + 1, pickups.Count);
+            return pickups[sent];
         }
 
         public NetworkAgentShoot Shoot(int missileIndex = 7)
