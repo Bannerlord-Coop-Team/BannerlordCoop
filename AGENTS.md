@@ -139,7 +139,7 @@ Every new player-facing string is translated for every supported language in the
 2. Run `tools/localization/Sync-Translations.ps1`. It adds the new id to `deploy/ModuleData/Languages/std_coop_strings.xml` and, with English as a fallback, to each `Languages/<Lang>/std_coop_strings_<Lang>.xml`.
 3. Replace the English `text` in every language file (the `$languages` map in the script lists them) with a real translation. Keep every `{TOKEN}` and `{?...}` conditional exactly as in the English, and leave the trailing `<!-- English -->` comment alone, because the script uses it to tell whether the translation is current.
 4. When you reword an existing string, retranslate it in every language file too; the script resets a translation to English when its English changes.
-5. Finish with `Sync-Translations.ps1 -Check` (CI runs it) and the `CoopStringsTranslationTests` in `GameInterface.Tests`, which check every language file has the reference's ids and placeholders.
+5. Finish with `Sync-Translations.ps1 -Check` and the `CoopStringsTranslationTests` in `GameInterface.Tests`, which check every language file has the reference's ids and placeholders.
 
 ## Testing
 
