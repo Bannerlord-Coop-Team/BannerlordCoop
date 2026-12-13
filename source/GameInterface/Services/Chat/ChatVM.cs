@@ -12,6 +12,7 @@ internal sealed class ChatVM : ViewModel
     internal const string AllChannelId = "__all__";
     internal const string EventsChannelId = "__events__";
     internal const string GlobalChannelId = "__global__";
+    internal const string VicinityChannelId = "__vicinity__";
     internal const string ClanChannelId = "__clan__";
     internal const string KingdomChannelId = "__kingdom__";
     private const int MaxHistoryPerChannel = 50;
@@ -38,7 +39,7 @@ internal sealed class ChatVM : ViewModel
     private bool isOpen;
     private float chatBoxSizeX;
     private float chatBoxSizeY;
-    // Closed-panel fade feed (Events, Global, Clan, Kingdom, DMs). All stays Events+Global only.
+    // The closed feed shows recent lines from every channel.
     private readonly List<ChatLineVM> passiveHistory = new List<ChatLineVM>();
 
     public ChatVM(
@@ -63,6 +64,7 @@ internal sealed class ChatVM : ViewModel
         EnsureFixedChannel(AllChannelId, "All", ChatChannelKind.All, addToList: true);
         EnsureFixedChannel(EventsChannelId, "Events", ChatChannelKind.Events, addToList: true);
         EnsureFixedChannel(GlobalChannelId, "Global", ChatChannelKind.Global, addToList: true);
+        EnsureFixedChannel(VicinityChannelId, "Vicinity", ChatChannelKind.Vicinity, addToList: true);
         // Listed only while the local player belongs to that group
         EnsureFixedChannel(ClanChannelId, "Clan", ChatChannelKind.Clan, addToList: false);
         EnsureFixedChannel(KingdomChannelId, "Kingdom", ChatChannelKind.Kingdom, addToList: false);
@@ -89,6 +91,7 @@ internal sealed class ChatVM : ViewModel
                 return $"Direct message: {selectedChannel.Name.TrimEnd(' ', '*')}";
             if (selectedChannel.IsEvents) return "Events";
             if (selectedChannel.IsGlobal) return "Global chat";
+            if (selectedChannel.IsVicinity) return "Vicinity chat";
             if (selectedChannel.IsClan) return "Clan chat";
             if (selectedChannel.IsKingdom) return "Kingdom chat";
             return "All";
@@ -300,6 +303,11 @@ internal sealed class ChatVM : ViewModel
                 line = $"[Global] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
                 AddParticipant(message.SenderControllerId, message.SenderName);
                 break;
+            case ChatChannel.Vicinity:
+                channelId = VicinityChannelId;
+                line = $"[Vicinity] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
+                AddParticipant(message.SenderControllerId, message.SenderName);
+                break;
             case ChatChannel.Clan:
                 channelId = ClanChannelId;
                 line = $"[Clan] {DisplayName(message.SenderName, message.SenderControllerId)}: {message.Text}";
@@ -403,9 +411,9 @@ internal sealed class ChatVM : ViewModel
 
     private int IndexForGroupChannel(ChatChannelKind kind)
     {
-        // All/Events/Global are always 0..2
-        if (kind == ChatChannelKind.Clan) return 3;
-        return Channels.Contains(channelsById[ClanChannelId]) ? 4 : 3;
+        // Group tabs follow the four permanent tabs.
+        if (kind == ChatChannelKind.Clan) return 4;
+        return Channels.Contains(channelsById[ClanChannelId]) ? 5 : 4;
     }
 
     private bool IsReservedChannelId(string controllerId)
@@ -456,7 +464,7 @@ internal sealed class ChatVM : ViewModel
         history.Add(line);
         ChatLineVM trimmed = TrimHistory(history);
 
-        // All is Events+Global only (not Clan, Kingdom, or DMs)
+        // All combines Events and Global.
         ChatLineVM allTrimmed = null;
         bool feedsAll = channelId == EventsChannelId || channelId == GlobalChannelId;
         if (feedsAll)

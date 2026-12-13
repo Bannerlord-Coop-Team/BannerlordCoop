@@ -17,7 +17,10 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Library;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Chat;
@@ -47,7 +50,40 @@ public class ServerChatHandlerTests : IDisposable
             network,
             playerManager,
             playerNameResolver.Object,
-            factionMembership.Object);
+            factionMembership.Object,
+            objectManager.Object);
+    }
+
+    [Fact]
+    public void VicinityMessage_ReachesSenderAndNearbyConnectedPlayers()
+    {
+        var senderPeer = CreatePeer("127.0.0.1");
+        var nearbyPeer = CreatePeer("127.0.0.2");
+        var distantPeer = CreatePeer("127.0.0.3");
+        var sender = Player("sender", partyId: "sender-party");
+        var nearby = Player("nearby", partyId: "nearby-party");
+        var distant = Player("distant", partyId: "distant-party");
+        var disconnected = Player("disconnected", partyId: "disconnected-party");
+        ConfigurePlayers((senderPeer, sender), (nearbyPeer, nearby), (distantPeer, distant));
+        playerManager.AddPlayer(disconnected);
+        SetPartyPosition(sender, new Vec2(100, 100));
+        SetPartyPosition(nearby, new Vec2(112, 116));
+        SetPartyPosition(distant, new Vec2(113, 116));
+        SetPartyPosition(disconnected, new Vec2(101, 100));
+
+        messageBroker.Publish(senderPeer,
+            new NetworkSendChatMessage(ChatChannel.Vicinity, string.Empty, "nearby only"));
+        DrainGameThread();
+
+        foreach (var peer in new[] { senderPeer, nearbyPeer })
+        {
+            var message = Assert.Single(network.GetPeerMessagesFromType<NetworkChatMessage>(peer));
+            Assert.Equal(ChatChannel.Vicinity, message.Channel);
+            Assert.Equal(sender.ControllerId, message.SenderControllerId);
+            Assert.Equal("nearby only", message.Text);
+        }
+
+        Assert.Equal(2, network.ImmediateSends.Count);
     }
 
     [Fact]
@@ -165,7 +201,8 @@ public class ServerChatHandlerTests : IDisposable
             participantNetwork,
             players.Object,
             playerNameResolver.Object,
-            factionMembership.Object);
+            factionMembership.Object,
+            objectManager.Object);
 
         participantHandler.SendParticipants(requesterPeer);
 
@@ -197,7 +234,8 @@ public class ServerChatHandlerTests : IDisposable
             broadcastNetwork,
             players.Object,
             playerNameResolver.Object,
-            factionMembership.Object);
+            factionMembership.Object,
+            objectManager.Object);
 
         broker.Publish(joiningPeer, new PlayerCampaignSynchronized(joiningPeer));
         DrainGameThread();
@@ -334,7 +372,8 @@ public class ServerChatHandlerTests : IDisposable
             broadcastNetwork,
             players.Object,
             playerNameResolver.Object,
-            factionMembership.Object);
+            factionMembership.Object,
+            objectManager.Object);
 
         broker.Publish(departedPeer, new PlayerDisconnected(departedPeer, default));
         DrainGameThread();
@@ -380,9 +419,16 @@ public class ServerChatHandlerTests : IDisposable
                     : null);
     }
 
-    private static Player Player(string controllerId, string clanId = "")
+    private void SetPartyPosition(Player player, Vec2 position)
     {
-        return new Player(controllerId, string.Empty, string.Empty, clanId ?? string.Empty, string.Empty);
+        var party = (MobileParty)RuntimeHelpers.GetUninitializedObject(typeof(MobileParty));
+        party._position = new CampaignVec2(position, true);
+        objectManager.Setup(manager => manager.TryGetObjectWithLogging(player.MobilePartyId, out party)).Returns(true);
+    }
+
+    private static Player Player(string controllerId, string clanId = "", string partyId = "")
+    {
+        return new Player(controllerId, string.Empty, partyId, clanId ?? string.Empty, string.Empty);
     }
 
     private NetPeer CreatePeer(string ipAddress)

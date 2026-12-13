@@ -12,6 +12,7 @@ internal enum ChatChannelKind
     Clan = 3,
     Kingdom = 4,
     Direct = 5,
+    Vicinity = 6,
 }
 
 /// <summary>One selectable feed or direct-message channel.</summary>
@@ -50,6 +51,8 @@ internal sealed class ChatChannelVM : ViewModel
     public bool IsEvents => Kind == ChatChannelKind.Events;
 
     public bool IsGlobal => Kind == ChatChannelKind.Global;
+
+    public bool IsVicinity => Kind == ChatChannelKind.Vicinity;
 
     public bool IsClan => Kind == ChatChannelKind.Clan;
 
@@ -137,6 +140,8 @@ internal sealed class ChatChannelVM : ViewModel
             case ChatChannelKind.All:
             case ChatChannelKind.Global:
                 return ChatChannel.Global;
+            case ChatChannelKind.Vicinity:
+                return ChatChannel.Vicinity;
             case ChatChannelKind.Clan:
                 return ChatChannel.Clan;
             case ChatChannelKind.Kingdom:

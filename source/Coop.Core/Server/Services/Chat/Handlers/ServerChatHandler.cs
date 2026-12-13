@@ -6,6 +6,7 @@ using Common.Network.Messages;
 using Coop.Core.Server.Connections.Messages;
 using GameInterface.Services.Chat;
 using GameInterface.Services.Chat.Messages;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using LiteNetLib;
@@ -14,12 +15,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace Coop.Core.Server.Services.Chat.Handlers;
 
-/// <summary>Authenticates chat senders and routes global, group, and direct messages.</summary>
+/// <summary>Routes co-op chat from registered players to the recipients of each channel.</summary>
 internal sealed class ServerChatHandler : IHandler
 {
+    private const float VicinityRange = 20f;
     private static readonly ILogger Logger = LogManager.GetLogger<ServerChatHandler>();
 
     private readonly IMessageBroker messageBroker;
@@ -27,19 +30,22 @@ internal sealed class ServerChatHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly IChatPlayerNameResolver playerNameResolver;
     private readonly IChatFactionMembership factionMembership;
+    private readonly IObjectManager objectManager;
 
     public ServerChatHandler(
         IMessageBroker messageBroker,
         INetwork network,
         IPlayerManager playerManager,
         IChatPlayerNameResolver playerNameResolver,
-        IChatFactionMembership factionMembership)
+        IChatFactionMembership factionMembership,
+        IObjectManager objectManager)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.playerManager = playerManager;
         this.playerNameResolver = playerNameResolver;
         this.factionMembership = factionMembership;
+        this.objectManager = objectManager;
 
         messageBroker.Subscribe<NetworkSendChatMessage>(HandleChatMessage);
         messageBroker.Subscribe<NetworkRequestChatParticipants>(HandleParticipantRequest);
@@ -135,6 +141,9 @@ internal sealed class ServerChatHandler : IHandler
             case ChatChannel.Global:
                 RouteToMatchingPlayers(ChatChannel.Global, sender, text, _ => true);
                 return;
+            case ChatChannel.Vicinity:
+                RouteToVicinity(senderPeer, sender, text);
+                return;
             case ChatChannel.Clan:
                 RouteToFactionGroup(
                     senderPeer,
@@ -160,6 +169,23 @@ internal sealed class ServerChatHandler : IHandler
                 SendSystemMessage(senderPeer, request.RecipientControllerId, "That chat channel is not available.");
                 return;
         }
+    }
+
+    private void RouteToVicinity(NetPeer senderPeer, Player sender, string text)
+    {
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(sender.MobilePartyId, out var senderParty))
+        {
+            SendSystemMessage(senderPeer, string.Empty, "Vicinity chat requires a campaign party.");
+            return;
+        }
+
+        var senderPosition = senderParty.GetPosition2D;
+        RouteToMatchingPlayers(
+            ChatChannel.Vicinity,
+            sender,
+            text,
+            player => objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party) &&
+                senderPosition.DistanceSquared(party.GetPosition2D) <= VicinityRange * VicinityRange);
     }
 
     private void RouteToFactionGroup(
@@ -201,8 +227,7 @@ internal sealed class ServerChatHandler : IHandler
         var sentPeers = new HashSet<NetPeer>();
         foreach (var player in playerManager.Players)
         {
-            if (!matches(player)) continue;
-            if (playerManager.TryGetPeer(player.ControllerId, out var peer) && sentPeers.Add(peer))
+            if (playerManager.TryGetPeer(player.ControllerId, out var peer) && matches(player) && sentPeers.Add(peer))
                 network.SendImmediate(peer, message);
         }
     }
