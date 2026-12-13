@@ -33,7 +33,7 @@ public class NetworkApplyBattleDamage : IEvent
     /// <summary>Object-manager id of the missile's item; the owner resolves it with <see cref="MissileUsageIndex"/> to the weapon vanilla's hit reward uses.</summary>
     [ProtoMember(10)]
     public string MissileItemId { get; }
-    /// <summary>Index of the missile's weapon usage in its item's <c>Weapons</c>.</summary>
+    /// <summary>Index of the missile's weapon usage in its item's <c>Weapons</c>; ignored when <see cref="MissileItemId"/> is null.</summary>
     [ProtoMember(11)]
     public int MissileUsageIndex { get; }
 

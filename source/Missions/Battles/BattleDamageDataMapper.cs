@@ -16,7 +16,7 @@ public interface IBattleDamageDataMapper
         out AttackCollisionData collisionData);
     /// <summary>Names a missile by its item's object-manager id and usage; the id is null when the item has none.</summary>
     void PackMissileWeapon(MissionWeapon weapon, out string itemId, out int usageIndex);
-    /// <summary>The missile's weapon usage, or null when it can't be resolved.</summary>
+    /// <summary>The missile's weapon usage, or null for a hit with no missile id or one that can't be resolved.</summary>
     WeaponComponentData ResolveMissileWeapon(string itemId, int usageIndex);
 }
 
@@ -38,16 +38,15 @@ public class BattleDamageDataMapper : IBattleDamageDataMapper
         usageIndex = weapon.CurrentUsageIndex;
     }
 
-    // The sender already logged a missile it couldn't name, so a missing id just means no weapon.
+    // Melee hits carry no missile id, and the sender already logged a missile it couldn't name.
     public WeaponComponentData ResolveMissileWeapon(string itemId, int usageIndex)
     {
-        if (string.IsNullOrEmpty(itemId) ||
-            !weaponUsageResolver.TryResolveWeaponUsage(itemId, usageIndex, out WeaponComponentData weapon))
-        {
+        if (string.IsNullOrEmpty(itemId))
             return null;
-        }
 
-        return weapon;
+        return weaponUsageResolver.TryResolveWeaponUsage(itemId, usageIndex, out WeaponComponentData weapon)
+            ? weapon
+            : null;
     }
 
     public BattleDamageData Pack(in Blow blow, in AttackCollisionData collisionData)

@@ -167,7 +167,8 @@ public class NetworkAgentShootSerializationTests
         var result = Assert.IsType<NetworkApplyBattleDamage>(serializer.Deserialize<IMessage>(packet.Data));
 
         Assert.True(mapper.TryResolve(result.DamageData, out Blow decodedBlow, out _));
-        Assert.InRange(packet.Data.Length, 1, 1199);
+        // Development sent this as 227 B with a blank arrow WeaponComponentData; a real one adds its sound and trail strings.
+        Assert.InRange(packet.Data.Length, 150, 160);
         Assert.Equal(blow.InflictedDamage, decodedBlow.InflictedDamage);
         Assert.Equal(blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex,
             decodedBlow.WeaponRecord.AffectorWeaponSlotOrMissileIndex);
