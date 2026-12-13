@@ -3,6 +3,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MobileParties;
 using GameInterface.Services.Villages.Interfaces;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -98,6 +99,61 @@ public class MobilePartyMovementTests : SyncTestBase
         {
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(MobilePartyId, out var clientParty));
             AssertPartyMovementValues(client, clientParty);
+        }
+    }
+
+    // Vanilla MobilePartyAi.TickInternal holds a main party whose engage target left sight; the owner must send that hold.
+    [Fact]
+    public void MainParty_EngageTargetLeavesSight_HoldsEverywhere()
+    {
+        // Arrange
+        var owner = Clients.First();
+        var player = CreatePlayer(owner, "PursuingPlayer");
+        var wasForceAllVisible = DebugPartyVisibility.ForceAllVisible;
+        // Release clients run native fog of war, so the target can drop out of sight
+        DebugPartyVisibility.ForceAllVisible = false;
+        try
+        {
+            owner.Call(() =>
+            {
+                var target = owner.GetRegisteredObject<MobileParty>(TargetPartyId);
+                target.IsVisible = true;
+                // Away from the pursuer, so the order changes the behavior target and is sent
+                target.Position = new CampaignVec2(new Vec2(5f, 5f), true);
+                MobileParty.MainParty.SetMoveEngageParty(target, MobileParty.NavigationType.Default);
+                // Campaign.Tick sends a map click order this way
+                MobileParty.MainParty.Ai.CheckPartyNeedsUpdate();
+            });
+            TestEnvironment.PumpAndFlush();
+            Server.Call(() =>
+                Assert.Equal(AiBehavior.EngageParty, Server.GetRegisteredObject<MobileParty>(player.MobilePartyId).DefaultBehavior));
+
+            // Act
+            owner.Call(() =>
+            {
+                var mainParty = MobileParty.MainParty;
+                Assert.False(mainParty.Ai.DefaultBehaviorNeedsUpdate);
+                owner.GetRegisteredObject<MobileParty>(TargetPartyId).IsVisible = false;
+                // Campaign time stands still here, so make the next AI check due
+                mainParty.Ai._nextAiCheckTime = CampaignTime.Now;
+                Campaign.Current.PartiesThink(0.1f);
+            });
+            TestEnvironment.PumpAndFlush();
+
+            // Assert
+            foreach (var instance in Clients.Prepend(Server))
+            {
+                instance.Call(() =>
+                {
+                    var party = instance.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                    Assert.Equal(AiBehavior.Hold, party.DefaultBehavior);
+                    Assert.Null(party.TargetParty);
+                });
+            }
+        }
+        finally
+        {
+            DebugPartyVisibility.ForceAllVisible = wasForceAllVisible;
         }
     }
 
