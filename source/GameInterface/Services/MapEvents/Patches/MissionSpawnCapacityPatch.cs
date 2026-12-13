@@ -52,7 +52,7 @@ internal class MissionSpawnCapacityPatch
         int remaining = battleSize;
         foreach (var agent in mission.Agents)
         {
-            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
+            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
             if (--remaining == 0) return 0;
         }
         return Math.Min(number, remaining);

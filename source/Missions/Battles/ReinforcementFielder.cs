@@ -369,7 +369,7 @@ public class ReinforcementFielder : IReinforcementFielder
         foreach (var info in coopMissionComponent.AgentRegistry.GetAgents(session.OwnControllerId))
         {
             var agent = info.Agent;
-            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
+            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
 
             var side = agent.Team?.Side ?? BattleSideEnum.None;
             if (side == BattleSideEnum.Defender) defenders++;
@@ -383,7 +383,7 @@ public class ReinforcementFielder : IReinforcementFielder
         attackers = 0;
         foreach (var agent in Mission.Current.Agents)
         {
-            if (agent == null || !agent.IsActive() || !agent.IsHuman) continue;
+            if (!BattleAgentBudget.IsActiveHuman(agent)) continue;
             var side = agent.Team?.Side ?? BattleSideEnum.None;
             if (side == BattleSideEnum.Defender) defenders++;
             else if (side == BattleSideEnum.Attacker) attackers++;

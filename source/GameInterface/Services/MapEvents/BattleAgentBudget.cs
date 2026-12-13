@@ -51,6 +51,9 @@ public class BattleAgentBudget : IBattleAgentBudget
     /// <inheritdoc/>
     public int MaxRenderedAgents => 2000;
 
+    public static bool IsActiveHuman(Agent agent)
+        => agent != null && agent.IsActive() && agent.IsHuman;
+
     /// <inheritdoc/>
     public int CountLiveAgents(Mission mission)
     {
