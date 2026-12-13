@@ -25,8 +25,8 @@ internal interface IPlayerEncounterCleanup
     /// </summary>
     /// <param name="mapEvent">The destroyed battle.</param>
     /// <param name="party">The local player party.</param>
-    /// <param name="deferredEncounter">The encounter captured when the defeat was retained, or null.</param>
-    /// <param name="deferredSimulation">The simulation captured when the defeat was retained, or null.</param>
+    /// <param name="deferredEncounter">The encounter captured when cleanup was deferred, or null.</param>
+    /// <param name="deferredSimulation">The simulation captured when cleanup was deferred, or null.</param>
     void EndDestroyedBattleEncounter(
         MapEvent mapEvent,
         MobileParty party,
@@ -76,23 +76,21 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
         return true;
     }
 
-    private static bool IsDestroyedSimulationDefeat(
+    internal static bool IsDestroyedSimulationDefeat(
         PlayerEncounter encounter,
         MapEvent mapEvent,
         PlayerEncounter deferredEncounter,
         BattleSimulation deferredSimulation)
     {
-        bool matchesDeferredSimulation = deferredEncounter != null &&
-            ReferenceEquals(encounter, deferredEncounter) &&
-            ReferenceEquals(encounter.BattleSimulation, deferredSimulation);
-        bool playerWon = mapEvent.WinningSide == encounter?.PlayerSide;
-        if (encounter?.EncounterState != PlayerEncounterState.End ||
-            encounter.BattleSimulation == null ||
-            (!matchesDeferredSimulation &&
-                (playerWon || !encounter.ReferencesMapEvent(mapEvent))))
-        {
+        if (encounter?.EncounterState != PlayerEncounterState.End || encounter.BattleSimulation == null)
             return false;
-        }
+
+        bool matchesDeferredSimulation = ReferenceEquals(encounter, deferredEncounter) &&
+            ReferenceEquals(encounter.BattleSimulation, deferredSimulation);
+        bool matchesDestroyedBattle = matchesDeferredSimulation ||
+            (mapEvent.WinningSide != encounter.PlayerSide && encounter.ReferencesMapEvent(mapEvent));
+        if (!matchesDestroyedBattle)
+            return false;
 
         return !StagedBattleResultUpdatePatch.KeepsStagedResultBattle(encounter);
     }
