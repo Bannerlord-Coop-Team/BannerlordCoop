@@ -10,16 +10,10 @@ namespace Missions.Battles;
 
 /// <summary>
 /// Queues formation changes for locally controlled battle agents and sends the latest membership per agent.
-/// A successful panic covers only the corresponding native formation clear.
+/// After a panic is sent for an agent, drop the corresponding native formation clear from the queue.
 /// </summary>
 public interface IOwnedFormationReplicator : IDisposable
 {
-    /// <summary>Subscribe once with the controller's session, deployment state and mission registries.</summary>
-    void Bind(ICoopMissionComponent coopMissionComponent, IBattleSession session, IBattleDeploymentCoordinator deployment);
-
-    /// <summary>The hull id shared by spawn records and formation updates, or empty for agents off a ship.</summary>
-    Guid GetCrewShipId(Agent agent);
-
     /// <summary>[Owner, game thread] Send the latest queued formation for each changed agent.</summary>
     void FlushPendingFormations();
 
@@ -39,21 +33,23 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
     private readonly IBattleNetwork network;
     private readonly IMessageBroker messageBroker;
     private readonly IBattlePlayerPartyResolver playerParties;
-    private ICoopMissionComponent coopMissionComponent;
-    private IBattleSession session;
-    private IBattleDeploymentCoordinator deployment;
+    private readonly ICoopMissionComponent coopMissionComponent;
+    private readonly IBattleSession session;
+    private readonly IBattleDeploymentCoordinator deployment;
     private readonly HashSet<Agent> pendingFormations = new HashSet<Agent>();
     private Agent fleeingClearCoveredAgent;
 
-    public OwnedFormationReplicator(IBattleNetwork network, IMessageBroker messageBroker, IBattlePlayerPartyResolver playerParties)
+    public OwnedFormationReplicator(
+        IBattleNetwork network,
+        IMessageBroker messageBroker,
+        IBattlePlayerPartyResolver playerParties,
+        ICoopMissionComponent coopMissionComponent,
+        IBattleSession session,
+        IBattleDeploymentCoordinator deployment)
     {
         this.network = network;
         this.messageBroker = messageBroker;
         this.playerParties = playerParties;
-    }
-
-    public void Bind(ICoopMissionComponent coopMissionComponent, IBattleSession session, IBattleDeploymentCoordinator deployment)
-    {
         this.coopMissionComponent = coopMissionComponent;
         this.session = session;
         this.deployment = deployment;
@@ -68,14 +64,6 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
         messageBroker.Unsubscribe<BattleAgentFleeingFormationCleared>(Handle_FleeingFormationCleared);
         pendingFormations.Clear();
         fleeingClearCoveredAgent = null;
-    }
-
-    public Guid GetCrewShipId(Agent agent)
-    {
-        return coopMissionComponent.ShipRegistry != null &&
-               coopMissionComponent.ShipRegistry.TryGetByFormation(agent.Formation, out var ship)
-            ? ship.ShipId
-            : Guid.Empty;
     }
 
     private void Handle_FormationChanged(MessagePayload<BattleAgentFormationChanged> payload)
@@ -136,10 +124,12 @@ public class OwnedFormationReplicator : IOwnedFormationReplicator
     {
         if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)
             || info.CurrentAuthority != session.OwnControllerId || !agent.IsActive()
-            || agent.IsMount || !(agent.Character is CharacterObject character)
-            || deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent, character))) return null;
+            || agent.IsMount || !(agent.Character is CharacterObject)
+            || deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent))) return null;
 
+        var formation = agent.Formation;
+        var shipId = coopMissionComponent.ShipRegistry?.GetShipIdOf(formation) ?? Guid.Empty;
         return new BattleAgentFormationData(info.AgentId,
-            agent.Formation == null ? -1 : (int)agent.Formation.FormationIndex, info.AuthorityRevision, GetCrewShipId(agent));
+            formation == null ? -1 : (int)formation.FormationIndex, info.AuthorityRevision, shipId);
     }
 }

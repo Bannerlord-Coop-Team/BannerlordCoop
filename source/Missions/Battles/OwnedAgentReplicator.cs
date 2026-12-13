@@ -68,7 +68,6 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IBattleAgentSpawnBatchCodec spawnBatchCodec;
     private readonly IMissionWeaponDataMapper missionWeaponDataMapper;
-    private readonly IOwnedFormationReplicator formationReplicator;
     private readonly IBattlePlayerPartyResolver playerParties;
     private readonly IBattleAuthorityMigrator authorityMigrator;
     private float retainedHeroRecoverySeconds;
@@ -95,11 +94,9 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         IBattleDeploymentCoordinator deployment,
         IBattleAgentSpawnBatchCodec spawnBatchCodec,
         IMissionWeaponDataMapper missionWeaponDataMapper,
-        IOwnedFormationReplicator formationReplicator,
         IBattlePlayerPartyResolver playerParties,
         IBattleAuthorityMigrator authorityMigrator = null)
     {
-        this.formationReplicator = formationReplicator;
         this.playerParties = playerParties;
         this.authorityMigrator = authorityMigrator;
         this.network = network;
@@ -224,7 +221,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
 
             if (retainedPlayerHeroesOnly && !character.IsHero) continue;
 
-            bool isOwnParty = playerParties.IsLocalPartyAgent(agent, character);
+            bool isOwnParty = playerParties.IsLocalPartyAgent(agent);
             if (ownPartyOnly && !isOwnParty) continue;
             // Consistent with the per-spawn withhold: don't replay own-party while our deployment is uncommitted,
             // or a joiner catch-up spawns them at their pre-arrangement formation and dedupes the commit broadcast
@@ -267,7 +264,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
                 siegeEquipmentGrant: agent.Equipment[EquipmentIndex.ExtraWeaponSlot].IsEmpty
                     ? Guid.Empty : info.SiegeEquipmentGrant,
                 siegeEquipmentGrantRevision: info.SiegeEquipmentGrantRevision,
-                shipId: formationReplicator.GetCrewShipId(agent)));
+                shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty));
         }
         return records;
     }
@@ -406,7 +403,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
             mountOriginalOwnerControllerId: owner,
             mountMovementScopeId: movementScopeId,
             isRunningAway: agent.IsRunningAway,
-            shipId: formationReplicator.GetCrewShipId(agent));
+            shipId: coopMissionComponent.ShipRegistry?.GetShipIdOf(agent.Formation) ?? Guid.Empty);
 
         // Populate MapEvent's UpgradeTroopTracker with spawned agent to handle on the server during battle.
         if (!isDebugReplicationFixture)
@@ -417,7 +414,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // see them mid-deployment. They are broadcast at their deployed positions when we commit (see
         // BroadcastOwnDeployedTroops). NPC/AI agents WE own (the host's enemy side) are not withheld —
         // they must show up frozen on every client during deployment (requirement #1).
-        if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent, character)))
+        if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent)))
         {
             Logger.Information("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;

@@ -118,7 +118,7 @@ public class CoopBattleController : CoopMissionController
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleHostRegistry hostRegistry,
         IAgentFormationAssigner formationAssigner,
-        IOwnedFormationReplicator formationReplicator,
+        IOwnedFormationReplicatorFactory formationReplicatorFactory,
         IMissionContext missionContext,
         IHostEpochPolicy hostEpochPolicy,
         IBattleAgentBudget agentBudget,
@@ -197,8 +197,7 @@ public class CoopBattleController : CoopMissionController
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, deployment, formationAssigner, missionContext, reinforcementFielder,
             partyWithdrawal, playerParties, authorityChanged);
-        this.formationReplicator = formationReplicator;
-        formationReplicator.Bind(coopMissionComponent, session, deployment);
+        formationReplicator = formationReplicatorFactory.Create(coopMissionComponent, session, deployment);
         ownedAgentReplicator = new OwnedAgentReplicator(
             network,
             messageBroker,
@@ -209,7 +208,6 @@ public class CoopBattleController : CoopMissionController
             deployment,
             spawnBatchCodec,
             missionWeaponDataMapper,
-            formationReplicator,
             playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
