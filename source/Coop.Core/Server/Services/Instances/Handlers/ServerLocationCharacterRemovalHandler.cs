@@ -58,7 +58,12 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty party)) return;
             if (!objectManager.TryGetObjectWithLogging(request.LocationId, out Location location)) return;
 
-            if (!LocationInstanceId.TryDerive(objectManager, party.CurrentSettlement, location, out var instanceId)) return;
+            if (!LocationInstanceId.TryDerive(objectManager, party.CurrentSettlement, location, out var instanceId))
+            {
+                Logger.Debug("Ignoring NPC removal: cannot derive mission instance for {Player} at {Location}",
+                    player.ControllerId, request.LocationId);
+                return;
+            }
             if (!hostRegistry.TryGet(instanceId, out var host))
             {
                 Logger.Debug("Ignoring NPC removal: no host for {Instance}", instanceId);

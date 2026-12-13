@@ -117,6 +117,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
             var other = host.Instance.GetRegisteredObject<Location>(otherId);
             var entry = Assert.Single(host.Location.GetCharacterList());
+            // Without ChangeLocation as a target, the recorder saw zero RemoveLocationCharacter calls in Release.
             using var calls = new MethodCallRecorder(Priority.First, true,
                 AccessTools.Method(typeof(Location), nameof(Location.RemoveLocationCharacter)),
                 AccessTools.Method(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation)));
