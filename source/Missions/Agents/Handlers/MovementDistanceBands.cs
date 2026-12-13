@@ -1,19 +1,34 @@
-using System;
-
 namespace Missions.Agents.Handlers;
+
+public enum MovementDistanceBand : byte
+{
+    Near,
+    Mid,
+    Far,
+}
 
 /// <summary>
 /// Per-recipient minimum send interval for an agent, by its distance from that recipient's focus agent.
 /// Each recipient is measured from its own focus, so players in different places each keep full rate near them.
 /// </summary>
-public static class MovementDistanceBands
+public interface IMovementDistanceBands
 {
-    public const byte Near = 0;
-    public const byte Mid = 1;
-    public const byte Far = 2;
+    /// <summary>
+    /// Bands an agent for one recipient. A missing distance (no known focus: dead, spectating, not yet advertised)
+    /// is Near, so a recipient that can't be placed never gets reduced rates.
+    /// </summary>
+    MovementDistanceBand Classify(float? distance, float agentSpeed, float focusSpeed, MovementDistanceBand previous);
 
+    /// <summary>Whether a changed pose in this band must wait, given the time since its last send.</summary>
+    bool IsHeld(MovementDistanceBand band, bool isMount, float secondsSinceLastSend);
+}
+
+/// <inheritdoc cref="IMovementDistanceBands"/>
+public sealed class MovementDistanceBands : IMovementDistanceBands
+{
     public const float NearDistance = 30f;
-    public const float FarDistance = 75f;
+    // Where the priority scheduler stops ranking by distance too.
+    public const float FarDistance = MovementPriorityScheduler.InterestRadius;
     public const float Hysteresis = 5f;
     // Both agents may close at full speed for this long before the next send is due.
     public const float ApproachLookaheadSeconds = 1f;
@@ -22,39 +37,36 @@ public static class MovementDistanceBands
     public const float FarIntervalSeconds = 1f / 10f;
     // Mounted puppets ease toward their last target, so they stop at 20 Hz to keep that ease smooth.
     public const float MountFarIntervalSeconds = 1f / 20f;
+    // Lets bulk-tick jitter through, so a 20 Hz band doesn't slip onto every third 40 Hz tick.
+    public const float IntervalSlack = 0.9f;
 
-    private static volatile bool enabled = true;
-
-    public static bool Enabled
+    public MovementDistanceBand Classify(float? distance, float agentSpeed, float focusSpeed, MovementDistanceBand previous)
     {
-        get => enabled;
-        set => enabled = value;
-    }
+        if (!distance.HasValue) return MovementDistanceBand.Near;
 
-    /// <summary>
-    /// Bands an agent for one recipient. A missing distance (no known focus: dead, spectating, not yet advertised)
-    /// is Near, so a recipient we can't place never gets reduced rates.
-    /// </summary>
-    public static byte Classify(float? distance, float closingSpeed, byte previous)
-    {
-        if (!distance.HasValue) return Near;
-
-        float effective = distance.Value - (Math.Max(0f, closingSpeed) * ApproachLookaheadSeconds);
+        // Worst case: both head straight at each other.
+        float closingSpeed = agentSpeed + focusSpeed;
+        float effective = distance.Value - (closingSpeed * ApproachLookaheadSeconds);
         // Moving closer happens at the band edge; moving away needs Hysteresis past it, so edges don't flap.
-        float nearEdge = previous == Near ? NearDistance + Hysteresis : NearDistance;
-        if (effective < nearEdge) return Near;
+        float nearEdge = previous == MovementDistanceBand.Near ? NearDistance + Hysteresis : NearDistance;
+        if (effective < nearEdge) return MovementDistanceBand.Near;
 
-        float farEdge = previous == Far ? FarDistance - Hysteresis : FarDistance;
-        return effective < farEdge ? Mid : Far;
+        float farEdge = previous == MovementDistanceBand.Far ? FarDistance - Hysteresis : FarDistance;
+        return effective < farEdge ? MovementDistanceBand.Mid : MovementDistanceBand.Far;
     }
 
-    public static float GetMinimumInterval(byte band, bool isMount)
+    public bool IsHeld(MovementDistanceBand band, bool isMount, float secondsSinceLastSend)
+    {
+        return secondsSinceLastSend < GetMinimumInterval(band, isMount) * IntervalSlack;
+    }
+
+    private static float GetMinimumInterval(MovementDistanceBand band, bool isMount)
     {
         switch (band)
         {
-            case Mid:
+            case MovementDistanceBand.Mid:
                 return MidIntervalSeconds;
-            case Far:
+            case MovementDistanceBand.Far:
                 return isMount ? MountFarIntervalSeconds : FarIntervalSeconds;
             default:
                 return 0f;

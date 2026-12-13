@@ -124,6 +124,7 @@ public partial class MovementTrafficTests
             peer.Resolve<IAgentVisualActionAccessor>(),
             rateController.Object,
             peer.Resolve<IMovementPriorityScheduler>(),
+            peer.Resolve<IMovementDistanceBands>(),
             peer.Resolve<IMissionContext>(),
             peer.Resolve<INavalDeckMovementProbe>(),
             peer.Resolve<ILocationNpcAuthorityState>());

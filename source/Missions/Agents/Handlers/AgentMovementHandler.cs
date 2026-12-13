@@ -61,6 +61,9 @@ public interface IAgentMovementHandler : IPacketHandler, IDisposable
 
     bool TrySetForcedReceiverCapHz(int? hz, out string error);
 
+    /// <summary>Benchmark A/B switch for distance-banded send rates; on by default, per mission.</summary>
+    bool DistanceBandsEnabled { get; set; }
+
     /// <summary>Per-frame position smoother for received puppets; ticked by CoopMissionController.OnMissionTick.</summary>
     IAgentPositionInterpolator Interpolator { get; }
 
@@ -122,6 +125,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     private readonly IAgentVisualActionAccessor visualActionAccessor;
     private readonly IMovementRateController movementRateController;
     private readonly IMovementPriorityScheduler movementPriorityScheduler;
+    private readonly IMovementDistanceBands distanceBands;
     private readonly IMissionContext missionContext;
     private readonly ILocationNpcAuthorityState locationAuthorityState;
     private readonly IRelayNetwork relayNetwork;
@@ -190,7 +194,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         public AgentMountData MountData;
         public bool IsMount;
         public float LastSentTime;
-        public byte DistanceBand;
+        public MovementDistanceBand DistanceBand;
     }
 
     private sealed class RecipientMovementState
@@ -462,6 +466,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         IAgentVisualActionAccessor visualActionAccessor,
         IMovementRateController movementRateController,
         IMovementPriorityScheduler movementPriorityScheduler,
+        IMovementDistanceBands distanceBands,
         IMissionContext missionContext,
         INavalDeckMovementProbe deckMovementProbe,
         ILocationNpcAuthorityState locationAuthorityState,
@@ -483,6 +488,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         this.visualActionAccessor = visualActionAccessor;
         this.movementRateController = movementRateController;
         this.movementPriorityScheduler = movementPriorityScheduler;
+        this.distanceBands = distanceBands;
         compareCaptureKeys = (left, right) =>
             movementPriorityScheduler.Compare(captureKeys[left], captureKeys[right]);
         this.missionContext = missionContext;
@@ -573,6 +579,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
     public bool TrySetForcedReceiverCapHz(int? hz, out string error) =>
         movementRateController.TrySetForcedReceiverCapHz(hz, out error);
+
+    public bool DistanceBandsEnabled { get; set; } = true;
 
 #if DEBUG
     int IAgentMovementDebugControl.InitialConfiguredBulkHz => initialConfiguredBulkHz;
@@ -1093,23 +1101,20 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 
             Guid agentId = captured.AgentInfo.AgentId;
             if (WithholdSeatedMovement(controllerId, recipient, captured)) continue;
+            recipient.LastSentMovement.TryGetValue(agentId, out LastSentMovementState lastState);
             bool shouldSend = captured.IsMount
-                ? ShouldSendMovement(recipient, agentId, captured.MountData)
-                : ShouldSendMovement(recipient, agentId, captured.AgentData);
+                ? ShouldSendMovement(lastState, captured.MountData)
+                : ShouldSendMovement(lastState, captured.AgentData);
             if (!shouldSend) continue;
 
             float? distance = recipientFocus == null
                 ? (float?)null
                 : captured.AgentInfo.Agent.Position.Distance(recipientFocus.Position);
-            if (IsHeldByDistanceBand(recipient, agentId, captured, distance, focusSpeed)) continue;
+            if (UpdateDistanceBandAndCheckHeld(lastState, captured, distance, focusSpeed)) continue;
 
             MarkMovementPending(recipient, agentId);
             recipient.MovementPendingSince.TryGetValue(agentId, out float pendingSince);
-            float? lastSuccessfulSendTime = recipient.LastSentMovement.TryGetValue(
-                agentId,
-                out LastSentMovementState lastState)
-                    ? lastState.LastSentTime
-                    : (float?)null;
+            float? lastSuccessfulSendTime = lastState?.LastSentTime;
             captureKeys[index] = movementPriorityScheduler.CreateKey(
                 captured.IsPriority,
                 distance,
@@ -1214,11 +1219,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         (Stopwatch.GetTimestamp() - startedAt) * 1000d / Stopwatch.Frequency;
 
     private bool ShouldSendMovement(
-        RecipientMovementState recipient,
-        Guid agentId,
+        LastSentMovementState lastState,
         AgentData current)
     {
-        if (!recipient.LastSentMovement.TryGetValue(agentId, out var lastState))
+        if (lastState == null)
             return true;
 
         if (lastState.IsMount ||
@@ -1230,11 +1234,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
     }
 
     private bool ShouldSendMovement(
-        RecipientMovementState recipient,
-        Guid agentId,
+        LastSentMovementState lastState,
         AgentMountData current)
     {
-        if (!recipient.LastSentMovement.TryGetValue(agentId, out var lastState))
+        if (lastState == null)
             return true;
 
         if (!lastState.IsMount ||
@@ -1299,27 +1302,22 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         return maximumAge;
     }
 
-    // Holds back a changed pose until its distance band's interval passes. The held change still differs from the
-    // last sent state, so it goes out on a later tick; first sends, kind changes and deck poses are never held.
-    private bool IsHeldByDistanceBand(
-        RecipientMovementState recipient,
-        Guid agentId,
+    // Stores the recipient's new band for this agent, then says whether the change waits for that band's interval.
+    // A held change still differs from the last sent state, so it goes out on a later tick; first sends, kind changes
+    // and deck poses are never held.
+    private bool UpdateDistanceBandAndCheckHeld(
+        LastSentMovementState last,
         in CapturedMovement captured,
         float? distance,
         float focusSpeed)
     {
-        if (!MovementDistanceBands.Enabled || captured.IsPriority) return false;
+        if (!DistanceBandsEnabled || captured.IsPriority) return false;
         if (!captured.IsMount && captured.AgentData.HasDeckPose) return false;
-        if (!recipient.LastSentMovement.TryGetValue(agentId, out LastSentMovementState last) ||
-            last.IsMount != captured.IsMount)
-            return false;
+        if (last == null || last.IsMount != captured.IsMount) return false;
 
-        float speed = captured.IsMount ? captured.MountData.MountSpeed : captured.AgentData.Speed;
-        byte band = MovementDistanceBands.Classify(distance, speed + focusSpeed, last.DistanceBand);
-        last.DistanceBand = band;
-        // 10% slack so bulk-tick jitter doesn't push a 20 Hz band onto every third 40 Hz tick.
-        float interval = MovementDistanceBands.GetMinimumInterval(band, captured.IsMount) * 0.9f;
-        return totalSimulationTime - last.LastSentTime < interval;
+        float agentSpeed = captured.IsMount ? captured.MountData.MountSpeed : captured.AgentData.Speed;
+        last.DistanceBand = distanceBands.Classify(distance, agentSpeed, focusSpeed, last.DistanceBand);
+        return distanceBands.IsHeld(last.DistanceBand, captured.IsMount, totalSimulationTime - last.LastSentTime);
     }
 
     private bool IsHeartbeatDue(LastSentMovementState state)

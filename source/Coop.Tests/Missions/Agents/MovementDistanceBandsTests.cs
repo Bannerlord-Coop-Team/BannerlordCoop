@@ -6,49 +6,54 @@ namespace Coop.Tests.Missions.Agents;
 
 public class MovementDistanceBandsTests
 {
-    [Fact]
-    public void UnknownFocus_IsNear()
+    private readonly MovementDistanceBands bands = new MovementDistanceBands();
+
+    [Theory]
+    [InlineData(null, MovementDistanceBand.Near)]
+    [InlineData(10f, MovementDistanceBand.Near)]
+    [InlineData(NearDistance, MovementDistanceBand.Mid)]
+    [InlineData(50f, MovementDistanceBand.Mid)]
+    [InlineData(FarDistance, MovementDistanceBand.Far)]
+    [InlineData(200f, MovementDistanceBand.Far)]
+    public void StationaryAgents_BandByDistance(float? distance, MovementDistanceBand expected)
     {
-        Assert.Equal(Near, Classify(null, 0f, Far));
+        Assert.Equal(expected, bands.Classify(distance, 0f, 0f, MovementDistanceBand.Mid));
     }
 
     [Theory]
-    [InlineData(10f, Near)]
-    [InlineData(50f, Mid)]
-    [InlineData(200f, Far)]
-    public void StationaryAgents_BandByDistance(float distance, byte expected)
+    [InlineData(MovementDistanceBand.Near, NearDistance + 2f, MovementDistanceBand.Near)]
+    [InlineData(MovementDistanceBand.Near, NearDistance + Hysteresis + 1f, MovementDistanceBand.Mid)]
+    [InlineData(MovementDistanceBand.Far, FarDistance - 2f, MovementDistanceBand.Far)]
+    [InlineData(MovementDistanceBand.Far, FarDistance - Hysteresis - 1f, MovementDistanceBand.Mid)]
+    public void Hysteresis_KeepsPreviousBandUntilPastTheEdge(
+        MovementDistanceBand previous,
+        float distance,
+        MovementDistanceBand expected)
     {
-        Assert.Equal(expected, Classify(distance, 0f, Mid));
-    }
-
-    [Fact]
-    public void LeavingNear_NeedsHysteresisPastTheEdge()
-    {
-        Assert.Equal(Near, Classify(NearDistance + 2f, 0f, Near));
-        Assert.Equal(Mid, Classify(NearDistance + Hysteresis + 1f, 0f, Near));
-    }
-
-    [Fact]
-    public void LeavingFar_NeedsHysteresisInsideTheEdge()
-    {
-        Assert.Equal(Far, Classify(FarDistance - 2f, 0f, Far));
-        Assert.Equal(Mid, Classify(FarDistance - Hysteresis - 1f, 0f, Far));
+        Assert.Equal(expected, bands.Classify(distance, 0f, 0f, previous));
     }
 
     [Fact]
     public void ClosingCavalry_IsPromotedBeforeArriving()
     {
-        // 90 m away is Far when still, but a 12 m/s charge closes past 75 m within the lookahead.
-        Assert.Equal(Far, Classify(90f, 0f, Far));
-        Assert.Equal(Mid, Classify(90f, 30f, Far));
+        // 90 m away is Far when still; a 20 m/s rider and a 10 m/s focus can be at 60 m within the lookahead.
+        Assert.Equal(MovementDistanceBand.Far, bands.Classify(90f, 0f, 0f, MovementDistanceBand.Far));
+        Assert.Equal(MovementDistanceBand.Mid, bands.Classify(90f, 20f, 10f, MovementDistanceBand.Far));
     }
 
     [Fact]
-    public void Intervals_NearUnlimited_MountsFloorAt20Hz()
+    public void FarMounts_AreHeldForLessTimeThanFarAgents()
     {
-        Assert.Equal(0f, GetMinimumInterval(Near, isMount: false));
-        Assert.Equal(MidIntervalSeconds, GetMinimumInterval(Mid, isMount: false));
-        Assert.Equal(FarIntervalSeconds, GetMinimumInterval(Far, isMount: false));
-        Assert.Equal(MountFarIntervalSeconds, GetMinimumInterval(Far, isMount: true));
+        float sinceLastSend = MountFarIntervalSeconds;
+        Assert.True(bands.IsHeld(MovementDistanceBand.Far, isMount: false, sinceLastSend));
+        Assert.False(bands.IsHeld(MovementDistanceBand.Far, isMount: true, sinceLastSend));
+    }
+
+    [Fact]
+    public void Slack_ReleasesASendJustBeforeTheInterval()
+    {
+        // At 40 Hz bulk, the second tick after a send lands just under 1/20 s; the slack lets it through.
+        Assert.False(bands.IsHeld(MovementDistanceBand.Mid, isMount: false, secondsSinceLastSend: 0.049f));
+        Assert.True(bands.IsHeld(MovementDistanceBand.Mid, isMount: false, secondsSinceLastSend: 0.025f));
     }
 }
