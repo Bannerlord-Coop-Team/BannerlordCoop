@@ -73,6 +73,49 @@ public partial class MovementTrafficTests
         });
     }
 
+    [Fact]
+    public void PollMovement_FarRiderDismountIsSentWithoutWaitingForItsBand()
+    {
+        using var fixture = new MissionEngineFixture();
+        var peer = Clients.First();
+        SetControllerId(peer, "owner");
+
+        peer.Call(() =>
+        {
+            var mock = fixture.CreateMission(peer);
+            var broker = peer.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkMissionPeerEntered("placed", "battle"));
+
+            var registry = peer.Resolve<INetworkAgentRegistry>();
+            var component = peer.Resolve<ICoopMissionComponent>();
+            var network = Assert.IsType<MockBattleNetwork>(peer.Resolve<IBattleNetwork>());
+            IAgentMovementHandler handler = component.AgentMovementHandler;
+
+            Agent focus = SpawnRider(mock);
+            Guid focusId = Guid.NewGuid();
+            Assert.True(registry.TryRegisterAgent("placed", focusId, 2, focus));
+            Agent farRider = SpawnRider(mock);
+            Assert.True(AgentMirror.TryGet(farRider, out var mirror));
+            mirror.Position = new Vec3(MovementDistanceBands.FarDistance + 100f, 0f, 0f);
+            mock.SpawnMount(farRider);
+            Assert.True(registry.TryRegisterAgent("owner", Guid.NewGuid(), 1, farRider));
+
+            handler.Configure(MovementCadenceProfile.Battle);
+            broker.Publish(this, new NetworkMovementReceiverCap("placed", 40, 1, 1024 * 1024, focusId));
+
+            handler.PollMovement(0f);
+            network.DirectPacketSends.Clear();
+
+            // One 40 Hz tick is well inside the Far interval, but a dismount never waits.
+            mirror.MountAgent = null;
+            handler.PollMovement(0.025f);
+
+            Assert.Contains(
+                MovementPacketsTo(network, "placed").SelectMany(packet => packet.Agents),
+                agent => agent.MountData == null);
+        });
+    }
+
     private static MovementPacket[] MovementPacketsTo(MockBattleNetwork network, string controllerId) =>
         network.DirectPacketSends
             .Where(send => send.ControllerId == controllerId)

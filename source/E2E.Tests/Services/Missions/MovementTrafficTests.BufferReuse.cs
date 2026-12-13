@@ -86,11 +86,7 @@ public partial class MovementTrafficTests
     }
 
     private static int SentAgentCount(MockBattleNetwork network, string receiver) =>
-        network.DirectPacketSends
-            .Where(send => send.ControllerId == receiver)
-            .Select(send => send.Packet)
-            .OfType<MovementPacket>()
-            .Sum(packet => packet.Agents.Length);
+        MovementPacketsTo(network, receiver).Sum(packet => packet.Agents.Length);
 
     private AgentMovementHandler CreateBufferReuseHandler(
         EnvironmentInstance peer,

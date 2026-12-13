@@ -321,6 +321,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         public readonly bool IsMount;
         public readonly bool IsPriority;
 
+        public float Speed => IsMount ? MountData.MountSpeed : AgentData.Speed;
+
         public CapturedMovement(
             CoopAgentInfo agentInfo,
             AgentData agentData,
@@ -1118,13 +1120,9 @@ public partial class AgentMovementHandler : IAgentMovementHandler
                 : captured.AgentInfo.Agent.Position.Distance(recipientFocus.Position);
             if (CanHoldForDistance(lastState, captured))
             {
-                float agentSpeed = captured.IsMount ? captured.MountData.MountSpeed : captured.AgentData.Speed;
-                lastState.DistanceBand = distanceBands.Classify(distance, agentSpeed, focusSpeed, lastState.DistanceBand);
-                if (distanceBands.IsHeld(
-                        lastState.DistanceBand,
-                        captured.IsMount,
-                        totalSimulationTime - lastState.LastSentTime))
-                    continue;
+                lastState.DistanceBand = distanceBands.Classify(distance, captured.Speed, focusSpeed, lastState.DistanceBand);
+                float secondsSinceLastSend = totalSimulationTime - lastState.LastSentTime;
+                if (distanceBands.IsHeld(lastState.DistanceBand, captured.IsMount, secondsSinceLastSend)) continue;
             }
 
             MarkMovementPending(recipient, agentId);
@@ -1326,7 +1324,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
 #endif
         if (captured.IsPriority) return false;
         if (!captured.IsMount && captured.AgentData.HasDeckPose) return false;
-        return last != null && last.IsMount == captured.IsMount;
+        if (last == null || last.IsMount != captured.IsMount) return false;
+        return captured.IsMount || (last.AgentData.MountData == null) == (captured.AgentData.MountData == null);
     }
 
     private bool IsHeartbeatDue(LastSentMovementState state)
