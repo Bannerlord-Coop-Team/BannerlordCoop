@@ -47,11 +47,11 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
                 else
                     logger.Warning("The co-op session data for the diagnostic bug report could not be read");
 
-                save = new CollectedBugReportServerSave(files.Campaign, result.Data);
+                save = new CollectedBugReportServerSave(files.CampaignFileName, result.Data);
                 return true;
             }
 
-            save = new CollectedBugReportServerSave(files.Campaign, result.Data, files.Sidecar, result.SidecarData);
+            save = new CollectedBugReportServerSave(files.CampaignFileName, result.Data, files.SidecarFileName, result.SidecarData);
             return true;
         }
         catch (Exception exception)

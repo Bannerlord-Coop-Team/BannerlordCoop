@@ -6,12 +6,12 @@ public readonly struct SaveFileNames
     public const string CampaignExtension = ".sav";
     public const string SidecarExtension = ".json";
 
-    public string Campaign { get; }
-    public string Sidecar { get; }
+    public string CampaignFileName { get; }
+    public string SidecarFileName { get; }
 
     public SaveFileNames(string saveName)
     {
-        Campaign = saveName + CampaignExtension;
-        Sidecar = saveName + SidecarExtension;
+        CampaignFileName = saveName + CampaignExtension;
+        SidecarFileName = saveName + SidecarExtension;
     }
 }

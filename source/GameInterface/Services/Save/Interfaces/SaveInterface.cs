@@ -70,19 +70,19 @@ internal class SaveInterface : ISaveInterface
 
         var files = new SaveFileNames(saveName);
         // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
-        DeleteSaveFile(files.Sidecar);
+        DeleteSaveFile(files.SidecarFileName);
 
         var saveDriver = new FileDriver();
         var result = SaveCurrentGame(saveName, saveDriver);
         if (!result.Success) return result;
 
-        var data = ReadSaveFile(files.Campaign);
+        var data = ReadSaveFile(files.CampaignFileName);
         if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
 
         // The dedicated server file helper can throw on reads. Reports can still attach the campaign.
         try
         {
-            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.Sidecar));
+            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
         }
         catch (Exception exception)
         {
@@ -193,14 +193,10 @@ public class SaveResults
     public string CampaignId { get; }
     public byte[] SidecarData { get; }
     public bool HasSidecar => SidecarData != null && SidecarData.Length > 0;
+    /// <summary>The read failure when the campaign was saved but its sidecar could not be read.</summary>
     public Exception SidecarReadError { get; }
 
-    public SaveResults(bool success, byte[] data, string saveId)
-        : this(success, data, saveId, null)
-    {
-    }
-
-    public SaveResults(bool success, byte[] data, string saveId, byte[] sidecarData, Exception sidecarReadError = null)
+    public SaveResults(bool success, byte[] data, string saveId, byte[] sidecarData = null, Exception sidecarReadError = null)
     {
         Success = success;
         Data = data;

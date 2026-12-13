@@ -63,7 +63,7 @@ namespace GameInterface.Services.Save.Commands
 
                 // A fresh name prevents an old pair from hiding a suppressed or failed write.
                 var files = new SaveFileNames(name);
-                if (saves.SaveFileExists(files.Campaign) || saves.SaveFileExists(files.Sidecar))
+                if (saves.SaveFileExists(files.CampaignFileName) || saves.SaveFileExists(files.SidecarFileName))
                     return Failed("Save name already exists. Choose a fresh name.");
 
                 var result = saves.SaveCurrentGameToFile(name);
@@ -73,7 +73,7 @@ namespace GameInterface.Services.Save.Commands
                     ExceptionDispatchInfo.Capture(result.SidecarReadError).Throw();
                 if (!result.HasSidecar)
                     return Failed($"Save pair is incomplete; both {SaveFileNames.CampaignExtension} and {SaveFileNames.SidecarExtension} are required.");
-                return Succeeded($"Saved {files.Campaign} ({result.Data.Length} bytes) and {files.Sidecar} ({result.SidecarData.Length} bytes).");
+                return Succeeded($"Saved {files.CampaignFileName} ({result.Data.Length} bytes) and {files.SidecarFileName} ({result.SidecarData.Length} bytes).");
             }
         }
 
