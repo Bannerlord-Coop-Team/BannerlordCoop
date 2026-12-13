@@ -1,8 +1,6 @@
 ﻿using Autofac;
-using GameInterface.Services.Locations;
 using GameInterface.Services.UI;
 using System;
-using System.Collections.Generic;
 using Xunit;
 
 namespace GameInterface.Tests;
@@ -96,20 +94,33 @@ public class ContainerProviderTests
     }
 
     [Fact]
-    public void EndingSession_WithMenuLinkOpener_CannotResolveLocationBehaviors()
+    public void MenuLinkOpener_IsUsedBeforeDuringAndAfterSession()
     {
+        var menuOpener = new LinkOpener();
+        var sessionOpener = new LinkOpener();
         var builder = new ContainerBuilder();
-        builder.RegisterModule<LinkOpenerModule>();
-        using var menuScope = builder.Build();
-        using var sessionScope = new ContainerBuilder().Build();
-        ContainerProvider.SetMenuLinkOpener(menuScope.Resolve<ILinkOpener>());
+        builder.RegisterInstance<ILinkOpener>(sessionOpener);
+        using var sessionScope = builder.Build();
+
+        UseScope(sessionScope, () =>
+        {
+            Assert.True(ContainerProvider.TryResolveLinkOpener(out var fallback));
+            Assert.Same(sessionOpener, fallback);
+        });
+
+        ContainerProvider.SetMenuLinkOpener(menuOpener);
         try
         {
+            Assert.True(ContainerProvider.TryResolveLinkOpener(out var beforeSession));
+            Assert.Same(menuOpener, beforeSession);
+
             UseScope(sessionScope, () =>
             {
-                Assert.True(ContainerProvider.TryResolve<IEnumerable<ILocationMissionBehavior>>(out _));
+                Assert.True(ContainerProvider.TryResolveLinkOpener(out var duringSession));
+                Assert.Same(menuOpener, duringSession);
                 ContainerProvider.Clear();
-                Assert.False(ContainerProvider.TryResolve<IEnumerable<ILocationMissionBehavior>>(out _));
+                Assert.True(ContainerProvider.TryResolveLinkOpener(out var afterSession));
+                Assert.Same(menuOpener, afterSession);
             });
         }
         finally

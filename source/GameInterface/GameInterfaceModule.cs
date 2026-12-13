@@ -79,7 +79,6 @@ using GameInterface.Services.Time;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.TroopRosters;
 using GameInterface.Services.TroopRosters.Logging;
-using GameInterface.Services.UI;
 using GameInterface.Services.UI.CoopOptions.Providers;
 using GameInterface.Services.UI.CoopOptions.Providers.BugReportTab;
 using GameInterface.Services.UI.CoopOptions.Providers.ChatTab;
@@ -344,7 +343,6 @@ public class GameInterfaceModule : Module
 #if DEBUG
         builder.RegisterModule<global::GameInterface.Services.LiveTesting.LiveTestUiModule>();
 #endif
-        builder.RegisterModule<LinkOpenerModule>();
         builder.RegisterModule<ServiceModule>();
         builder.RegisterModule<ObjectManagerModule>();
         builder.RegisterModule<RegistryModule>();

@@ -17,13 +17,19 @@ public static class LiveTestProtocol
         PropertyNameCaseInsensitive = false,
     };
 
-    public static string GetRunToken(string[] arguments)
+    public static string ReadArgument(string[] arguments, string name)
     {
         int index = Array.FindIndex(arguments, argument =>
-            argument.Equals("/cooptestrun", StringComparison.OrdinalIgnoreCase));
-        if (index < 0 || index + 1 >= arguments.Length) return null;
+            argument.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        var token = arguments[index + 1];
+        return index >= 0 && index + 1 < arguments.Length
+            ? arguments[index + 1]
+            : null;
+    }
+
+    public static string GetRunToken(string[] arguments)
+    {
+        var token = ReadArgument(arguments, "/cooptestrun");
         if (string.IsNullOrWhiteSpace(token) || token.Length > 64) return null;
 
         return token.All(character => char.IsLetterOrDigit(character) || character == '-' || character == '_')

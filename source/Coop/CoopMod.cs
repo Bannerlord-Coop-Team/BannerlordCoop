@@ -90,6 +90,8 @@ namespace Coop
         private LiveTestControlServer liveTestControlServer;
         private bool isLiveTestRun;
         private bool isDeferredClientJoin;
+#else
+        private const bool isLiveTestRun = false;
 #endif
 
         public CoopMod()
@@ -647,7 +649,7 @@ namespace Coop
             try
             {
                 var builder = new ContainerBuilder();
-                builder.RegisterModule<LinkOpenerModule>();
+                builder.RegisterModule(new LinkOpenerModule(isLiveTestRun));
                 if (!isServer)
                 {
                     builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
@@ -655,13 +657,11 @@ namespace Coop
 
                 mainMenuContainer = builder.Build();
                 ContainerProvider.SetMenuLinkOpener(mainMenuContainer.Resolve<ILinkOpener>());
-                if (!isServer)
-                {
-                    mainMenuNoticesOverlay = mainMenuContainer.Resolve<IMainMenuNoticesOverlay>();
-                }
+                mainMenuNoticesOverlay = mainMenuContainer.ResolveOptional<IMainMenuNoticesOverlay>();
             }
             catch (Exception exception)
             {
+                // A menu service failure must not stop the main menu from opening.
                 Logger.Error(exception, "Co-op main menu services could not be started");
             }
         }

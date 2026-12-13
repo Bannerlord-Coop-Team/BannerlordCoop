@@ -31,6 +31,7 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
 
     private readonly IMainMenuNoticeSource source;
     private readonly IMainMenuNoticeCache cache;
+    private readonly ILinkOpener linkOpener;
     private readonly CancellationTokenSource disposed = new CancellationTokenSource();
     private Task<IReadOnlyList<MainMenuNotice>> loading;
     private ScreenBase screen;
@@ -39,10 +40,11 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
     private bool noticesShown;
     private bool failed;
 
-    public MainMenuNoticesOverlay(IMainMenuNoticeSource source, IMainMenuNoticeCache cache)
+    public MainMenuNoticesOverlay(IMainMenuNoticeSource source, IMainMenuNoticeCache cache, ILinkOpener linkOpener)
     {
         this.source = source;
         this.cache = cache;
+        this.linkOpener = linkOpener;
     }
 
     public void Tick(float dt)
@@ -89,7 +91,7 @@ public class MainMenuNoticesOverlay : IMainMenuNoticesOverlay
     private void Attach(ScreenBase mainMenu)
     {
         Release();
-        dataSource = new MainMenuNoticesVM(cache.GetImagePath);
+        dataSource = new MainMenuNoticesVM(cache.GetImagePath, link => linkOpener.Open(link.AbsoluteUri));
         layer = new GauntletLayer(MovieName, LayerOrder);
         // Mouse input reaches the card, while the full screen root stays click-through to the main menu.
         layer.InputRestrictions.SetInputRestrictions(isMouseVisible: true, mask: InputUsageMask.Mouse);

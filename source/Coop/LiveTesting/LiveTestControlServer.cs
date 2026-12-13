@@ -101,7 +101,7 @@ namespace Coop.LiveTesting
                 Pid = processId,
                 ProcessStartedUtc = processStartedUtc,
                 Role = isServer ? "server" : "client",
-                PlatformId = ReadArgument(arguments, "/platformId"),
+                PlatformId = LiveTestProtocol.ReadArgument(arguments, "/platformId"),
                 RunToken = LiveTestProtocol.GetRunToken(arguments),
             };
             if (processInfo.RunToken == null)
@@ -855,7 +855,9 @@ namespace Coop.LiveTesting
                 })
                 .ToArray();
 
-            bool hasLinkOpener = ContainerProvider.TryResolveLinkOpener(out var linkOpener);
+            var linkCapture = ContainerProvider.TryResolveLinkOpener(out var linkOpener)
+                ? linkOpener as ILiveTestLinkCapture
+                : null;
 
             return Success(requestId, new
             {
@@ -875,11 +877,11 @@ namespace Coop.LiveTesting
                 commandRegistryReady,
                 activeState,
                 topScreen,
-                lastOpenedUrl = hasLinkOpener ? linkOpener.LastOpenedUrl : null,
-                linkOpenCount = hasLinkOpener ? linkOpener.LinkOpenCount : 0,
+                lastOpenedUrl = linkCapture?.LastOpenedUrl,
+                linkOpenCount = linkCapture?.LinkOpenCount ?? 0,
                 activeMenu,
                 campaignLoaded,
-                requestedSaveName = ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),
+                requestedSaveName = LiveTestProtocol.ReadArgument(Environment.GetCommandLineArgs(), "/coopsave"),
                 loadedCampaignId = Campaign.Current?.UniqueGameId,
                 loadedSaveNameConfirmed = false,
                 missionActive,
@@ -1180,16 +1182,6 @@ namespace Coop.LiveTesting
 
             value = element.GetBoolean();
             return true;
-        }
-
-        private static string ReadArgument(string[] arguments, string name)
-        {
-            int index = Array.FindIndex(arguments, argument =>
-                argument.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-            return index >= 0 && index + 1 < arguments.Length
-                ? arguments[index + 1]
-                : null;
         }
 
     }

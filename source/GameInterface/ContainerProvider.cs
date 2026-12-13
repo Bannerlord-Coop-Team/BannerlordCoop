@@ -44,14 +44,14 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Resolves the session's opener, or the menu's opener when no session is active.
+    /// Resolves the main menu's opener for the whole run, or a test scope's opener.
     /// </summary>
     public static bool TryResolveLinkOpener(out ILinkOpener opener)
     {
-        if (_active != null) return TryResolve(out opener);
-
         opener = _menuLinkOpener;
-        return opener != null;
+        if (opener != null) return true;
+
+        return TryResolve(out opener);
     }
 
     /// <summary>

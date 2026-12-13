@@ -1,31 +1,30 @@
 ﻿using Autofac;
-#if DEBUG
-using Common.LiveTesting;
-using System;
-#endif
 
 namespace GameInterface.Services.UI;
 
+/// <summary>Registers the browser opener, or a capturing opener for a Debug live-test run.</summary>
 public sealed class LinkOpenerModule : Module
 {
+#if DEBUG
     private readonly bool isLiveTestRun;
+#endif
 
-    public LinkOpenerModule()
+    public LinkOpenerModule(bool isLiveTestRun)
     {
 #if DEBUG
-        isLiveTestRun = LiveTestProtocol.GetRunToken(Environment.GetCommandLineArgs()) != null;
-#endif
-    }
-
-    internal LinkOpenerModule(bool isLiveTestRun)
-    {
         this.isLiveTestRun = isLiveTestRun;
+#endif
     }
 
     protected override void Load(ContainerBuilder builder)
     {
-        builder.RegisterType<LinkOpener>().As<ILinkOpener>()
-            .WithParameter(TypedParameter.From(isLiveTestRun))
-            .InstancePerLifetimeScope();
+#if DEBUG
+        if (isLiveTestRun)
+        {
+            builder.RegisterType<LiveTestLinkOpener>().As<ILinkOpener>().SingleInstance();
+            return;
+        }
+#endif
+        builder.RegisterType<LinkOpener>().As<ILinkOpener>().SingleInstance();
     }
 }

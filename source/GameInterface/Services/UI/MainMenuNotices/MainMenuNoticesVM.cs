@@ -13,6 +13,7 @@ public class MainMenuNoticesVM : ViewModel
     public const float AdvanceSeconds = 10f;
 
     private readonly Func<MainMenuNotice, PlatformFilePath> getImagePath;
+    private readonly Action<Uri> openLink;
     private MBBindingList<MainMenuNoticeItemVM> notices = new MBBindingList<MainMenuNoticeItemVM>();
     private int selectedIndex;
     private float secondsShown;
@@ -20,9 +21,10 @@ public class MainMenuNoticesVM : ViewModel
     private bool hasMultipleNotices;
     private string caption = string.Empty;
 
-    public MainMenuNoticesVM(Func<MainMenuNotice, PlatformFilePath> getImagePath)
+    public MainMenuNoticesVM(Func<MainMenuNotice, PlatformFilePath> getImagePath, Action<Uri> openLink)
     {
         this.getImagePath = getImagePath;
+        this.openLink = openLink;
     }
 
     [DataSourceProperty]
@@ -123,10 +125,7 @@ public class MainMenuNoticesVM : ViewModel
     public void ExecuteOpenLink()
     {
         if (notices.Count == 0) return;
-        if (ContainerProvider.TryResolveLinkOpener(out var opener))
-        {
-            opener.Open(notices[selectedIndex].Notice.LinkUrl.AbsoluteUri);
-        }
+        openLink(notices[selectedIndex].Notice.LinkUrl);
     }
 
     private void Select(MainMenuNoticeItemVM notice)
