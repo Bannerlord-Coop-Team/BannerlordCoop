@@ -43,6 +43,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private readonly IAgentNativeMountState agentNativeMountState;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     private readonly IBattleDamageDataMapper battleDamageDataMapper;
+    private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
     private readonly Func<Agent, bool?> mountAuthorityProbe;
     private readonly object inboundDamageGate = new();
     private readonly ConcurrentQueue<NetworkApplyBattleDamage> inboundDamage = new();
@@ -138,7 +139,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         IGuardedHitWindow guardedHitWindow,
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
-        IBattleDamageDataMapper battleDamageDataMapper)
+        IBattleDamageDataMapper battleDamageDataMapper,
+        IPuppetVisibilityDiagnostics visibilityDiagnostics)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -148,6 +150,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         this.agentNativeMountState = agentNativeMountState;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         this.battleDamageDataMapper = battleDamageDataMapper;
+        this.visibilityDiagnostics = visibilityDiagnostics;
 
         messageBroker.Subscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Subscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
@@ -708,6 +711,7 @@ public class BattleDamageRouter : IBattleDamageRouter
                 damage.Blow.InflictedDamage);
             return;
         }
+        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, IsMissileDamage(damage));
         blow.OwnerId = attacker?.Index ?? -1;
         int routedDamage = blow.InflictedDamage;
         // The source calculated this blow against a puppet, so vanilla could not apply its main-agent multiplier.

@@ -34,6 +34,9 @@ public interface IPuppetSpawner : IDisposable
     /// </summary>
     void DrainPendingPuppets();
     bool HasRetainedPlayerAgent(Agent agent);
+
+    /// <summary>Spawn records still buffered for a team, party, hull, deployment state or render slot.</summary>
+    int PendingPuppetCount { get; }
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -284,6 +287,11 @@ public class PuppetSpawner : IPuppetSpawner
                 pendingPuppets.Insert(0, returned);
             }
         }
+    }
+
+    public int PendingPuppetCount
+    {
+        get { lock (pendingPuppetLock) return pendingPuppets.Count; }
     }
 
     public bool HasRetainedPlayerAgent(Agent agent)

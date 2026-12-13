@@ -96,6 +96,7 @@ public class CoopBattleController : CoopMissionController
     private bool endConditionHoldReleased;
     private readonly ISupplyProgressReporter supplyReporter;
     private readonly BattleTeamDiagnostics diagnostics = new BattleTeamDiagnostics();
+    private readonly IPuppetVisibilityDiagnostics visibilityDiagnostics;
 
     // Answer BattleSpawnGate.HeroAgentAuthorityProbe for paths in GameInterface (e.g. HeroExtensions.IsHealthControlledByThisInstance)
     private readonly Func<Hero, bool?> heroAgentAuthorityProbe;
@@ -177,15 +178,6 @@ public class CoopBattleController : CoopMissionController
             coopMissionComponent,
             casualties,
             puppetMountStateRepairer);
-        damageRouter = new BattleDamageRouter(
-            network,
-            messageBroker,
-            coopMissionComponent,
-            session,
-            guardedHitWindow,
-            agentNativeMountState,
-            puppetMountStateRepairer,
-            battleDamageDataMapper);
         reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget);
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);
@@ -221,6 +213,17 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver);
+        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
+        damageRouter = new BattleDamageRouter(
+            network,
+            messageBroker,
+            coopMissionComponent,
+            session,
+            guardedHitWindow,
+            agentNativeMountState,
+            puppetMountStateRepairer,
+            battleDamageDataMapper,
+            visibilityDiagnostics);
         // BR-102: ONE host-epoch policy shared by both siege replicators, so its accepted-epoch
         // watermark spans every host-authority message type (engine placement + machine state/authority)
         // — a superseded hosting generation is dropped consistently across both. The policy is a
@@ -363,6 +366,7 @@ public class CoopBattleController : CoopMissionController
         siegeMachineState.Tick(dt);
         siegeWeaponFire.Tick(dt);
         diagnostics.Tick(dt);
+        visibilityDiagnostics.Tick(dt);
         supplyReporter.Tick(dt);
 
         // BR-025: expire the local deployment time limit (auto-finishes deployment via the native Start
