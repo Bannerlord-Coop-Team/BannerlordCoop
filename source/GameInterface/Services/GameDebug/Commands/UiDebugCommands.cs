@@ -69,6 +69,68 @@ internal class UiDebugCommands
         }
     }
 
+    private static int playerSaveReplySequence;
+    private static string playerSaveReply;
+
+    public sealed class UiReadPlayerSaveFixtureReplyCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "player_save_fixture_reply";
+
+        public string Description => "Reads the latest player-save notification from the live-test client.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args) =>
+            Succeeded($"sequence={playerSaveReplySequence}|{playerSaveReply}");
+    }
+
+    public sealed class UiOpenPlayerSaveFixtureMenuCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.ui";
+
+        public string Name => "open_player_save_fixture_menu";
+
+        public string Description => "Opens the real map Escape menu for the player-save live test.";
+
+        public CoopCommandSide Side => CoopCommandSide.Client;
+
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var mapScreen = MapScreen.Instance;
+            if (mapScreen == null || ScreenManager.TopScreen != mapScreen || mapScreen.IsInMenu)
+                return Failed("The client must be on the campaign map.");
+
+            InformationManager.DisplayMessageInternal -= LogPlayerSaveMessage;
+            InformationManager.DisplayMessageInternal += LogPlayerSaveMessage;
+            if (!mapScreen.IsEscapeMenuOpened)
+                mapScreen.OnEscapeMenuToggled(true);
+
+            return mapScreen.IsEscapeMenuOpened ? Succeeded("Map Escape menu opened.") : Failed("Map Escape menu is closed.");
+        }
+
+        private static void LogPlayerSaveMessage(InformationMessage message)
+        {
+            string text = message.Information;
+            if (text == "Campaign saved on the server as player_save_5262." ||
+                text == "Players can request one save every 300 seconds across the server." ||
+                text == "Player saves are disabled on this server." ||
+                text == "The server is already saving." ||
+                text == "The server failed to save the campaign." ||
+                text == "The server could not start a campaign save.")
+            {
+                playerSaveReply = text;
+                playerSaveReplySequence++;
+                Logger.Information("[PlayerSave5262] {SaveReply}", text);
+            }
+        }
+    }
+
     public sealed class UiPrepareEvidenceMapCoopCommand : ICoopCommand
     {
         public string Prefix => "coop.debug.ui";
