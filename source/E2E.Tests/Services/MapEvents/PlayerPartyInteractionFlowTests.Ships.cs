@@ -79,12 +79,12 @@ public partial class PlayerPartyInteractionFlowTests
     // Each party at sea has to end the trade with a ship, which may be one it receives, so a swap of last ships goes through.
     // On land a party may give its last ship away, which clears its anchor, while a party that ends with ships keeps its anchor.
     [Theory]
-    [InlineData(1, 1, 1, 1, true, true)]
-    [InlineData(1, 1, 1, 1, false, true)]
-    [InlineData(1, 0, 1, 0, false, true)]
-    [InlineData(1, 1, 1, 0, true, false)]
-    [InlineData(1, 1, 0, 1, true, false)]
-    public void ShipTrade_RefusesATradeThatLeavesAPartyAtSeaWithoutAShip(
+    [InlineData(1, 1, 1, 1, true, true)] // Swap of last ships at sea.
+    [InlineData(1, 1, 1, 1, false, true)] // Swap of last ships on land.
+    [InlineData(1, 0, 1, 0, false, true)] // Initiator gives its last ship away on land.
+    [InlineData(1, 1, 1, 0, true, false)] // Initiator gives its last ship away at sea.
+    [InlineData(1, 1, 0, 1, true, false)] // Responder gives its last ship away at sea.
+    public void ShipTrade_ServerApply_RefusesOnlyWhenAPartyAtSeaEndsWithoutAShip(
         int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, bool atSea, bool expectedAccepted)
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
@@ -113,7 +113,8 @@ public partial class PlayerPartyInteractionFlowTests
                 _faceCache = new PathFaceRecord(1, 0, 0),
                 _isPositionCacheValid = true,
             };
-            foreach (var party in parties)
+            // A party without ships has no anchor, so only the trade can give one to a party's first fleet.
+            foreach (var party in parties.Where(party => party.Party.Ships.Count > 0))
             {
                 party.Anchor.Settlement = port;
                 Assert.True(party.Anchor.IsValid);
@@ -137,8 +138,11 @@ public partial class PlayerPartyInteractionFlowTests
                 Assert.Same(responderShipOwner, Server.GetRegisteredObject<Ship>(shipId).Owner);
             if (atSea) return;
 
-            Assert.Equal(initiatorParty.Ships.Count > 0, initiatorParty.MobileParty.Anchor.IsValid);
-            Assert.Equal(responderParty.Ships.Count > 0, responderParty.MobileParty.Anchor.IsValid);
+            // Docking a first fleet is covered by ShipTrade_Accepted_MovesTheShipAnchorsItAtTheNearestPortAndRedrawsBothFleets.
+            if (initiatorShipCount > 0)
+                Assert.Equal(initiatorParty.Ships.Count > 0, initiatorParty.MobileParty.Anchor.IsValid);
+            if (responderShipCount > 0)
+                Assert.Equal(responderParty.Ships.Count > 0, responderParty.MobileParty.Anchor.IsValid);
         });
     }
 
@@ -167,11 +171,11 @@ public partial class PlayerPartyInteractionFlowTests
 
     // Offering a ship is never refused on click, so a swap can start, and accepting is what checks the ships each party ends with.
     [Theory]
-    [InlineData(1, 1, 1, 1, null)]
-    [InlineData(1, 1, 1, 0, "initiator")]
-    [InlineData(1, 1, 0, 1, "responder")]
+    [InlineData(1, 1, 1, 1, null)] // Swap of last ships.
+    [InlineData(1, 1, 1, 0, true)] // Initiator gives its last ship away.
+    [InlineData(1, 1, 0, 1, false)] // Responder gives its last ship away.
     public void ShipTrade_Accept_IsRefusedWhileItLeavesAPartyAtSeaWithoutAShip(
-        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, string? expectedPartyLeftWithoutShip)
+        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, bool? initiatorLeftWithoutShip)
     {
         var (client1, client2, _, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
         var initiatorShipIds = GiveShips(initiatorPartyId, initiatorShipCount);
@@ -198,17 +202,17 @@ public partial class PlayerPartyInteractionFlowTests
                     offeredShips: responderShipIds.Take(responderOfferCount).ToArray()));
 
                 client1.Resolve<IPlayerPartyTradeSender>().Accept();
-                Assert.Equal(expectedPartyLeftWithoutShip == null, trade.LocalAccepted);
+                Assert.Equal(initiatorLeftWithoutShip == null, trade.LocalAccepted);
 
                 var offeredShips = barterVM.LeftOfferList.Concat(barterVM.RightOfferList)
                     .Select(item => item.Barterable)
                     .OfType<PlayerPartyShipBarterable>()
                     .ToArray();
-                var expectedParty = expectedPartyLeftWithoutShip switch
+                var expectedParty = initiatorLeftWithoutShip switch
                 {
-                    "initiator" => client1.GetRegisteredObject<PartyBase>(initiatorPartyId),
-                    "responder" => client1.GetRegisteredObject<PartyBase>(responderPartyId),
-                    _ => null,
+                    true => client1.GetRegisteredObject<PartyBase>(initiatorPartyId),
+                    false => client1.GetRegisteredObject<PartyBase>(responderPartyId),
+                    null => null,
                 };
                 var localParty = client1.GetRegisteredObject<PartyBase>(initiatorPartyId);
                 Assert.Same(expectedParty, PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips));

@@ -10,8 +10,8 @@ public interface IBarterPrefabEditor : IGameAbstraction
     // Adds the ship thumbnail a player trade ship item shows in place of its image.
     void AddShipThumbnail(XmlNode root);
 
-    // Adds the Ships toggle and list to the end of a side panel of the barter screen.
-    void AddShipColumn(XmlNode sidePanel, bool isRightSide);
+    // Adds the Ships toggle and list to a side panel of the barter screen, and leaves any other list panel as it is.
+    void AddShipColumn(XmlNode listPanel);
 }
 
 public class BarterPrefabEditor : IBarterPrefabEditor
@@ -69,16 +69,20 @@ public class BarterPrefabEditor : IBarterPrefabEditor
         children.AppendChild(thumbnail);
     }
 
-    public void AddShipColumn(XmlNode sidePanel, bool isRightSide)
+    public void AddShipColumn(XmlNode listPanel)
     {
-        var children = sidePanel.SelectSingleNode("./Children");
+        var panelId = listPanel.Attributes?["Id"]?.Value;
+        var isRightSide = panelId == "RightPanelListPanel";
+        if (!isRightSide && panelId != "LeftPanelListPanel") return;
+
+        var children = listPanel.SelectSingleNode("./Children");
         var side = isRightSide ? "Right" : "Left";
         var listId = side + ShipListIdSuffix;
         if (children == null || children.SelectSingleNode($"./NavigatableListPanel[@Id='{listId}']") != null) return;
 
         var transferAll = isRightSide ? nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip) : nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip);
         var shipList = isRightSide ? nameof(PlayerPartyBarterVM.RightShipList) : nameof(PlayerPartyBarterVM.LeftShipList);
-        var fragment = sidePanel.OwnerDocument.CreateDocumentFragment();
+        var fragment = listPanel.OwnerDocument.CreateDocumentFragment();
         fragment.InnerXml =
             $"<BarterToggleTuple ListPanel='..\\{listId}' Parameter.ToggleTitleLbl='@{nameof(PlayerPartyBarterVM.ShipLbl)}' Parameter.ToggleValueLbl='' " +
                 $"Parameter.TransferAllAction='{transferAll}' WidgetToClose='..\\{listId}' RenderLate='true' />" +

@@ -242,11 +242,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
     {
         if (activeBarterVM == null) return true;
 
-        var offeredShips = activeBarterVM.LeftOfferList
-            .Concat(activeBarterVM.RightOfferList)
-            .Select(item => item.Barterable)
-            .OfType<PlayerPartyShipBarterable>()
-            .ToArray();
+        var offeredShips = GetOfferedBarterables().OfType<PlayerPartyShipBarterable>().ToArray();
         var party = PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips);
         if (party == null) return true;
 
@@ -396,6 +392,12 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             .SelectMany(list => list)
             .Distinct();
 
+    // Both offer columns, because the local party can be on either side.
+    private IEnumerable<Barterable> GetOfferedBarterables()
+        => activeBarterVM.LeftOfferList
+            .Concat(activeBarterVM.RightOfferList)
+            .Select(item => item.Barterable);
+
     // Fiefs can have no original party, so they fall back to the party of the hero who holds them.
     private static PartyBase GetOfferingParty(Barterable barterable)
     {
@@ -406,16 +408,11 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                fief.TargetSettlement?.OwnerClan?.Leader?.PartyBelongedTo?.Party;
     }
 
-    // Reads both offer columns because the local party can be on either side, keeping what it may offer.
     public IReadOnlyCollection<Barterable> GetLocalOffer()
     {
         if (activeBarterVM == null) return Array.Empty<Barterable>();
 
-        return activeBarterVM.LeftOfferList
-            .Concat(activeBarterVM.RightOfferList)
-            .Select(item => item.Barterable)
-            .Where(CanOffer)
-            .ToArray();
+        return GetOfferedBarterables().Where(CanOffer).ToArray();
     }
 
     public void RefreshBarterControls()
@@ -437,9 +434,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
     // Hides marriages that share a hero with an offered marriage until that marriage is taken off the offer.
     private void RefreshHiddenMarriages()
     {
-        var offeredHeroes = new HashSet<Hero>(activeBarterVM.LeftOfferList
-            .Concat(activeBarterVM.RightOfferList)
-            .Select(item => item.Barterable)
+        var offeredHeroes = new HashSet<Hero>(GetOfferedBarterables()
             .OfType<PlayerPartyMarriageBarterable>()
             .SelectMany(marriage => new[] { marriage.HeroBeingMarried, marriage.Spouse }));
 

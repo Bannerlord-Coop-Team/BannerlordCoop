@@ -10,9 +10,9 @@ namespace GameInterface.Tests.Services.Barters;
 public class BarterPrefabEditorTests
 {
     [Theory]
-    [InlineData("Left", false)]
-    [InlineData("Right", true)]
-    public void AddShipColumn_InstalledPrefab_PutsShipsBeforeOthersWithOthersGamepadIndexes(string side, bool isRightSide)
+    [InlineData("Left")]
+    [InlineData("Right")]
+    public void AddShipColumn_InstalledPrefab_PutsShipsBeforeOthersWithOthersGamepadIndexes(string side)
     {
         var document = new XmlDocument();
         document.Load(Path.Combine(AppContext.BaseDirectory, "BarterScreen.xml"));
@@ -22,7 +22,7 @@ public class BarterPrefabEditorTests
         var othersIndex = int.Parse(othersToggle.GetAttribute("GamepadNavigationIndex"));
         var editor = new BarterPrefabEditor();
 
-        editor.AddShipColumn(panel, isRightSide);
+        editor.AddShipColumn(panel);
 
         var children = panel.SelectSingleNode("./Children")!.ChildNodes.OfType<XmlElement>().ToList();
         var shipsToggle = children[children.IndexOf(othersToggle) - 2];
@@ -33,12 +33,12 @@ public class BarterPrefabEditorTests
         AssertColumnIndexes(shipsToggle, shipsList, othersIndex);
         AssertColumnIndexes(othersToggle, othersList, othersIndex + BarterPrefabEditor.ColumnIndexStep);
 
-        var rightSideItem = isRightSide ? "true" : string.Empty;
+        var rightSideItem = side == "Right" ? "true" : string.Empty;
         Assert.Equal(rightSideItem, shipsToggle.GetAttribute("Parameter.IsRightSideItem"));
         Assert.Equal(rightSideItem, ((XmlElement)shipsList.SelectSingleNode("./ItemTemplate/BarterItemTuple")!).GetAttribute("Parameter.IsRightSideItem"));
 
         var edited = panel.OuterXml;
-        editor.AddShipColumn(panel, isRightSide);
+        editor.AddShipColumn(panel);
         Assert.Equal(edited, panel.OuterXml);
     }
 
