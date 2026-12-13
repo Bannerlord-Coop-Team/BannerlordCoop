@@ -30,7 +30,7 @@ namespace E2E.Tests.Services.Rafts;
 
 /// <summary>
 /// A player's raft at sea gets its move to the nearest shore again after the move was lost: on reconnect, after a
-/// battle and from coop.unstuck. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
+/// battle, from coop.unstuck and after a clan party's leader dies. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
 /// </summary>
 public class PlayerRaftResumeTests : MapEventTestBase
 {
@@ -199,6 +199,7 @@ public class PlayerRaftResumeTests : MapEventTestBase
                 Assert.Equal(Shore.ToVec2(), member.MoveTargetPoint.ToVec2());
             }
 
+            Server.NetworkSentMessages.Clear();
             KillCharacterAction.ApplyInternal(companion, null, KillCharacterAction.KillCharacterActionDetail.DiedOfOldAge, false, true);
 
             Assert.False(companion.IsAlive);
@@ -215,6 +216,7 @@ public class PlayerRaftResumeTests : MapEventTestBase
 
         TestEnvironment.PumpAndFlush();
         AssertMovingToShore(partyId);
+        Assert.Single(ForcedUpdates());
     }
 
     private void SetUpSeaMap()

@@ -117,6 +117,7 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
+        // Both holds above clear a leaderless raft's move to shore, and its disabled AI won't give it another.
         if (partyBelongedTo is { IsActive: true, IsInRaftState: true, LeaderHero: null } &&
             ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
         {
