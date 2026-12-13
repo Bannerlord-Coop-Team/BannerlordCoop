@@ -111,6 +111,8 @@ public sealed class NavalInspectCoopCommand : ICoopCommand
             }).ToArray(),
         };
 
+        // Armed after the read, so the output's recording flag says whether these samples cover the window.
+        controller.MissionComponent.AgentMovementHandler.DeckMovementProbe.StartRecording();
         return new CoopCommandResult(true, "NAVAL_INSPECT " + JsonConvert.SerializeObject(state));
     }
 

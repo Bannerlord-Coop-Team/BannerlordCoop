@@ -81,23 +81,25 @@ public class NavalDeckMovementProbeTests
         Assert.Empty((JArray)View(probe, 2f)["agents"]!);
     }
 
-    // Every movement send calls Record, so nothing is kept before an inspect or after the deck lifetime resets.
+    // Every movement send calls Record, so nothing is kept before recording starts or after the deck lifetime resets.
     [Fact]
-    public void Record_KeepsNothingUntilInspectedAndStopsAgainOnReset()
+    public void Record_KeepsNothingUntilStartedAndStopsAgainOnReset()
     {
         var probe = new NavalDeckMovementProbe();
         probe.Record("a", agent, Pose(0f), true, 0f);
-        Assert.False(probe.IsRecording);
-        Assert.Empty((JArray)View(probe, 0f)["agents"]!);
+        Assert.False((bool)View(probe, 0f)["recording"]!);
 
-        Assert.True(probe.IsRecording);
+        probe.StartRecording();
         probe.Record("a", agent, Pose(0f), true, 0.5f);
-        Assert.Equal(1, (int)Assert.Single((JArray)View(probe, 0.5f)["agents"]!)["count"]!);
+        var view = View(probe, 0.5f);
+        Assert.True((bool)view["recording"]!);
+        Assert.Equal(1, (int)Assert.Single((JArray)view["agents"]!)["count"]!);
 
         probe.Reset();
         probe.Record("a", agent, Pose(0f), true, 1f);
-        Assert.False(probe.IsRecording);
-        Assert.Empty((JArray)View(probe, 1f)["agents"]!);
+        view = View(probe, 1f);
+        Assert.False((bool)view["recording"]!);
+        Assert.Empty((JArray)view["agents"]!);
     }
 
 #if DEBUG
@@ -124,11 +126,11 @@ public class NavalDeckMovementProbeTests
     }
 #endif
 
-    // A probe already armed by an inspect, as naval inspect leaves it.
+    // A probe already recording, as a full naval inspect leaves it.
     private NavalDeckMovementProbe Recording()
     {
         var probe = new NavalDeckMovementProbe();
-        probe.Inspect(0f);
+        probe.StartRecording();
         return probe;
     }
 

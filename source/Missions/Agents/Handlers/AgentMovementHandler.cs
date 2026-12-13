@@ -1166,7 +1166,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             (agentId, data) =>
             {
                 RecordSentMovement(recipient, agentId, data);
-                if (!DeckMovementProbe.IsRecording) return;
+                if (!DeckMovementProbe.IsRecording) return; // Skips the registry lookup; Record guards itself too.
                 bool ai = data.DeckShip != Guid.Empty && agentRegistry.TryGetAgentInfo(agentId, out var info)
                     && info.Agent.Controller == AgentControllerType.AI;
                 DeckMovementProbe.Record(controllerId, agentId, data, ai, totalSimulationTime);
