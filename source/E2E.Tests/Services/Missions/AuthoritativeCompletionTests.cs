@@ -130,9 +130,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Clients.First().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeOnHost++);
         Clients.Last().Resolve<IMessageBroker>().Subscribe<NetworkClosePvpEncounter>(_ => closeOnGuest++);
 
-        var disabled = MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
-            .ToList();
+        var disabled = LeaveDisabledMethods();
 
         // Keep the shared event object so a finalize can be replayed for it even after it is torn down.
         MapEvent sharedEvent = null;
@@ -172,6 +170,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     /// a result, the refused Leave is applied: the battle ends and nobody stays stuck in it (#5098, #1840).
     /// </summary>
     [Fact]
+    [Trait("Requirement", "BR-017")]
     public void RefusedLeaderLeave_FinalizesOnceTheMissionEmptiesWithoutAResult()
     {
         var mapEventId = SetupAlliedPlayersWithHost();
@@ -179,9 +178,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
             new BattleHostAssignment(GuestControllerId, Array.Empty<string>())));
         SetMockPlayerEncounter(Clients.First());
         SetMockPlayerEncounter(Clients.Last());
-        var disabled = MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
-            .ToList();
+        var disabled = LeaveDisabledMethods();
 
         var leader = Clients.First();
         leader.Call(() =>
@@ -207,12 +204,11 @@ public class AuthoritativeCompletionTests : MapEventTestBase
     /// PlayerLeaveBattleAttempted, so the battle stays open for a new mission once the mission empties without a result.
     /// </summary>
     [Fact]
-    public void RefusedGuestFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
+    [Trait("Requirement", "BR-017")]
+    public void RefusedNonLeaderFinalize_KeepsTheBattleOpenOnceTheMissionEmpties()
     {
         var mapEventId = SetupAlliedPlayersWithHost();
-        var disabled = MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
-            .ToList();
+        var disabled = LeaveDisabledMethods();
 
         var guest = Clients.Last();
         guest.Call(() =>
@@ -228,7 +224,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent),
-                "a refused guest finalize must not end the emptied battle");
+                "a refused finalize from a nonleader must not end the emptied battle");
             Assert.False(mapEvent.IsFinalized);
         });
     }
@@ -327,6 +323,11 @@ public class AuthoritativeCompletionTests : MapEventTestBase
 
         return ctx.MapEventId;
     }
+
+    private IReadOnlyList<MethodBase> LeaveDisabledMethods()
+        => MapEventDisabledMethods
+            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
+            .ToList();
 
     /// <summary>The BattleConcludesWithVictory boundary: the world-dependent loot/result/capture/finalize steps
     /// need a live campaign scene, so disable them; the victory still applies, broadcasts the result, and
