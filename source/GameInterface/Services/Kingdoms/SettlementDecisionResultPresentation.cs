@@ -8,13 +8,13 @@ namespace GameInterface.Services.Kingdoms
 {
     public interface ISettlementDecisionResultPresentation
     {
-        void ShowOrQueue(
+        bool TryGetWinner(DecisionItemBaseVM item, string outcomeKey, out DecisionOutcome winner);
+        void Show(DecisionItemBaseVM item, DecisionOutcome winner);
+        void Queue(
             KingdomDecision decision,
             string outcomeKey,
-            IReadOnlyList<DecisionItemBaseVM> activeItems,
             Func<bool> isEligible,
             Action<DecisionItemBaseVM> applyQueuedOutcomes,
-            Action<DecisionItemBaseVM> onShowing,
             Action onMissingWinner);
         bool TryGetPending(out KingdomDecision decision);
         bool TryShowPending(DecisionItemBaseVM item);
@@ -27,6 +27,7 @@ namespace GameInterface.Services.Kingdoms
     internal sealed class SettlementDecisionResultPresentation : ISettlementDecisionResultPresentation
     {
         private readonly SettlementDecisionResultQueue<DecisionItemBaseVM> results = new();
+        private readonly HashSet<DecisionItemBaseVM> showing = new();
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IObjectManager objectManager;
         private readonly IKingdomDecisionRoundPresentation roundPresentation;
@@ -41,66 +42,62 @@ namespace GameInterface.Services.Kingdoms
             this.roundPresentation = roundPresentation;
         }
 
-        public void ShowOrQueue(
+        public bool TryGetWinner(DecisionItemBaseVM item, string outcomeKey, out DecisionOutcome winner)
+        {
+            // Vanilla marks the winner by reference to an option on this ballot.
+            return outcomeResolver.TryGetOutcomeByKey(outcomeKey, item.KingdomDecisionMaker, objectManager, out winner);
+        }
+
+        public void Show(DecisionItemBaseVM item, DecisionOutcome winner)
+        {
+            showing.Add(item);
+            // ExecuteDone reads _chosenOutcome, and _finalSelectionDone keeps voting disabled.
+            KingdomElection election = item.KingdomDecisionMaker;
+            election._chosenOutcome = winner;
+            item._finalSelectionDone = true;
+            item.CanEndDecision = false;
+            item.TitleText = roundPresentation.GetBallotTitle(item);
+            item.OnKingdomDecisionConcluded(election._decision, winner, isPlayerInvolved: true);
+        }
+
+        public void Queue(
             KingdomDecision decision,
             string outcomeKey,
-            IReadOnlyList<DecisionItemBaseVM> activeItems,
             Func<bool> isEligible,
             Action<DecisionItemBaseVM> applyQueuedOutcomes,
-            Action<DecisionItemBaseVM> onShowing,
             Action onMissingWinner)
         {
-            bool shown = false;
-            foreach (DecisionItemBaseVM item in activeItems)
+            // The decision can leave the vote manager before the player opens the result.
+            results.Enqueue(decision, isEligible, item =>
             {
-                if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
-                if (TryShow(item)) shown = true;
-            }
-
-            if (!shown)
-            {
-                // The decision can leave the vote manager before the player opens the result.
-                results.Enqueue(decision, isEligible, item =>
-                {
-                    applyQueuedOutcomes(item);
-                    return TryShow(item);
-                });
-            }
-
-            bool TryShow(DecisionItemBaseVM item)
-            {
-                KingdomElection election = item.KingdomDecisionMaker;
-                // Vanilla marks the winner by reference to an option on this ballot.
-                if (!outcomeResolver.TryGetOutcomeByKey(outcomeKey, election, objectManager, out DecisionOutcome winner))
+                applyQueuedOutcomes(item);
+                if (!TryGetWinner(item, outcomeKey, out DecisionOutcome winner))
                 {
                     onMissingWinner();
                     return false;
                 }
 
-                onShowing(item);
-                results.MarkShowing(item);
-                // ExecuteDone reads _chosenOutcome, and _finalSelectionDone keeps voting disabled.
-                election._chosenOutcome = winner;
-                item._finalSelectionDone = true;
-                item.CanEndDecision = false;
-                item.TitleText = roundPresentation.GetBallotTitle(item);
-                item.OnKingdomDecisionConcluded(election._decision, winner, isPlayerInvolved: true);
+                Show(item, winner);
                 return true;
-            }
+            });
         }
 
         public bool TryGetPending(out KingdomDecision decision) => results.TryGetPending(out decision);
         public bool TryShowPending(DecisionItemBaseVM item) => results.TryShowPending(item.KingdomDecisionMaker._decision, item);
-        public bool IsShowing(DecisionItemBaseVM item) => results.IsShowing(item);
-        public void StopShowing(DecisionItemBaseVM item) => results.StopShowing(item);
-        public void Reset() => results.Reset();
+        public bool IsShowing(DecisionItemBaseVM item) => showing.Contains(item);
+        public void StopShowing(DecisionItemBaseVM item) => showing.Remove(item);
+
+        public void Reset()
+        {
+            results.Reset();
+            showing.Clear();
+        }
     }
 
-    /// <summary>Tracks pending fief results and the ballots showing them.</summary>
+    /// <summary>Tracks pending fief results.</summary>
     internal sealed class SettlementDecisionResultQueue<TItem>
     {
         private readonly Queue<(KingdomDecision Decision, Func<bool> IsEligible, Func<TItem, bool> Show)> pending = new();
-        private readonly HashSet<TItem> showing = new();
 
         public void Enqueue(KingdomDecision decision, Func<bool> isEligible, Func<TItem, bool> show)
         {
@@ -141,14 +138,6 @@ namespace GameInterface.Services.Kingdoms
             return false;
         }
 
-        public void MarkShowing(TItem item) => showing.Add(item);
-        public bool IsShowing(TItem item) => showing.Contains(item);
-        public void StopShowing(TItem item) => showing.Remove(item);
-
-        public void Reset()
-        {
-            pending.Clear();
-            showing.Clear();
-        }
+        public void Reset() => pending.Clear();
     }
 }

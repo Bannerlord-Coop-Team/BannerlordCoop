@@ -663,18 +663,41 @@ namespace GameInterface.Services.Kingdoms
 
             if (isSettlementResult && IsLocalPlayerEligible(decision))
             {
-                resultPresentation.ShowOrQueue(
-                    decision, outcomeKey, ActiveDecisionItems.ToArray(),
-                    isEligible: () => IsLocalPlayerEligible(decision),
-                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
-                    onShowing: item => ActiveDecisionItems.Remove(item),
-                    onMissingWinner: () => Logger.Warning(
-                        "Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
-                        outcomeKey, state.KingdomId, state.DecisionIndex));
+                bool shown = false;
+                foreach (DecisionItemBaseVM item in ActiveDecisionItems.ToArray())
+                {
+                    if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
+                    if (!resultPresentation.TryGetWinner(item, outcomeKey, out DecisionOutcome winner))
+                    {
+                        LogMissingWinner();
+                        continue;
+                    }
+
+                    ActiveDecisionItems.Remove(item);
+                    resultPresentation.Show(item, winner);
+                    shown = true;
+                }
+
+                if (!shown)
+                {
+                    resultPresentation.Queue(
+                        decision, outcomeKey,
+                        isEligible: () => IsLocalPlayerEligible(decision),
+                        applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                        onMissingWinner: LogMissingWinner);
+                }
+
                 return;
             }
 
             CloseDecision(decision);
+
+            void LogMissingWinner()
+            {
+                Logger.Warning(
+                    "Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
+                    outcomeKey, state.KingdomId, state.DecisionIndex);
+            }
         }
 
         private bool TryGetResolvedOutcome(KingdomDecisionVoteState state, int outcomeIndex, string outcomeKey, out DecisionOutcome outcome)
