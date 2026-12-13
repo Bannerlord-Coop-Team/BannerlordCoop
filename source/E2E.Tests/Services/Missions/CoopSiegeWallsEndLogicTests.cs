@@ -23,6 +23,7 @@ namespace E2E.Tests.Services.Missions;
 public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
 {
     private const float ReinforcementInterval = 10f;
+    private const float RetreatWait = ReinforcementInterval + 3f;
 
     // Vanilla's end logic builds its timers from the native mission clock, which a headless mission doesn't have.
     private static readonly MethodBase[] FixedMissionClock =
@@ -63,7 +64,7 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
             Tick(end);
             Assert.False(end.MissionEnded(ref result));
 
-            mock.CurrentTime = 1f + ReinforcementInterval + 3.5f;
+            mock.CurrentTime = 1f + RetreatWait + 0.5f;
             Tick(end);
             Assert.True(end.MissionEnded(ref result));
             Assert.Equal(BattleState.DefenderPullBack, result.BattleState);
@@ -130,18 +131,18 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
         var instanceId = Guid.NewGuid().ToString();
         var firstDefender = Guid.NewGuid();
         var lastDefender = Guid.NewGuid();
-        const float retreatWait = ReinforcementInterval + 3f;
+        // Past one full wait, so only the still-standing last defender holds the walls at the first check.
+        const float lastStand = RetreatWait + 1f;
 
         host.Call(() => SetUpWalls(host, AgentControllerType.AI), FixedMissionClock);
         peer.Call(() => SetUpWalls(peer, AgentControllerType.None), FixedMissionClock);
 
         RetreatOnHost(firstDefender);
-        const float lastStand = retreatWait + 1f;
-        CheckBothWalls(lastStand, ended: false);
+        AssertWallsHold(lastStand);
 
         RetreatOnHost(lastDefender);
-        CheckBothWalls(lastStand + retreatWait, ended: false);
-        CheckBothWalls(lastStand + retreatWait + 0.5f, ended: true);
+        AssertWallsHold(lastStand + RetreatWait);
+        AssertWallsPullBack(lastStand + RetreatWait + 0.5f);
 
         void SetUpWalls(EnvironmentInstance client, AgentControllerType controller)
         {
@@ -164,6 +165,7 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
                 Assert.True(registry.TryRegisterAgent("host", id, defender));
             }
 
+            // Rout one defender so the walls' pull-back is armed.
             var routed = mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
                 .Team(defenders).Controller(controller));
             Assert.True(AgentMirror.TryGet(routed, out var mirror));
@@ -181,33 +183,45 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
             });
         }
 
-        void CheckBothWalls(float time, bool ended)
+        void AssertWallsHold(float time)
         {
-            foreach (var client in Clients)
+            foreach (var client in new[] { host, peer })
             {
-                client.Call(() =>
-                {
-                    GameThread.Run(() => { }, blocking: true);
-                    Assert.True(MockMission.ForShell(Mission.Current, out var mission));
-                    mission.CurrentTime = time;
-                    var end = mission.Shell.GetMissionBehavior<CoopSiegeWallsEndLogic>();
-                    Tick(end);
-                    MissionResult result = null!;
-                    var missionEnded = end.MissionEnded(ref result);
-                    if (!ended)
-                    {
-                        Assert.False(missionEnded);
-                        return;
-                    }
-
-                    Assert.True(missionEnded, $"{(client == host ? "Host" : "Peer")} still fighting at {time}s");
-                    Assert.Equal(BattleState.DefenderPullBack, result.BattleState);
-                    Assert.False(result.PlayerVictory);
-                    Assert.False(result.PlayerDefeated);
-                    Assert.False(result.EnemyRetreated);
-                }, FixedMissionClock);
+                var (ended, _) = TickWalls(client, time);
+                Assert.False(ended, $"{Name(client)} ended the walls early at {time}s");
             }
         }
+
+        void AssertWallsPullBack(float time)
+        {
+            foreach (var client in new[] { host, peer })
+            {
+                var (ended, result) = TickWalls(client, time);
+                Assert.True(ended, $"{Name(client)} still fighting at {time}s");
+                Assert.Equal(BattleState.DefenderPullBack, result!.BattleState);
+                Assert.False(result.PlayerVictory, $"{Name(client)} won at {time}s");
+                Assert.False(result.PlayerDefeated, $"{Name(client)} lost at {time}s");
+                Assert.False(result.EnemyRetreated, $"{Name(client)} saw the enemy retreat at {time}s");
+            }
+        }
+
+        (bool Ended, MissionResult? Result) TickWalls(EnvironmentInstance client, float time)
+        {
+            var ended = false;
+            MissionResult? result = null;
+            client.Call(() =>
+            {
+                GameThread.Run(() => { }, blocking: true);
+                Assert.True(MockMission.ForShell(Mission.Current, out var mission));
+                mission.CurrentTime = time;
+                var end = mission.Shell.GetMissionBehavior<CoopSiegeWallsEndLogic>();
+                Tick(end);
+                ended = end.MissionEnded(ref result);
+            }, FixedMissionClock);
+            return (ended, result);
+        }
+
+        string Name(EnvironmentInstance client) => client == host ? "Host" : "Peer";
     }
 
     // Walls that fall back after one routed defender, with vanilla's retreat wait built from ReinforcementInterval.
