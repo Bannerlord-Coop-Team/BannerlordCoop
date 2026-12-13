@@ -198,7 +198,7 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
             {
                 var (ended, result) = TickWalls(client, time);
                 Assert.True(ended, $"{Name(client)} still fighting at {time}s");
-                Assert.Equal(BattleState.DefenderPullBack, result!.BattleState);
+                Assert.True(result!.BattleState == BattleState.DefenderPullBack, $"{Name(client)} ended as {result.BattleState} at {time}s");
                 Assert.False(result.PlayerVictory, $"{Name(client)} won at {time}s");
                 Assert.False(result.PlayerDefeated, $"{Name(client)} lost at {time}s");
                 Assert.False(result.EnemyRetreated, $"{Name(client)} saw the enemy retreat at {time}s");
