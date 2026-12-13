@@ -1651,8 +1651,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         // Vanilla deletes a world item once its pickup succeeds.
         private static bool Pickup(SpawnedItemEntity worldItem)
         {
+            if (current.ItemSpawners.TryGetValue(worldItem, out var spawner)) Assert.True(spawner.TryRemove(worldItem));
             current.PickupCalls++;
-            if (current.ItemSpawners.TryGetValue(worldItem, out var spawner)) spawner.TryRemove(worldItem);
             return false;
         }
         private static bool AvailableItem(ref bool __result) { __result = true; return false; }
