@@ -473,10 +473,10 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
     {
         if (ModInformation.IsServer || MissionState.Current != null || Mission.Current != null) return;
 
-        var cleanup = deferredEncounterCleanup;
-        var party = cleanup?.Party ?? MobileParty.MainParty?.Party;
+        var retainedDefeat = deferredEncounterCleanup;
+        var party = retainedDefeat?.Party ?? MobileParty.MainParty?.Party;
         var encounter = PlayerEncounter.Current;
-        var mapEvent = cleanup?.MapEvent ?? party?.MapEvent;
+        var mapEvent = retainedDefeat?.MapEvent ?? party?.MapEvent;
         if (mapEvent == null && !PlayerCaptivity.IsCaptive &&
             encounter?.EncounterState == PlayerEncounterState.End)
         {
@@ -486,10 +486,10 @@ internal sealed class MapEventInitializationBarrier : IMapEventInitializationBar
         if (Campaign.Current?.MapEventManager?.MapEvents.Contains(mapEvent) == true) return;
         if (IsBattleSimulationActive()) return;
 
-        if (cleanup != null)
+        if (retainedDefeat != null)
             deferredEncounterCleanup = null;
         party._mapEventSide = null;
-        encounterCleanup.AfterMapEventDestroyed(mapEvent, party.MobileParty, cleanup?.Encounter, cleanup?.BattleSimulation);
+        encounterCleanup.EndDestroyedBattleEncounter(mapEvent, party.MobileParty, retainedDefeat?.Encounter, retainedDefeat?.BattleSimulation);
     }
 
     private static bool IsBattleSimulationActive()

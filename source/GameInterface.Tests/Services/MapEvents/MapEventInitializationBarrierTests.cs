@@ -13,6 +13,8 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
@@ -158,14 +160,21 @@ public class MapEventInitializationBarrierTests
         objectManager.Setup(manager => manager.TryGetIdWithLogging(mapEvent, out mapEventId)).Returns(true);
         objectManager.Setup(manager => manager.TryGetIdWithLogging(party, out partyId)).Returns(true);
 
-        var messageBroker = new Mock<IMessageBroker>().Object;
         return new MapEventInitializationBarrier(
-            messageBroker,
+            new Mock<IMessageBroker>().Object,
             new Mock<INetwork>().Object,
             objectManager.Object,
             new StubSiegeEventGraphSynchronizer(),
-            new PlayerEncounterCleanup(messageBroker),
+            new StubPlayerEncounterCleanup(),
             new SendCoalescer());
+    }
+
+    private sealed class StubPlayerEncounterCleanup : IPlayerEncounterCleanup
+    {
+        public void EndDestroyedBattleEncounter(
+            MapEvent mapEvent, MobileParty party, PlayerEncounter deferredEncounter, BattleSimulation deferredSimulation)
+        {
+        }
     }
 
     private sealed class StubSiegeEventGraphSynchronizer : ISiegeEventGraphSynchronizer

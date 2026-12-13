@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents.Extensions;
+using GameInterface.Services.MapEvents.Patches;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.SiegeEvents.Messages;
 using Serilog;
@@ -18,7 +19,15 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>Ends the client's encounter after a destroyed battle leaves the screen.</summary>
 internal interface IPlayerEncounterCleanup
 {
-    void AfterMapEventDestroyed(
+    /// <summary>
+    /// Ends the destroyed battle encounter, opens captivity or holds the party as appropriate.
+    /// The caller clears the party's map event side first.
+    /// </summary>
+    /// <param name="mapEvent">The destroyed battle.</param>
+    /// <param name="party">The local player party.</param>
+    /// <param name="deferredEncounter">The encounter captured when the defeat was retained, or null.</param>
+    /// <param name="deferredSimulation">The simulation captured when the defeat was retained, or null.</param>
+    void EndDestroyedBattleEncounter(
         MapEvent mapEvent,
         MobileParty party,
         PlayerEncounter deferredEncounter,
@@ -36,13 +45,13 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
         this.messageBroker = messageBroker;
     }
 
-    public void AfterMapEventDestroyed(
+    public void EndDestroyedBattleEncounter(
         MapEvent mapEvent,
         MobileParty party,
         PlayerEncounter deferredEncounter,
         BattleSimulation deferredSimulation)
     {
-        // FinishPostfix already holds the party on paths that call PlayerEncounter.Finish.
+        // FinishPostfix holds the party on the Finish paths because the caller already cleared its map event side.
         if (EndDestroyedSimulationDefeat(mapEvent, party, deferredEncounter, deferredSimulation)) return;
         if (CloseStaleDestroyedEncounter(mapEvent, deferredEncounter)) return;
 
@@ -56,6 +65,23 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
         BattleSimulation deferredSimulation)
     {
         var encounter = PlayerEncounter.Current;
+        if (!IsDestroyedSimulationDefeat(encounter, mapEvent, deferredEncounter, deferredSimulation))
+            return false;
+
+        if (PlayerCaptivity.IsCaptive)
+            EndCapturedDefeat(encounter, party);
+        else
+            FinishUncapturedDefeat(encounter, party);
+
+        return true;
+    }
+
+    private static bool IsDestroyedSimulationDefeat(
+        PlayerEncounter encounter,
+        MapEvent mapEvent,
+        PlayerEncounter deferredEncounter,
+        BattleSimulation deferredSimulation)
+    {
         bool matchesDeferredSimulation = deferredEncounter != null &&
             ReferenceEquals(encounter, deferredEncounter) &&
             ReferenceEquals(encounter.BattleSimulation, deferredSimulation);
@@ -68,23 +94,17 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
             return false;
         }
 
-        // The result's End still needs its battle to continue the raid or open the siege aftermath.
-        if (encounter.KeepsStagedResultBattle())
-            return false;
+        return !StagedBattleResultUpdatePatch.KeepsStagedResultBattle(encounter);
+    }
 
-        if (PlayerCaptivity.IsCaptive)
-        {
-            PlayerEncounter.LeaveEncounter = true;
-            encounter.BattleSimulation = null;
-            Campaign.Current.PlayerEncounter = null;
-            Campaign.Current.LocationEncounter = null;
-            ShowCaptivityMenu();
-            ClearEngageOrder(party);
-            return true;
-        }
-
-        FinishUncapturedDefeat(encounter, party);
-        return true;
+    private void EndCapturedDefeat(PlayerEncounter encounter, MobileParty party)
+    {
+        PlayerEncounter.LeaveEncounter = true;
+        encounter.BattleSimulation = null;
+        Campaign.Current.PlayerEncounter = null;
+        Campaign.Current.LocationEncounter = null;
+        ShowCaptivityMenu();
+        ClearEngageOrder(party);
     }
 
     private static void ShowCaptivityMenu()

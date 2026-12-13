@@ -1,5 +1,4 @@
 ﻿using GameInterface.Services.MobileParties.Extensions;
-using GameInterface.Services.SiegeEvents.Patches;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -66,6 +65,7 @@ public static class PlayerEncounterExtensions
     public static MapEvent GetBattleOrPlayerMapEvent(this PlayerEncounter playerEncounter) =>
         playerEncounter?._mapEvent ?? playerEncounter.GetEncounteredBattleOrNull() ?? MapEvent.PlayerMapEvent;
 
+    /// <summary>Whether the encounter is on a capture, release, loot or End step.</summary>
     internal static bool IsBattleResultEncounter(this PlayerEncounter encounter)
     {
         switch (encounter.EncounterState)
@@ -81,13 +81,4 @@ public static class PlayerEncounterExtensions
                 return false;
         }
     }
-
-    internal static bool KeepsStagedResultBattle(this PlayerEncounter encounter) =>
-        IsStagedRaidSimulationResult(encounter) || SiegeCaptureMenuHoldPatch.HoldsCaptureResult(encounter);
-
-    private static bool IsStagedRaidSimulationResult(PlayerEncounter encounter) =>
-        encounter?._mapEvent is MapEvent mapEvent &&
-        mapEvent.IsRaidHostileAction() &&
-        encounter.BattleSimulation != null &&
-        mapEvent.WinningSide == encounter.PlayerSide;
 }
