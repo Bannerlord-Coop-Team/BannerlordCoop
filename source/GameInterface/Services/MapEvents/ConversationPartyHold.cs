@@ -80,29 +80,34 @@ internal static class ConversationPartyHold
                 preserveSettlementRoute))
             return false;
 
-        if (!wasAiDisabled)
-        {
-            // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
-            if (party.BesiegerCamp == null)
-            {
-                if (preserveSettlementRoute)
-                {
-                    party.MoveTargetPoint = party.Position;
-                    ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
-                }
-                else
-                {
-                    party.SetMoveModeHold();
-                }
-            }
+        if (wasAiDisabled) return true;
 
-            // Certain parties such as caravans are still able to make new decisions even with their AI disabled
-            // Setting DoNotMakeNewDecisions to true blocks setting new behaviors for these parties
-            ai.DoNotMakeNewDecisions = true;
-            ai.DisableAi();
+        HoldParty(party, preserveSettlementRoute);
+        return true;
+    }
+
+    private static void HoldParty(MobileParty party, bool preserveSettlementRoute)
+    {
+        var ai = party.Ai;
+
+        // A besieger is already stationary; SetMoveModeHold clears BesiegeSettlement and vanilla evicts it next tick.
+        if (party.BesiegerCamp == null)
+        {
+            if (preserveSettlementRoute)
+            {
+                // SetMoveModeHold clears the route's destination, so change only the short-term behavior.
+                party.MoveTargetPoint = party.Position;
+                ai.SetAiBehavior(AiBehavior.Hold, null, party.Position);
+            }
+            else
+            {
+                party.SetMoveModeHold();
+            }
         }
 
-        return true;
+        // Some parties can still choose a new behavior with their AI disabled.
+        ai.DoNotMakeNewDecisions = true;
+        ai.DisableAi();
     }
 
     /// <summary>Ends the given player's engagement and releases the held party, if any.</summary>
@@ -184,8 +189,8 @@ internal static class ConversationPartyHold
     }
 
     /// <summary>
-    /// Reverts a hold so the party resumes normal AI at its next behavior re-evaluation. Called on engagement end
-    /// and by <see cref="ConversationPartyTracker.Dispose"/> for holds that outlive the session.
+    /// Queues the scripted settlement route to resume or lets the party rethink its behavior at the next hourly tick.
+    /// Called on engagement end and by <see cref="ConversationPartyTracker.Dispose"/>.
     /// </summary>
     public static void ReleaseParty(IObjectManager objectManager, ConversationPartyTracker.Engagement engagement)
     {
@@ -201,6 +206,7 @@ internal static class ConversationPartyHold
         ai.EnableAi();
         if (engagement.PreserveSettlementRoute)
         {
+            // The route was already decision-locked before the conversation. Keep the lock and reapply the route.
             ai.ForceDefaultBehaviorUpdate();
             return;
         }

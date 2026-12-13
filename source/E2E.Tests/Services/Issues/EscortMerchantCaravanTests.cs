@@ -407,11 +407,15 @@ public class EscortMerchantCaravanTests : IDisposable
             Assert.Equal(MoveModeType.Point, caravan.PartyMoveMode);
         });
 
-        var openConversation = AccessTools.Method(typeof(ConversationRequestHandler), "Handle_NetworkAllowConversation");
+        // Skip the client dialog so the test can end the server hold directly.
+        var withoutClientConversationOpen = new[]
+        {
+            AccessTools.Method(typeof(ConversationRequestHandler), "Handle_NetworkAllowConversation")
+        };
         Other.Call(() => Other.Resolve<INetwork>().SendAll(new NetworkRequestConversation(
             caravanPartyId, otherPartyId, forcePlayerOutFromSettlement: false,
             ConversationRestartSource.PlayerEncounter, armyTalkEncounter: false, requestId: requestId)),
-            new[] { openConversation });
+            disabledMethods: withoutClientConversationOpen);
 
         Assert.Equal(requestId, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>()).RequestId);
         Server.Call(() =>
