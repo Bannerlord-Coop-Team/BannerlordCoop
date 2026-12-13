@@ -168,7 +168,7 @@ public sealed class MissionEngineFixture : IDisposable
         Prefix(typeof(Agent), nameof(Agent.SetAlarmState), nameof(Agent_SetAlarmState));
         Prefix(typeof(Agent), nameof(Agent.ResetEnemyCaches), nameof(Agent_ResetEnemyCaches));
         Prefix(typeof(Agent), nameof(Agent.FadeIn), nameof(Agent_FadeIn));
-        // The battle's puppet visibility sweep reads the render switch of every other owner's agent.
+        // The routed-blow attacker check (and the battle's visibility sweep) reads an agent's render switch.
         Prefix(typeof(Agent), nameof(Agent.GetRenderCheckEnabled), nameof(Agent_GetRenderCheckEnabled));
         // Retreat/adoption paths: own-party classification reads the origin, the adoption clears a mount's
         // interpolation target, and the retreat despawn fades the withdrawing troops out.

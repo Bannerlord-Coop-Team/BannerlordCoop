@@ -711,7 +711,6 @@ public class BattleDamageRouter : IBattleDamageRouter
                 damage.Blow.InflictedDamage);
             return;
         }
-        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, IsMissileDamage(damage));
         blow.OwnerId = attacker?.Index ?? -1;
         int routedDamage = blow.InflictedDamage;
         // The source calculated this blow against a puppet, so vanilla could not apply its main-agent multiplier.
@@ -746,6 +745,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
         }
+        // After the blow landed, so the diagnostic can never cost the victim its damage.
+        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
 
         float healthAfter = victim.Health;
         float appliedDamage = healthBefore - healthAfter;

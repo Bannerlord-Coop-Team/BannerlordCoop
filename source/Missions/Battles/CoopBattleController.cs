@@ -213,7 +213,8 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver);
-        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
+        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner,
+            agentBudget);
         damageRouter = new BattleDamageRouter(
             network,
             messageBroker,
@@ -366,12 +367,13 @@ public class CoopBattleController : CoopMissionController
         siegeMachineState.Tick(dt);
         siegeWeaponFire.Tick(dt);
         diagnostics.Tick(dt);
-        visibilityDiagnostics.Tick(dt);
         supplyReporter.Tick(dt);
 
         // BR-025: expire the local deployment time limit (auto-finishes deployment via the native Start
         // Battle path when the game-configured limit elapses; a no-op once deployment has finished).
         Deployment.Tick(dt);
+        // Last, so a diagnostic sweep can never skip this frame's gameplay ticks.
+        visibilityDiagnostics.Tick(dt);
     }
 
     public override void OnPreDisplayMissionTick(float dt)
