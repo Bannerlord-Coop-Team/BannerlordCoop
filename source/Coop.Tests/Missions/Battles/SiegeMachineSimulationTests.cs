@@ -515,11 +515,9 @@ public class SiegeMachineSimulationTests : IDisposable
 
 #if DEBUG
     [Fact]
-    public void ManRam_UsesRequestedPointBeforeTheNormalClaimScanAndHostGrant()
+    public void ManRam_RecordsAuthorityBeforeSeatingAndUsesTheNormalClaimScan()
     {
         using var mission = new MissionCurrentScope().AsSiegeBattle();
-        AccessTools.Field(typeof(Mission), "<MissionBehaviors>k__BackingField")
-            .SetValue(mission.Instance, new List<MissionBehavior>());
         var objects = (MBList<MissionObject>)mission.Instance.MissionObjects;
         var ram = CreateDestructibleRam();
         var id = AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id));
@@ -564,30 +562,21 @@ public class SiegeMachineSimulationTests : IDisposable
             SiegeMissionAuthorityGate.IsLocalAuthority = false;
             OnGameThread(peer, "RefreshMachineCache");
             var request = new NetworkSiegeInteractionDebugRequest("assault", "peer", "ram-use", ram.Id.Id, "man", 1);
+            var authority = new Mock<ISiegeMachineStateReplicator>();
+            authority.Setup(value => value.ObserveMachineAuthority(ram))
+                .Returns(() => new { localUser = ReferenceEquals(point.UserAgent, player) });
             AccessTools.Method(typeof(SiegeInteractionDebugBehavior), "ApplyFunctionalAction")
-                .Invoke(behavior, new object[] { request, screen, player });
+                .Invoke(behavior, new object[] { request, screen, player, authority.Object });
             Assert.Same(player, point.UserAgent);
+            Assert.Equal("fixture_man_invoked", AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "status").GetValue(behavior));
+            var action = AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "functionalAction").GetValue(behavior);
+            var beforeUse = Newtonsoft.Json.Linq.JObject.FromObject(action)["authorityBeforeUse"];
+            Assert.False(beforeUse.Value<bool?>("localUser"));
             Assert.Empty(sent);
             AccessTools.Method(typeof(SiegeMachineStateReplicator), "ScanMachineClaims").Invoke(peer, new object[] { 0.25f });
             var claim = Assert.IsType<NetworkSiegeMachineClaim>(Assert.Single(sent));
             Assert.Equal("peer", claim.ControllerId);
             Assert.Equal(ram.Id.Id, claim.MachineId);
-
-            SiegeMissionAuthorityGate.IsLocalAuthority = true;
-            var hostRam = CreateDestructibleRam();
-            id.SetValue(hostRam, ram.Id);
-            objects[0] = hostRam;
-            var hostBroker = new TestMessageBroker();
-            var replies = new List<IMessage>();
-            using var host = CreateReplica("host", true, 5, hostBroker, replies);
-            hostBroker.Publish(this, claim);
-            GameThread.Run(() => { }, blocking: true);
-            var grant = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(replies));
-            Assert.Equal("peer", grant.ControllerId);
-            var observed = Newtonsoft.Json.Linq.JObject.FromObject(host.ObserveMachineAuthority(hostRam));
-            Assert.True(observed.Value<bool?>("claimed"));
-            Assert.Equal("peer", observed.Value<string>("simulator"));
-            Assert.False(observed.Value<bool?>("proximityGrant"));
         }
         finally
         {

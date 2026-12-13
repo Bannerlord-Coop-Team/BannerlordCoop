@@ -108,6 +108,7 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
     // these, and an unused hand-back starts a cooldown so a troopless winner can't flap the grant.
     private readonly HashSet<int> proximityGrants = new HashSet<int>();
 #if DEBUG
+    // Mount claims that confirm the grant origin of a revision-zero owner after host promotion.
     private readonly HashSet<int> mountedInheritedClaims = new HashSet<int>();
 #endif
     private readonly Dictionary<int, string> grantWinner = new Dictionary<int, string>();
