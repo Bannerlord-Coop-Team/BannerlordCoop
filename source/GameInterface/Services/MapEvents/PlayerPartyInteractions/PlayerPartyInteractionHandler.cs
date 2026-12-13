@@ -6,6 +6,7 @@ using Common.Network.Coalescing;
 using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Configuration;
+using GameInterface.Services.AnchorPoints.Interfaces;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Kingdoms;
@@ -107,6 +108,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         IPlayerPartyPvpRules pvpRules,
         IKingdomClanLimit kingdomClanLimit,
         IExecutionCampaignBehaviorInterface executionInterface,
+        IAnchorPointInterface anchorPointInterface,
         // Only the server container registers a send coalescer.
         ISendCoalescer sendCoalescer = null)
     {
@@ -134,7 +136,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             playerDivorceRules,
             mapTracking,
             kingdomClanLimit,
-            executionInterface);
+            executionInterface,
+            anchorPointInterface);
 
         messageBroker.Subscribe<NetworkPlayerPartyInteractionStarted>(Handle_NetworkPlayerPartyInteractionStarted);
         messageBroker.Subscribe<NetworkPlayerPartyInteractionState>(Handle_NetworkPlayerPartyInteractionState);
@@ -357,7 +360,7 @@ internal class PlayerPartyInteractionHandler : IHandler
             endedInteractionSessionIds.Add(message.SessionId);
             PlayerPartyInteractionDialogState.Clear(message.SessionId);
             trade.End(message.SessionId);
-            ShowOutcomeMessage(message.OutcomeType);
+            ShowOutcomeMessage(message.OutcomeType, message.TradeRefusedReason);
             var conversationWasOpened = openedConversationSessionIds.Remove(message.SessionId);
 
             var conversationManager = Campaign.Current?.ConversationManager;
@@ -435,7 +438,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             message.OfferedPrisoners,
             offeredPeace,
             message.OfferedMarriages,
-            message.OfferedBloodFeudSettlement);
+            message.OfferedBloodFeudSettlement,
+            message.OfferedShips);
         session.InitiatorAcceptedTrade = false;
         session.ResponderAcceptedTrade = false;
         var relayedOffer = new NetworkPlayerPartyTradeOfferUpdated(
@@ -448,7 +452,8 @@ internal class PlayerPartyInteractionHandler : IHandler
             message.OfferedPrisoners,
             offeredPeace,
             message.OfferedMarriages,
-            message.OfferedBloodFeudSettlement);
+            message.OfferedBloodFeudSettlement,
+            message.OfferedShips);
         // Clients clear both acceptances when the offer arrives, so no trade state is sent for it.
         // ResponderPeer is always set here, because a trade only starts after the responder accepted it from that peer.
         network.Send(session.InitiatorPeer, relayedOffer);
@@ -1026,14 +1031,15 @@ internal class PlayerPartyInteractionHandler : IHandler
         }
 
         var outcome = new PlayerPartyInteractionOutcome(session, outcomeType, actorPartyId);
-        var applied = outcomeHandler.Handle(outcome);
+        var applied = outcomeHandler.Handle(outcome, out var tradeRefusedReason);
         var finalOutcomeType = applied ? outcomeType : GetFailedOutcome(outcomeType, session.Proposal);
 
         network.SendAll(new NetworkPlayerPartyInteractionEnded(
             session.SessionId,
             session.InitiatorPartyId,
             session.ResponderPartyId,
-            finalOutcomeType));
+            finalOutcomeType,
+            tradeRefusedReason));
 
         if (finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandAccepted ||
             finalOutcomeType == PlayerPartyInteractionOutcomeType.HostileDemandYielded)
@@ -1357,12 +1363,34 @@ internal class PlayerPartyInteractionHandler : IHandler
     }
 
     // Tells the local player how the interaction ended.
-    private static void ShowOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType)
+    private static void ShowOutcomeMessage(PlayerPartyInteractionOutcomeType outcomeType, PlayerPartyTradeRefusedReason tradeRefusedReason)
     {
-        var message = GetOutcomeMessage(outcomeType);
+        var message = GetTradeRefusalMessage(tradeRefusedReason) ?? GetOutcomeMessage(outcomeType);
         if (message == null) return;
 
         InformationManager.DisplayMessage(new InformationMessage(message));
+    }
+
+    // Why the server refused a trade both players accepted, or null when it didn't.
+    private static string GetTradeRefusalMessage(PlayerPartyTradeRefusedReason tradeRefusedReason)
+    {
+        switch (tradeRefusedReason)
+        {
+            case PlayerPartyTradeRefusedReason.PartyMissing:
+                return GameTexts.FindText("str_coop_player_trade_refused_party_missing").ToString();
+            case PlayerPartyTradeRefusedReason.LastShipAtSea:
+                return GameTexts.FindText("str_coop_player_trade_refused_last_ship_at_sea").ToString();
+            case PlayerPartyTradeRefusedReason.MarriageUnavailable:
+                return GameTexts.FindText("str_coop_player_trade_refused_marriage_unavailable").ToString();
+            case PlayerPartyTradeRefusedReason.BloodFeudLeaderChanged:
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_leader_changed").ToString();
+            case PlayerPartyTradeRefusedReason.BloodFeudEnded:
+                return GameTexts.FindText("str_coop_player_trade_refused_blood_feud_ended").ToString();
+            case PlayerPartyTradeRefusedReason.Error:
+                return GameTexts.FindText("str_coop_player_trade_refused_error").ToString();
+            default:
+                return null;
+        }
     }
 
     // The message an ended interaction shows, or null for outcomes that show none.
@@ -1874,6 +1902,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         barterData.AddBarterGroup(new ItemBarterGroup());
         barterData.AddBarterGroup(new OtherBarterGroup());
         barterData.AddBarterGroup(new PlayerPartyMarriageBarterGroup());
+        barterData.AddBarterGroup(new PlayerPartyShipBarterGroup());
         barterData.AddBarterGroup(new GoldBarterGroup());
     }
 
@@ -1897,6 +1926,7 @@ internal class PlayerPartyInteractionHandler : IHandler
         AddPartyPrisonerBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyItemBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyTroopBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
+        AddPartyShipBarterables(barterData, ownerHero, otherHero, ownerParty, otherParty);
         AddPartyMarriageBarterables(barterData, ownerHero, ownerParty, otherParty);
     }
 
@@ -2025,6 +2055,23 @@ internal class PlayerPartyInteractionHandler : IHandler
 
             barterData.AddBarterable<OtherBarterGroup>(
                 new PlayerPartyTroopBarterable(ownerHero, otherHero, ownerParty, otherParty, troop),
+                false);
+        }
+    }
+
+    private static void AddPartyShipBarterables(
+        BarterData barterData,
+        Hero ownerHero,
+        Hero otherHero,
+        PartyBase ownerParty,
+        PartyBase otherParty)
+    {
+        foreach (var ship in ownerParty.Ships)
+        {
+            if (!PlayerPartyShipBarterable.CanOfferShip(ship)) continue;
+
+            barterData.AddBarterable<PlayerPartyShipBarterGroup>(
+                new PlayerPartyShipBarterable(ownerHero, otherHero, ownerParty, otherParty, ship),
                 false);
         }
     }
