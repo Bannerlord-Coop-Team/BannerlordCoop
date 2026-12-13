@@ -609,18 +609,20 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AttachmentBeforeVictimRegistration_WaitsWithoutRemovingTheFlyingReplay(bool shield)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AttachmentBeforeVictimRegistration_WaitsWithoutRemovingTheFlyingReplay(bool shield, bool outcomeFirst)
     {
         RunClients((shooter, peer, native) =>
         {
-            peer.Receive(shooter.Shoot());
+            NetworkAgentShoot shot = shooter.Shoot();
+            if (!outcomeFirst) peer.Receive(shot);
             Mission.Missile? flying = null;
             peer.Instance.Call(() =>
             {
                 peer.Handler.DrainPendingShots();
-                flying = Assert.Single(peer.Mission.Shell._missilesDictionary).Value;
+                if (!outcomeFirst) flying = Assert.Single(peer.Mission.Shell._missilesDictionary).Value;
                 var agents = peer.Instance.Resolve<INetworkAgentRegistry>();
                 Assert.True(agents.RemoveAgent(peer.VictimId));
                 agents.ForgetCosmeticAgent(peer.Victim);
@@ -633,11 +635,19 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
             });
             peer.Receive(outcome!);
+            if (outcomeFirst) peer.Receive(shot);
             peer.Instance.Call(() =>
             {
-                peer.Handler.DrainPendingShots();
-                Assert.Same(flying, Assert.Single(peer.Mission.Shell._missilesDictionary).Value);
-                Assert.DoesNotContain(flying!.Entity, native.RemovedEntities);
+                // Outlast the shot's reconstruction retries, so only the received-outcome retry can still apply it.
+                for (int i = 0; i <= MissileHandler.MaxReconstructionAttempts; i++) peer.Handler.DrainPendingShots();
+                Assert.False(peer.Handler.IsReconstructionPending(shot.AgentId, shot.ShotSequence));
+                if (outcomeFirst)
+                    Assert.Empty(peer.Mission.Shell._missilesDictionary);
+                else
+                {
+                    Assert.Same(flying, Assert.Single(peer.Mission.Shell._missilesDictionary).Value);
+                    Assert.DoesNotContain(flying!.Entity, native.RemovedEntities);
+                }
                 Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
                 Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
                 peer.Handler.DrainPendingShots();
@@ -1016,7 +1026,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void MissingVictim_ExpiresAtTheOriginalDeadlineWithoutRemovingTheReplay()
+    public void MissingVictim_ExpiresWithinOnePruneIntervalOfTheDeadlineWithoutRemovingTheReplay()
     {
         RunClients((shooter, peer, native) =>
         {
@@ -1044,51 +1054,18 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 DateTime deadline = (DateTime)expires.GetValue(replay)!;
                 peer.Handler.DrainPendingShots();
                 Assert.Equal(deadline, (DateTime)expires.GetValue(replay)!);
-                MethodInfo prune = AccessTools.Method(typeof(MissileHandler), "PruneOutcomes");
-                prune.Invoke(peer.Handler, new object[] { deadline.AddTicks(-1) });
+                // Just before the deadline the scan runs and keeps the replay, then throttles the drains after it.
+                DateTime lastScan = deadline.AddTicks(-1);
+                peer.Handler.DrainPendingShots(lastScan);
                 Assert.Single(unresolved);
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
-                prune.Invoke(peer.Handler, new object[] { deadline });
+                peer.Handler.DrainPendingShots(deadline);
+                Assert.Single(unresolved);
+                peer.Handler.DrainPendingShots(lastScan + MissileHandler.OutcomePruneInterval);
                 Assert.Empty(unresolved);
                 Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
                 peer.Handler.DrainPendingShots();
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
-                Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
-            });
-        });
-    }
-
-    [Fact]
-    public void UnappliedOutcome_ExpiresOnTheFirstDrainAfterThePruneInterval()
-    {
-        RunClients((shooter, peer, native) =>
-        {
-            peer.Receive(shooter.Shoot());
-            peer.Instance.Call(() =>
-            {
-                peer.Handler.DrainPendingShots();
-                var agents = peer.Instance.Resolve<INetworkAgentRegistry>();
-                Assert.True(agents.RemoveAgent(peer.VictimId));
-                agents.ForgetCosmeticAgent(peer.Victim);
-            });
-            NetworkMissileOutcome? outcome = null;
-            shooter.Instance.Call(() =>
-            {
-                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
-                    Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
-                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
-            });
-            peer.Receive(outcome!);
-            peer.Instance.Call(() =>
-            {
-                var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler), "replayOutcomes").GetValue(peer.Handler)!;
-                object replay = Assert.Single(unresolved.Values.Cast<object>());
-                DateTime deadline = (DateTime)AccessTools.Property(replay.GetType(), "Expires").GetValue(replay)!;
-                peer.Handler.DrainPendingShots(deadline.AddTicks(-1));
-                peer.Handler.DrainPendingShots(deadline);
-                Assert.Single(unresolved);
-                peer.Handler.DrainPendingShots(deadline.AddSeconds(0.25));
-                Assert.Empty(unresolved);
                 Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
             });
         });

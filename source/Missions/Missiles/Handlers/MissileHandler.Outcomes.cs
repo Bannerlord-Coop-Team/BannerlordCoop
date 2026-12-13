@@ -20,7 +20,7 @@ public partial class MissileHandler
     private const float RotationRoundTripToleranceSquared = 4e-12f;
     private static readonly TimeSpan PendingOutcomeLifetime = TimeSpan.FromSeconds(30);
     // Expiry only bounds memory, so a quarter second of slack on a 30 s lifetime is harmless.
-    private static readonly TimeSpan OutcomePruneInterval = TimeSpan.FromSeconds(0.25);
+    internal static readonly TimeSpan OutcomePruneInterval = TimeSpan.FromSeconds(0.25);
     private readonly IWeaponDropWorldItemSpawner worldItemSpawner;
     private readonly INetworkWorldItemRegistry worldItemRegistry;
     private readonly INavalShipEngine shipEngine;
@@ -236,11 +236,7 @@ public partial class MissileHandler
             if (replayOutcomes.TryGetValue(message.WorldItemId, out var replay))
             {
                 if (replay.Message == null)
-                {
-                    replay.Message = message;
-                    replay.Expires = DateTime.UtcNow.Add(PendingOutcomeLifetime);
-                    receivedOutcomeIds.Add(message.WorldItemId);
-                }
+                    AttachOutcome(message.WorldItemId, replay, message, DateTime.UtcNow.Add(PendingOutcomeLifetime));
                 if (replay.Expires > DateTime.UtcNow && TryApplyOutcome(replay.Message, replay))
                     replayOutcomes.Remove(message.WorldItemId);
                 return;
@@ -266,13 +262,19 @@ public partial class MissileHandler
         replay = new ReplayOutcome(weapon);
         if (pendingOutcomes.TryGetValue(itemId, out var pending))
         {
-            replay.Message = pending.Message;
-            replay.Expires = pending.Expires;
+            AttachOutcome(itemId, replay, pending.Message, pending.Expires);
             pendingOutcomes.Remove(itemId);
-            receivedOutcomeIds.Add(itemId);
         }
         replayOutcomes.Add(itemId, replay);
         return true;
+    }
+
+    // The only writer of a replay's outcome, so the per-frame retry sees every replay that has one.
+    private void AttachOutcome(Guid itemId, ReplayOutcome replay, NetworkMissileOutcome message, DateTime expires)
+    {
+        if (replay.Message == null) receivedOutcomeIds.Add(itemId);
+        replay.Message = message;
+        replay.Expires = expires;
     }
 
     private bool TryApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
@@ -391,16 +393,35 @@ public partial class MissileHandler
         return true;
     }
 
-    // Ids of applied or pruned replays are dropped here; expired ones wait for PruneOutcomes to log them.
-    private void RetryReceivedOutcomes(DateTime now)
+    // [Game thread] Every mission tick. Pruning goes first so a retry that keeps throwing can't stall expiry.
+    private void UpdateOutcomes(DateTime now)
     {
         if (disposed) return;
 
+        try
+        {
+            bool hasOutcomeState = replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0;
+            if (hasOutcomeState && now >= nextOutcomePrune)
+            {
+                nextOutcomePrune = now + OutcomePruneInterval;
+                PruneOutcomes(now);
+            }
+            RetryReceivedOutcomes(now);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to prune or retry missile outcomes");
+        }
+    }
+
+    // Ids of applied, pruned or re-tracked replays are dropped here; expired ones wait for PruneOutcomes to log them.
+    private void RetryReceivedOutcomes(DateTime now)
+    {
         int kept = 0;
         for (int i = 0; i < receivedOutcomeIds.Count; i++)
         {
             Guid itemId = receivedOutcomeIds[i];
-            if (!replayOutcomes.TryGetValue(itemId, out var replay)) continue;
+            if (!replayOutcomes.TryGetValue(itemId, out var replay) || replay.Message == null) continue;
             if (replay.Expires > now && TryApplyOutcome(replay.Message, replay))
             {
                 replayOutcomes.Remove(itemId);
@@ -413,8 +434,6 @@ public partial class MissileHandler
 
     private void PruneOutcomes(DateTime now)
     {
-        if (disposed) return;
-
         List<Guid> finished = null;
         foreach (var pending in pendingOutcomes)
         {

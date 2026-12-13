@@ -71,7 +71,7 @@ public partial class MissileHandler : IMissileHandler
     private readonly Dictionary<int, (Mission.Missile Missile, Guid AgentId, long ShotSequence)> reconstructedShots = new();
     private long nextShotSequence = CreateShotSequenceSeed();
     private volatile bool disposed;
-    private const int MaxReconstructionAttempts = 30;
+    internal const int MaxReconstructionAttempts = 30;
 
     private readonly struct ImpactHint
     {
@@ -207,21 +207,7 @@ public partial class MissileHandler : IMissileHandler
     // [Game thread] Called from the mission tick.
     internal void DrainPendingShots(DateTime now)
     {
-        try
-        {
-            RetryReceivedOutcomes(now);
-            if (now >= nextOutcomePrune
-                && (replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0))
-            {
-                nextOutcomePrune = now + OutcomePruneInterval;
-                PruneOutcomes(now);
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to update missile outcomes");
-        }
-
+        UpdateOutcomes(now);
         int count = pendingShots.Count;
         for (int i = 0; i < count && pendingShots.TryDequeue(out var pending); i++)
         {
@@ -229,7 +215,7 @@ public partial class MissileHandler : IMissileHandler
             try
             {
                 if (!disposed)
-                    retry = !Reconstruct(pending.Shot);
+                    retry = !Reconstruct(pending.Shot, now);
             }
             catch (Exception ex)
             {
@@ -376,7 +362,7 @@ public partial class MissileHandler : IMissileHandler
     private bool TryTakeImpactHint(NetworkAgentShoot shot, out ImpactHint hint) =>
         impactHints.TryRemove((shot.AgentId, shot.ShotSequence), out hint);
 
-    private bool Reconstruct(NetworkAgentShoot shot)
+    private bool Reconstruct(NetworkAgentShoot shot, DateTime now)
     {
         Mission mission = Mission.Current;
         if (mission == null)
@@ -416,7 +402,7 @@ public partial class MissileHandler : IMissileHandler
         }
         if (outcome.Message != null)
         {
-            if (outcome.Expires <= DateTime.UtcNow) return true;
+            if (outcome.Expires <= now) return true;
             if (!TryApplyOutcome(outcome.Message, outcome)) return false;
             replayOutcomes.Remove(worldItemId);
         }
