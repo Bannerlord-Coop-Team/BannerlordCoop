@@ -5,6 +5,7 @@ using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.Messages;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.ObjectManager;
 using Missions.Agents;
 using Missions.Agents.Handlers;
 using Missions.Messages;
@@ -20,7 +21,6 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
-using TaleWorlds.ObjectSystem;
 
 namespace Missions.Battles;
 
@@ -44,6 +44,7 @@ public class BattleDamageRouter : IBattleDamageRouter
     private readonly IAgentNativeMountState agentNativeMountState;
     private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     private readonly IBattleDamageDataMapper battleDamageDataMapper;
+    private readonly IObjectManager objectManager;
     private readonly Func<Agent, bool?> mountAuthorityProbe;
     private readonly object inboundDamageGate = new();
     private readonly ConcurrentQueue<NetworkApplyBattleDamage> inboundDamage = new();
@@ -142,7 +143,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         IGuardedHitWindow guardedHitWindow,
         IAgentNativeMountState agentNativeMountState,
         IPuppetMountStateRepairer puppetMountStateRepairer,
-        IBattleDamageDataMapper battleDamageDataMapper)
+        IBattleDamageDataMapper battleDamageDataMapper,
+        IObjectManager objectManager)
     {
         this.network = network;
         this.messageBroker = messageBroker;
@@ -152,6 +154,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         this.agentNativeMountState = agentNativeMountState;
         this.puppetMountStateRepairer = puppetMountStateRepairer;
         this.battleDamageDataMapper = battleDamageDataMapper;
+        this.objectManager = objectManager;
 
         messageBroker.Subscribe<BattlePuppetHit>(Handle_BattlePuppetHit);
         messageBroker.Subscribe<NetworkApplyBattleDamage>(Handle_NetworkApplyBattleDamage);
@@ -272,11 +275,13 @@ public class BattleDamageRouter : IBattleDamageRouter
             int missileIndex = payload.What.Blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
             if (Mission.Current?._missilesDictionary.TryGetValue(missileIndex, out var missile) == true)
             {
-                missileItemId = missile.Weapon.Item?.StringId;
-                missileUsageIndex = missile.Weapon.CurrentUsageIndex;
+                if (objectManager.TryGetIdWithLogging(missile.Weapon.Item, out missileItemId))
+                    missileUsageIndex = missile.Weapon.CurrentUsageIndex;
             }
             else
+            {
                 Logger.Error("Failed to resolve routed missile weapon at source index {MissileIndex}", missileIndex);
+            }
 
             if (coopMissionComponent.MissileHandler.TryGetLocalShot(missileIndex,
                 out Guid shotAgentId, out shotSequence))
@@ -745,7 +750,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         Agent mountBeforeBlow = victim.IsMount ? null : victim.MountAgent;
         try
         {
-            BattleSpawnGate.RunWithRoutedBlow(ResolveMissileWeapon(damage), damage.SourceControllerId,
+            BattleSpawnGate.RunWithRoutedBlow(
+                ResolveMissileWeapon(damage.MissileItemId, damage.MissileUsageIndex), damage.SourceControllerId,
                 () => victim.RegisterBlow(blow, in collisionData));
         }
         finally
@@ -822,20 +828,19 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
     }
 
-    private static WeaponComponentData ResolveMissileWeapon(NetworkApplyBattleDamage damage)
+    // The sender already logged a missile it couldn't name, so a missing id just means no weapon.
+    private WeaponComponentData ResolveMissileWeapon(string itemId, int usageIndex)
     {
-        if (string.IsNullOrEmpty(damage.MissileItemId))
+        if (string.IsNullOrEmpty(itemId) || !objectManager.TryGetObjectWithLogging(itemId, out ItemObject item))
             return null;
 
-        ItemObject item = MBObjectManager.Instance.GetObject<ItemObject>(damage.MissileItemId);
-        if (item == null || damage.MissileUsageIndex < 0 || damage.MissileUsageIndex >= item.Weapons.Count)
+        if (usageIndex < 0 || usageIndex >= item.Weapons.Count)
         {
-            Logger.Warning("[BattleDamage] Routed missile weapon {ItemId} usage {UsageIndex} was not found",
-                damage.MissileItemId, damage.MissileUsageIndex);
+            Logger.Warning("[BattleDamage] Routed missile item {ItemId} has no usage {UsageIndex}", itemId, usageIndex);
             return null;
         }
 
-        return item.Weapons[damage.MissileUsageIndex];
+        return item.Weapons[usageIndex];
     }
 
     // Agent health reaches Hero.HitPoints only at the agent's removal, so the hero's health owner asks the server to mirror

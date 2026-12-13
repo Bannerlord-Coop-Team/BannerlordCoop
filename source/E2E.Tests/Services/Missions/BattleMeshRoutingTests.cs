@@ -8,13 +8,13 @@ using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Messages;
+using GameInterface.Services.ObjectManager;
 using Missions;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Missiles.Handlers;
 using TaleWorlds.Core;
 using TaleWorlds.MountAndBlade;
-using TaleWorlds.ObjectSystem;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -102,7 +102,8 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
             WeaponFlags.MeleeWeapon, usingTableau: false);
         javelin.AddWeapon(new WeaponComponentData(javelin, WeaponClass.Javelin,
             WeaponFlags.RangedWeapon | WeaponFlags.Consumable), null);
-        MBObjectManager.Instance.RegisterObject(javelin);
+        foreach (var client in Clients)
+            Assert.True(client.Resolve<IObjectManager>().AddExisting(javelin.StringId, javelin));
 
         var victimId = Guid.NewGuid();
         Agent victimOnOwner = null;

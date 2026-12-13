@@ -27,11 +27,13 @@ public class NetworkApplyBattleDamage : IEvent
     public long MissileShotSequence { get; }
     [ProtoMember(7)]
     public bool IsMissile { get; }
+    // ProtoMember 8 carried the full missile WeaponComponentData; don't reuse it.
     [ProtoMember(9)]
     public string SourceControllerId { get; }
-    /// <summary>The missile's item and usage, which vanilla's hit reward reads to pick the combat skill.</summary>
+    /// <summary>Object-manager id of the missile's item, which vanilla's hit reward reads to pick the combat skill.</summary>
     [ProtoMember(10)]
     public string MissileItemId { get; }
+    /// <summary>Index of the missile's weapon usage in its item's <c>Weapons</c>.</summary>
     [ProtoMember(11)]
     public int MissileUsageIndex { get; }
 
