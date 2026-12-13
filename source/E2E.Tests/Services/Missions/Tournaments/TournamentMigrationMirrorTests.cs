@@ -1,8 +1,10 @@
 ﻿using System.Reflection;
+using Common.Messaging;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
 using Missions.Tournaments;
+using Missions.Tournaments.Messages;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -12,6 +14,8 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMigrationMirrorTests : MissionTestEnvironment
 {
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+
     public TournamentMigrationMirrorTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -25,15 +29,14 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
         {
             var mock = fixture.CreateMission(newHost);
             var registry = newHost.Resolve<INetworkAgentRegistry>();
-            Guid riderId = Guid.NewGuid();
-            Agent rider = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            var controller = newHost.Resolve<CoopTournamentController>();
+            var (riderId, rider, mountId, mount) = SpawnMountedFighter(mock, controller, registry);
             Assert.True(AgentMirror.TryGet(rider, out var riderMirror));
             riderMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
-            Assert.True(registry.TryRegisterAgent("old-host", riderId, rider));
 
-            TransferAndAssertMount(newHost.Resolve<CoopTournamentController>(), registry, riderId, mock.SpawnMount(rider));
+            TransferAndAssertMount(controller, registry, mountId);
 
+            Assert.Same(rider, mount.RiderAgent);
             Assert.True(registry.TryGetAgentInfo(riderId, out var riderInfo));
             Assert.Equal("new-host", riderInfo.CurrentAuthority);
             Assert.Equal(AgentControllerType.AI, riderMirror.Controller);
@@ -52,46 +55,69 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
         {
             var mock = fixture.CreateMission(newHost);
             var registry = newHost.Resolve<INetworkAgentRegistry>();
-            Guid removedRiderId = Guid.NewGuid();
+            var controller = newHost.Resolve<CoopTournamentController>();
+            var (riderId, rider, mountId, mount) = SpawnMountedFighter(mock, controller, registry);
+            Assert.Same(rider, mount.RiderAgent);
 
-            TransferAndAssertMount(newHost.Resolve<CoopTournamentController>(), registry, removedRiderId, mock.SpawnMount());
+            newHost.Resolve<IMessageBroker>().Publish(this, new NetworkTournamentAgentKnockedOut(
+                "session", "match", 1, "old-host", 1, riderId, null, 0));
+            Assert.False(registry.TryGetAgentInfo(riderId, out _));
+            Assert.False(rider.IsActive());
+
+            TransferAndAssertMount(controller, registry, mountId);
+
+            Assert.Null(mount.RiderAgent);
         });
     }
 
-    private static void TransferAndAssertMount(
-        CoopTournamentController controller,
-        INetworkAgentRegistry registry,
-        Guid riderId,
-        Agent mount)
+    private static (Guid RiderId, Agent Rider, Guid MountId, Agent Mount) SpawnMountedFighter(
+        MockMission mock, CoopTournamentController controller, INetworkAgentRegistry registry)
     {
-        Assert.True(controller.Session.TryApplyState(
-            "session", "mission", 1, 1, "match", "new-host", Array.Empty<string>()));
+        SetHost(controller, "old-host", 1);
+        Guid riderId = Guid.NewGuid();
+        Agent rider = mock.SpawnAgent(
+            new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+        Assert.True(registry.TryRegisterAgent("old-host", riderId, rider));
+        Agent mount = mock.SpawnMount(rider);
         Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
         mountMirror.MaximumSpeedLimit = 0f;
         mountMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
         Guid mountId = Guid.NewGuid();
         Assert.True(registry.TryRegisterAgent("old-host", mountId, mount));
 
-        var npc = new TournamentContestantData("slot", "character", 1, null, "Fighter", false, false, true, null);
-        var snapshot = new TournamentSessionSnapshot(
-            "session", "mission", "town", "scene", null, TournamentSessionPhase.LiveMatch,
-            1, 1, "match", "new-host", Array.Empty<string>(), new[] { npc }, Array.Empty<string>(),
-            Array.Empty<TournamentPlayerChoiceData>(), Array.Empty<TournamentRoundData>(),
-            0, 0, 0, false, false, null);
         var spawn = new TournamentAgentSpawnData(
             riderId, "slot", "character", 1, "team", 1, null, "old-host",
             Array.Empty<EquipmentElement>(), Vec3.Zero, new Vec2(0, 1), 100,
             mountId, null, 0, Array.Empty<EquipmentElement>(), 100);
         var manifest = new TournamentSpawnManifestData("session", "match", 1, 1, 1, new[] { spawn });
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var type = typeof(CoopTournamentController);
-        type.GetField("snapshot", flags).SetValue(controller, snapshot);
-        type.GetField("latestManifest", flags).SetValue(controller, manifest);
+        typeof(CoopTournamentController).GetField("latestManifest", Flags).SetValue(controller, manifest);
+        return (riderId, rider, mountId, mount);
+    }
 
-        type.GetMethod("TransferPreviousHostAgents", flags).Invoke(controller, new object[] { "old-host" });
+    private static void SetHost(CoopTournamentController controller, string host, long revision)
+    {
+        Assert.True(controller.Session.TryApplyState(
+            "session", "mission", revision, 1, "match", host, Array.Empty<string>()));
+        var npc = new TournamentContestantData("slot", "character", 1, null, "Fighter", false, false, true, null);
+        var snapshot = new TournamentSessionSnapshot(
+            "session", "mission", "town", "scene", null, TournamentSessionPhase.LiveMatch,
+            revision, 1, "match", host, Array.Empty<string>(), new[] { npc }, Array.Empty<string>(),
+            Array.Empty<TournamentPlayerChoiceData>(), Array.Empty<TournamentRoundData>(),
+            0, 0, 0, false, false, null);
+        typeof(CoopTournamentController).GetField("snapshot", Flags).SetValue(controller, snapshot);
+    }
+
+    private static void TransferAndAssertMount(
+        CoopTournamentController controller, INetworkAgentRegistry registry, Guid mountId)
+    {
+        SetHost(controller, "new-host", 2);
+        typeof(CoopTournamentController).GetMethod("TransferPreviousHostAgents", Flags)
+            .Invoke(controller, new object[] { "old-host" });
 
         Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
         Assert.Equal("new-host", mountInfo.CurrentAuthority);
+        Assert.True(mountInfo.Agent.IsActive());
+        Assert.True(AgentMirror.TryGet(mountInfo.Agent, out var mountMirror));
         Assert.Equal(AgentControllerType.AI, mountMirror.Controller);
         Assert.Equal(-1f, mountMirror.MaximumSpeedLimit);
         Assert.Equal(1, mountMirror.SetMaximumSpeedLimitCalls);

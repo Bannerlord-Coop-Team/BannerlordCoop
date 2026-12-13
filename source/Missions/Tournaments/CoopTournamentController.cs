@@ -882,7 +882,7 @@ public class CoopTournamentController : CoopMissionController
         applyingRuntimeState = true;
         try
         {
-            if (agent != null && agent.IsActive()) agent.FadeOut(hideInstantly: false, hideMount: false);
+            FadeOutRemoteAgent(agent);
             registry.RemoveAgent(message.AgentId);
         }
         finally
@@ -892,6 +892,13 @@ public class CoopTournamentController : CoopMissionController
 
         if (session.IsLocalHost)
             PublishRuntimeState();
+    }
+
+    private static void FadeOutRemoteAgent(Agent agent)
+    {
+        if (agent == null || !agent.IsActive()) return;
+        if (agent.HasMount) agent.MountAgent = null;
+        agent.FadeOut(hideInstantly: false, hideMount: false);
     }
 
     private bool ShouldDeferKnockout(NetworkTournamentAgentKnockedOut message) =>
@@ -1591,7 +1598,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        if (agent != null && agent.IsActive()) agent.FadeOut(hideInstantly: false, hideMount: false);
+        FadeOutRemoteAgent(agent);
         registry.RemoveAgent(agentId);
     }
 

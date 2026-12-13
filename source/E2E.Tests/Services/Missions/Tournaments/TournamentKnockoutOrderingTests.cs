@@ -47,6 +47,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             Assert.False(rider.IsActive());
             Assert.True(registry.TryGetAgentInfo(mountId, out var info));
             Assert.True(info.Agent.IsActive(), "Runtime reconciliation faded the living horse");
+            Assert.Null(info.Agent.RiderAgent);
             Assert.Equal(75f, info.Agent.Health);
         });
     }
