@@ -167,12 +167,18 @@ internal static class BattleDebugCommands
                     if (args.Count == 2 && machine is SiegeLadder ladder &&
                         !(args[1] == "fork" ? ReferenceEquals(candidate, ladder._forkPickUpStandingPoint) :
                             ladder._attackerStandingPoints.Contains(candidate))) return false;
-                    bool vacant = SiegeMachineStateReplicator.IsCrewGrantableMachine(machine)
-                        ? SiegeInteractionDebugBehavior.IsVacantCrewPoint(machine, candidate, agent)
-                        : !candidate.IsDeactivated && !candidate.IsDisabledForPlayers &&
-                            !candidate.IsDisabledForAgent(agent) && (!candidate.HasUser || candidate.HasAIUser);
-                    return vacant && (machine is RangedSiegeWeapon ranged ? ReferenceEquals(candidate, ranged.PilotStandingPoint) :
-                        !(machine is StonePile stones) || stones.AmmoPickUpPoints.Contains(candidate));
+                    if (SiegeMachineStateReplicator.IsCrewGrantableMachine(machine))
+                    {
+                        if (!SiegeInteractionDebugBehavior.IsVacantCrewPoint(machine, candidate, agent)) return false;
+                    }
+                    else if (candidate.IsDeactivated || candidate.IsDisabledForPlayers ||
+                        candidate.IsDisabledForAgent(agent) || (candidate.HasUser && !candidate.HasAIUser))
+                    {
+                        return false;
+                    }
+
+                    if (machine is RangedSiegeWeapon ranged) return ReferenceEquals(candidate, ranged.PilotStandingPoint);
+                    return !(machine is StonePile stones) || stones.AmmoPickUpPoints.Contains(candidate);
                 });
             if (target == null) return Failed("The current machine has no active vacant player standing point for the requested action.");
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new

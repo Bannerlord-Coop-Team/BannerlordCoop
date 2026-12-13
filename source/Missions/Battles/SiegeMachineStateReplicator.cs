@@ -412,9 +412,10 @@ public partial class SiegeMachineStateReplicator : ISiegeMachineStateReplicator
         int hostEpoch = session.HostEpoch;
         int authorityEpoch = GetSnapshotAuthorityEpoch(machineId);
         int authorityRevision = GetAuthorityRevision(machineId);
-        // An inherited owner stays at revision zero even after its player mounts.
-        bool grantKnown = claimed && session.IsLocalHost && IsStampedByCurrentHost(machineId, hostEpoch) &&
-            (authorityRevision > 0 || mountedInheritedClaims.Contains(machineId));
+        bool ownedUnderCurrentHost = claimed && session.IsLocalHost && IsStampedByCurrentHost(machineId, hostEpoch);
+        // Promotion stamps the inherited owner at revision zero. A mount claim confirms use without changing that revision.
+        bool hasGrantOrMount = authorityRevision > 0 || mountedInheritedClaims.Contains(machineId);
+        bool grantKnown = ownedUnderCurrentHost && hasGrantOrMount;
         bool localUser = false;
         bool localMover = false;
         foreach (var point in machine.StandingPoints)
