@@ -462,13 +462,35 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }));
     }
 
+    // A sword's MissionWeapon has no stack, so its amount is 0; an arrow bundle starts full.
     [Theory]
-    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, false)]
-    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, true)]
-    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, false)]
-    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, true)]
-    public void ReplicatedDeathDrop_SwapKeepsTheWeaponAndUsesTheOwnerId(
-        WeaponClass kind, WeaponFlags flags, short maxAmount, bool pickupBeforeResolution)
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, 0)]
+    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24)]
+    public void ReplicatedDeathDrop_ResolvedBeforeSwap_KeepsTheWeaponAndUsesTheOwnerId(
+        WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
+    {
+        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount,
+            beforePickup: client => client.Drops.Tick(0f),
+            afterPickup: _ => { });
+    }
+
+    [Theory]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, 0)]
+    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24)]
+    public void ReplicatedDeathDrop_SwapBeforeResolution_WaitsThenUsesTheOwnerId(
+        WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
+    {
+        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount,
+            beforePickup: _ => { },
+            afterPickup: client =>
+            {
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                client.Drops.Tick(0f);
+            });
+    }
+
+    private void RunReplicatedDeathDropSwap(WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount,
+        Action<Client> beforePickup, Action<Client> afterPickup)
     {
         RunClients((client, owner, native) =>
         {
@@ -476,6 +498,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
             item.PrimaryWeapon.MaxDataValue = maxAmount;
             var weapon = new MissionWeapon(item, null, null);
+            Assert.Equal(expectedAmount, weapon.Amount);
             const EquipmentIndex slot = EquipmentIndex.Weapon0;
             NetworkWeaponDropped? drop = null;
             owner.Instance.Call(() =>
@@ -508,22 +531,18 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.NotNull(dropped);
                 Assert.False(controller.MissionComponent.AgentRegistry.TryGetAgentInfo(client.VictimId, out _));
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
-                if (!pickupBeforeResolution) client.Drops.Tick(0f);
+                beforePickup(client);
 
                 client.Shooter.Equipment[slot] = weapon;
                 client.Broker.Publish(this, new WeaponPickedup(client.Shooter, dropped, slot, item, null, null,
                     new AgentEquipmentData(slot, EquipmentIndex.None, 0), 1, weapon.Amount, weapon.Amount, 0, true, weapon, client.Weapon));
                 dropped._isDeactivated = true;
                 Assert.Same(item, client.Shooter.Equipment[slot].Item);
-                if (pickupBeforeResolution)
-                {
-                    Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
-                    client.Drops.Tick(0f);
-                }
+                afterPickup(client);
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.Equal(drop!.WorldItemId, pickup.WorldItemId);
-                Assert.Equal(weapon.Amount, pickup.ResultingSlotAmount);
+                Assert.Equal(expectedAmount, pickup.ResultingSlotAmount);
             });
             client.Instance.PumpGameThread();
             client.Instance.Call(() => Assert.Empty(client.Items.GetAll()));
