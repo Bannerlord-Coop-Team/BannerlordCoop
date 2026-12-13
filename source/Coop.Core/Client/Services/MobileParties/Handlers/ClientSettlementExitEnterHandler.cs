@@ -12,6 +12,7 @@ using GameInterface.Services.MobileParties.Messages.Behavior;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Settlements.Interfaces;
 using System;
+using System.Diagnostics;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -42,10 +43,12 @@ public class ClientSettlementExitEnterHandler : IHandler
     private uint pendingLeavePartyId;
     private SettlementLeaveType pendingLeaveType;
     private (MobileParty Party, Settlement Settlement, MapEvent Battle) lastAutomaticRecovery;
-    private (uint PartyId, uint SettlementId, DateTime RejectedAtUtc) lastRejectedStart;
+    private (uint PartyId, uint SettlementId, long RejectedAt) lastRejectedStart;
 
     // The server's copy of a moving party can trail the client's, so the map tick would retry a rejected arrival every round trip.
-    internal TimeSpan RejectedEntryRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan RejectedEntryRetryDelay = TimeSpan.FromSeconds(1);
+
+    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
     public ClientSettlementExitEnterHandler(
         IMessageBroker messageBroker,
@@ -96,8 +99,10 @@ public class ClientSettlementExitEnterHandler : IHandler
         if (pendingStart != null)
             return;
 
-        if (lastRejectedStart.PartyId == partyId && lastRejectedStart.SettlementId == settlementId &&
-            DateTime.UtcNow - lastRejectedStart.RejectedAtUtc < RejectedEntryRetryDelay)
+        // Automatic recovery has its own repeat guard below, so it never waits on a rejected arrival.
+        if (!payload.IsAutomaticRecovery &&
+            lastRejectedStart.PartyId == partyId && lastRejectedStart.SettlementId == settlementId &&
+            !HasElapsed(lastRejectedStart.RejectedAt, Timestamp(), RejectedEntryRetryDelay))
             return;
 
         if (payload.IsAutomaticRecovery)
@@ -195,12 +200,16 @@ public class ClientSettlementExitEnterHandler : IHandler
             if (!IsPendingStart(payload.PartyId, payload.SettlementId, PendingStartState.Sent))
                 return;
 
-            // Automatic recovery already skips a repeat of the rejected battle, so only arrivals wait.
+            // A rejected automatic recovery must not hold back the explicit entry that may follow it.
             if (!pendingStart.IsAutomaticRecovery)
-                lastRejectedStart = (payload.PartyId, payload.SettlementId, DateTime.UtcNow);
+                lastRejectedStart = (payload.PartyId, payload.SettlementId, Timestamp());
             pendingStart = null;
         });
     }
+
+    // Compared in stopwatch ticks, because TimeSpan.FromSeconds rounds to milliseconds on .NET Framework.
+    private static bool HasElapsed(long from, long to, TimeSpan span) =>
+        to - from >= (long)(span.TotalSeconds * Stopwatch.Frequency);
 
     private bool IsPendingStart(uint partyId, uint settlementId, PendingStartState state) =>
         pendingStart != null &&

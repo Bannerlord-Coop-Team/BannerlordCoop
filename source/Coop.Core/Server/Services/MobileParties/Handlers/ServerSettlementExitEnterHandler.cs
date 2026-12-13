@@ -19,6 +19,8 @@ using LiteNetLib;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -41,8 +43,10 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
 
     // A client whose party is ahead of the server's copy retries its arrival until the copy catches up, so one reason is enough.
-    private static readonly TimeSpan RepeatedRejectionMessageInterval = TimeSpan.FromSeconds(10);
-    private readonly Dictionary<uint, (uint SettlementId, string Reason, DateTime SentAtUtc)> lastRejectionMessages = new();
+    internal static readonly TimeSpan RepeatedRejectionMessageInterval = TimeSpan.FromSeconds(10);
+    private readonly Dictionary<(uint PartyId, uint SettlementId, string Reason), long> sentRejectionMessages = new();
+
+    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
     public ServerSettlementExitEnterHandler(
         IMessageBroker messageBroker,
@@ -68,6 +72,7 @@ public class ServerSettlementExitEnterHandler : IHandler
 
         messageBroker.Subscribe<PartyEnterSettlementAttempted>(Handle);
         messageBroker.Subscribe<PartyLeaveSettlementAttempted>(Handle);
+        messageBroker.Subscribe<MobilePartyDestroyed>(Handle);
     }
 
     public void Dispose()
@@ -77,6 +82,15 @@ public class ServerSettlementExitEnterHandler : IHandler
 
         messageBroker.Unsubscribe<PartyEnterSettlementAttempted>(Handle);
         messageBroker.Unsubscribe<PartyLeaveSettlementAttempted>(Handle);
+        messageBroker.Unsubscribe<MobilePartyDestroyed>(Handle);
+    }
+
+    // A re-registered party gets its retired handle back, so it must not inherit the old party's quiet period.
+    private void Handle(MessagePayload<MobilePartyDestroyed> payload)
+    {
+        if (!objectManager.TryGetHandle(payload.What.MobileParty, out var handle)) return;
+
+        RemoveRejectionMessages(key => key.PartyId == handle);
     }
 
     private void Handle(MessagePayload<NetworkRequestStartSettlementEncounter> obj)
@@ -185,17 +199,28 @@ public class ServerSettlementExitEnterHandler : IHandler
 #endif
         network.Send(peer, new NetworkSettlementEncounterRejected(payload));
 
-        var now = DateTime.UtcNow;
-        if (lastRejectionMessages.TryGetValue(payload.PartyId, out var last) &&
-            last.SettlementId == payload.SettlementId && last.Reason == reason &&
-            now - last.SentAtUtc < RepeatedRejectionMessageInterval)
+        long now = Timestamp();
+        RemoveRejectionMessages(key => HasElapsed(sentRejectionMessages[key], now, RepeatedRejectionMessageInterval));
+
+        var messageKey = (payload.PartyId, payload.SettlementId, reason);
+        if (sentRejectionMessages.ContainsKey(messageKey))
             return;
 
-        lastRejectionMessages[payload.PartyId] = (payload.SettlementId, reason, now);
+        sentRejectionMessages[messageKey] = now;
         network.Send(
             peer,
             new SendInformationMessage($"Unable to enter the settlement: {reason}."));
     }
+
+    private void RemoveRejectionMessages(Func<(uint PartyId, uint SettlementId, string Reason), bool> match)
+    {
+        foreach (var key in sentRejectionMessages.Keys.Where(match).ToList())
+            sentRejectionMessages.Remove(key);
+    }
+
+    // Compared in stopwatch ticks, because TimeSpan.FromSeconds rounds to milliseconds on .NET Framework.
+    private static bool HasElapsed(long from, long to, TimeSpan span) =>
+        to - from >= (long)(span.TotalSeconds * Stopwatch.Frequency);
 
     private void Handle(MessagePayload<NetworkRequestEndSettlementEncounter> obj)
     {

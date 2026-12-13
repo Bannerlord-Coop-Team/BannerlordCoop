@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using Coop.Core.Client.Services.MobileParties.Handlers;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.MobileParties.Messages;
@@ -248,7 +249,7 @@ namespace Coop.IntegrationTests.MobileParties
         }
 
         [Fact]
-        public void RejectedEnterAttempt_AllowsNextRequest()
+        public void RejectedEnterAttempt_AllowsNextRequestAfterRetryDelay()
         {
             var client1 = TestEnvironment.Clients.First();
             var party = ObjectHelper.SkipConstructor<MobileParty>();
@@ -257,6 +258,8 @@ namespace Coop.IntegrationTests.MobileParties
             TestEnvironment.RegisterObjectInNetwork(settlement, "settlement1");
             var router = client1.Resolve<TestNetworkRouter>();
             router.IsMessageRoutingEnabled = false;
+            long now = 0;
+            client1.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
 
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
@@ -268,6 +271,12 @@ namespace Coop.IntegrationTests.MobileParties
                         new NetworkRequestStartSettlementEncounter(
                             Handle(client1, party), Handle(client1, settlement)))));
 
+            GameThreadTestRunner.Run(() =>
+                client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
+
+            Assert.Equal(1, client1.NetworkSentMessages.GetMessageCount<NetworkRequestStartSettlementEncounter>());
+
+            now = (long)(ClientSettlementExitEnterHandler.RejectedEntryRetryDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 
