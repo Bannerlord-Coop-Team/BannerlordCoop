@@ -15,8 +15,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.SiegeEvents;
 
 /// <summary>
-/// An AI siege capture finalized on the server enters its capturer once the battle lets go of it, so vanilla's
-/// garrison logic runs for the conquest and clears <c>GarrisonTroopsCampaignBehavior._newlyConqueredFortification</c>.
+/// <c>coop.debug.siege.capture</c> finalizes a real AI siege assault on the server. The capturer enters
+/// once the battle releases it, so vanilla's garrison logic clears
+/// <c>GarrisonTroopsCampaignBehavior._newlyConqueredFortification</c>.
 /// </summary>
 public class SiegeCaptureEntryTests : MapEventTestBase
 {
@@ -80,7 +81,6 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(this, (Settlement captured, MobileParty party, bool won, MapEvent.BattleTypes _) =>
             {
                 if (!won) return;
-                assault = party.MapEvent;
                 // RemoveAllSiegeParties empties the camp, which the disabled leave cascade would otherwise do
                 party.BesiegerCamp = null;
                 captured.SiegeEvent.BesiegerCamp._besiegerParties.Clear();
@@ -88,6 +88,13 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 conqueredAfterCapture = garrisons._newlyConqueredFortification;
                 EnterSettlementAction.ApplyForParty(party, captured);
                 enteredEarly = party.CurrentSettlement;
+            });
+            // The command finalizes before returning. Register last so this sees the assault before the stub.
+            var assaultListener = new object();
+            CampaignEvents.SiegeCompletedEvent.AddNonSerializedListener(assaultListener, (_, party, won, _) =>
+            {
+                if (won)
+                    assault = party.MapEvent;
             });
             bool threwAfterCapture = false;
             if (finalizeThrowsAfterCapture)
@@ -122,6 +129,7 @@ public class SiegeCaptureEntryTests : MapEventTestBase
                 Campaign.Current.GameStarted = gameStarted;
                 CampaignEvents.OnSettlementOwnerChangedEvent.ClearListeners(garrisons);
                 CampaignEvents.SettlementEntered.ClearListeners(garrisons);
+                CampaignEvents.SiegeCompletedEvent.ClearListeners(assaultListener);
                 CampaignEvents.SiegeCompletedEvent.ClearListeners(this);
                 CampaignEvents.AfterSiegeCompletedEvent.ClearListeners(this);
             }
