@@ -130,10 +130,7 @@ internal class CampaignDifficultyHandler : IHandler
         effective.Add(key + "=" + OnOff(current));
     }
 
-    /// <summary>
-    /// Vanilla only sets the cycle at character creation. Hero.Age stays at _defaultAge while it is off and counts
-    /// from _birthDay while it is on, so carry each living hero's age across the switch instead of letting it jump (#4867).
-    /// </summary>
+    /// <summary>Switches the cycle without changing any living hero's age: off freezes Age at _defaultAge, on counts from _birthDay (#4867).</summary>
     private static void SetLifeDeathCycle(bool enabled)
     {
         var ages = Hero.AllAliveHeroes

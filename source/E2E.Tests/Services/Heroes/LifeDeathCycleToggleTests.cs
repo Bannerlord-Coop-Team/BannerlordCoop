@@ -8,10 +8,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Heroes;
 
-/// <summary>
-/// Hero.Age is frozen while the life/death cycle is off and counts from the birthday while it is on. The server's
-/// birthAndDeath setting can switch it on a world that ran with it off, which must not add the frozen years at once (#4867).
-/// </summary>
+/// <summary>Switching the server's birthAndDeath setting keeps every hero's age (#4867).</summary>
 public class LifeDeathCycleToggleTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
@@ -41,9 +38,7 @@ public class LifeDeathCycleToggleTests : IDisposable
             Campaign.Current.MapTimeTracker._numTicks += CampaignTime.Years(13).NumTicks;
             Assert.Equal(20f, hero.Age, 2);
 
-            var config = new TestModConfig();
-            config.Data.Difficulty = new DifficultyConfigData { BirthAndDeath = true };
-            new CampaignDifficultyHandler(server.Resolve<Common.Messaging.IMessageBroker>(), config).Apply();
+            ApplyBirthAndDeath(true);
 
             Assert.False(CampaignOptions.IsLifeDeathCycleDisabled);
             Assert.Equal(20f, hero.Age, 2);
@@ -54,6 +49,38 @@ public class LifeDeathCycleToggleTests : IDisposable
         {
             client.Call(() => Assert.Equal(serverBirthDay, client.GetRegisteredObject<Hero>(heroId)._birthDay.NumTicks));
         }
+    }
+
+    [Fact]
+    public void TurningBirthAndDeathOff_KeepsTheAgeHeroesReachedWhileItWasOn()
+    {
+        var server = environment.Server;
+        var heroId = environment.CreateRegisteredObject<Hero>();
+        var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
+
+        server.Call(() =>
+        {
+            var hero = server.GetRegisteredObject<Hero>(heroId);
+            hero._heroState = Hero.CharacterStates.Active;
+            CampaignOptions.IsLifeDeathCycleDisabled = false;
+            hero.SetBirthDay(CampaignTime.YearsFromNow(-20));
+            Campaign.Current.MapTimeTracker._numTicks += CampaignTime.Years(13).NumTicks;
+            Assert.Equal(33f, hero.Age, 2);
+
+            ApplyBirthAndDeath(false);
+
+            Assert.True(CampaignOptions.IsLifeDeathCycleDisabled);
+            Assert.Equal(33f, hero.Age, 2);
+            Campaign.Current.MapTimeTracker._numTicks += CampaignTime.Years(1).NumTicks;
+            Assert.Equal(33f, hero.Age, 2);
+        }, disabledMethods);
+    }
+
+    private void ApplyBirthAndDeath(bool enabled)
+    {
+        var config = new TestModConfig();
+        config.Data.Difficulty = new DifficultyConfigData { BirthAndDeath = enabled };
+        new CampaignDifficultyHandler(environment.Server.Resolve<Common.Messaging.IMessageBroker>(), config).Apply();
     }
 
     private sealed class TestModConfig : IModConfig
