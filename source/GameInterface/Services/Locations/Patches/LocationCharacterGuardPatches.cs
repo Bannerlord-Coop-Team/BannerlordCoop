@@ -43,7 +43,8 @@ internal class LocationCharacterGuardPatches
         if (ModInformation.IsServer) return true;
 
         // Moving between two locations removes the NPC from the source without killing it.
-        passageEntry = fromLocation != null && toLocation != null ? locationCharacter : null;
+        bool movesBetweenLocations = fromLocation != null && toLocation != null;
+        passageEntry = movesBetweenLocations ? locationCharacter : null;
         return locationCharacter?.Character?.IsHero != true || IsLocalPlayerPartyCharacter(locationCharacter);
     }
 

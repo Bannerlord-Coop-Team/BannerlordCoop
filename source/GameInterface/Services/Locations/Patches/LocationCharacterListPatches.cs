@@ -82,11 +82,14 @@ internal class LocationCharacterListPatches
             }
 
             entryId = SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter);
-            if (entryId == null || CampaignMission.Current?.Location != __instance) return true;
+            if (entryId == null) return true;
+            if (CampaignMission.Current?.Location != __instance) return true;
             if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
-            if (!authority.IsCoopLocationMissionActive || LocationCharacterGuardPatches.IsPassageMove(locationCharacter)) return true;
+            if (!authority.IsCoopLocationMissionActive) return true;
+            if (LocationCharacterGuardPatches.IsPassageMove(locationCharacter)) return true;
 
-            if (!authority.IsLocalHostConfirmed || !__instance.ContainsCharacter(locationCharacter)) return false;
+            if (!authority.IsLocalHostConfirmed) return false;
+            if (!__instance.ContainsCharacter(locationCharacter)) return false;
         }
 
         MessageBroker.Instance.Publish(__instance,
@@ -208,9 +211,9 @@ internal class LocationCharacterListPatches
             if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
             using (new AllowedThread())
             {
-                // Only mission deaths carry an entry id; replaying their fade by template can despawn a survivor.
-                bool missionHandledDeath = removal.EntryId != null;
-                var entry = missionHandledDeath
+                // Only host-requested mission removals carry an entry id. Replaying by template can despawn another NPC.
+                bool hostRequestedRemoval = removal.EntryId != null;
+                var entry = hostRequestedRemoval
                     ? SyncedLocationCharacters.FindById(location, removal.EntryId)
                     : SyncedLocationCharacters.Find(location, character);
                 if (entry == null)
@@ -220,7 +223,7 @@ internal class LocationCharacterListPatches
                     return;
                 }
 
-                RemoveEntry(location, entry, notifyMission: !missionHandledDeath);
+                RemoveEntry(location, entry, notifyMission: !hostRequestedRemoval);
             }
         });
     }
@@ -237,8 +240,11 @@ internal class LocationCharacterListPatches
 
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        if (!notifyMission || location._ownerComplex == null ||
-            (CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null))
+        bool removeDirectly = !notifyMission || location._ownerComplex == null;
+        if (!removeDirectly)
+            removeDirectly = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
+
+        if (removeDirectly)
         {
             location.RemoveLocationCharacter(entry);
             return;

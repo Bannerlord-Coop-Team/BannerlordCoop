@@ -32,8 +32,7 @@ internal sealed class SyncedLocationCharacters : ILocationNpcRoster
     public bool TryRemoveMissionNpc(Location location, string entryId, out LocationCharacter entry)
     {
         entry = FindById(location, entryId);
-        // A crafted add can register a hero; never remove heroes through the mission NPC route.
-        return entry?.Character?.IsHero == false && location._characterList.Remove(entry);
+        return entry != null && location._characterList.Remove(entry);
     }
 
     public static void Register(LocationCharacter locationCharacter, string entryId)
