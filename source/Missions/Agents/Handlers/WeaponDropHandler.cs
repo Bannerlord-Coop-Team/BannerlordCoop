@@ -9,6 +9,7 @@ using Missions.Agents.Packets;
 using Missions.Missiles.Message;
 using Serilog;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -148,6 +149,10 @@ public class WeaponDropHandler : IWeaponDropHandler
     private readonly Queue<Guid> pendingResyncRequestOrder = new Queue<Guid>();
     private readonly Queue<(NetworkWeaponDropped Message, long ReceivedAt)> deferredMissionDrops =
         new Queue<(NetworkWeaponDropped Message, long ReceivedAt)>();
+    // The engine drops a dead agent's weapons after its death deregistered it, so this keeps who the agent was
+    // until native deletion. Filled on whichever thread deregisters, read on the game thread.
+    private readonly ConcurrentDictionary<Agent, CoopAgentInfo> deregisteredAgents =
+        new ConcurrentDictionary<Agent, CoopAgentInfo>();
     private readonly CancellationTokenSource expiryCancellation = new CancellationTokenSource();
     private Func<bool> isLocalHost = () => false;
     private float pruneElapsedSeconds;
@@ -197,6 +202,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Subscribe<WeaponPickupApplied>(HandleWeaponPickupApplied);
         messageBroker.Subscribe<PendingWorldItemPickupsRejected>(HandlePendingWorldItemPickupsRejected);
         messageBroker.Subscribe<MissileItemIdentified>(HandleMissileItemIdentified);
+        networkAgentRegistry.AgentRemoved += RememberDeregisteredAgent;
     }
 
     ~WeaponDropHandler()
@@ -218,6 +224,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Unsubscribe<WeaponPickupApplied>(HandleWeaponPickupApplied);
         messageBroker.Unsubscribe<PendingWorldItemPickupsRejected>(HandlePendingWorldItemPickupsRejected);
         messageBroker.Unsubscribe<MissileItemIdentified>(HandleMissileItemIdentified);
+        networkAgentRegistry.AgentRemoved -= RememberDeregisteredAgent;
+        deregisteredAgents.Clear();
         deferredMissionDrops.Clear();
         pendingDrops.Clear();
         activeDrops.Clear();
@@ -275,18 +283,38 @@ public class WeaponDropHandler : IWeaponDropHandler
 
         pruneElapsedSeconds = 0f;
         PruneUnavailableWorldItems();
+        ForgetDeletedAgents();
+    }
+
+    private void RememberDeregisteredAgent(CoopAgentInfo agentInfo)
+    {
+        if (agentInfo?.Agent != null) deregisteredAgents[agentInfo.Agent] = agentInfo;
+    }
+
+    // Native deletion and a mission reset forget the cosmetic identity, and with it any death drop still to come.
+    private void ForgetDeletedAgents()
+    {
+        foreach (Agent agent in deregisteredAgents.Keys)
+        {
+            if (!networkAgentRegistry.TryGetCosmeticAgentId(agent, out _))
+                deregisteredAgents.TryRemove(agent, out _);
+        }
     }
 
     private void HandleWeaponDropped(MessagePayload<WeaponDropped> payload)
     {
         WeaponDropped dropped = payload.What;
-        if (!networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out CoopAgentInfo agentInfo))
+        bool registered = networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out CoopAgentInfo agentInfo);
+        if (!registered && (dropped.Agent == null || !deregisteredAgents.TryGetValue(dropped.Agent, out agentInfo)))
         {
             Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
             return;
         }
 
-        if (!networkAgentRegistry.IsLocallyControlled(dropped.Agent))
+        bool locallyControlled = registered
+            ? networkAgentRegistry.IsLocallyControlled(dropped.Agent)
+            : agentInfo.CurrentAuthority == controllerIdProvider?.ControllerId;
+        if (!locallyControlled)
         {
             TrackObservedDrop(agentInfo.AgentId, dropped);
             return;

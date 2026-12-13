@@ -5,6 +5,7 @@ using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
+using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -462,13 +463,15 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }));
     }
 
+    // The last row drops inside the death replay, as vanilla's Mission.OnAgentRemoved drops a banner.
     [Theory]
-    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0)]
-    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24)]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0, false)]
+    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24, false)]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0, true)]
     public void ReplicatedDeathDrop_ResolvedBeforeSwap_KeepsTheWeaponAndUsesTheOwnerId(
-        WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
+        WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount, bool dropsInDeathReplay)
     {
-        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount,
+        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount, dropsInDeathReplay,
             beforePickup: client => client.Drops.Tick(0f),
             afterPickup: _ => { });
     }
@@ -479,7 +482,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     public void ReplicatedDeathDrop_SwapBeforeResolution_WaitsThenUsesTheOwnerId(
         WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
     {
-        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount,
+        RunReplicatedDeathDropSwap(kind, flags, maxAmount, expectedAmount, dropsInDeathReplay: false,
             beforePickup: _ => { },
             afterPickup: client =>
             {
@@ -490,7 +493,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
 
     // MaxDataValue only sets the amount of a stacked weapon, so a sword is 0 and an arrow bundle starts full.
     private void RunReplicatedDeathDropSwap(WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount,
-        Action<Client> beforePickup, Action<Client> afterPickup)
+        bool dropsInDeathReplay, Action<Client> beforePickup, Action<Client> afterPickup)
     {
         RunClients((client, owner, native) =>
         {
@@ -505,6 +508,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             {
                 Assert.True(owner.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
                 owner.Victim.Equipment[slot] = weapon;
+                // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
+                Mission mission = owner.Mission.Shell;
+                mission.MissionBehaviors.Remove(mission.GetMissionBehavior<CoopMissionController>());
+                using (new AllowedThread())
+                    owner.Victim.RegisterBlow(new Blow(-1) { InflictedDamage = 1000 }, default);
+                // The live order: the owner's death reporter deregisters the victim, then the engine drops its weapons.
+                Assert.True(owner.Instance.Resolve<INetworkAgentRegistry>().RemoveAgent(owner.VictimId));
                 native.DropWeapon(owner, slot);
                 drop = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.NotEqual(Guid.Empty, drop.WorldItemId);
@@ -525,11 +535,13 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 using var deaths = new PuppetDeathApplier(client.Broker, controller.MissionComponent,
                     Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IPuppetMountStateRepairer>());
                 SpawnedItemEntity? dropped = null;
-                client.Mission.RegisteredBlow = (_, _) => dropped = native.DropWeapon(client, slot);
+                if (dropsInDeathReplay)
+                    client.Mission.RegisteredBlow = (_, _) => dropped = native.DropWeapon(client, slot);
                 client.Broker.Publish(this, new NetworkBattleAgentDied(client.VictimId, false, Guid.Empty, 100,
                     BoneBodyPartType.Neck, hasKillFeedContext: true));
-                Assert.NotNull(dropped);
+                // The engine drops a dead agent's weapons after the death replay has deregistered it, as on the owner.
                 Assert.False(controller.MissionComponent.AgentRegistry.TryGetAgentInfo(client.VictimId, out _));
+                dropped ??= native.DropWeapon(client, slot);
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 beforePickup(client);
 
@@ -1292,7 +1304,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             IWeaponDropWorldItemSpawner spawner = native.RealParenting ? new WeaponDropWorldItemSpawner() : Spawner;
             Handler = new MissileHandler(Network, Broker, agents, new MissileOrientationCodec(), spawner, Items,
                 new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine);
-            Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner);
+            Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner,
+                instance.Resolve<IControllerIdProvider>());
             pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>());
             var controller = ObjectHelper.SkipConstructor<CoopBattleController>();
             var component = new Mock<ICoopMissionComponent>();

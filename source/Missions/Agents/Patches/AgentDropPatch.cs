@@ -57,18 +57,20 @@ namespace Missions.Agents.Patches
             if (__state.IsCaptured) WeaponDropItemTracker.End();
         }
 
-        // Captures the dropped slot's weapon for a registered agent, to announce or, for a replayed remote death, to observe.
+        // Captures the dropped slot's weapon for a registered agent or a death drop; anything else is never announced.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
-            if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
-                !registry.TryGetAgentInfo(agent, out _))
-            {
-                return default;
-            }
+            if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)) return default;
 
-            // A replayed remote death drops what the owner drops, so observe it and take the owner's id.
-            bool observesReplayedDeath = BattleSpawnGate.IsReplicatedDeath(agent) && !registry.IsLocallyControlled(agent);
-            if (AllowedThread.IsThisThreadAllowed() && !observesReplayedDeath)
+            if (!registry.TryGetAgentInfo(agent, out _))
+            {
+                // The engine drops a dead agent's weapons after its death deregistered it, on the owner and on every
+                // observer, so the drop handler announces or observes them by who the agent was, whatever the thread.
+                if (agent.IsActive() || !registry.TryGetCosmeticAgentId(agent, out _)) return default;
+            }
+            // Vanilla drops a banner inside the death, so an observer replaying it observes and takes the owner's id.
+            else if (AllowedThread.IsThisThreadAllowed() &&
+                !(BattleSpawnGate.IsReplicatedDeath(agent) && !registry.IsLocallyControlled(agent)))
             {
                 return default;
             }
