@@ -8,8 +8,7 @@ namespace GameInterface.Services.MapEvents;
 /// <summary>
 /// BR-110: the Bannerlord engine can only render a maximum of <see cref="MaxRenderedAgents"/> agents, so no
 /// coop spawn path may push a mission's live agent count — humans and mounts alike — past that ceiling. Spawn
-/// systems consult the remaining capacity before spawning and defer what does not fit. Reinforcements also
-/// stay within the configured battle size, which counts active humans only (see <see cref="RemainingBattleSizeSlots"/>).
+/// systems consult the remaining capacity before spawning and defer what does not fit.
 /// </summary>
 public interface IBattleAgentBudget
 {
@@ -49,8 +48,8 @@ public interface IBattleAgentBudget
 /// Stateless — it reads the live agent count off the mission each call — so its DI lifetime is moot. Spawn
 /// systems consult it so puppets stay buffered and re-drain, withheld reinforcement troops re-field on tick,
 /// and unallocated wave troops stay unsupplied for the native wave logic to re-request as casualties free
-/// slots. A null mission — no engine to overload, e.g. a supplier driven outside a mission — always has
-/// capacity and never clamps.
+/// slots. For render capacity, a null mission — no engine to overload, e.g. a supplier driven outside a
+/// mission — always has capacity and never clamps.
 /// </remarks>
 public class BattleAgentBudget : IBattleAgentBudget
 {
