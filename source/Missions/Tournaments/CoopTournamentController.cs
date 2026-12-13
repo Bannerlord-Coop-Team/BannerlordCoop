@@ -897,6 +897,7 @@ public class CoopTournamentController : CoopMissionController
     private static void FadeOutRemoteAgent(Agent agent)
     {
         if (agent == null || !agent.IsActive()) return;
+        // Native FadeOut keeps the horse linked to its rider, so the new host's AI couldn't move it.
         if (agent.HasMount) agent.MountAgent = null;
         agent.FadeOut(hideInstantly: false, hideMount: false);
     }
