@@ -9,6 +9,7 @@ using TaleWorlds.CampaignSystem;
 
 namespace GameInterface.Services.Issues.Framework.Finalization;
 
+/// <summary>Replays server journal updates for the quest owner.</summary>
 internal sealed class OwnerQuestJournalReplayer : IOwnerQuestJournalReplayer
 {
     private static readonly ILogger Logger = LogManager.GetLogger<OwnerQuestJournalReplayer>();
@@ -22,11 +23,11 @@ internal sealed class OwnerQuestJournalReplayer : IOwnerQuestJournalReplayer
     /// <inheritdoc />
     public void Replace(QuestBase quest, IssueJournalEntry[] entries, Action restoreQuestState = null)
     {
-        Replace(quest, (entries ?? Array.Empty<IssueJournalEntry>()).Select(entry => entry.ToJournalLog()), restoreQuestState);
+        Replace(quest, (entries ?? Array.Empty<IssueJournalEntry>()).Select(entry => entry.ToJournalLog()).ToArray(), restoreQuestState);
     }
 
     /// <inheritdoc />
-    public void Replace(QuestBase quest, IEnumerable<JournalLog> logs, Action restoreQuestState = null)
+    public void Replace(QuestBase quest, IReadOnlyList<JournalLog> logs, Action restoreQuestState = null)
     {
         using var allowed = new AllowedThread();
         using var replay = new QuestJournalReplay();
@@ -36,6 +37,7 @@ internal sealed class OwnerQuestJournalReplayer : IOwnerQuestJournalReplayer
         CampaignEventDispatcher.Instance.OnQuestLogAdded(quest, true);
     }
 
+    /// <inheritdoc />
     public void Merge(QuestBase quest, string issueId, IssueJournalEntry[] entries)
     {
         using var allowed = new AllowedThread();
