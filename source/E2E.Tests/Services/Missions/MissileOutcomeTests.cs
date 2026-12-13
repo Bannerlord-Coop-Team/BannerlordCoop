@@ -609,20 +609,18 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void AttachmentBeforeVictimRegistration_WaitsWithoutRemovingTheFlyingReplay(bool shield, bool outcomeFirst)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttachmentBeforeVictimRegistration_WaitsWithoutRemovingTheFlyingReplay(bool shield)
     {
         RunClients((shooter, peer, native) =>
         {
-            NetworkAgentShoot shot = shooter.Shoot();
-            if (!outcomeFirst) peer.Receive(shot);
+            peer.Receive(shooter.Shoot());
             Mission.Missile? flying = null;
             peer.Instance.Call(() =>
             {
                 peer.Handler.DrainPendingShots();
-                if (!outcomeFirst) flying = Assert.Single(peer.Mission.Shell._missilesDictionary).Value;
+                flying = Assert.Single(peer.Mission.Shell._missilesDictionary).Value;
                 var agents = peer.Instance.Resolve<INetworkAgentRegistry>();
                 Assert.True(agents.RemoveAgent(peer.VictimId));
                 agents.ForgetCosmeticAgent(peer.Victim);
@@ -635,24 +633,53 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
             });
             peer.Receive(outcome!);
-            if (outcomeFirst) peer.Receive(shot);
             peer.Instance.Call(() =>
             {
-                // Outlast the shot's reconstruction retries, so only the received-outcome retry can still apply it.
-                for (int i = 0; i <= MissileHandler.MaxReconstructionAttempts; i++) peer.Handler.DrainPendingShots();
-                Assert.False(peer.Handler.IsReconstructionPending(shot.AgentId, shot.ShotSequence));
-                if (outcomeFirst)
-                    Assert.Empty(peer.Mission.Shell._missilesDictionary);
-                else
-                {
-                    Assert.Same(flying, Assert.Single(peer.Mission.Shell._missilesDictionary).Value);
-                    Assert.DoesNotContain(flying!.Entity, native.RemovedEntities);
-                }
+                peer.Handler.DrainPendingShots();
+                Assert.Same(flying, Assert.Single(peer.Mission.Shell._missilesDictionary).Value);
+                Assert.DoesNotContain(flying!.Entity, native.RemovedEntities);
                 Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
                 Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
                 peer.Handler.DrainPendingShots();
                 var attachment = Assert.Single(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
                 Assert.Equal(shield, attachment.Shield);
+                AssertFrame(Frame(true), attachment.Frame, exact: true);
+                Assert.Empty(peer.Mission.Shell._missilesDictionary);
+            });
+        });
+    }
+
+    [Fact]
+    public void PendingOutcome_AppliesAfterReconstructionGivesUpOnceTheVictimRegisters()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            NetworkAgentShoot shot = shooter.Shoot();
+            peer.Instance.Call(() =>
+            {
+                var agents = peer.Instance.Resolve<INetworkAgentRegistry>();
+                Assert.True(agents.RemoveAgent(peer.VictimId));
+                agents.ForgetCosmeticAgent(peer.Victim);
+            });
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+            });
+            peer.Receive(outcome!);
+            peer.Receive(shot);
+            peer.Instance.Call(() =>
+            {
+                // Outlast the shot's reconstruction retries, so only the received-outcome retry can still apply it.
+                for (int i = 0; i <= MissileHandler.MaxReconstructionAttempts; i++) peer.Handler.DrainPendingShots();
+                Assert.False(peer.Handler.IsReconstructionPending(shot.AgentId, shot.ShotSequence));
+                Assert.Empty(peer.Mission.Shell._missilesDictionary);
+                Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
+                Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
+                peer.Handler.DrainPendingShots();
+                var attachment = Assert.Single(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
                 AssertFrame(Frame(true), attachment.Frame, exact: true);
                 Assert.Empty(peer.Mission.Shell._missilesDictionary);
             });
@@ -1061,10 +1088,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
                 peer.Handler.DrainPendingShots(deadline);
                 Assert.Single(unresolved);
-                peer.Handler.DrainPendingShots(lastScan + MissileHandler.OutcomePruneInterval);
+                DateTime afterInterval = lastScan + MissileHandler.OutcomePruneInterval;
+                peer.Handler.DrainPendingShots(afterInterval);
                 Assert.Empty(unresolved);
                 Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
-                peer.Handler.DrainPendingShots();
+                peer.Handler.DrainPendingShots(afterInterval);
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
                 Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
             });

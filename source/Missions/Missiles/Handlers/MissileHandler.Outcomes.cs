@@ -44,14 +44,23 @@ public partial class MissileHandler
     {
         public MissionWeapon Weapon { get; }
         public Mission.Missile Missile { get; set; }
-        public NetworkMissileOutcome Message { get; set; }
+        public NetworkMissileOutcome Message { get; private set; }
         public bool Applied { get; set; }
-        public DateTime Expires { get; set; }
+        public DateTime Expires { get; private set; }
 
         public ReplayOutcome(MissionWeapon weapon)
         {
             Weapon = weapon;
             Expires = DateTime.UtcNow.Add(PendingOutcomeLifetime);
+        }
+
+        // Only the first outcome counts; a later copy keeps the original deadline.
+        public bool Attach(NetworkMissileOutcome message, DateTime expires)
+        {
+            if (Message != null) return false;
+            Message = message;
+            Expires = expires;
+            return true;
         }
     }
 
@@ -235,10 +244,8 @@ public partial class MissileHandler
             if (completedOutcomes.Contains(message.WorldItemId)) return;
             if (replayOutcomes.TryGetValue(message.WorldItemId, out var replay))
             {
-                if (replay.Message == null)
-                    AttachOutcome(message.WorldItemId, replay, message, DateTime.UtcNow.Add(PendingOutcomeLifetime));
-                if (replay.Expires > DateTime.UtcNow && TryApplyOutcome(replay.Message, replay))
-                    replayOutcomes.Remove(message.WorldItemId);
+                AttachOutcome(message.WorldItemId, replay, message, DateTime.UtcNow.Add(PendingOutcomeLifetime));
+                TryCompleteOutcome(message.WorldItemId, replay, DateTime.UtcNow);
                 return;
             }
             if (pendingOutcomes.ContainsKey(message.WorldItemId)) return;
@@ -269,12 +276,17 @@ public partial class MissileHandler
         return true;
     }
 
-    // The only writer of a replay's outcome, so the per-frame retry sees every replay that has one.
+    // Lists the replay for the per-frame retry the first time it gets an outcome.
     private void AttachOutcome(Guid itemId, ReplayOutcome replay, NetworkMissileOutcome message, DateTime expires)
     {
-        if (replay.Message == null) receivedOutcomeIds.Add(itemId);
-        replay.Message = message;
-        replay.Expires = expires;
+        if (replay.Attach(message, expires)) receivedOutcomeIds.Add(itemId);
+    }
+
+    private bool TryCompleteOutcome(Guid itemId, ReplayOutcome replay, DateTime now)
+    {
+        if (replay.Expires <= now || !TryApplyOutcome(replay.Message, replay)) return false;
+        replayOutcomes.Remove(itemId);
+        return true;
     }
 
     private bool TryApplyOutcome(NetworkMissileOutcome message, ReplayOutcome replay)
@@ -414,22 +426,26 @@ public partial class MissileHandler
         }
     }
 
-    // Ids of applied, pruned or re-tracked replays are dropped here; expired ones wait for PruneOutcomes to log them.
+    // continue drops the id: its replay is gone, has no message, or was applied. Failures are kept for the next
+    // frame, expired ones until PruneOutcomes logs and removes their replay.
     private void RetryReceivedOutcomes(DateTime now)
     {
         int kept = 0;
-        for (int i = 0; i < receivedOutcomeIds.Count; i++)
+        int i = 0;
+        try
         {
-            Guid itemId = receivedOutcomeIds[i];
-            if (!replayOutcomes.TryGetValue(itemId, out var replay) || replay.Message == null) continue;
-            if (replay.Expires > now && TryApplyOutcome(replay.Message, replay))
+            for (; i < receivedOutcomeIds.Count; i++)
             {
-                replayOutcomes.Remove(itemId);
-                continue;
+                Guid itemId = receivedOutcomeIds[i];
+                if (!replayOutcomes.TryGetValue(itemId, out var replay) || replay.Message == null
+                    || TryCompleteOutcome(itemId, replay, now)) continue;
+                receivedOutcomeIds[kept++] = itemId;
             }
-            receivedOutcomeIds[kept++] = itemId;
         }
-        receivedOutcomeIds.RemoveRange(kept, receivedOutcomeIds.Count - kept);
+        finally
+        {
+            receivedOutcomeIds.RemoveRange(kept, i - kept);
+        }
     }
 
     private void PruneOutcomes(DateTime now)

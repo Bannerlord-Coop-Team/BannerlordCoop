@@ -202,9 +202,10 @@ public partial class MissileHandler : IMissileHandler
         pendingShots.Enqueue((shot, 0));
     }
 
+    // Also runs the missile outcome upkeep.
     public void DrainPendingShots() => DrainPendingShots(DateTime.UtcNow);
 
-    // [Game thread] Called from the mission tick.
+    // [Game thread] Called from the mission tick. now must not go backwards across calls, or the prune throttle stalls.
     internal void DrainPendingShots(DateTime now)
     {
         UpdateOutcomes(now);
@@ -403,8 +404,7 @@ public partial class MissileHandler : IMissileHandler
         if (outcome.Message != null)
         {
             if (outcome.Expires <= now) return true;
-            if (!TryApplyOutcome(outcome.Message, outcome)) return false;
-            replayOutcomes.Remove(worldItemId);
+            if (!TryCompleteOutcome(worldItemId, outcome, now)) return false;
         }
         if (outcome.Applied) return true;
 
