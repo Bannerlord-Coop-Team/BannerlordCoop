@@ -63,13 +63,16 @@ namespace Missions.Agents.Patches
 
             if (!registry.TryGetAgentInfo(agent, out _))
             {
-                if (!BattleSpawnGate.IsCoopBattleActive || !registry.TryGetCosmeticAgentId(agent, out _) || agent.IsActive())
-                    return default;
+                // Native death drops arrive after deregistration, while the casualty still has a cosmetic identity.
+                bool battleCasualty = BattleSpawnGate.IsCoopBattleActive &&
+                    registry.TryGetCosmeticAgentId(agent, out _) && !agent.IsActive();
+                if (!battleCasualty) return default;
             }
-            else if (AllowedThread.IsThisThreadAllowed() &&
-                (!BattleSpawnGate.IsReplicatedDeath(agent) || registry.IsLocallyControlled(agent)))
+            else if (AllowedThread.IsThisThreadAllowed())
             {
-                return default;
+                // A puppet drops its banner inside death replay, so the observer must pair it even under AllowedThread.
+                bool puppetDeath = BattleSpawnGate.IsReplicatedDeath(agent) && !registry.IsLocallyControlled(agent);
+                if (!puppetDeath) return default;
             }
 
             MissionWeapon weapon = default;

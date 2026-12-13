@@ -4513,14 +4513,16 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             try
             {
                 Agent picker = ObjectHelper.SkipConstructor<Agent>();
-                MissionEquipment equipment = CreateEquipment(default);
+                MissionWeapon original = CreateWeapon(itemObject);
+                original.Amount = 1;
+                MissionEquipment equipment = CreateEquipment(original);
                 AgentEquipmentShim.Track(picker, equipment);
                 Guid pickerId = Guid.NewGuid();
                 var agentRegistry = observer.Resolve<INetworkAgentRegistry>();
                 Assert.True(agentRegistry.TryRegisterAgent("observer", pickerId, picker));
 
                 MissionWeapon worldWeapon = CreateWeapon(itemObject);
-                worldWeapon.Amount = 10;
+                worldWeapon.Amount = 9;
                 MissionWeapon firstResult = CreateWeapon(itemObject);
                 firstResult.Amount = 3;
                 MissionWeapon secondResult = firstResult;
@@ -4548,12 +4550,13 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                         null,
                         null,
                         new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                        0,
-                        10,
+                        original.Amount,
+                        9,
                         3,
                         7,
                         false,
-                        firstResult));
+                        firstResult,
+                        previousSlotWeapon: original));
 
                 equipment[EquipmentIndex.Weapon0] = secondResult;
                 messageBroker.Publish(
@@ -4576,7 +4579,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
 
                 messageBroker.Publish(this, new WorldItemIdentityAbandoned(worldItem));
 
-                Assert.True(equipment[EquipmentIndex.Weapon0].IsEmpty);
+                Assert.Same(original.Item, equipment[EquipmentIndex.Weapon0].Item);
+                Assert.Equal(original.Amount, equipment[EquipmentIndex.Weapon0].Amount);
             }
             finally
             {

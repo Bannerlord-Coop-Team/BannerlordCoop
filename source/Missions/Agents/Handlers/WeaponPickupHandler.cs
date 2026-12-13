@@ -1446,6 +1446,7 @@ namespace Missions.Agents.Handlers
             {
                 if (!current.IsEmpty)
                     agent.RemoveEquippedWeapon(pickup.EquipmentIndex);
+                // Vanilla OnItemPickup already dropped a replaced weapon as a separate synced drop.
                 if (StackedOntoSlot(pickup))
                 {
                     MissionWeapon previous = pickup.PreviousSlotWeapon;
