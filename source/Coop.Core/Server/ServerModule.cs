@@ -79,6 +79,7 @@ public class ServerModule : CommonModule
         builder.RegisterType<SendCoalescer>().As<ISendCoalescer>().InstancePerLifetimeScope();
         builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
+        builder.RegisterType<CampaignSaveRunner>().As<ICampaignSaveRunner>().InstancePerDependency();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
         builder.RegisterType<JoinCampaignBaselineSender>()
             .As<IJoinCampaignBaselineSender>()

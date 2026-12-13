@@ -1,7 +1,11 @@
 ﻿using Common.Logging;
+using GameInterface.Services.Banners.Extensions;
 using Serilog;
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -14,6 +18,8 @@ public interface ISaveInterface : IGameAbstraction
 {
     SaveResults SaveCurrentGame();
     SaveResults SaveCurrentGameToFile(string saveName);
+    SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata);
+    CampaignSaveMetaDataArgs GetWorldSaveMetaData(string saveName);
     bool SaveFileExists(string fileName);
     byte[] ReadSaveFile(string fileName);
     void DeleteSaveFile(string fileName);
@@ -45,7 +51,9 @@ internal class SaveInterface : ISaveInterface
     public string IronmanSaveName =>
         CampaignOptions.IsIronmanMode ? Campaign.Current?.SaveHandler?.IronmanModSaveName : null;
 
-    public string CampaignSaveName => CanQueueSave ? IronmanSaveName ?? $"Coop_{Campaign.Current.UniqueGameId}" : null;
+    public string CampaignSaveName => CanQueueSave
+        ? MBSaveLoad.ActiveSaveSlotName ?? IronmanSaveName ?? MBSaveLoad.GetNextAvailableSaveName()
+        : null;
 
     public bool TryQueueSave(string saveName)
     {
@@ -66,13 +74,32 @@ internal class SaveInterface : ISaveInterface
             result.CampaignId);
     }
 
-    public SaveResults SaveCurrentGameToFile(string saveName)
+    public CampaignSaveMetaDataArgs GetWorldSaveMetaData(string saveName)
+    {
+        // Vanilla builds the save preview from the main hero and party. A hosted world has neither on the map.
+        var campaign = Campaign.Current;
+        var entries = new List<KeyValuePair<string, string>>
+        {
+            new("UniqueGameId", campaign.UniqueGameId ?? string.Empty),
+            new("NewGameVersion", campaign.NewGameVersion ?? string.Empty),
+            new("IronmanMode", CampaignOptions.IsIronmanMode ? "1" : "0"),
+            new("DayLong", campaign.Models.CampaignTimeModel.CampaignStartTime.ElapsedDaysUntilNow.ToString(CultureInfo.InvariantCulture)),
+            new("CharacterName", saveName),
+            new("ClanBannerCode", saveName.ToSeededDefaultBanner().Serialize()),
+        };
+        CampaignEventDispatcher.Instance.CollectMetadataEntries(entries);
+        return new CampaignSaveMetaDataArgs(ModuleHelper.GetActiveModules().Select(module => module.Id).ToArray(), entries.ToArray());
+    }
+
+    public SaveResults SaveCurrentGameToFile(string saveName) => SaveCurrentGameToFile(saveName, null);
+
+    public SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata)
     {
         if (string.IsNullOrWhiteSpace(saveName))
             throw new ArgumentException("Save name cannot be empty.", nameof(saveName));
 
         var saveDriver = new FileDriver();
-        var result = SaveCurrentGame(saveName, saveDriver);
+        var result = SaveCurrentGame(saveName, saveDriver, metadata);
         if (!result.Success) return result;
 
         var data = ReadSaveFile(saveName + ".sav");
@@ -104,14 +131,13 @@ internal class SaveInterface : ISaveInterface
             throw new IOException("Save file could not be deleted: " + fileName);
     }
 
-    private SaveResults SaveCurrentGame(string saveName, ISaveDriver saveDriver)
+    private SaveResults SaveCurrentGame(string saveName, ISaveDriver saveDriver, CampaignSaveMetaDataArgs? metadata = null)
     {
         if (Game.Current == null) return ReportSaveFailure(nameof(Game.Current));
         if (Campaign.Current == null) return ReportSaveFailure(nameof(Campaign.Current));
         if (Campaign.Current.SaveHandler == null) return ReportSaveFailure(nameof(Campaign.Current.SaveHandler));
 
-        var saveHandler = Campaign.Current.SaveHandler;
-        var dataArgs = saveHandler.GetSaveMetaData();
+        var dataArgs = metadata ?? Campaign.Current.SaveHandler.GetSaveMetaData();
         var metaData = MBSaveLoad.GetSaveMetaData(dataArgs);
         EnsureUsableGameVersion(metaData);
 

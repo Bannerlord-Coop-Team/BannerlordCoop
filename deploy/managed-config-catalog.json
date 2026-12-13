@@ -1,5 +1,5 @@
 {
-  "contentDigest": "372c240ffafc04339cb933b2b2755e4f6ac6f4be33b9d97ece46f5a09e28dfb1",
+  "contentDigest": "337acee1d1b3d9f12a8d073478c601cebe7bbb0c09033a31f22f8dc8b3f0e3e5",
   "options": [
     {
       "key": "voiceEnabled",
@@ -32,6 +32,19 @@
       "type": "boolean",
       "availableSince": "0.1.8",
       "default": true
+    },
+    {
+      "key": "allowPlayerSaves",
+      "type": "boolean",
+      "availableSince": "0.1.10",
+      "default": true
+    },
+    {
+      "key": "playerSaveCooldownSeconds",
+      "type": "integer",
+      "availableSince": "0.1.10",
+      "min": 1,
+      "default": 300
     },
     {
       "key": "mapClickChangesTime",

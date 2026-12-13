@@ -107,6 +107,13 @@
     // but after the pause for nobody online the host has to start the game again.
     "allowClientTimeControls": true,
 
+    // Allow players to request a server save from the campaign map Escape menu.
+    // Turning this off leaves autosaves and operator saves enabled.
+    "allowPlayerSaves": true,
+
+    // Seconds after a player save before anyone can request another. Minimum 1, default 300 (5 minutes).
+    "playerSaveCooldownSeconds": 300,
+
     // Toggle clicking the map to travel also changing the game speed, like in singleplayer
     // (Default) true: Clicking the map while paused resumes the game, and a double click fast forwards.
     // false: Map clicks never change the speed. Only the time controls and their hotkeys do.

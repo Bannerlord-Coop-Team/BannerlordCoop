@@ -106,6 +106,12 @@ public sealed class ModOptionsData
     [ManagedConfigOption(AvailableSince = "0.1.8")]
     public bool? AllowClientTimeControls { get; set; }
 
+    [ManagedConfigOption(AvailableSince = "0.1.10")]
+    public bool? AllowPlayerSaves { get; set; }
+
+    [ManagedConfigOption(AvailableSince = "0.1.10", Min = 1)]
+    public int? PlayerSaveCooldownSeconds { get; set; }
+
     [ManagedConfigOption(AvailableSince = "0.1.9")]
     public bool? MapClickChangesTime { get; set; }
 

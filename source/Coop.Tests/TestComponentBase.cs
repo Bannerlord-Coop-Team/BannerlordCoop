@@ -10,6 +10,7 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Services.Instances.Relay;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
+using Coop.Core.Server.Services.Save;
 using Coop.Tests.Mocks;
 using GameInterface.AutoSync;
 using GameInterface.Configuration;
@@ -195,6 +196,7 @@ internal abstract class TestComponentBase
         RegisterMock<IRelayDropLog>(builder);
         RegisterMock<ISteamBanList>(builder);
         RegisterMock<ISaveNotificationInterface>(builder);
+        RegisterMock<ICampaignSaveRunner>(builder);
         RegisterMock<IPlayerMessageInterface>(builder);
         RegisterMock<ICoopCommandArgsFactory>(builder);
 

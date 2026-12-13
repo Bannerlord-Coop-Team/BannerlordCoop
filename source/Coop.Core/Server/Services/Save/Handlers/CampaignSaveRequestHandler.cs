@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Server.Services.Save.Messages;
+using GameInterface.Configuration;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Save.Messages;
@@ -12,89 +13,100 @@ using System;
 
 namespace Coop.Core.Server.Services.Save.Handlers;
 
-/// <summary>Queues a campaign save and replies to the requester once both save files have a result.</summary>
+/// <summary>Replies to the requesting player after the server finishes saving both files.</summary>
 internal class CampaignSaveRequestHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CampaignSaveRequestHandler>();
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
+    private readonly ICampaignSaveRunner runner;
     private readonly ISaveInterface saves;
+    private readonly bool allowPlayerSaves;
+    private readonly int cooldownSeconds;
 
-    private NetPeer requester;
-    private string saveName;
-    private bool sessionWritten;
+    private CampaignSaveRequest pending;
     private DateTime nextRequestAt;
 
-    public CampaignSaveRequestHandler(IMessageBroker messageBroker, INetwork network, ISaveInterface saves)
+    public CampaignSaveRequestHandler(IMessageBroker messageBroker, INetwork network, ICampaignSaveRunner runner,
+        IModConfig config, ISaveInterface saves)
     {
         this.messageBroker = messageBroker;
         this.network = network;
+        this.runner = runner;
         this.saves = saves;
+        var options = config.Data.ModOptions;
+        allowPlayerSaves = options?.AllowPlayerSaves ?? true;
+        cooldownSeconds = Math.Max(1, options?.PlayerSaveCooldownSeconds ?? 300);
 
         messageBroker.Subscribe<NetworkRequestCampaignSave>(Handle_NetworkRequestCampaignSave);
         messageBroker.Subscribe<CoopSessionWritten>(Handle_CoopSessionWritten);
-        messageBroker.Subscribe<GameSaveCompleted>(Handle_GameSaveCompleted);
     }
 
     public void Dispose()
     {
         messageBroker.Unsubscribe<NetworkRequestCampaignSave>(Handle_NetworkRequestCampaignSave);
         messageBroker.Unsubscribe<CoopSessionWritten>(Handle_CoopSessionWritten);
-        messageBroker.Unsubscribe<GameSaveCompleted>(Handle_GameSaveCompleted);
     }
 
     private void Handle_NetworkRequestCampaignSave(MessagePayload<NetworkRequestCampaignSave> payload)
     {
         if (payload.Who is not NetPeer peer) return;
+        if (!allowPlayerSaves)
+        {
+            network.Send(peer, new SendInformationMessage("Player saves are disabled on this server."));
+            return;
+        }
 
         // A request received during the write can reach the game thread after the save finishes.
         GameThread.RunSafe(() =>
         {
-            if (requester != null || payload.When < nextRequestAt || saves.IsSaving)
+            if (payload.When < nextRequestAt)
             {
-                network.Send(peer, new SendInformationMessage("The server is already saving or just finished a save."));
+                network.Send(peer, new SendInformationMessage(
+                    $"Players can request one save every {cooldownSeconds} seconds across the server."));
+                return;
+            }
+
+            if (pending != null || runner.IsSaving)
+            {
+                network.Send(peer, new SendInformationMessage("The server is already saving."));
                 return;
             }
 
             try
             {
-                saveName = saves.CampaignSaveName;
-                if (saveName != null && saves.TryQueueSave(saveName))
+                string saveName = runner.SaveName;
+                if (!string.IsNullOrEmpty(saveName))
                 {
-                    requester = peer;
-                    sessionWritten = false;
-                    return;
+                    // The direct file save can publish CoopSessionWritten and complete inside TrySave.
+                    pending = new CampaignSaveRequest(saveName, saves.GetWorldSaveMetaData(saveName), success =>
+                        GameThread.RunSafe(() => FinishSave(peer, success)));
+                    if (runner.TrySave(pending)) return;
                 }
             }
             catch (Exception ex)
             {
-                Logger.Error(ex, "Failed to queue a requested campaign save");
+                Logger.Error(ex, "Failed to start a requested campaign save");
             }
 
+            pending = null;
             network.Send(peer, new SendInformationMessage("The server could not start a campaign save."));
         });
     }
 
     private void Handle_CoopSessionWritten(MessagePayload<CoopSessionWritten> payload)
     {
-        if (requester != null && payload.What.SaveName == saveName)
-            sessionWritten = payload.What.Success;
+        if (pending != null && payload.What.SaveName == pending.SaveName)
+            pending.SessionWritten = payload.What.Success;
     }
 
-    private void Handle_GameSaveCompleted(MessagePayload<GameSaveCompleted> payload)
+    private void FinishSave(NetPeer peer, bool success)
     {
-        nextRequestAt = payload.When.AddSeconds(1);
-        if (requester == null) return;
-
-        // The save limit can reject a save before it gets a name.
-        var result = payload.What;
-        bool refusedWithoutName = !result.Success && string.IsNullOrEmpty(result.SaveName);
-        if (!refusedWithoutName && result.SaveName != saveName) return;
-
-        var peer = requester;
-        requester = null;
-        network.Send(peer, new SendInformationMessage(result.Success && sessionWritten
-            ? $"Campaign saved on the server as {saveName}."
+        var request = pending;
+        pending = null;
+        nextRequestAt = DateTime.UtcNow.AddSeconds(cooldownSeconds);
+        network.Send(peer, new SendInformationMessage(success && request.SessionWritten
+            ? $"Campaign saved on the server as {request.SaveName}."
             : "The server failed to save the campaign."));
     }
 }
