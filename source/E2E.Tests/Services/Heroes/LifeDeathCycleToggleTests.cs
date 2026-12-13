@@ -8,7 +8,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Heroes;
 
-/// <summary>Switching the server's birthAndDeath setting keeps every hero's age (#4867).</summary>
+/// <summary>Switching the server's birthAndDeath setting keeps every living hero's age (#4867).</summary>
 public class LifeDeathCycleToggleTests : IDisposable
 {
     private readonly E2ETestEnvironment environment;
