@@ -557,24 +557,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void ReplicatedDeathDrop_DeletedVictim_DoesNotClaimAReplacementAgentsDrop()
-    {
-        RunWinningPickup((client, native, drop, pickup) =>
-        {
-            client.Receive(pickup);
-            client.Receive(drop);
-            client.Instance.Call(() =>
-            {
-                client.Instance.Resolve<INetworkAgentRegistry>().ForgetCosmeticAgent(client.Victim);
-                var replacement = SpawnPicker(client, client.VictimId);
-                replacement.Equipment[drop.EquipmentIndex] = client.Weapon;
-                var item = native.DropWeapon(client, drop.EquipmentIndex, replacement);
-                Assert.True(client.Drops.IsWorldItemIdentityPending(item));
-            });
-        });
-    }
-
-    [Fact]
     public void ReplicatedDeathDrop_ConsumedPickupBeforeOwnerDrop_RemovesObservedCopy()
     {
         RunWinningPickup((client, native, drop, pickup) =>

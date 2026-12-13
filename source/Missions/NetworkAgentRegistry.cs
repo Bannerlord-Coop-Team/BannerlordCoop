@@ -18,6 +18,7 @@ public interface INetworkAgentRegistry : IDisposable
     // Raised after the registry lock is released, on the thread that made the change.
     event Action<CoopAgentInfo> AgentBecameLocallyControlled;
     event Action<CoopAgentInfo> AgentRemoved;
+    /// <summary>Raised when an id's cosmetic agent ends: deletion, or a new registration takes the id or the agent.</summary>
     event Action<Guid> CosmeticAgentForgotten;
     event Action AgentsCleared;
 
@@ -49,7 +50,7 @@ public interface INetworkAgentRegistry : IDisposable
     bool TryGetCosmeticAgent(Guid agentId, out Agent agent);
     bool TryGetCosmeticAgentId(Agent agent, out Guid agentId);
     // A native drop may need the last authority after the agent has left the live registry.
-    bool TryGetDropAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled);
+    bool TryGetLastAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled);
     void ForgetCosmeticAgent(Agent agent);
     bool TryGetAgentInfo(string movementScopeId, ushort movementId, out CoopAgentInfo agentInfo);
     bool TryGetHeroAgentInfo(Hero hero, out CoopAgentInfo agentInfo);
@@ -363,7 +364,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         }
     }
 
-    public bool TryGetDropAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled)
+    public bool TryGetLastAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled)
     {
         lock (gate)
         {
