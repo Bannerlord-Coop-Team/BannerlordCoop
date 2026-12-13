@@ -41,32 +41,32 @@ public class GameThreadDrainBudgetTests : IDisposable
         using var ended = new CancellationTokenSource();
         ended.Cancel();
         using var otherSession = new CancellationTokenSource();
-        bool firstNestedRan = false;
-        bool secondNestedRan = false;
-        bool thirdNestedRan = false;
-        bool ranAfterDrain = false;
+        bool sameSessionActionRan = false;
+        bool otherSessionActionRan = false;
+        bool sessionRestoredActionRan = false;
+        bool pumpSessionRanAfterDrain = false;
 
         // An inline Run drops its action once the ambient session has ended, which shows the session each action saw.
-        GameThread.EnqueueSafe(() => GameThread.Run(() => firstNestedRan = true));
+        GameThread.EnqueueSafe(() => GameThread.Run(() => sameSessionActionRan = true));
         using (GameThread.ActivateCancellation(otherSession.Token))
         {
             GameThread.EnqueueSafe(() =>
             {
                 otherSession.Cancel();
-                GameThread.Run(() => secondNestedRan = true);
+                GameThread.Run(() => otherSessionActionRan = true);
             });
         }
-        GameThread.EnqueueSafe(() => GameThread.Run(() => thirdNestedRan = true));
+        GameThread.EnqueueSafe(() => GameThread.Run(() => sessionRestoredActionRan = true));
         using (GameThread.ActivateCancellation(ended.Token))
         {
             GameThread.Instance.Update(TimeSpan.Zero);
-            GameThread.Run(() => ranAfterDrain = true);
+            GameThread.Run(() => pumpSessionRanAfterDrain = true);
         }
 
-        Assert.True(firstNestedRan);
-        Assert.False(secondNestedRan);
-        Assert.True(thirdNestedRan);
-        Assert.False(ranAfterDrain);
+        Assert.True(sameSessionActionRan);
+        Assert.False(otherSessionActionRan);
+        Assert.True(sessionRestoredActionRan);
+        Assert.False(pumpSessionRanAfterDrain);
     }
 
     [Fact]
