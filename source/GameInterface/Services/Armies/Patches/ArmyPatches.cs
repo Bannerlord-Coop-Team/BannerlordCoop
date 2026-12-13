@@ -57,23 +57,25 @@ public class ArmyPatches
     {
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
 
-        if (ModInformation.IsClient)
+        if (ModInformation.IsServer)
         {
-            if (mobileParty != MobileParty.MainParty) return false;
-
-            // The Army setter fires OnLeaveArmy and OnPartyLeftArmy. Unlink before publishing
-            // so even an immediate echo finds the party already out of this army.
-            using (new AllowedThread())
-            {
-                if (IsListedMember(mobileParty, __instance))
-                    DetachParty(mobileParty, __instance);
-                ClearArmyMembership(mobileParty, __instance, mobileParty);
-            }
+            MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, null));
+            return true;
         }
 
-        var message = new MobilePartyInArmyRemoved(__instance, mobileParty, ModInformation.IsClient ? mobileParty : null);
-        MessageBroker.Instance.Publish(mobileParty, message);
-        return ModInformation.IsServer;
+        if (mobileParty != MobileParty.MainParty) return false;
+
+        // Stop at ClearArmyMembership because the Army setter fires the leave events after this prefix.
+        // Unlink before publishing so even an immediate echo finds the party already out of this army.
+        using (new AllowedThread())
+        {
+            if (IsListedMember(mobileParty, __instance))
+                DetachParty(mobileParty, __instance);
+            ClearArmyMembership(mobileParty, __instance, mobileParty);
+        }
+
+        MessageBroker.Instance.Publish(mobileParty, new MobilePartyInArmyRemoved(__instance, mobileParty, mobileParty));
+        return false;
     }
 
     [HarmonyPatch(typeof(Army), "set_ArmyOwner")]
@@ -308,6 +310,7 @@ public class ArmyPatches
         FinishArmyLeave(mobileParty, army, clientMobileParty);
     }
 
+    // Removes the party from the army roster and detaches it from the leader.
     private static void DetachParty(MobileParty mobileParty, Army army)
     {
         army.LeaderParty.UpdateVersionNo();
@@ -334,6 +337,7 @@ public class ArmyPatches
         CampaignEventDispatcher.Instance.OnPartyLeftArmy(mobileParty, army);
     }
 
+    // Clears the party-side army link and refreshes the presentation before leave events fire.
     private static void ClearArmyMembership(MobileParty mobileParty, Army army, MobileParty clientMobileParty)
     {
         if (army.LeaderParty != null && mobileParty.AttachedTo == army.LeaderParty)

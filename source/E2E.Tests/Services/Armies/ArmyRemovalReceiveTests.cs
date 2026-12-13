@@ -38,6 +38,7 @@ public class ArmyRemovalReceiveTests : IDisposable
 
         var client = environment.Clients.First();
         var leader = client.GetRegisteredObject<Army>(armyId).LeaderParty;
+        Assert.True(client.ObjectManager.TryGetId(leader, out var leaderId));
         var events = CountLeaveEvents(() => client.Call(() =>
         {
             Campaign.Current.MainParty = leader;
@@ -46,7 +47,8 @@ public class ArmyRemovalReceiveTests : IDisposable
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRemovePartyInArmy>());
         Assert.Equal(armyId, request.ArmyId);
-        Assert.Equal(request.MobilePartyId, request.ClientMobilePartyId);
+        Assert.Equal(leaderId, request.MobilePartyId);
+        Assert.Equal(leaderId, request.ClientMobilePartyId);
         Assert.Single(events, leave => leave.Party == leader);
         Assert.Null(leader.Army);
         foreach (var instance in environment.Clients.Append(environment.Server))

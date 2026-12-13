@@ -93,10 +93,10 @@ internal class ArmyManagementVMPatch
                     Army army = MobileParty.MainParty.Army;
                     if (army != null && army.Parties.Contains(party))
                     {
-                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, party, MobileParty.MainParty));
+                        MessageBroker.Instance.Publish(__instance, new MobilePartyInArmyRemoved(army, party, MobileParty.MainParty));
                         using (new AllowedThread())
                         {
-                            ArmyPatches.RemoveMobilePartyInArmy(party, MobileParty.MainParty.Army, MobileParty.MainParty);
+                            ArmyPatches.RemoveMobilePartyInArmy(party, army, MobileParty.MainParty);
                         }
                     }
                 }
