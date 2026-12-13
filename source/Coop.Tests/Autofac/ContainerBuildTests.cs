@@ -95,7 +95,7 @@ namespace Coop.Tests.Autofac
                     .Select(command => command.Name)
                     .OrderBy(name => name));
 #else
-            Assert.Equal(23, missionCommands.Length);
+            Assert.Equal(22, missionCommands.Length);
 #endif
         }
 

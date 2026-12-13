@@ -1,4 +1,4 @@
-namespace Missions.Agents.Handlers;
+﻿namespace Missions.Agents.Handlers;
 
 public enum MovementDistanceBand : byte
 {
@@ -35,7 +35,7 @@ public sealed class MovementDistanceBands : IMovementDistanceBands
 
     public const float MidIntervalSeconds = 1f / 20f;
     public const float FarIntervalSeconds = 1f / 10f;
-    // Mounted puppets ease toward their last target, so they stop at 20 Hz to keep that ease smooth.
+    // Mounted puppets ease toward their last target, so far mounts stay at 20 Hz instead of dropping to 10 Hz.
     public const float MountFarIntervalSeconds = 1f / 20f;
     // Lets bulk-tick jitter through, so a 20 Hz band doesn't slip onto every third 40 Hz tick.
     public const float IntervalSlack = 0.9f;

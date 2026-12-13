@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Common.Messaging;
 using E2E.Tests.Environment.Mock;
@@ -61,6 +61,15 @@ public partial class MovementTrafficTests
             Assert.Equal(4, MovementPacketsTo(network, "unplaced").Length);
             MovementPacket placed = Assert.Single(MovementPacketsTo(network, "placed"));
             Assert.Equal(farX + 4f, Assert.Single(placed.Agents).Position.X);
+
+            // A single held change, with no later change to carry it, still goes out once the interval passes.
+            network.DirectPacketSends.Clear();
+            mirror.Position = new Vec3(farX + 5f, 0f, 0f);
+            for (int i = 1; i <= 4; i++)
+                handler.PollMovement(0.025f);
+
+            MovementPacket delivered = Assert.Single(MovementPacketsTo(network, "placed"));
+            Assert.Equal(farX + 5f, Assert.Single(delivered.Agents).Position.X);
         });
     }
 
