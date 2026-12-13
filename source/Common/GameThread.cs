@@ -318,17 +318,20 @@ public class GameThread : IUpdateable
             return;
         }
 
-        List<QueuedAction> toBeRun = new List<QueuedAction>();
-
+        List<QueuedAction> toBeRun;
         int backlog;
-        QueueContext queueContext = Instance.CurrentQueue;
-        lock (queueContext.gate)
+        lock (current.gate)
         {
-            backlog = queueContext.queue.Count;
-            while (queueContext.queue.Count > 0)
+            backlog = current.queue.Count;
+            // Instrumentation counts empty frames, so only skip them when it is off.
+            if (backlog == 0 && !Instrument) return;
+
+            // Not a reused field: a nested pump drains again while this batch is still running.
+            toBeRun = new List<QueuedAction>(backlog);
+            while (current.queue.Count > 0)
             {
-                toBeRun.Add(queueContext.queue.Dequeue());
-                queueContext.removedTaskCount++;
+                toBeRun.Add(current.queue.Dequeue());
+                current.removedTaskCount++;
             }
         }
 
@@ -1023,9 +1026,17 @@ public class GameThread : IUpdateable
 
         try
         {
-            using (ActivateCancellation(task.Cancellation))
+            // Each AsyncLocal write copies the execution context, so skip the scope when the token already matches.
+            if (task.Cancellation == m_AmbientCancellation.Value)
             {
                 action?.Invoke();
+            }
+            else
+            {
+                using (ActivateCancellation(task.Cancellation))
+                {
+                    action?.Invoke();
+                }
             }
             task.CompleteExecuted();
             return true;

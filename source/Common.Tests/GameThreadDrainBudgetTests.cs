@@ -29,6 +29,32 @@ public class GameThreadDrainBudgetTests : IDisposable
         Assert.Equal(new[] { 1, 2 }, applied);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DrainedAction_RunsUnderItsOwnSession_AndThePumpSessionIsRestored(bool limited)
+    {
+        var queue = new GameThread.QueueContext();
+        using var active = GameThread.ActivateQueue(queue);
+        GameThread.Instance.MarkGameThread();
+        using var budget = limited ? GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1)) : null;
+        using var ended = new CancellationTokenSource();
+        ended.Cancel();
+        bool nestedRan = false;
+        bool ranAfterDrain = false;
+
+        // Queued under a live session; an inline Run is dropped only when the ambient session has ended.
+        GameThread.EnqueueSafe(() => GameThread.Run(() => nestedRan = true));
+        using (GameThread.ActivateCancellation(ended.Token))
+        {
+            GameThread.Instance.Update(TimeSpan.Zero);
+            GameThread.Run(() => ranAfterDrain = true);
+        }
+
+        Assert.True(nestedRan);
+        Assert.False(ranAfterDrain);
+    }
+
     [Fact]
     public void BudgetAndTimeoutBelongToTheirOriginalRuntime()
     {
