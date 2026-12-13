@@ -240,11 +240,8 @@ internal class LocationCharacterListPatches
 
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        bool removeDirectly = !notifyMission || location._ownerComplex == null;
-        if (!removeDirectly)
-            removeDirectly = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
-
-        if (removeDirectly)
+        bool missionWithoutEncounter = CampaignMission.Current != null && PlayerEncounter.LocationEncounter == null;
+        if (!notifyMission || location._ownerComplex == null || missionWithoutEncounter)
         {
             location.RemoveLocationCharacter(entry);
             return;

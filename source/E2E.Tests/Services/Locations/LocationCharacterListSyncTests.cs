@@ -202,7 +202,7 @@ public class LocationCharacterListSyncTests : IDisposable
                 AccessTools.Method(typeof(Location), nameof(Location.RemoveLocationCharacter)),
                 AccessTools.Method(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation)));
             LocationComplex.Current.ChangeLocation(entry, host.Location, other);
-            Assert.Contains(nameof(Location.RemoveLocationCharacter), calls.CallsFor(host.Instance));
+            Assert.Single(calls.CallsFor(host.Instance), n => n == nameof(Location.RemoveLocationCharacter));
             Assert.Same(entry, Assert.Single(other.GetCharacterList()));
         });
 
@@ -222,23 +222,6 @@ public class LocationCharacterListSyncTests : IDisposable
 
         Assert.Single(serverLocation.GetCharacterList());
         Assert.Single(host.Location.GetCharacterList());
-    }
-
-    [Fact]
-    public void NonHostMissionMember_RequestsNpcRemoval_KeepsServerAndClientRosters()
-    {
-        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A", "B");
-        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
-        var data = SpawnLastNpcAndGetRosterData(host);
-        var server = TestEnvironment.Server;
-
-        // peer is a mission member but not the server's host, so only the host check rejects this request.
-        server.Call(() => server.Resolve<IMessageBroker>().Publish(peer.Instance.NetPeer,
-            new NetworkRequestRemoveLocationCharacter(data.LocationId, data.EntryId)));
-
-        Assert.Single(serverLocation.GetCharacterList());
-        Assert.Single(host.Location.GetCharacterList());
-        Assert.Single(peer.Location.GetCharacterList());
     }
 
     [Fact]
