@@ -149,9 +149,6 @@ internal class TradeHandler : IHandler
             MobileParty currentMobileParty = null;
             if (message.CurrentMobilePartyId != null && !objectManager.TryGetObjectWithLogging<MobileParty>(message.CurrentMobilePartyId, out currentMobileParty)) return;
 
-            var toItemRosterData = tradeSettlement.RebaseInventoryData(
-                toRoster, message.InitialPlayerRoster, message.ToItemRosterData, out var unremovedItems);
-
             var boughtItems = ResolveTradeItems(message.BoughtItems);
             var soldItems = ResolveTradeItems(message.SoldItems);
 
@@ -176,36 +173,17 @@ internal class TradeHandler : IHandler
                 }
             }
 
-            var fromItemRosterData = message.FromItemRosterData;
-            var totalAmount = message.TotalAmount;
+            var heroEquipments = fromRoster != null ? GetHeroTradeEquipments(message.CharacterIdEquipmentsData) : null;
+            var settled = tradeSettlement.Settle(toRoster, fromRoster, message.InitialPlayerRoster, message.ToItemRosterData,
+                message.FromItemRosterData, heroEquipments, boughtItems, soldItems, message.TotalAmount, message.IsTrading);
             var merchantGold = message.MerchantGold;
-            var purchasedItems = boughtItems;
-            var keptSales = soldItems;
-
-            // Undo any purchases that are no longer present in the roster
-            // When looting, taken items are treated as bought items
-            if (fromRoster != null)
-            {
-                var heroEquipments = GetHeroTradeEquipments(message.CharacterIdEquipmentsData);
-                totalAmount = tradeSettlement.ReconcilePurchases(fromRoster, toItemRosterData, heroEquipments, boughtItems, totalAmount, out var keptItems);
-                purchasedItems = tradeSettlement.GetKeptPurchases(boughtItems, keptItems);
-
-                if (message.IsTrading)
-                {
-                    // A screen that hasn't seen the player's last sale yet, like during a join, offers the same items again
-                    totalAmount = tradeSettlement.ReconcileSales(unremovedItems, soldItems, totalAmount, out keptSales);
-
-                    // Merchants are shared, the client's snapshot misses what other players traded since it was taken
-                    fromItemRosterData = tradeSettlement.ApplyTradeToLiveStock(fromRoster, keptItems, keptSales);
-                }
-            }
 
             if (message.IsTrading)
             {
-                if (hero.Gold - totalAmount < 0)
+                if (hero.Gold - settled.TotalAmount < 0)
                 {
                     // Vanilla's done logic refuses this too, the screen's gold was stale
-                    logger.Warning("Trade refused, {HeroId} owes {TotalAmount} with {Gold} gold", message.HeroId, totalAmount, hero.Gold);
+                    logger.Warning("Trade refused, {HeroId} owes {TotalAmount} with {Gold} gold", message.HeroId, settled.TotalAmount, hero.Gold);
                     if (peer != null) network.Send(peer, new SendInformationMessage("You don't have enough money for that trade."));
                     return;
                 }
@@ -216,12 +194,12 @@ internal class TradeHandler : IHandler
             ResolveCharacterEquipmentsData(message.CharacterIdEquipmentsData, out var characterEquipmentsData);
 
             // Update rosters with new data
-            if (toRoster != null) inventoryLogicInterface.UpdateRosterWithData(toRoster, toItemRosterData);
-            if (fromRoster != null) inventoryLogicInterface.UpdateRosterWithData(fromRoster, fromItemRosterData);
+            if (toRoster != null) inventoryLogicInterface.UpdateRosterWithData(toRoster, settled.PartyRosterData);
+            if (fromRoster != null) inventoryLogicInterface.UpdateRosterWithData(fromRoster, settled.FromRosterData);
             else if (message.IsManagingWarehouse)
             {
                 // Manage warehouse rosters separately as they involve more complicated logic
-                MessageBroker.Instance.Publish(this, new WarehouseRosterManaged(payload.Who as NetPeer, hero, currentSettlementComponent.Settlement, fromItemRosterData));
+                MessageBroker.Instance.Publish(this, new WarehouseRosterManaged(payload.Who as NetPeer, hero, currentSettlementComponent.Settlement, settled.FromRosterData));
             }
 
             // Update hero equipment with new data
@@ -233,16 +211,16 @@ internal class TradeHandler : IHandler
                 message.IsTrading,
                 message.CanGainXpFromDiscarding,
                 hero,
-                totalAmount,
+                settled.TotalAmount,
                 merchantGold,
                 currentMobileParty,
                 currentSettlementComponent,
-                purchasedItems,
-                keptSales
+                settled.PurchasedItems,
+                settled.KeptSales
             );
 
-            var exchangedSoldItems = message.CanGainXpFromDiscarding ? ResolveTradeItems(message.TransactionSoldItems) : keptSales;
-            SendTradeCompleted(peer, toRoster, hero, purchasedItems, exchangedSoldItems, message.IsTrading);
+            var exchangedSoldItems = message.CanGainXpFromDiscarding ? ResolveTradeItems(message.TransactionSoldItems) : settled.KeptSales;
+            SendTradeCompleted(peer, toRoster, hero, settled.PurchasedItems, exchangedSoldItems, message.IsTrading);
         });
     }
 

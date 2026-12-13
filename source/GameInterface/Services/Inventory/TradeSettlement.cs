@@ -12,34 +12,21 @@ namespace GameInterface.Services.Inventory;
 /// <summary>Settles a submitted trade against the current party and merchant rosters.</summary>
 internal interface ITradeSettlement
 {
-    ItemRosterElement[] RebaseInventoryData(
-        ItemRoster authoritativeRoster,
-        ItemRosterElement[] initialRoster,
-        ItemRosterElement[] submittedRoster,
-        out List<ItemRosterElement> unremovedItems);
-
-    int ReconcilePurchases(
-        ItemRoster merchantRoster,
-        ItemRosterElement[] partyRosterData,
+    /// <summary>
+    /// Returns the roster data to apply, the net amount the hero pays, and the items and prices the trade keeps.
+    /// Clears trade-gained slots in <paramref name="heroEquipments"/> when the source roster cannot supply them.
+    /// </summary>
+    TradeSettlementResult Settle(
+        ItemRoster partyRoster,
+        ItemRoster fromRoster,
+        ItemRosterElement[] initialPartyRoster,
+        ItemRosterElement[] submittedPartyRoster,
+        ItemRosterElement[] submittedFromRoster,
         IEnumerable<HeroTradeEquipment> heroEquipments,
         List<(ItemRosterElement, int)> boughtItems,
-        int totalAmount,
-        out List<ItemRosterElement> keptItems);
-
-    List<(ItemRosterElement, int)> GetKeptPurchases(
-        List<(ItemRosterElement, int)> boughtItems,
-        List<ItemRosterElement> keptItems);
-
-    int ReconcileSales(
-        List<ItemRosterElement> unremovedItems,
         List<(ItemRosterElement, int)> soldItems,
         int totalAmount,
-        out List<(ItemRosterElement, int)> keptSales);
-
-    ItemRosterElement[] ApplyTradeToLiveStock(
-        ItemRoster merchantRoster,
-        IEnumerable<ItemRosterElement> keptItems,
-        IEnumerable<(ItemRosterElement, int)> soldItems);
+        bool isTrading);
 }
 
 /// <inheritdoc cref="ITradeSettlement"/>
@@ -47,11 +34,45 @@ internal sealed class TradeSettlement : ITradeSettlement
 {
     private static readonly ILogger logger = LogManager.GetLogger<TradeSettlement>();
 
+    /// <inheritdoc />
+    public TradeSettlementResult Settle(
+        ItemRoster partyRoster,
+        ItemRoster fromRoster,
+        ItemRosterElement[] initialPartyRoster,
+        ItemRosterElement[] submittedPartyRoster,
+        ItemRosterElement[] submittedFromRoster,
+        IEnumerable<HeroTradeEquipment> heroEquipments,
+        List<(ItemRosterElement, int)> boughtItems,
+        List<(ItemRosterElement, int)> soldItems,
+        int totalAmount,
+        bool isTrading)
+    {
+        var partyRosterData = RebaseInventoryData(partyRoster, initialPartyRoster, submittedPartyRoster, out var unremovedItems);
+        var fromRosterData = submittedFromRoster;
+        var purchasedItems = boughtItems;
+        var keptSales = soldItems;
+
+        // Loot is sent as purchases, so take back unavailable items there too.
+        if (fromRoster != null)
+        {
+            totalAmount = ReconcilePurchases(fromRoster, partyRosterData, heroEquipments, boughtItems, totalAmount, out var keptItems);
+            purchasedItems = GetKeptPurchases(boughtItems, keptItems);
+
+            if (isTrading)
+            {
+                totalAmount = ReconcileSales(unremovedItems, soldItems, totalAmount, out keptSales);
+                fromRosterData = ApplyTradeToLiveStock(fromRoster, keptItems, keptSales);
+            }
+        }
+
+        return new TradeSettlementResult(partyRosterData, fromRosterData, totalAmount, purchasedItems, keptSales);
+    }
+
     /// <summary>
     /// Applies the screen's roster changes to the live roster. Outputs, per element, how much of the screen's removal
     /// the live roster no longer held.
     /// </summary>
-    public ItemRosterElement[] RebaseInventoryData(
+    internal ItemRosterElement[] RebaseInventoryData(
         ItemRoster authoritativeRoster,
         ItemRosterElement[] initialRoster,
         ItemRosterElement[] submittedRoster,
@@ -84,7 +105,7 @@ internal sealed class TradeSettlement : ITradeSettlement
         foreach (var item in roster)
         {
             var element = item.EquipmentElement;
-            if (element.Item == null || elements.Any(existing => SameElement(existing, element))) continue;
+            if (element.Item == null || elements.Any(existing => existing.IsEqualTo(element))) continue;
             elements.Add(element);
         }
     }
@@ -93,19 +114,16 @@ internal sealed class TradeSettlement : ITradeSettlement
     {
         foreach (var item in roster)
         {
-            if (SameElement(item.EquipmentElement, element)) return item.Amount;
+            if (item.EquipmentElement.IsEqualTo(element)) return item.Amount;
         }
         return 0;
     }
-
-    private static bool SameElement(EquipmentElement left, EquipmentElement right)
-        => left.Item == right.Item && left.ItemModifier == right.ItemModifier;
 
     /// <summary>
     /// Takes any purchased quantity the merchant can no longer supply back out of the party roster data, then the
     /// slots that gained it this trade, and refunds the prorated cost of what was taken back. Outputs each purchase's kept quantity.
     /// </summary>
-    public int ReconcilePurchases(
+    internal int ReconcilePurchases(
         ItemRoster merchantRoster,
         ItemRosterElement[] partyRosterData,
         IEnumerable<HeroTradeEquipment> heroEquipments,
@@ -142,8 +160,35 @@ internal sealed class TradeSettlement : ITradeSettlement
         return totalAmount;
     }
 
+    // Removes up to amount of the element from the roster data and returns how many were removed
+    private static int TakeFromRosterData(ItemRosterElement[] rosterData, EquipmentElement element, int amount)
+    {
+        if (rosterData == null || amount <= 0) return 0;
+
+        int index = System.Array.FindIndex(rosterData, rosterElement => rosterElement.EquipmentElement.IsEqualTo(element));
+        if (index < 0) return 0;
+
+        int removed = System.Math.Min(amount, System.Math.Max(rosterData[index].Amount, 0));
+        rosterData[index].Amount -= removed;
+        return removed;
+    }
+
+    // Empties up to amount of equipment slots that gained the element during this trade and returns how many were emptied
+    private static int TakeFromEquipment(IEnumerable<HeroTradeEquipment> heroEquipments, EquipmentElement element, int amount)
+    {
+        if (heroEquipments == null || amount <= 0) return 0;
+
+        int removed = 0;
+        foreach (var heroEquipment in heroEquipments)
+        {
+            removed += heroEquipment.TakeGained(element, amount - removed);
+        }
+
+        return removed;
+    }
+
     // Each purchase at the quantity the merchant could still supply, with its share of the price
-    public List<(ItemRosterElement, int)> GetKeptPurchases(
+    private static List<(ItemRosterElement, int)> GetKeptPurchases(
         List<(ItemRosterElement, int)> boughtItems,
         List<ItemRosterElement> keptItems)
     {
@@ -166,7 +211,7 @@ internal sealed class TradeSettlement : ITradeSettlement
     /// unpaid share of its price back to the total the hero pays, which is negative when the hero is paid.
     /// Outputs each sale that is kept, at its kept quantity and price.
     /// </summary>
-    public int ReconcileSales(
+    internal int ReconcileSales(
         List<ItemRosterElement> unremovedItems,
         List<(ItemRosterElement, int)> soldItems,
         int totalAmount,
@@ -209,7 +254,7 @@ internal sealed class TradeSettlement : ITradeSettlement
     /// Builds the merchant stock from the live roster with this trade's kept purchases removed and its sales added,
     /// so trades other players made since the client's snapshot are kept.
     /// </summary>
-    public ItemRosterElement[] ApplyTradeToLiveStock(
+    internal ItemRosterElement[] ApplyTradeToLiveStock(
         ItemRoster merchantRoster,
         IEnumerable<ItemRosterElement> keptItems,
         IEnumerable<(ItemRosterElement, int)> soldItems)
@@ -236,31 +281,28 @@ internal sealed class TradeSettlement : ITradeSettlement
         updated.Amount = System.Math.Max(updated.Amount + amount, 0);
         stock[index] = updated;
     }
+}
 
-    // Removes up to amount of the element from the roster data and returns how many were removed
-    private static int TakeFromRosterData(ItemRosterElement[] rosterData, EquipmentElement element, int amount)
+/// <summary>The roster data, gold and exchanges to apply for a settled trade.</summary>
+internal readonly struct TradeSettlementResult
+{
+    public ItemRosterElement[] PartyRosterData { get; }
+    public ItemRosterElement[] FromRosterData { get; }
+    public int TotalAmount { get; }
+    public List<(ItemRosterElement, int)> PurchasedItems { get; }
+    public List<(ItemRosterElement, int)> KeptSales { get; }
+
+    public TradeSettlementResult(
+        ItemRosterElement[] partyRosterData,
+        ItemRosterElement[] fromRosterData,
+        int totalAmount,
+        List<(ItemRosterElement, int)> purchasedItems,
+        List<(ItemRosterElement, int)> keptSales)
     {
-        if (rosterData == null || amount <= 0) return 0;
-
-        int index = System.Array.FindIndex(rosterData, rosterElement => rosterElement.EquipmentElement.IsEqualTo(element));
-        if (index < 0) return 0;
-
-        int removed = System.Math.Min(amount, System.Math.Max(rosterData[index].Amount, 0));
-        rosterData[index].Amount -= removed;
-        return removed;
-    }
-
-    // Empties up to amount of equipment slots that gained the element during this trade and returns how many were emptied
-    private static int TakeFromEquipment(IEnumerable<HeroTradeEquipment> heroEquipments, EquipmentElement element, int amount)
-    {
-        if (heroEquipments == null || amount <= 0) return 0;
-
-        int removed = 0;
-        foreach (var heroEquipment in heroEquipments)
-        {
-            removed += heroEquipment.TakeGained(element, amount - removed);
-        }
-
-        return removed;
+        PartyRosterData = partyRosterData;
+        FromRosterData = fromRosterData;
+        TotalAmount = totalAmount;
+        PurchasedItems = purchasedItems;
+        KeptSales = keptSales;
     }
 }

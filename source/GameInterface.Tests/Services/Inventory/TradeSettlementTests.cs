@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.Inventory;
 using GameInterface.Services.Inventory.Data;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Roster;
@@ -12,6 +13,111 @@ namespace GameInterface.Tests.Services.Inventory;
 public class TradeSettlementTests
 {
     private readonly TradeSettlement tradeSettlement = new();
+
+    [Fact]
+    public void Settle_UsesTheKeptQuantitiesForBothRostersAndPrices()
+    {
+        var shield = new EquipmentElement(new ItemObject("old_horsemans_kite_shield"), null);
+        var hides = new EquipmentElement(new ItemObject("hides"), null);
+        var partyRoster = new ItemRoster();
+        partyRoster.AddToCounts(hides, 2);
+        var merchantRoster = new ItemRoster();
+        merchantRoster.AddToCounts(shield, 1);
+
+        var initialPartyRoster = new[] { new ItemRosterElement(hides, 5) };
+        var submittedPartyRoster = new[] { new ItemRosterElement(shield, 1) };
+        var tradedSlots = new EquipmentElement[Equipment.EquipmentSlotLength];
+        tradedSlots[0] = shield;
+        tradedSlots[1] = shield;
+        var liveSlots = new EquipmentElement[Equipment.EquipmentSlotLength];
+        var heroEquipments = new[] { new HeroTradeEquipment(new[] { tradedSlots }, new[] { liveSlots }) };
+        var boughtItems = new List<(ItemRosterElement, int)> { (new ItemRosterElement(shield, 3), 300) };
+        var soldItems = new List<(ItemRosterElement, int)> { (new ItemRosterElement(hides, 5), 50) };
+
+        var result = tradeSettlement.Settle(partyRoster, merchantRoster, initialPartyRoster, submittedPartyRoster,
+            Array.Empty<ItemRosterElement>(), heroEquipments, boughtItems, soldItems, totalAmount: 250, isTrading: true);
+
+        Assert.Equal(80, result.TotalAmount);
+        Assert.Equal(0, AmountOf(result.PartyRosterData, shield));
+        Assert.Equal(0, AmountOf(result.PartyRosterData, hides));
+        Assert.Single(tradedSlots, slot => slot.IsEqualTo(shield));
+        Assert.Equal(0, AmountOf(result.FromRosterData, shield));
+        Assert.Equal(2, AmountOf(result.FromRosterData, hides));
+
+        var (purchase, paid) = Assert.Single(result.PurchasedItems);
+        Assert.Equal(1, purchase.Amount);
+        Assert.Equal(100, paid);
+        var (sale, earned) = Assert.Single(result.KeptSales);
+        Assert.Equal(2, sale.Amount);
+        Assert.Equal(20, earned);
+    }
+
+    [Fact]
+    public void RebaseInventoryData_StalePlayerRoster_RebasesSubmittedChangesOnAuthoritativeFood()
+    {
+        var grain = new ItemObject("grain");
+        var authoritative = new ItemRoster();
+        authoritative.AddToCounts(grain, 8);
+        var initial = new ItemRosterElement[] { new(grain, 10) };
+        var submitted = new ItemRosterElement[] { new(grain, 7) };
+
+        var rebased = tradeSettlement.RebaseInventoryData(authoritative, initial, submitted, out _);
+        Assert.Equal(5, rebased.Single().Amount);
+    }
+
+    [Fact]
+    public void RebaseInventoryData_EmptyAuthoritativeRoster_AppliesThePurchase()
+    {
+        var grain = new ItemObject("grain");
+        var submitted = new ItemRosterElement[] { new(grain, 1) };
+
+        var rebased = tradeSettlement.RebaseInventoryData(new ItemRoster(), Array.Empty<ItemRosterElement>(), submitted, out _);
+        Assert.Equal(1, rebased.Single().Amount);
+    }
+
+    [Fact]
+    public void RebaseInventoryData_StalePlayerRoster_ClampsDiffThatWouldGoBelowZero()
+    {
+        var grain = new ItemObject("grain");
+        var authoritative = new ItemRoster();
+        authoritative.AddToCounts(grain, 2);
+        var initial = new ItemRosterElement[] { new(grain, 10) };
+        var submitted = new ItemRosterElement[] { new(grain, 0) };
+
+        var rebased = tradeSettlement.RebaseInventoryData(authoritative, initial, submitted, out _);
+        Assert.Empty(rebased);
+    }
+
+    [Fact]
+    public void RebaseInventoryData_EmptyInventoryChangedBeforeDone_PreservesLootAndServerItems()
+    {
+        var grain = new ItemObject("grain");
+        var loot = new ItemObject("shield");
+        var server = new ItemRoster();
+        server.AddToCounts(grain, 3);
+        var submitted = new[] { new ItemRosterElement(loot, 1) };
+
+        var rebased = tradeSettlement.RebaseInventoryData(server, null, submitted, out _);
+
+        Assert.Equal(3, rebased.Single(item => item.EquipmentElement.Item == grain).Amount);
+        Assert.Equal(1, rebased.Single(item => item.EquipmentElement.Item == loot).Amount);
+        Assert.Equal(3, tradeSettlement.RebaseInventoryData(server, null, null, out _).Single().Amount);
+    }
+
+    [Fact]
+    public void RebaseInventoryData_EmptySubmittedWireRoster_RemovesOnlyTheInitialItems()
+    {
+        var grain = new ItemObject("grain");
+        var loot = new ItemObject("shield");
+        var server = new ItemRoster();
+        server.AddToCounts(grain, 3);
+        server.AddToCounts(loot, 1);
+
+        var rebased = tradeSettlement.RebaseInventoryData(server,
+            new[] { new ItemRosterElement(grain, 3) }, null, out _);
+
+        Assert.Same(loot, rebased.Single().EquipmentElement.Item);
+    }
 
     [Fact]
     public void ReconcilePurchases_NoShortfall_WhenExactModifierStockCoversPurchase()
