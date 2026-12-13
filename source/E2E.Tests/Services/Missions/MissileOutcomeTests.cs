@@ -522,6 +522,75 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    // #4878: each thrown weapon stuck in one body keeps its own shot's id on the corpse, so picking one up leaves the
+    // other with its id and still pickable on both clients.
+    [Fact]
+    public void TwoBodyMissilesOnOneCorpse_EachKeepsItsOwnId()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            shooter.Weapon.Item.ItemFlags |= ItemFlags.CanBePickedUpFromCorpse;
+            NetworkAgentShoot[] shots = { shooter.Shoot(7), shooter.Shoot(8) };
+            foreach (NetworkAgentShoot shot in shots) peer.Receive(shot);
+            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+            NetworkMissileOutcome[] outcomes = Array.Empty<NetworkMissileOutcome>();
+            shooter.Instance.Call(() =>
+            {
+                foreach (int index in new[] { 7, 8 })
+                    shooter.Contact(shooter.Mission.Shell._missilesDictionary[index],
+                        Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
+                outcomes = shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>().ToArray();
+            });
+            Assert.Equal(2, outcomes.Length);
+            Assert.NotEqual(outcomes[0].WorldItemId, outcomes[1].WorldItemId);
+            foreach (NetworkMissileOutcome outcome in outcomes) peer.Receive(outcome);
+            var peerItems = new SpawnedItemEntity[2];
+            peer.Instance.Call(() =>
+            {
+                peer.Mission.Shell.OnAgentAddedAsCorpse(peer.Victim, 0);
+                for (int i = 0; i < 2; i++)
+                    Assert.True(peer.Items.TryGet(outcomes[i].WorldItemId, out peerItems[i]));
+                Assert.NotSame(peerItems[0], peerItems[1]);
+            });
+            shooter.Instance.Call(() => shooter.Mission.Shell.OnAgentAddedAsCorpse(shooter.Victim, 0));
+
+            for (int i = 0; i < 2; i++)
+            {
+                NetworkWeaponPickedup? pickedUp = null;
+                shooter.Instance.Call(() =>
+                {
+                    Assert.True(shooter.Items.TryGet(outcomes[i].WorldItemId, out var item));
+                    Assert.True(shooter.Spawner.TryRemove(item));
+                    shooter.Broker.Publish(this, new WeaponPickedup(shooter.Shooter, item, EquipmentIndex.Weapon0,
+                        shooter.Weapon.Item, null, null,
+                        new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
+                        0, 1, 1, 0, true, shooter.Weapon));
+                    pickedUp = shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().Last();
+                    Assert.Equal(outcomes[i].WorldItemId, pickedUp.WorldItemId);
+                });
+                shooter.Instance.PumpGameThread();
+                peer.Receive(pickedUp!);
+                peer.Instance.Call(() =>
+                {
+                    Assert.True(peer.Spawner.IsRemoved(peerItems[i]));
+                    // The other copy is untouched until its own pickup.
+                    if (i == 0)
+                    {
+                        Assert.True(peer.Items.TryGet(outcomes[1].WorldItemId, out var other));
+                        Assert.Same(peerItems[1], other);
+                        Assert.True(peer.Spawner.IsPresent(other));
+                    }
+                });
+            }
+            Assert.Equal(2, shooter.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().Count());
+            peer.Instance.Call(() =>
+            {
+                Assert.Empty(peer.Items.GetAll());
+                Assert.Equal(2, native.PickupCalls);
+            });
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1186,17 +1255,20 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             Mission.Shell.MissionBehaviors.Add(controller);
         }
 
-        public NetworkAgentShoot Shoot()
+        public NetworkAgentShoot Shoot(int missileIndex = 7)
         {
             NetworkAgentShoot? shot = null;
             Instance.Call(() =>
             {
-                var missile = new Mission.Missile(Mission.Shell, 7, native.NewEntity(), Shooter, Weapon, null);
-                Mission.Shell._missilesDictionary[7] = missile;
+                int sent = Network.NetworkSentMessages.GetMessages<NetworkAgentShoot>().Count();
+                var missile = new Mission.Missile(Mission.Shell, missileIndex, native.NewEntity(), Shooter, Weapon, null);
+                Mission.Shell._missilesDictionary[missileIndex] = missile;
                 Mission.Shell._missilesList.Add(missile);
                 Broker.Publish(this, new AgentShoot(Shooter, Weapon, Vec3.Zero, Vec3.Forward, Mat3.Identity,
-                    50f, 50f, false, 7));
-                shot = Assert.Single(Network.NetworkSentMessages.GetMessages<NetworkAgentShoot>());
+                    50f, 50f, false, missileIndex));
+                var shots = Network.NetworkSentMessages.GetMessages<NetworkAgentShoot>().ToList();
+                Assert.Equal(sent + 1, shots.Count);
+                shot = shots[sent];
             });
             return shot!;
         }
