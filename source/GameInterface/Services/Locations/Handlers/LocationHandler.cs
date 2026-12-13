@@ -25,7 +25,7 @@ namespace GameInterface.Services.Locations.Handlers;
 
 /// <summary>
 /// Handler for <see cref="Location"/> roster and special item messages. Converts server-side
-/// internal events into network broadcasts, and applies received broadcasts on clients.
+/// events into broadcasts, sends client removal requests and applies broadcasts on clients.
 /// </summary>
 public class LocationHandler : IHandler
 {
@@ -44,6 +44,7 @@ public class LocationHandler : IHandler
         this.objectManager = objectManager;
 
         messageBroker.Subscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
+        messageBroker.Subscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
         messageBroker.Subscribe<LocationCharacterRemoved>(Handle_LocationCharacterRemoved);
         messageBroker.Subscribe<AllLocationCharactersRemoved>(Handle_AllLocationCharactersRemoved);
         messageBroker.Subscribe<LocationSpecialItemAdded>(Handle_LocationSpecialItemAdded);
@@ -62,6 +63,7 @@ public class LocationHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
+        messageBroker.Unsubscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
         messageBroker.Unsubscribe<LocationCharacterRemoved>(Handle_LocationCharacterRemoved);
         messageBroker.Unsubscribe<AllLocationCharactersRemoved>(Handle_AllLocationCharactersRemoved);
         messageBroker.Unsubscribe<LocationSpecialItemAdded>(Handle_LocationSpecialItemAdded);
@@ -113,17 +115,22 @@ public class LocationHandler : IHandler
         network.SendAll(new NetworkAddLocationCharacter(data));
     }
 
+    private void Handle_LocationCharacterRemovalRequested(MessagePayload<LocationCharacterRemovalRequested> payload)
+    {
+        if (!objectManager.TryGetIdWithLogging(payload.What.Location, out var locationId)) return;
+
+        network.SendAll(new NetworkRequestRemoveLocationCharacter(locationId, payload.What.EntryId));
+    }
+
     private void Handle_LocationCharacterRemoved(MessagePayload<LocationCharacterRemoved> payload)
     {
         var obj = payload.What;
 
         if (objectManager.TryGetIdWithLogging(obj.Location, out var locationId) == false) return;
-        if (objectManager.TryGetIdWithLogging(obj.Character, out var characterId) == false) return;
+        string characterId = null;
+        if (obj.EntryId == null && !objectManager.TryGetIdWithLogging(obj.Character, out characterId)) return;
 
-        if (ModInformation.IsClient)
-            network.SendAll(new NetworkRequestRemoveLocationCharacter(locationId, obj.EntryId));
-        else
-            network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId, obj.EntryId));
+        network.SendAll(new NetworkRemoveLocationCharacter(locationId, characterId, obj.EntryId, obj.AgentAlreadyRemoved));
     }
 
     private void Handle_AllLocationCharactersRemoved(MessagePayload<AllLocationCharactersRemoved> payload)

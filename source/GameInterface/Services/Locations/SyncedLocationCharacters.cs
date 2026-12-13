@@ -10,7 +10,7 @@ namespace GameInterface.Services.Locations;
 /// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
 /// server id because several entries can share a template and roster positions change on removal.
 /// </summary>
-internal sealed class SyncedLocationCharacters : ILocationNpcRoster
+internal static class SyncedLocationCharacters
 {
     private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
     private static long nextEntryId;
@@ -27,13 +27,6 @@ internal sealed class SyncedLocationCharacters : ILocationNpcRoster
     internal static LocationCharacter FindById(Location location, string entryId) =>
         string.IsNullOrEmpty(entryId) ? null : location.GetCharacterList()?.FirstOrDefault(entry =>
             syncedCharacters.TryGetValue(entry, out var id) && id == entryId);
-
-    /// <summary>Removes exactly the requested server NPC. The caller publishes the mission-specific removal.</summary>
-    public bool TryRemoveMissionNpc(Location location, string entryId, out LocationCharacter entry)
-    {
-        entry = FindById(location, entryId);
-        return entry != null && location._characterList.Remove(entry);
-    }
 
     public static void Register(LocationCharacter locationCharacter, string entryId)
     {

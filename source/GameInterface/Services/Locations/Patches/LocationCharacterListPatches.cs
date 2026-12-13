@@ -70,33 +70,44 @@ internal class LocationCharacterListPatches
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (locationCharacter?.Character == null) return true;
 
-        string entryId = null;
-        if (ModInformation.IsClient)
+        if (ModInformation.IsServer)
         {
-            if (LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
-            if (locationCharacter.Character.IsHero)
-            {
-                Logger.Debug("Client removal of hero {Hero} from location {Location} blocked",
-                    locationCharacter.Character.StringId, __instance.StringId);
-                return false;
-            }
-
-            entryId = SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter);
-            if (entryId == null) return true;
-            if (CampaignMission.Current?.Location != __instance) return true;
-            if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
-            if (!authority.IsCoopLocationMissionActive) return true;
-            if (LocationCharacterGuardPatches.IsPassageMove(locationCharacter)) return true;
-
-            if (!authority.IsLocalHostConfirmed) return false;
-            if (!__instance.ContainsCharacter(locationCharacter)) return false;
+            MessageBroker.Instance.Publish(__instance, new LocationCharacterRemoved(__instance, locationCharacter.Character));
+            return true;
         }
 
-        MessageBroker.Instance.Publish(__instance,
-            new LocationCharacterRemoved(__instance, locationCharacter.Character, entryId));
+        if (LocationCharacterGuardPatches.IsLocalPlayerPartyCharacter(locationCharacter)) return true;
+        if (locationCharacter.Character.IsHero)
+        {
+            Logger.Debug("Client removal of hero {Hero} from location {Location} blocked",
+                locationCharacter.Character.StringId, __instance.StringId);
+            return false;
+        }
+
+        var entryId = SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter);
+        if (entryId == null || !ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
+
+        var decision = DecideMissionRemoval(authority, CampaignMission.Current?.Location == __instance,
+            authority.IsPassageMove(locationCharacter), __instance.ContainsCharacter(locationCharacter));
+        if (decision == MissionRemoval.RunOriginal) return true;
+        if (decision == MissionRemoval.BlockNonHost)
+            Logger.Debug("Client removal of NPC {Entry} from {Location} blocked because this client is not the host",
+                entryId, __instance.StringId);
+        if (decision == MissionRemoval.Request)
+            MessageBroker.Instance.Publish(__instance, new LocationCharacterRemovalRequested(__instance, entryId));
 
         // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
-        return ModInformation.IsServer;
+        return false;
+    }
+
+    internal enum MissionRemoval { RunOriginal, BlockNonHost, AlreadyGone, Request }
+
+    internal static MissionRemoval DecideMissionRemoval(ILocationNpcAuthorityState authority,
+        bool isCurrentLocation, bool isPassageMove, bool containsEntry)
+    {
+        if (!isCurrentLocation || !authority.IsCoopLocationMissionActive || isPassageMove) return MissionRemoval.RunOriginal;
+        if (!authority.IsLocalHostConfirmed) return MissionRemoval.BlockNonHost;
+        return containsEntry ? MissionRemoval.Request : MissionRemoval.AlreadyGone;
     }
 
     [HarmonyPatch(nameof(Location.RemoveAllCharacters), new Type[0])]
@@ -208,22 +219,27 @@ internal class LocationCharacterListPatches
         GameThread.RunSafe(() =>
         {
             if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
-            if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
+            LocationCharacter entry;
+            if (removal.EntryId != null)
+            {
+                entry = SyncedLocationCharacters.FindById(location, removal.EntryId);
+            }
+            else
+            {
+                if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
+                entry = SyncedLocationCharacters.Find(location, character);
+            }
+            if (entry == null)
+            {
+                Logger.Debug("No roster entry for {Entry} in location {Location}",
+                    removal.EntryId ?? removal.CharacterId, removal.LocationId);
+                return;
+            }
+
             using (new AllowedThread())
             {
-                // Only host-requested mission removals carry an entry id. Replaying by template can despawn another NPC.
-                bool hostRequestedRemoval = removal.EntryId != null;
-                var entry = hostRequestedRemoval
-                    ? SyncedLocationCharacters.FindById(location, removal.EntryId)
-                    : SyncedLocationCharacters.Find(location, character);
-                if (entry == null)
-                {
-                    Logger.Debug("No roster entry for {Character} in location {Location}",
-                        character?.StringId, location?.StringId);
-                    return;
-                }
-
-                RemoveEntry(location, entry, notifyMission: !hostRequestedRemoval);
+                // The dead agent is already gone. Notifying the mission again can fade a survivor of the same template.
+                RemoveEntry(location, entry, notifyMission: !removal.AgentAlreadyRemoved);
             }
         });
     }

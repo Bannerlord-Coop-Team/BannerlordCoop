@@ -13,14 +13,17 @@ public readonly struct NetworkRemoveLocationCharacter : ICommand
     public readonly string LocationId;
     [ProtoMember(2)]
     public readonly string CharacterId;
-    /// <summary>Only host-requested mission removals set this entry id.</summary>
     [ProtoMember(3)]
     public readonly string EntryId;
+    [ProtoMember(4)]
+    public readonly bool AgentAlreadyRemoved;
 
-    public NetworkRemoveLocationCharacter(string locationId, string characterId, string entryId = null)
+    public NetworkRemoveLocationCharacter(string locationId, string characterId, string entryId = null,
+        bool agentAlreadyRemoved = false)
     {
         LocationId = locationId;
         CharacterId = characterId;
         EntryId = entryId;
+        AgentAlreadyRemoved = agentAlreadyRemoved;
     }
 }

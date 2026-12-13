@@ -26,9 +26,6 @@ namespace GameInterface.Services.Locations.Patches;
 internal class LocationCharacterGuardPatches
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LocationCharacterGuardPatches>();
-    [ThreadStatic] private static LocationCharacter passageEntry;
-
-    internal static bool IsPassageMove(LocationCharacter entry) => ReferenceEquals(entry, passageEntry);
 
     // On clients, settlement-NPC hero moves come from server broadcasts. The local player's own
     // accompanying companions are the exception: vanilla owns their location/AI lifecycle on this client.
@@ -36,21 +33,21 @@ internal class LocationCharacterGuardPatches
     [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
     [HarmonyPrefix]
     static bool ChangeLocationPrefix(LocationCharacter locationCharacter, Location fromLocation,
-        Location toLocation, out LocationCharacter __state)
+        Location toLocation, out IDisposable __state)
     {
-        __state = passageEntry;
+        __state = null;
         if (CallOriginalPolicy.IsOriginalAllowed()) return true;
         if (ModInformation.IsServer) return true;
 
         // Moving between two locations removes the NPC from the source without killing it.
-        bool movesBetweenLocations = fromLocation != null && toLocation != null;
-        passageEntry = movesBetweenLocations ? locationCharacter : null;
+        if (fromLocation != null && ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority))
+            __state = authority.BeginPassageMove(toLocation != null ? locationCharacter : null);
         return locationCharacter?.Character?.IsHero != true || IsLocalPlayerPartyCharacter(locationCharacter);
     }
 
     [HarmonyPatch(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation))]
     [HarmonyFinalizer]
-    static void ChangeLocationFinalizer(LocationCharacter __state) => passageEntry = __state;
+    static void ChangeLocationFinalizer(IDisposable __state) => __state?.Dispose();
 
     // Let vanilla spawn and drive this client's accompanying companions. Other clients never run this
     // local player's LocationEncounter; they receive the companions as controller-less P2P puppets.

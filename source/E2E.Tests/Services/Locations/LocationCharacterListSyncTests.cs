@@ -1,7 +1,7 @@
 ﻿using Common.Util;
 using Common.Logging;
 using Common.Messaging;
-using Coop.Core.Server.Services.Instances;
+using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
@@ -202,7 +202,8 @@ public class LocationCharacterListSyncTests : IDisposable
                 AccessTools.Method(typeof(Location), nameof(Location.RemoveLocationCharacter)),
                 AccessTools.Method(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation)));
             LocationComplex.Current.ChangeLocation(entry, host.Location, other);
-            Assert.Single(calls.CallsFor(host.Instance), n => n == nameof(Location.RemoveLocationCharacter));
+            Assert.Equal(new[] { nameof(LocationComplex.ChangeLocation), nameof(Location.RemoveLocationCharacter) },
+                calls.CallsFor(host.Instance));
             Assert.Same(entry, Assert.Single(other.GetCharacterList()));
         });
 
@@ -211,15 +212,19 @@ public class LocationCharacterListSyncTests : IDisposable
     }
 
     [Fact]
-    public void ClientRemovesMissionNpc_AfterMembershipEnds_KeepsRoster()
+    public void HostRemovalInFlight_PartyLeavesSettlementBeforeDelivery_KeepsBothRosters()
     {
         var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A");
         var server = TestEnvironment.Server;
-        server.Call(() => Assert.True(server.Resolve<IMissionManager>().TryLeaveMission(
-            host.Instance.NetPeer, host.ControllerId, host.InstanceId, out _)));
+        var router = server.Resolve<TestNetworkRouter>();
+        router.AutoDrainReady = false;
 
         host.Instance.Call(() => host.Location.RemoveLocationCharacter(Assert.Single(host.Location.GetCharacterList())));
+        TestEnvironment.LeaveCampaignSettlement(host.ControllerId);
+        router.DrainReady();
 
+        Assert.Single(server.InternalMessages.GetMessages<NetworkRequestRemoveLocationCharacter>());
+        Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkRemoveLocationCharacter>());
         Assert.Single(serverLocation.GetCharacterList());
         Assert.Single(host.Location.GetCharacterList());
     }
@@ -278,6 +283,10 @@ public class LocationCharacterListSyncTests : IDisposable
         Assert.Same(serverSurvivor, Assert.Single(serverLocation.GetCharacterList()));
         Assert.Same(hostSurvivor, Assert.Single(host.Location.GetCharacterList()));
         Assert.Same(peerSurvivor, Assert.Single(peer.Location.GetCharacterList()));
+        var request = Assert.Single(host.Instance.NetworkSentMessages.GetMessages<NetworkRequestRemoveLocationCharacter>());
+        var echo = Assert.Single(TestEnvironment.Server.NetworkSentMessages.GetMessages<NetworkRemoveLocationCharacter>());
+        Assert.Equal(request.EntryId, echo.EntryId);
+        Assert.Null(echo.CharacterId);
         Mock.Get(host.Instance.CampaignMissionContext).Verify(mission => mission.OnCharacterLocationChanged(
             It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }

@@ -58,13 +58,7 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging(player.MobilePartyId, out MobileParty party)) return;
             if (!objectManager.TryGetObjectWithLogging(request.LocationId, out Location location)) return;
 
-            var settlement = party.CurrentSettlement;
-            if (settlement?.LocationComplex?.GetListOfLocations().Contains(location) != true)
-            {
-                Logger.Debug("NPC removal location {Location} is not in {Player}'s settlement", request.LocationId, player.ControllerId);
-                return;
-            }
-            if (!LocationInstanceId.TryDerive(objectManager, settlement, location, out var instanceId)) return;
+            if (!LocationInstanceId.TryDerive(objectManager, party.CurrentSettlement, location, out var instanceId)) return;
             if (!hostRegistry.TryGet(instanceId, out var host))
             {
                 Logger.Debug("Ignoring NPC removal: no host for {Instance}", instanceId);
@@ -82,13 +76,10 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
                 return;
             }
 
-            bool removed = roster.TryRemoveMissionNpc(location, request.EntryId, out var entry);
-            if (!removed)
+            if (!roster.TryRemoveMissionNpc(location, request.EntryId))
             {
                 Logger.Debug("No synced NPC {Entry} in {Instance}", request.EntryId, instanceId);
-                return;
             }
-            messageBroker.Publish(location, new LocationCharacterRemoved(location, entry.Character, request.EntryId));
         }, context: nameof(Handle_NetworkRequestRemoveLocationCharacter));
     }
 }
