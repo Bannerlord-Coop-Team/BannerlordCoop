@@ -296,7 +296,7 @@ public class LocationHandler : IHandler
             {
                 if (current.Character != null &&
                     objectManager.TryGetId(current.Character, out var characterId) &&
-                    desiredByEntry.TryGetValue((characterId, SyncedLocationCharacters.GetOrAssignEntryId(current)), out var queue) &&
+                    desiredByEntry.TryGetValue((characterId, SyncedLocationCharacters.GetEntryId(current)), out var queue) &&
                     queue.Count > 0)
                 {
                     // Entry already present; consume the matching snapshot entry.

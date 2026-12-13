@@ -1,53 +1,31 @@
 ﻿using Common.Util;
 using Common.Logging;
-using Common.Messaging;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Locations;
-using GameInterface.Services.Locations.Messages;
-using HarmonyLib;
-using Moq;
-using SandBox;
-using SandBox.Missions.MissionLogics;
 using System.IO;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
-using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
 
-/// <summary>
-/// Verifies that mutations of <see cref="Location"/>'s character list are server authoritative
-/// and synced to every client
-/// </summary>
-public class LocationCharacterListSyncTests : IDisposable
+/// <summary>Sets up server roster additions for both campaign and mission tests.</summary>
+internal static class LocationRosterSetup
 {
-    SettlementTestEnvironment TestEnvironment { get; }
-    public LocationCharacterListSyncTests(ITestOutputHelper output)
-    {
-        TestEnvironment = new SettlementTestEnvironment(output);
-    }
-
-    public void Dispose()
-    {
-        TestEnvironment.Dispose();
-    }
-
     /// <summary>
     /// Creates a character registered on the server and all clients. Network created characters
     /// do not carry the body property range vanilla loads from xml, which building the roster
     /// entry on clients requires, so it is initialized on every client.
     /// </summary>
-    private string CreateSyncedCharacter()
+    internal static string CreateSyncedCharacter(this E2ETestEnvironment environment)
     {
-        var characterId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        var characterId = environment.CreateRegisteredObject<CharacterObject>();
 
-        foreach (var client in TestEnvironment.Clients)
+        foreach (var client in environment.Clients)
         {
             client.Call(() =>
             {
@@ -67,49 +45,62 @@ public class LocationCharacterListSyncTests : IDisposable
     /// Builds a roster entry for the given character on the server and adds it to the location
     /// through the patched mutator so the addition broadcasts to clients.
     /// </summary>
-    private void AddCharacterToLocation(string locationId, string characterId)
+    internal static void AddCharacterToLocation(this E2ETestEnvironment environment, string locationId, string characterId)
     {
-        var server = TestEnvironment.Server;
+        var server = environment.Server;
 
         server.Call(() =>
         {
             Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var location));
             Assert.True(server.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
 
-            var locationCharacter = LocationCharacterFactory.Create(
-                character,
-                originParty: null,
-                specialItem: null,
-                spawnTag: "sp_notable",
-                actionSetCode: null,
-                behaviorsMethodName: null,
-                characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
-                fixedLocation: false,
-                useCivilianEquipment: true);
-
-            location.AddCharacter(locationCharacter);
+            location.AddCharacter(CreateEntry(character));
         });
     }
 
-    private (SettlementClientFixture host, Location serverLocation) EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
+    internal static LocationCharacter CreateEntry(CharacterObject character) =>
+        LocationCharacterFactory.Create(
+            character,
+            originParty: null,
+            specialItem: null,
+            spawnTag: "sp_notable",
+            actionSetCode: null,
+            behaviorsMethodName: null,
+            characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
+            fixedLocation: false,
+            useCivilianEquipment: true);
+}
+
+/// <summary>Checks that only the server changes the synced roster and every client receives those changes.</summary>
+public class LocationCharacterListSyncTests : IDisposable
+{
+    E2ETestEnvironment TestEnvironment { get; }
+    public LocationCharacterListSyncTests(ITestOutputHelper output)
     {
-        var (instanceId, _) = TestEnvironment.CreateSettlement(controllerIds);
-        string locationId = instanceId.Split('|')[1];
-        var characterId = CreateSyncedCharacter();
-        for (int index = 0; index < count; index++) AddCharacterToLocation(locationId, characterId);
-        var host = TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
-        return (host, TestEnvironment.Server.GetRegisteredObject<Location>(locationId));
+        TestEnvironment = new E2ETestEnvironment(output);
     }
 
-    private static LocationCharacterData SpawnLastNpcAndGetRosterData(SettlementClientFixture host)
+    public void Dispose()
     {
-        LocationCharacterData data = null!;
-        host.Instance.Call(() =>
+        TestEnvironment.Dispose();
+    }
+
+    [Fact]
+    public void ServerExtractsUnsentNpc_DoesNotMarkItSynced()
+    {
+        var server = TestEnvironment.Server;
+        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
+        var characterId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
+        server.Call(() =>
         {
-            var agent = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
-            Assert.True(host.Instance.Resolve<ILocationPuppetRosterBinder>().TryExtractRosterData(agent, out data));
+            var location = server.GetRegisteredObject<Location>(locationId);
+            var entry = LocationRosterSetup.CreateEntry(server.GetRegisteredObject<CharacterObject>(characterId));
+
+            Assert.True(LocationCharacterFactory.TryCreateData(server.ObjectManager, locationId, entry, out var data));
+            Assert.Null(data.EntryId);
+            Assert.Null(LocationCharacterFactory.CreateAddedEvent(location, entry).EntryId);
+            Assert.False(SyncedLocationCharacters.IsSynced(entry));
         });
-        return data;
     }
 
     [Fact]
@@ -118,10 +109,10 @@ public class LocationCharacterListSyncTests : IDisposable
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
 
         // Act
-        AddCharacterToLocation(locationId, characterId);
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
 
         // Assert
         Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var serverLocation));
@@ -142,7 +133,7 @@ public class LocationCharacterListSyncTests : IDisposable
     {
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
         string xmlPath = Path.Combine(Path.GetTempPath(), $"fixed-town-npcs-{Guid.NewGuid():N}.xml");
 
         try
@@ -188,118 +179,14 @@ public class LocationCharacterListSyncTests : IDisposable
     }
 
     [Fact]
-    public void MissionNpcPassageMove_KeepsServerEntry()
-    {
-        var otherId = TestEnvironment.CreateRegisteredObject<Location>();
-        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A");
-        var serverEntry = Assert.Single(serverLocation.GetCharacterList());
-        host.Instance.Call(() =>
-        {
-            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
-            var other = host.Instance.GetRegisteredObject<Location>(otherId);
-            var entry = Assert.Single(host.Location.GetCharacterList());
-            using var calls = new MethodCallRecorder(Priority.First, true,
-                AccessTools.Method(typeof(Location), nameof(Location.RemoveLocationCharacter)),
-                AccessTools.Method(typeof(LocationComplex), nameof(LocationComplex.ChangeLocation)));
-            LocationComplex.Current.ChangeLocation(entry, host.Location, other);
-            Assert.Equal(new[] { nameof(LocationComplex.ChangeLocation), nameof(Location.RemoveLocationCharacter) },
-                calls.CallsFor(host.Instance));
-            Assert.Same(entry, Assert.Single(other.GetCharacterList()));
-        });
-
-        Assert.Same(serverEntry, Assert.Single(serverLocation.GetCharacterList()));
-        Assert.Empty(host.Location.GetCharacterList());
-    }
-
-    [Fact]
-    public void HostRemovalInFlight_PartyLeavesSettlementBeforeDelivery_KeepsBothRosters()
-    {
-        var (host, serverLocation) = EnterMissionWithSyncedNpcs(1, "A");
-        var server = TestEnvironment.Server;
-        var router = server.Resolve<TestNetworkRouter>();
-        router.AutoDrainReady = false;
-
-        host.Instance.Call(() => host.Location.RemoveLocationCharacter(Assert.Single(host.Location.GetCharacterList())));
-        TestEnvironment.LeaveCampaignSettlement(host.ControllerId);
-        router.DrainReady();
-
-        Assert.Single(server.InternalMessages.GetMessages<NetworkRequestRemoveLocationCharacter>());
-        Assert.Empty(server.NetworkSentMessages.GetMessages<NetworkRemoveLocationCharacter>());
-        Assert.Single(serverLocation.GetCharacterList());
-        Assert.Single(host.Location.GetCharacterList());
-    }
-
-    [Fact]
-    public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
-    {
-        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
-        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
-        var data = SpawnLastNpcAndGetRosterData(host);
-        peer.Instance.Call(() =>
-        {
-            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
-            Assert.True(binder.TryBindOrReconstruct(data, out var bound));
-            Assert.Same(peer.Location.GetCharacterList().Last(), bound);
-        });
-    }
-
-    [Fact]
-    public void PeerRebuiltNpc_KeepsIdThroughSnapshotAndAdd()
-    {
-        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
-        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
-        var data = SpawnLastNpcAndGetRosterData(host);
-        peer.Instance.Call(() =>
-        {
-            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
-            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
-            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
-            Assert.True(binder.TryBindOrReconstruct(data, out var rebuilt));
-            var broker = peer.Instance.Resolve<IMessageBroker>();
-            broker.Publish(this, new NetworkLocationRosterSnapshot(peer.InstanceId.Split('|')[0], new[] { data }));
-            Assert.Same(rebuilt, Assert.Single(peer.Location.GetCharacterList()));
-            broker.Publish(this, new NetworkAddLocationCharacter(data));
-            Assert.Same(rebuilt, Assert.Single(peer.Location.GetCharacterList()));
-        });
-    }
-
-    [Fact]
-    public void OnAgentRemoved_SecondNpcOfSameTemplate_KeepsFirstOnServerAndBothClients()
-    {
-        var (host, serverLocation) = EnterMissionWithSyncedNpcs(2, "A", "B");
-        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
-        var serverSurvivor = serverLocation.GetCharacterList().First();
-        var hostSurvivor = host.Location.GetCharacterList().First();
-        var peerSurvivor = peer.Location.GetCharacterList().First();
-
-        host.Instance.Call(() =>
-        {
-            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
-            var victim = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
-            var logic = ObjectHelper.SkipConstructor<MissionLocationLogic>();
-            logic.OnAgentRemoved(victim, null, AgentState.Killed, default);
-        });
-
-        Assert.Same(serverSurvivor, Assert.Single(serverLocation.GetCharacterList()));
-        Assert.Same(hostSurvivor, Assert.Single(host.Location.GetCharacterList()));
-        Assert.Same(peerSurvivor, Assert.Single(peer.Location.GetCharacterList()));
-        var request = Assert.Single(host.Instance.NetworkSentMessages.GetMessages<NetworkRequestRemoveLocationCharacter>());
-        var echo = Assert.Single(TestEnvironment.Server.NetworkSentMessages.GetMessages<NetworkRemoveLocationCharacter>());
-        Assert.Equal(request.EntryId, echo.EntryId);
-        Assert.Null(echo.CharacterId);
-        Mock.Get(host.Instance.CampaignMissionContext).Verify(mission => mission.OnCharacterLocationChanged(
-            It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
-    }
-
-    [Fact]
     public void ServerRemoveLocationCharacter_SyncAllClients()
     {
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = CreateSyncedCharacter();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
 
-        AddCharacterToLocation(locationId, characterId);
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -334,8 +221,8 @@ public class LocationCharacterListSyncTests : IDisposable
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
 
-        AddCharacterToLocation(locationId, CreateSyncedCharacter());
-        AddCharacterToLocation(locationId, CreateSyncedCharacter());
+        TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
+        TestEnvironment.AddCharacterToLocation(locationId, TestEnvironment.CreateSyncedCharacter());
 
         foreach (var client in TestEnvironment.Clients)
         {
@@ -368,11 +255,11 @@ public class LocationCharacterListSyncTests : IDisposable
         // Arrange
         var server = TestEnvironment.Server;
         var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var removedCharacterId = CreateSyncedCharacter();
-        var keptCharacterId = CreateSyncedCharacter();
+        var removedCharacterId = TestEnvironment.CreateSyncedCharacter();
+        var keptCharacterId = TestEnvironment.CreateSyncedCharacter();
 
-        AddCharacterToLocation(locationId, removedCharacterId);
-        AddCharacterToLocation(locationId, keptCharacterId);
+        TestEnvironment.AddCharacterToLocation(locationId, removedCharacterId);
+        TestEnvironment.AddCharacterToLocation(locationId, keptCharacterId);
 
         // Act
         server.Call(() =>
@@ -431,18 +318,7 @@ public class LocationCharacterListSyncTests : IDisposable
                 heroCharacter.HeroObject = hero;
             }
 
-            var locationCharacter = LocationCharacterFactory.Create(
-                heroCharacter,
-                originParty: null,
-                specialItem: null,
-                spawnTag: "sp_notable",
-                actionSetCode: null,
-                behaviorsMethodName: null,
-                characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
-                fixedLocation: false,
-                useCivilianEquipment: true);
-
-            location.AddCharacter(locationCharacter);
+            location.AddCharacter(LocationRosterSetup.CreateEntry(heroCharacter));
 
             // Client mutations of hero entries are blocked; the entry never enters the local list.
             Assert.Empty(location.GetCharacterList());

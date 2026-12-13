@@ -1,5 +1,4 @@
-﻿using Common;
-using System.Linq;
+﻿using System.Linq;
 using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -8,25 +7,26 @@ namespace GameInterface.Services.Locations;
 
 /// <summary>
 /// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
-/// server id because several entries can share a template and roster positions change on removal.
+/// entry id because several entries can share a template and roster positions change on removal.
 /// </summary>
 internal static class SyncedLocationCharacters
 {
     private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
     private static long nextEntryId;
 
-    /// <summary>Only the server assigns NPC entry IDs. Clients only read them.</summary>
-    internal static string GetOrAssignEntryId(LocationCharacter entry)
+    /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
+    internal static void AssignEntryId(LocationCharacter entry)
     {
-        if (ModInformation.IsServer && !entry.Character.IsHero)
-            return syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
-
-        return syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+        if (entry?.Character?.IsHero == false)
+            syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
     }
 
+    internal static string GetEntryId(LocationCharacter entry) =>
+        syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+
     internal static LocationCharacter FindById(Location location, string entryId) =>
-        string.IsNullOrEmpty(entryId) ? null : location.GetCharacterList()?.FirstOrDefault(entry =>
-            syncedCharacters.TryGetValue(entry, out var id) && id == entryId);
+        string.IsNullOrEmpty(entryId) ? null :
+            location.GetCharacterList()?.FirstOrDefault(entry => GetEntryId(entry) == entryId);
 
     public static void Register(LocationCharacter locationCharacter, string entryId)
     {

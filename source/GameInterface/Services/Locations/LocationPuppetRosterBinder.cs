@@ -13,7 +13,7 @@ namespace GameInterface.Services.Locations;
 
 /// <summary>
 /// Binds an NPC puppet spawn record's roster identity to a LOCAL <see cref="LocationCharacter"/>
-/// entry (SR-022/R1): an unbound entry with the same character and roster id first (covers the
+/// entry (SR-022/R1): an unbound entry with the same character and entry id first (covers the
 /// server-synced hero roster and any locally present fixed entries), else a reconstructed entry
 /// added straight to the location's character list. Building the puppet from the chosen entry's
 /// <c>AgentData.AgentOrigin</c> makes it a first-class citizen of native bookkeeping on every client
@@ -81,7 +81,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         foreach (var candidate in location.GetCharacterList() ?? (IEnumerable<LocationCharacter>)new List<LocationCharacter>())
         {
             if (candidate?.Character != character) continue;
-            if (SyncedLocationCharacters.GetOrAssignEntryId(candidate) != rosterData.EntryId) continue;
+            if (SyncedLocationCharacters.GetEntryId(candidate) != rosterData.EntryId) continue;
             if (IsBoundToLiveAgent(candidate)) continue;
 
             entry = candidate;
@@ -90,7 +90,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
         // No local entry (ambient crowd — non-hosts never roll their own, R1): reconstruct one from
         // the record and add it DIRECTLY to the character list. No ChangeLocation notify (the puppet
-        // spawner owns the spawning). Only records with a server id belong to the synced roster.
+        // spawner owns the spawning). Only records with an entry id belong to the synced roster.
         MobileParty originParty = null;
         if (!string.IsNullOrEmpty(rosterData.OriginPartyId))
             objectManager.TryGetObject(rosterData.OriginPartyId, out originParty);
