@@ -17,7 +17,10 @@ namespace Missions.Agents.Patches
     [HarmonyPatchCategory(MissionModule.WeaponDropPatchCategory)]
     public class AgentDropPatch
     {
-        /// <summary>The weapon a registered agent is about to drop, captured before the slot empties.</summary>
+        /// <summary>
+        /// The weapon an agent is about to drop, captured before the slot empties: a registered agent's, or in a battle a
+        /// dead agent's death drop after its death deregistered it.
+        /// </summary>
         internal readonly struct DropState
         {
             public bool IsCaptured { get; }

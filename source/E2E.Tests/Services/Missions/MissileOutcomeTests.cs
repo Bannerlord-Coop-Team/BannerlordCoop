@@ -577,8 +577,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             {
                 Assert.True(client.Items.TryGet(drop!.WorldItemId, out SpawnedItemEntity canonical));
                 Assert.NotSame(duplicate, canonical);
-                Assert.Contains(native.EntityOf(duplicate!.GameEntity), native.RemovedEntities);
-                Assert.DoesNotContain(native.EntityOf(canonical.GameEntity), native.RemovedEntities);
+                Assert.True(duplicate!.IsRemoved);
+                Assert.True(new WeaponDropWorldItemSpawner().IsPresent(canonical));
                 // Nothing waits on the copy, so no observation can expire and roll the pickup back later.
                 Assert.False(client.Drops.IsWorldItemIdentityPending(duplicate));
 
@@ -592,6 +592,56 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             });
             client.Instance.PumpGameThread();
             client.Instance.Call(() => Assert.Empty(client.Items.GetAll()));
+        }, realParenting: true);
+    }
+
+    // #4878: with three clients, another peer can pick up the owner's death drop and its pickup can reach an observer
+    // over its own connection before the owner's drop does. The observer's native copy must go when that drop lands.
+    [Fact]
+    public void ReplicatedDeathDrop_ConsumedPickupBeforeTheOwnerDrop_RemovesTheNativeCopyAtOnce()
+    {
+        RunBattleClients((client, owner, native) =>
+        {
+            native.EnableAgentDrops();
+            var item = MissileShotReplayTests.CreateItem("taken_drop", WeaponClass.OneHandedSword,
+                WeaponFlags.MeleeWeapon, false);
+            var weapon = new MissionWeapon(item, null, null);
+            const EquipmentIndex slot = EquipmentIndex.Weapon0;
+            Guid pickerId = Guid.NewGuid();
+            NetworkWeaponDropped? drop = null;
+            NetworkWeaponPickedup? pickup = null;
+            owner.Instance.Call(() =>
+            {
+                Arm(owner, item, slot, weapon);
+                Agent picker = SpawnPicker(owner, pickerId);
+                KillAndDeregister(owner);
+                SpawnedItemEntity dropped = native.DropWeapon(owner, slot);
+                drop = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+                picker.Equipment[slot] = weapon;
+                owner.Broker.Publish(this, new WeaponPickedup(picker, dropped, slot, item, null, null,
+                    new AgentEquipmentData(slot, EquipmentIndex.None, 0), 1, weapon.Amount, weapon.Amount, 0, true, weapon, default));
+                pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.True(pickup.WorldItemConsumed);
+            });
+            SpawnedItemEntity? copy = null;
+            client.Instance.Call(() =>
+            {
+                Arm(client, item, slot, weapon);
+                SpawnPicker(client, pickerId);
+                ReplayDeath(client);
+                copy = native.DropWeapon(client, slot);
+                Assert.True(client.Drops.IsWorldItemIdentityPending(copy));
+            });
+            client.Receive(pickup!);
+            client.Receive(drop!);
+            client.Instance.Call(() =>
+            {
+                Assert.True(copy!.IsRemoved);
+                Assert.False(client.Drops.IsWorldItemIdentityPending(copy));
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            });
+            owner.Instance.PumpGameThread();
+            client.Instance.PumpGameThread();
         }, realParenting: true);
     }
 
@@ -660,6 +710,15 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         finally { BattleSpawnGate.EndBattle(); }
     }
 
+    // A live agent of the owner's that picks up its drop, known on every client.
+    private static Agent SpawnPicker(Client client, Guid pickerId)
+    {
+        Agent picker = client.Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
+            .Controller(AgentControllerType.None));
+        Assert.True(client.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", pickerId, picker));
+        return picker;
+    }
+
     private static void Arm(Client client, ItemObject item, EquipmentIndex slot, MissionWeapon weapon)
     {
         Assert.True(client.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
@@ -706,6 +765,10 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         return item;
     }
 
+    /// <summary>
+    /// Runs an action from <see cref="MissionBehavior.OnAgentRemoved"/>, after the behaviors added before it, as
+    /// vanilla's banner drop runs after the removal callbacks.
+    /// </summary>
     private sealed class AfterRemoval : MissionBehavior
     {
         private readonly Action onRemoved;
@@ -1713,7 +1776,12 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                     scripts[pointer].Add(item);
                     Mission.Current._missionObjects.Add(item);
                     return null;
-                case "Remove": RemovedEntities.Add(entities.Keys.Single(value => value.Pointer == pointer)); return null;
+                case "Remove":
+                    RemovedEntities.Add(entities.Keys.Single(value => value.Pointer == pointer));
+                    // The engine's removal runs SpawnedItemEntity.OnRemoved, which detaches the item from its entity.
+                    foreach (SpawnedItemEntity removed in scripts[pointer].OfType<SpawnedItemEntity>())
+                        removed._ownerGameEntity = null;
+                    return null;
                 case "GetSkeleton": return null;
                 case "GetBodyFlags": return (uint)0;
                 case "SetVisibilityExcludeParents":
