@@ -6,6 +6,7 @@ using E2E.Tests.Environment.Instance;
 using E2E.Tests.Environment.Mock;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Entity;
+using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Surrogates;
 using HarmonyLib;
@@ -463,7 +464,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }));
     }
 
-    // The last row drops inside the death replay, as vanilla's Mission.OnAgentRemoved drops a banner.
+    // The last row drops inside the death replay, after the removal callbacks, while the puppet is still registered.
     [Theory]
     [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0, false)]
     [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24, false)]
@@ -495,7 +496,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     private void RunReplicatedDeathDropSwap(WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount,
         bool dropsInDeathReplay, Action<Client> beforePickup, Action<Client> afterPickup)
     {
-        RunClients((client, owner, native) =>
+        RunBattleClients((client, owner, native) =>
         {
             native.EnableAgentDrops();
             var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
@@ -506,41 +507,23 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             NetworkWeaponDropped? drop = null;
             owner.Instance.Call(() =>
             {
-                Assert.True(owner.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
-                owner.Victim.Equipment[slot] = weapon;
-                // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
-                Mission mission = owner.Mission.Shell;
-                mission.MissionBehaviors.Remove(mission.GetMissionBehavior<CoopMissionController>());
-                using (new AllowedThread())
-                    owner.Victim.RegisterBlow(new Blow(-1) { InflictedDamage = 1000 }, default);
-                // The live order: the owner's death reporter deregisters the victim, then the engine drops its weapons.
-                Assert.True(owner.Instance.Resolve<INetworkAgentRegistry>().RemoveAgent(owner.VictimId));
+                Arm(owner, item, slot, weapon);
+                KillAndDeregister(owner);
                 native.DropWeapon(owner, slot);
                 drop = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.NotEqual(Guid.Empty, drop.WorldItemId);
             });
             client.Instance.Call(() =>
             {
-                Assert.True(client.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
-                client.Victim.Equipment[slot] = weapon;
-                // Holds the owner's drop in the deferred queue until after the death replay, as on a slow client.
+                Arm(client, item, slot, weapon);
+                // Holds the owner's drop in the deferred queue until after the death drop, as on a slow client.
                 client.Mission.Shell.CurrentState = Mission.State.Initializing;
             });
             client.Receive(drop!);
             client.Instance.Call(() =>
             {
-                var controller = client.Mission.Shell.GetMissionBehavior<CoopMissionController>();
-                // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
-                client.Mission.Shell.MissionBehaviors.Remove(controller);
-                using var deaths = new PuppetDeathApplier(client.Broker, controller.MissionComponent,
-                    Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IPuppetMountStateRepairer>());
                 SpawnedItemEntity? dropped = null;
-                if (dropsInDeathReplay)
-                    client.Mission.RegisteredBlow = (_, _) => dropped = native.DropWeapon(client, slot);
-                client.Broker.Publish(this, new NetworkBattleAgentDied(client.VictimId, false, Guid.Empty, 100,
-                    BoneBodyPartType.Neck, hasKillFeedContext: true));
-                // The engine drops a dead agent's weapons after the death replay has deregistered it, as on the owner.
-                Assert.False(controller.MissionComponent.AgentRegistry.TryGetAgentInfo(client.VictimId, out _));
+                ReplayDeath(client, dropsInDeathReplay ? () => dropped = native.DropWeapon(client, slot) : null);
                 dropped ??= native.DropWeapon(client, slot);
                 client.Mission.Shell.CurrentState = Mission.State.Continuing;
                 beforePickup(client);
@@ -559,6 +542,177 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             client.Instance.PumpGameThread();
             client.Instance.Call(() => Assert.Empty(client.Items.GetAll()));
         }, realParenting: true);
+    }
+
+    // #4878: death and drop can reach an observer together, so the owner's drop lands after the death replay but before
+    // the observer's own native death drop, which must not leave a second item that later rolls a pickup back.
+    [Fact]
+    public void ReplicatedDeathDrop_OwnerDropBeforeTheNativeDrop_LeavesOneItemToPickUp()
+    {
+        RunBattleClients((client, owner, native) =>
+        {
+            native.EnableAgentDrops();
+            var item = MissileShotReplayTests.CreateItem("early_drop", WeaponClass.OneHandedSword,
+                WeaponFlags.MeleeWeapon, false);
+            var weapon = new MissionWeapon(item, null, null);
+            const EquipmentIndex slot = EquipmentIndex.Weapon0;
+            NetworkWeaponDropped? drop = null;
+            owner.Instance.Call(() =>
+            {
+                Arm(owner, item, slot, weapon);
+                KillAndDeregister(owner);
+                native.DropWeapon(owner, slot);
+                drop = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            });
+            client.Instance.Call(() =>
+            {
+                Arm(client, item, slot, weapon);
+                ReplayDeath(client);
+            });
+            client.Receive(drop!);
+            SpawnedItemEntity? duplicate = null;
+            client.Instance.Call(() => duplicate = native.DropWeapon(client, slot));
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop!.WorldItemId, out SpawnedItemEntity canonical));
+                Assert.NotSame(duplicate, canonical);
+                Assert.Contains(native.EntityOf(duplicate!.GameEntity), native.RemovedEntities);
+                Assert.DoesNotContain(native.EntityOf(canonical.GameEntity), native.RemovedEntities);
+                // Nothing waits on the copy, so no observation can expire and roll the pickup back later.
+                Assert.False(client.Drops.IsWorldItemIdentityPending(duplicate));
+
+                client.Shooter.Equipment[slot] = weapon;
+                client.Broker.Publish(this, new WeaponPickedup(client.Shooter, canonical, slot, item, null, null,
+                    new AgentEquipmentData(slot, EquipmentIndex.None, 0), 1, weapon.Amount, weapon.Amount, 0, true, weapon, client.Weapon));
+                Assert.Same(item, client.Shooter.Equipment[slot].Item);
+                var pickup = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.Equal(drop.WorldItemId, pickup.WorldItemId);
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            });
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() => Assert.Empty(client.Items.GetAll()));
+        }, realParenting: true);
+    }
+
+    // #4878: vanilla's Mission.OnAgentRemoved drops an offhand banner with Agent.DropItem after the removal callbacks.
+    // The owner has deregistered the agent by then; an observer is still inside its death replay.
+    [Fact]
+    public void ReplicatedDeathBannerDrop_OwnerAnnouncesOnceAndTheObserverPairsItWithoutAnEcho()
+    {
+        RunBattleClients((client, owner, native) =>
+        {
+            native.EnableAgentDrops();
+            var item = MissileShotReplayTests.CreateItem("death_banner", WeaponClass.Banner, default, false);
+            var banner = new MissionWeapon(item, null, null);
+            const EquipmentIndex slot = EquipmentIndex.ExtraWeaponSlot;
+            NetworkWeaponDropped? drop = null;
+            owner.Instance.Call(() =>
+            {
+                Arm(owner, item, slot, banner);
+                KillAndDeregister(owner);
+                DropItem(owner, slot, native);
+                drop = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+                Assert.Equal(slot, drop.EquipmentIndex);
+            });
+            SpawnedItemEntity? observed = null;
+            client.Instance.Call(() =>
+            {
+                Arm(client, item, slot, banner);
+                ReplayDeath(client, () => observed = DropItem(client, slot, native));
+                Assert.NotNull(observed);
+                Assert.True(client.Drops.IsWorldItemIdentityPending(observed));
+            });
+            client.Receive(drop!);
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop!.WorldItemId, out SpawnedItemEntity paired));
+                Assert.Same(observed, paired);
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            });
+        }, realParenting: true);
+    }
+
+    // Tournament knockouts also deregister agents, so the death drop capture is kept to battles.
+    [Fact]
+    public void DeathDropAfterDeregistration_OutsideABattle_IsNotAnnounced()
+    {
+        RunClients((_, owner, native) =>
+        {
+            native.EnableAgentDrops();
+            var item = MissileShotReplayTests.CreateItem("knockout_drop", WeaponClass.OneHandedSword,
+                WeaponFlags.MeleeWeapon, false);
+            owner.Instance.Call(() =>
+            {
+                Arm(owner, item, EquipmentIndex.Weapon0, new MissionWeapon(item, null, null));
+                KillAndDeregister(owner);
+                native.DropWeapon(owner, EquipmentIndex.Weapon0);
+                Assert.Empty(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+            });
+        }, realParenting: true);
+    }
+
+    private void RunBattleClients(Action<Client, Client, NativeFixture> test, bool realParenting = false)
+    {
+        BattleSpawnGate.BeginBattle("missile-outcome-test");
+        try { RunClients(test, realParenting); }
+        finally { BattleSpawnGate.EndBattle(); }
+    }
+
+    private static void Arm(Client client, ItemObject item, EquipmentIndex slot, MissionWeapon weapon)
+    {
+        Assert.True(client.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
+        client.Victim.Equipment[slot] = weapon;
+    }
+
+    // The live order on the owner: the blow kills the victim and its death reporter deregisters it, both before the
+    // engine drops the victim's weapons.
+    private static void KillAndDeregister(Client owner)
+    {
+        Mission mission = owner.Mission.Shell;
+        // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
+        mission.MissionBehaviors.Remove(mission.GetMissionBehavior<CoopMissionController>());
+        using (new AllowedThread())
+            owner.Victim.RegisterBlow(new Blow(-1) { InflictedDamage = 1000 }, default);
+        Assert.True(owner.Instance.Resolve<INetworkAgentRegistry>().RemoveAgent(owner.VictimId));
+    }
+
+    // Replays the owner's death broadcast, which deregisters the puppet once the replayed death has run.
+    // onRemoved runs after the removal callbacks, still inside the replay.
+    private void ReplayDeath(Client client, Action? onRemoved = null)
+    {
+        Mission mission = client.Mission.Shell;
+        var controller = mission.GetMissionBehavior<CoopMissionController>();
+        // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
+        mission.MissionBehaviors.Remove(controller);
+        if (onRemoved != null) mission.MissionBehaviors.Add(new AfterRemoval(onRemoved));
+        using var deaths = new PuppetDeathApplier(client.Broker, controller.MissionComponent,
+            Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IPuppetMountStateRepairer>());
+        client.Broker.Publish(this, new NetworkBattleAgentDied(client.VictimId, false, Guid.Empty, 100,
+            BoneBodyPartType.Neck, hasKillFeedContext: true));
+        Assert.False(controller.MissionComponent.AgentRegistry.TryGetAgentInfo(client.VictimId, out _));
+    }
+
+    // Agent.DropItem as patched: its prefix captures and waits for the item, the native drop callback hands the item
+    // to it, and its postfix announces the drop.
+    private static SpawnedItemEntity DropItem(Client client, EquipmentIndex slot, NativeFixture native)
+    {
+        AgentDropPatch.DropState state = AgentDropPatch.Capture(client.Victim, slot);
+        Assert.True(state.IsCaptured);
+        WeaponDropItemTracker.Begin();
+        SpawnedItemEntity item = native.DropWeapon(client, slot);
+        AgentDropPatch.Publish(client.Victim, slot, state.Weapon, WeaponDropItemTracker.End());
+        return item;
+    }
+
+    private sealed class AfterRemoval : MissionBehavior
+    {
+        private readonly Action onRemoved;
+        public AfterRemoval(Action onRemoved) => this.onRemoved = onRemoved;
+        public override MissionBehaviorType BehaviorType => MissionBehaviorType.Other;
+        public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState,
+            KillingBlow blow) => onRemoved();
     }
 
     [Fact]
@@ -1559,6 +1713,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                     scripts[pointer].Add(item);
                     Mission.Current._missionObjects.Add(item);
                     return null;
+                case "Remove": RemovedEntities.Add(entities.Keys.Single(value => value.Pointer == pointer)); return null;
                 case "GetSkeleton": return null;
                 case "GetBodyFlags": return (uint)0;
                 case "SetVisibilityExcludeParents":

@@ -64,9 +64,14 @@ namespace Missions.Agents.Patches
 
             if (!registry.TryGetAgentInfo(agent, out _))
             {
-                // The engine drops a dead agent's weapons after its death deregistered it, on the owner and on every
-                // observer, so the drop handler announces or observes them by who the agent was, whatever the thread.
-                if (agent.IsActive() || !registry.TryGetCosmeticAgentId(agent, out _)) return default;
+                // In a battle the engine drops a dead agent's weapons after its death deregistered it, on the owner and
+                // on every observer, so the drop handler announces or observes them by who the agent was, whatever the
+                // thread. Tournament knockouts keep their own path.
+                if (!BattleSpawnGate.IsCoopBattleActive || agent.IsActive() ||
+                    !registry.TryGetCosmeticAgentId(agent, out _))
+                {
+                    return default;
+                }
             }
             // Vanilla drops a banner inside the death, so an observer replaying it observes and takes the owner's id.
             else if (AllowedThread.IsThisThreadAllowed() &&
