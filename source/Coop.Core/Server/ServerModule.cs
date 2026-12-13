@@ -77,6 +77,7 @@ public class ServerModule : CommonModule
         builder.RegisterType<CoopServer>().As<ICoopServer>().As<INetwork>().As<INetEventListener>().InstancePerLifetimeScope();
         builder.RegisterType<UdpBindDiagnostics>().As<IUdpBindDiagnostics>().InstancePerDependency();
         builder.RegisterType<SendCoalescer>().As<ISendCoalescer>().InstancePerLifetimeScope();
+        builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
         builder.RegisterType<JoinCampaignBaselineSender>()
