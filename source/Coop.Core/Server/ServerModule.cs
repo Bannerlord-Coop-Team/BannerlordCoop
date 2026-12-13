@@ -81,6 +81,7 @@ public class ServerModule : CommonModule
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
         builder.RegisterType<LoadedSaveRepairer>().As<ILoadedSaveRepairer>().InstancePerDependency();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
+        builder.RegisterType<JoinSaveTransfer>().As<IJoinSaveTransfer>().InstancePerDependency();
         builder.RegisterType<JoinCampaignBaselineSender>()
             .As<IJoinCampaignBaselineSender>()
             .InstancePerDependency();
