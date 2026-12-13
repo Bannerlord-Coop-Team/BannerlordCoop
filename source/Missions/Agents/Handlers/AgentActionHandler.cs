@@ -396,14 +396,12 @@ public class AgentActionHandler : IAgentActionHandler
         bool mountedGuardActive = isPlayerControlled && isMounted && AgentActionData.IsGuardMode(guardMode);
         bool matchingMountedPose = mountedGuardActive && !hasGuardReaction && observedGuard.Mode == guardMode
             && observedGuard.Channel == AgentActionData.SelectGuardChannels(actionChannels, isMounted).Action;
-        int heldGuardChannel = heldGuardUnchanged
-            ? GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard)
-            : -1;
+        int heldGuardChannel = GetNativeHeldGuardChannel(agent, actionChannels, defendFlags, guardMode, observedGuard);
         var (omittedGuardChannel, publishMountedGuardPose, awaitingMountedGuardPose) = GetGuardPublication(
             heldGuardChannel,
             in state,
             mountedGuard: (Active: mountedGuardActive, MatchingPose: matchingMountedPose, DirectionChanged: guardChanged),
-            requiresExplicitSnapshot: guardContextChanged || hasGuardReaction);
+            requiresExplicitSnapshot: !heldGuardUnchanged || guardContextChanged || hasGuardReaction);
         bool publishAction0Speed =
             omittedGuardChannel != 0 && CanPublishActionSpeed(
                 actionChannels.Channel0.Index,

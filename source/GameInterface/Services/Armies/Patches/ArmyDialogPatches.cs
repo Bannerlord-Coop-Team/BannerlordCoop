@@ -40,14 +40,12 @@ internal class ArmyDialogPatches
     }
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.game_menu_encounter_abandon_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixgame_menu_encounter_abandon_on_consequence(EncounterGameMenuBehavior __instance)
+    private static bool Prefixgame_menu_encounter_abandon_on_consequence()
     {
         var mainParty = MobileParty.MainParty;
         ((PlayerEncounter.Battle != null) ? PlayerEncounter.Battle : PlayerEncounter.EncounteredBattle).BeginWait();
         mainParty.SetMoveModeHold();
-        var message = new MobilePartyInArmyRemoved(mainParty.Army, mainParty, mainParty);
-        MessageBroker.Instance.Publish(__instance, message);
-        ArmyPatches.RemoveMobilePartyInArmy(mainParty, mainParty.Army, mainParty);
+        mainParty.Army = null;
         PlayerEncounter.Finish(true);
         if (mainParty.BesiegerCamp != null)
         {
@@ -59,7 +57,7 @@ internal class ArmyDialogPatches
     }
     [HarmonyPatch(typeof(EncounterGameMenuBehavior), nameof(EncounterGameMenuBehavior.leave_army_after_attack_on_consequence))]
     [HarmonyPrefix]
-    private static bool Prefixleave_army_after_attack_on_consequence(EncounterGameMenuBehavior __instance)
+    private static bool Prefixleave_army_after_attack_on_consequence()
     {
         if (PlayerEncounter.Current != null)
         {
@@ -74,9 +72,7 @@ internal class ArmyDialogPatches
             MessageBroker.Instance.Publish(MobileParty.MainParty, new EndSettlementEncounterAttempted(MobileParty.MainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
-        ArmyPatches.RemoveMobilePartyInArmy(MobileParty.MainParty, MobileParty.MainParty.Army, MobileParty.MainParty);
+        MobileParty.MainParty.Army = null;
         return false;
     }
 }

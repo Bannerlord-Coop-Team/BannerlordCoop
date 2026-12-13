@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 
@@ -7,9 +8,11 @@ namespace Coop
 {
     internal static class AssemblyHellscape
     {
+        private const string ImmutableAssemblyName = "System.Collections.Immutable";
+
         private static readonly string[] RedirectedAssemblies = new string[]
         {
-            "System.Collections.Immutable",
+            ImmutableAssemblyName,
             "System.Runtime.CompilerServices.Unsafe",
             "Microsoft.Bcl.AsyncInterfaces",
             "System.Threading.Tasks.Extensions",
@@ -24,17 +27,31 @@ namespace Coop
             "Autofac",
         };
 
-        private static readonly Dictionary<string, Assembly> LoadedRedirects = RedirectedAssemblies
-            .ToDictionary(str => str, str => AppDomain.CurrentDomain.Load(str));
-
         /// <summary>
-        /// Creates runtime binding redirects for any assembly listed in <see cref="RedirectedAssemblies"/>.
+        /// Loads Coop's System.Collections.Immutable up front when present and creates runtime
+        /// binding redirects for the assemblies listed in <see cref="RedirectedAssemblies"/>.
         /// </summary>
         public static void CreateAssemblyBindingRedirects()
         {
+            var coopDirectory = Path.GetDirectoryName(typeof(AssemblyHellscape).Assembly.Location);
+            var immutablePath = Path.Combine(coopDirectory, ImmutableAssemblyName + ".dll");
+
+            // BLSE answers Roslyn first with the highest loaded copy, so load Coop's newer one during startup.
+            var immutableAssembly = File.Exists(immutablePath) ? Assembly.LoadFrom(immutablePath) : null;
+            var loadedRedirects = new Lazy<Dictionary<string, Assembly>>(() => RedirectedAssemblies
+                .ToDictionary(name => name, name =>
+                {
+                    if (name == ImmutableAssemblyName && immutableAssembly != null)
+                    {
+                        return immutableAssembly;
+                    }
+
+                    return AppDomain.CurrentDomain.Load(name);
+                }));
+
             AppDomain.CurrentDomain.AssemblyResolve += (sender, args) => {
                 var requestedAssembly = new AssemblyName(args.Name);
-                if (LoadedRedirects.TryGetValue(requestedAssembly.Name, out Assembly assembly))
+                if (loadedRedirects.Value.TryGetValue(requestedAssembly.Name, out Assembly assembly))
                 {
                     return assembly;
                 }

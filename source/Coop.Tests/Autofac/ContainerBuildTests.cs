@@ -89,7 +89,7 @@ namespace Coop.Tests.Autofac
             Assert.Contains(missionCommands, command => command.Name == "cancel_owned_agent_drive");
             Assert.Contains(missionCommands, command => command.Name == "owned_agent_drive_state");
             Assert.Equal(
-                new[] { "arm_inactive_party_deficit", "disconnect", "join_state" },
+                new[] { "arm_inactive_party_deficit", "disconnect", "drop_transport", "join_state" },
                 registeredCommands
                     .Where(command => command.Prefix == "coop.debug.connection")
                     .Select(command => command.Name)

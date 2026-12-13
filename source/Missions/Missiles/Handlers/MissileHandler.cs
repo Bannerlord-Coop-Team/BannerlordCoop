@@ -34,6 +34,7 @@ public interface IMissileHandler : IHandler
     Guid PrepareCollision(Mission.Missile missile, ref Mission.MissileCollisionReaction reaction);
     void ReportCollision(Guid worldItemId, Mission.Missile missile, Mission.MissileCollisionReaction reaction,
         MatrixFrame frame, Agent victim, bool shield, sbyte boneIndex, MissionObject parent);
+    void ForgetDeletedAgent(Agent agent);
 }
 
 /// <inheritdoc/>
@@ -105,6 +106,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Subscribe<AgentShoot>(AgentShootSend);
         messageBroker.Subscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Subscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Subscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Subscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Subscribe<NetworkMissileOutcome>(ReceiveOutcome);
         messageBroker.Subscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
@@ -121,6 +123,7 @@ public partial class MissileHandler : IMissileHandler
         messageBroker.Unsubscribe<AgentShoot>(AgentShootSend);
         messageBroker.Unsubscribe<NetworkAgentShoot>(AgentShootReceive);
         messageBroker.Unsubscribe<MissileItemDropped>(Handle_MissileItemDropped);
+        messageBroker.Unsubscribe<MissileItemSpawnedOnCorpse>(Handle_MissileItemSpawnedOnCorpse);
         messageBroker.Unsubscribe<MissileRemoved>(Handle_MissileRemoved);
         messageBroker.Unsubscribe<NetworkMissileOutcome>(ReceiveOutcome);
         messageBroker.Unsubscribe<MissilePhysicsSettled>(HandlePhysicsSettled);
@@ -133,6 +136,7 @@ public partial class MissileHandler : IMissileHandler
         completedOutcomeOrder.Clear();
         pendingOutcomes.Clear();
         bouncingItems.Clear();
+        bodyMissileItemIds.Clear();
         missingSceneParentIds.Clear();
         while (pendingShots.TryDequeue(out _)) { }
     }
@@ -279,6 +283,34 @@ public partial class MissileHandler : IMissileHandler
             dropped.Item,
             CreateMissileItemId(shot.AgentId, shot.ShotSequence)));
     }
+
+    // [Game thread] Each client turns its own copy of a thrown weapon stuck in a body into a pickable item when the
+    // victim becomes a corpse, so the copies take the shot's id the same way a missile stuck in the ground does.
+    private void Handle_MissileItemSpawnedOnCorpse(MessagePayload<MissileItemSpawnedOnCorpse> payload)
+    {
+        MissileItemSpawnedOnCorpse spawned = payload.What;
+        if (disposed || !bodyMissileItemIds.TryGetValue(spawned.Agent, out var itemIds)
+            || !itemIds.TryGetValue(spawned.AttachedWeaponIndex, out Guid worldItemId)) return;
+
+        itemIds.Remove(spawned.AttachedWeaponIndex);
+        messageBroker.Publish(this, new MissileItemIdentified(spawned.Item, worldItemId));
+    }
+
+    // Vanilla's OnAgentAddedAsCorpse spawns only attachments that can be picked up from a corpse (never arrows or
+    // bolts), so only those need the shot's id.
+    private void RecordBodyMissile(Agent victim, Guid worldItemId)
+    {
+        int index = victim.GetAttachedWeaponsCount() - 1;
+        if (!victim.GetAttachedWeapon(index).Item.ItemFlags.HasAnyFlag(ItemFlags.CanBePickedUpFromCorpse)) return;
+
+        if (!bodyMissileItemIds.TryGetValue(victim, out var itemIds))
+            bodyMissileItemIds[victim] = itemIds = new Dictionary<int, Guid>();
+        itemIds[index] = worldItemId;
+    }
+
+    // [Game thread] Releases the ids kept for a deleted agent, including ones a late outcome added after its corpse
+    // spawn and ones for an agent that never became a corpse. Not on deregistration, which comes before the corpse spawn.
+    public void ForgetDeletedAgent(Agent agent) => bodyMissileItemIds.Remove(agent);
 
     // [Game thread] The engine removed a missile. Hits, vanished misses and drops all end here, so whatever is
     // still kept for this index belongs to a missile that no longer exists and must not outlive it.
