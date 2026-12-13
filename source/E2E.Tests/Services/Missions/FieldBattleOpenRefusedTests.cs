@@ -122,7 +122,7 @@ public class FieldBattleOpenRefusedTests : MissionTestEnvironment
     private void EnterBattleWithMembership(EnvironmentInstance client, string controllerId, string mapEventId)
     {
         EnterBattle(client, mapEventId);
-        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId));
+        Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, mapEventId, 0));
     }
 
     private void SendResult(EnvironmentInstance client, string mapEventId, BattleState state)

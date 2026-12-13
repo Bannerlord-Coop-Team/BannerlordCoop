@@ -40,6 +40,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
     private readonly IIssueConversationTracker conversationTracker;
     private readonly IIssueAcceptPreconditions acceptPreconditions;
     private readonly IQuestJournalOwnerResolver journal;
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly Dictionary<QuestBase, int> acceptingQuests = new();
     private readonly IIssueConversationGuard conversationGuard;
     private readonly ConditionalWeakTable<IssueBase, List<Action>> pendingAccepts = new();
@@ -55,6 +56,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         IIssueConversationTracker conversationTracker,
         IIssueAcceptPreconditions acceptPreconditions,
         IQuestJournalOwnerResolver journal,
+        IIssueJournalPeerCache journalPeers,
         IIssueConversationGuard conversationGuard)
     {
         this.messageBroker = messageBroker;
@@ -67,6 +69,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
         this.conversationTracker = conversationTracker;
         this.acceptPreconditions = acceptPreconditions;
         this.journal = journal;
+        this.journalPeers = journalPeers;
         this.conversationGuard = conversationGuard;
 
         messageBroker.Subscribe<QuestSolutionAcceptTriggered>(Handle_QuestSolutionAcceptTriggered);
@@ -274,6 +277,7 @@ internal class QuestSolutionAcceptCoordinator : IHandler, IQuestSolutionAcceptCo
             return;
         }
 
+        journalPeers.Remember(issue, player.ControllerId);
         network.SendAll(new NetworkQuestSolutionAccepted(
             data.IssueOwnerId,
             data.IssueId,

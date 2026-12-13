@@ -9,9 +9,11 @@ using E2E.Tests.Util;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Issues.Framework.AcceptCoordination;
 using GameInterface.Services.Issues.Framework.CreationCapture;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Issues.Framework.OwnerChange;
+using GameInterface.Services.Issues.Framework.Registries;
 using GameInterface.Services.Issues.Quests.HeadmanNeedsToDeliverAHerd;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -641,14 +643,47 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     public void CompanionSolution_RunsOnServerAndReturnsOnlyTheOwnersTroops(bool fail)
     {
         var (companionId, troopId) = StartCompanions();
-
         Server.Call(() =>
         {
             var issue = Object<Hero>(Server, scenario.NotableId).Issue;
             // Force the inherited mutually exclusive endings without depending on the random draw.
             issue._failureChance = fail ? 1f : -1f;
             issue.CompleteIssueWithAlternativeSolution();
+            Assert.Equal(Hero.CharacterStates.Active, Object<Hero>(Server, companionId).HeroState);
         });
+
+        AssertCompanionSolutionEnded(companionId, troopId, expectedCompanionCount: 1);
+    }
+
+    [Fact]
+    public void CompanionSolution_CompanionWhoseDeathAlreadyRanStaysBehind()
+    {
+        var (companionId, troopId) = StartCompanions();
+        using var nativeState = new NativeHeroStateScope();
+
+        Server.Call(() =>
+        {
+            var companion = Object<Hero>(Server, companionId);
+            using (new AllowedThread())
+            {
+                companion.SetBirthDay(CampaignTime.YearsFromNow(-30f));
+                companion._defaultAge = 30f;
+                // Vanilla death can clear the developer while the companion stays Disabled on the mission.
+                companion.OnDeath();
+            }
+            new CharacterDevelopmentCampaignBehavior().RegisterEvents();
+
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            issue._failureChance = 1f;
+            issue.CompleteIssueWithAlternativeSolution();
+            Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
+        });
+
+        AssertCompanionSolutionEnded(companionId, troopId, expectedCompanionCount: 0);
+    }
+
+    private void AssertCompanionSolutionEnded(string companionId, string troopId, int expectedCompanionCount)
+    {
         environment.FlushCoalescer();
         Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
         foreach (var instance in Instances)
@@ -657,11 +692,40 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
             {
                 Assert.Null(Object<Hero>(instance, scenario.NotableId).Issue);
                 Assert.Equal(40, Party(instance, QuestScenario.ControllerA).MemberRoster.GetTroopCount(Object<CharacterObject>(instance, troopId)));
-                Assert.True(Party(instance, QuestScenario.ControllerA).MemberRoster.Contains(Object<Hero>(instance, companionId).CharacterObject));
+                Assert.Equal(expectedCompanionCount, Party(instance, QuestScenario.ControllerA).MemberRoster
+                    .GetTroopCount(Object<Hero>(instance, companionId).CharacterObject));
                 Assert.Empty(Campaign.Current.QuestManager.Quests);
                 Assert.Equal(0, Party(instance, QuestScenario.ControllerB).ItemRoster.GetItemNumber(Object<ItemObject>(instance, livestockId)));
             });
         }
+    }
+
+    [Fact]
+    public void HerdTransferThatThrowsAfterAddingTroopsDoesNotReturnThemAgain()
+    {
+        var (companionId, troopId) = StartCompanions();
+
+        Server.Call(() =>
+        {
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            issue._failureChance = 1f;
+            issue.AlternativeSolutionReturnTimeForTroops = CampaignTime.DaysFromNow(-1f);
+            // A postfix throw models a roster listener failing after the troops have landed.
+            var transfer = AccessTools.Method(typeof(TroopRoster), nameof(TroopRoster.Add), new[] { typeof(TroopRoster) });
+            using var fault = ThrowingMethodsScope.After(transfer);
+
+            Campaign.Current.IssueManager.DailyTick();
+        });
+        environment.FlushCoalescer();
+
+        Assert.Equal(IssueOutcome.AlternativeSolution, Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
+        Server.Call(() =>
+        {
+            var roster = Party(Server, QuestScenario.ControllerA).MemberRoster;
+            Assert.Equal(40, roster.GetTroopCount(Object<CharacterObject>(Server, troopId)));
+            Assert.Equal(1, roster.GetTroopCount(Object<Hero>(Server, companionId).CharacterObject));
+            Assert.Null(Object<Hero>(Server, scenario.NotableId).Issue);
+        });
     }
 
     [Theory]
@@ -815,20 +879,51 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
     }
 
     [Fact]
-    public void ReturningAlternativeTroopsTwice_AddsThemOnlyOnce()
+    public void ReturningAlternativeTroopsTwice_EmptiesTheSentRosterAtOnceAndAddsThemOnlyOnce()
     {
-        var (_, troopId) = StartCompanions();
+        var (companionId, troopId) = StartCompanions();
         Server.Call(() =>
         {
             using var scope = OwnerScope(Server, QuestScenario.ControllerA);
             var issue = Object<Hero>(Server, scenario.NotableId).Issue;
-            var cleanup = Server.Resolve<IHeadmanHerdCleanup>();
-            Assert.True(cleanup.ReturnAlternativeTroops(issue));
-            var first = Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(Object<CharacterObject>(Server, troopId));
-            Assert.True(cleanup.ReturnAlternativeTroops(issue));
-            var second = Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(Object<CharacterObject>(Server, troopId));
-            Assert.Equal(first, second);
+            var troop = Object<CharacterObject>(Server, troopId);
+            // Vanilla's return leaves the sent roster for finalization to clear, so a second return would add the troops again
+            Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
             Assert.Empty(issue.AlternativeSolutionSentTroops.GetTroopRoster());
+            Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
+            var returned = Assert.Single(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
+            Assert.Same(issue, returned.Issue);
+            Assert.Same(Object<Hero>(Server, companionId), Assert.Single(returned.Companions));
+            Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
+            Assert.Equal(40, Party(Server, QuestScenario.ControllerA).MemberRoster.GetTroopCount(troop));
+        });
+    }
+
+    [Fact]
+    public void ReturningAlternativeTroopsWithoutADestination_LeavesTheReturnUnhandledAndUnannounced()
+    {
+        var (companionId, troopId) = StartCompanions();
+        Server.Call(() =>
+        {
+            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
+            var troop = Object<CharacterObject>(Server, troopId);
+            var companion = Object<Hero>(Server, companionId);
+
+            var previousMainParty = Campaign.Current.MainParty;
+            Campaign.Current.MainParty = null;
+            try
+            {
+                Campaign.Current.IssueManager.TryToMakeTroopsReturn(issue);
+            }
+            finally
+            {
+                Campaign.Current.MainParty = previousMainParty;
+            }
+
+            Assert.Equal(TroopReturnState.Activating, Server.Resolve<IIssueEndingClaimRegistry>().GetReturnState(issue));
+            Assert.Empty(Server.InternalMessages.GetMessages<AlternativeTroopsReturned>());
+            Assert.Equal(40, issue.AlternativeSolutionSentTroops.GetTroopCount(troop));
+            Assert.Equal(Hero.CharacterStates.Disabled, companion.HeroState);
         });
     }
 
@@ -953,22 +1048,6 @@ public class HeadmanNeedsToDeliverAHerdTests : IDisposable
         var journal = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueJournal>());
         Assert.Equal(QuestScenario.IssueId, journal.IssueId);
         ClientA.Call(() => Assert.Empty(Campaign.Current.QuestManager.Quests));
-    }
-
-    [Fact]
-    public void DuplicateOutcomeObservation_AnnouncesOnlyOnce()
-    {
-        Accept(ClientA);
-        Server.Call(() =>
-        {
-            var issue = Object<Hero>(Server, scenario.NotableId).Issue;
-            MessageBroker.Instance.Publish(this, new IssueOutcomeObserved(issue, IssueOutcome.QuestCancel));
-            MessageBroker.Instance.Publish(this, new IssueOutcomeObserved(issue, IssueOutcome.QuestCancel));
-        });
-        Server.PumpGameThread();
-        environment.FlushCoalescer();
-
-        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
     }
 
     internal (string CompanionId, string TroopId) StartCompanions()

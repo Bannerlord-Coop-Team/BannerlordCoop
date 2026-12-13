@@ -183,6 +183,7 @@ public partial class MovementTrafficTests
             serializer,
             EquivalenceScope,
             EquivalenceRecipient,
+            EquivalenceRecipient,
             LiteNetP2PClient.SafeSinglePacketBytes);
         run.Frames.Add($"payload budget {payloadBudget}");
 

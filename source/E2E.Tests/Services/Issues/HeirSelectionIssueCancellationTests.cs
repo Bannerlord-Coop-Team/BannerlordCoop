@@ -93,6 +93,7 @@ public class HeirSelectionIssueCancellationTests
             Assert.Equal(1, inheritanceParty.ItemRoster.GetItemNumber(item));
             Assert.Equal(heirId, Assert.Single(players.Players.Where(player => player.ControllerId == QuestScenario.ControllerA)).HeroId);
         });
+        Assert.Single(scenario.Server.InternalMessages.GetMessages<IssueOutcomeObserved>());
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>());
         Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkChangePlayerCharacterAfterHeirSelection>());
     }

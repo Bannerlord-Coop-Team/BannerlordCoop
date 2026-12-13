@@ -2,10 +2,12 @@ using Common;
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
 using LiteNetLib;
@@ -30,6 +32,7 @@ internal sealed class TournamentStateSyncHandler : IHandler
     private readonly IPlayerManager playerManager;
     private readonly ITournamentSessionRegistry sessionRegistry;
     private readonly IRelayNetwork[] relayNetworks;
+    private readonly HashSet<(NetPeer Peer, string ControllerId)> campaignReadyPeers = new();
 
     public TournamentStateSyncHandler(
         IMessageBroker messageBroker,
@@ -51,6 +54,9 @@ internal sealed class TournamentStateSyncHandler : IHandler
         messageBroker.Subscribe<NetworkTournamentStateSnapshot>(Handle_StateSnapshot);
         messageBroker.Subscribe<NetworkTournamentSessionRemoved>(Handle_SessionRemoved);
         messageBroker.Subscribe<TournamentNativeStateChanged>(Handle_NativeStateChanged);
+        messageBroker.Subscribe<TournamentDisconnectLossRecorded>(Handle_DisconnectLossRecorded);
+        messageBroker.Subscribe<PlayerDisconnected>(Handle_Disconnected);
+        messageBroker.Subscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     public void Dispose()
@@ -60,6 +66,9 @@ internal sealed class TournamentStateSyncHandler : IHandler
         messageBroker.Unsubscribe<NetworkTournamentStateSnapshot>(Handle_StateSnapshot);
         messageBroker.Unsubscribe<NetworkTournamentSessionRemoved>(Handle_SessionRemoved);
         messageBroker.Unsubscribe<TournamentNativeStateChanged>(Handle_NativeStateChanged);
+        messageBroker.Unsubscribe<TournamentDisconnectLossRecorded>(Handle_DisconnectLossRecorded);
+        messageBroker.Unsubscribe<PlayerDisconnected>(Handle_Disconnected);
+        messageBroker.Unsubscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
     }
 
     private void Handle_CampaignReady(MessagePayload<CampaignReady> payload)
@@ -70,16 +79,60 @@ internal sealed class TournamentStateSyncHandler : IHandler
 
     private void Handle_StateRequest(MessagePayload<NetworkRequestTournamentState> payload)
     {
-        if (ModInformation.IsClient ||
-            payload.Who is not NetPeer peer ||
-            !playerManager.TryGetPlayer(peer, out _))
+        if (ModInformation.IsClient || payload.Who is not NetPeer peer)
         {
             return;
         }
 
-        GameThread.RunSafe(
-            () => network.Send(peer, CreateStateSnapshot()),
-            context: nameof(Handle_StateRequest));
+        GameThread.RunSafe(() =>
+        {
+            if (!playerManager.TryGetCurrentController(peer, out var controllerId))
+                return;
+
+            // The client requests tournament state after CampaignReady, which follows save transfer.
+            campaignReadyPeers.Add((peer, controllerId));
+            network.Send(peer, CreateStateSnapshot());
+            SendPendingDisconnectLoss(controllerId);
+        }, context: nameof(Handle_StateRequest));
+    }
+
+    private void Handle_DisconnectLossRecorded(MessagePayload<TournamentDisconnectLossRecorded> payload)
+    {
+        GameThread.RunSafe(() => SendPendingDisconnectLoss(payload.What.ControllerId),
+            context: nameof(Handle_DisconnectLossRecorded));
+    }
+
+    private void Handle_Disconnected(MessagePayload<PlayerDisconnected> payload)
+    {
+        if (ModInformation.IsClient)
+            return;
+
+        GameThread.RunSafe(() => campaignReadyPeers.RemoveWhere(ready => ready.Peer == payload.What.PlayerId),
+            context: nameof(Handle_Disconnected));
+    }
+
+    private void Handle_PlayerRegistrationRemoved(MessagePayload<PlayerRegistrationRemoved> payload)
+    {
+        if (ModInformation.IsClient)
+            return;
+
+        GameThread.RunSafe(() =>
+        {
+            string controllerId = payload.What.ControllerId;
+            campaignReadyPeers.RemoveWhere(ready => ready.ControllerId == controllerId);
+            // A removed registration cannot resume the tournament, so drop its undelivered loss notice.
+            sessionRegistry.TryTakeDisconnectLoss(controllerId, out _);
+        }, context: nameof(Handle_PlayerRegistrationRemoved));
+    }
+
+    private void SendPendingDisconnectLoss(string controllerId)
+    {
+        if (!playerManager.TryGetCurrentConnectedPeer(controllerId, out var peer) ||
+            !campaignReadyPeers.Contains((peer, controllerId)))
+            return;
+
+        if (sessionRegistry.TryTakeDisconnectLoss(controllerId, out var townId))
+            network.Send(peer, new NetworkTournamentDisconnectLoss(townId));
     }
 
     private void Handle_NativeStateChanged(MessagePayload<TournamentNativeStateChanged> payload)

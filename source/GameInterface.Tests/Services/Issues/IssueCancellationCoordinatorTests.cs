@@ -1,13 +1,15 @@
 ﻿using Common;
+using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Heroes.Patches;
+using GameInterface.Services.Issues.Framework.Dismissal;
 using GameInterface.Services.Issues.Framework.Dispatch;
+using GameInterface.Services.Issues.Framework.Finalization;
 using GameInterface.Services.Issues.Framework.Interface;
+using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using Moq;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
@@ -28,7 +30,6 @@ public class IssueCancellationCoordinatorTests
     {
         GameBootStrap.Initialize();
         var previousRole = ModInformation.IsServer;
-        var issues = Campaign.Current.IssueManager._issues.ToArray();
         var previousHero = ResolvedMainHeroContext.ResolvedMainHero;
         var previousParty = MobileParty.MainParty;
         try
@@ -40,14 +41,24 @@ public class IssueCancellationCoordinatorTests
             var quest = new CancellationQuest(hero);
             var issue = ObjectHelper.SkipConstructor<Issue>();
             issue.IssueQuest = quest;
-            Campaign.Current.IssueManager._issues.Clear();
-            Campaign.Current.IssueManager._issues.Add(hero, issue);
             var registry = new Mock<IQuestTypeRegistry>();
-            registry.Setup(value => value.IsRegistered(typeof(Issue))).Returns(true);
+            var issues = new Mock<IIssueResolver>();
+            issues.Setup(value => value.RegisteredIssues()).Returns(new[] { issue });
             var owners = new Mock<IIssueOwnerResolver>();
             var controller = "player-A";
             owners.Setup(value => value.TryGetOwnerControllerId(issue, out controller)).Returns(true);
-            var service = new IssueCancellationCoordinator(registry.Object, owners.Object, Mock.Of<IActiveIssueDismisser>());
+            var outcomes = Mock.Of<IOutcomeDispatcher>();
+            var endings = new IssueEndingCoordinator(
+                Mock.Of<IMessageBroker>(),
+                Mock.Of<IIssueOwnershipRegistry>(),
+                Mock.Of<IObjectManager>(),
+                Mock.Of<IIssueDismisser>(),
+                issues.Object,
+                Mock.Of<IIssueJournalCloser>(),
+                Mock.Of<IIssueEndingClaimRegistry>(),
+                registry.Object,
+                outcomes);
+            var service = new IssueCancellationCoordinator(registry.Object, issues.Object, owners.Object, endings, outcomes);
 
             service.CancelForPlayerDeath(controller, hero, party);
             service.CancelForPlayerDeath(controller, hero, party);
@@ -61,8 +72,6 @@ public class IssueCancellationCoordinatorTests
         }
         finally
         {
-            Campaign.Current.IssueManager._issues.Clear();
-            foreach (var entry in issues) Campaign.Current.IssueManager._issues.Add(entry.Key, entry.Value);
             ModInformation.IsServer = previousRole;
         }
     }

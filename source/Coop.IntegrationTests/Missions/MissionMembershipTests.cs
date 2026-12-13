@@ -100,7 +100,7 @@ public class MissionMembershipTests
         GameThreadTestRunner.Run(() =>
             TestEnvironment.Server.SimulateMessage(
                 members[1].Instance.NetPeer,
-                new NetworkMissionEntered("stale-controller", nextInstanceId)));
+                new NetworkMissionEntered("stale-controller", nextInstanceId, 0)));
 
         var departure = Assert.Single(departures);
         Assert.Equal(members[1].ControllerId, departure.ControllerId);
@@ -144,7 +144,7 @@ public class MissionMembershipTests
         GameThreadTestRunner.Run(() =>
             TestEnvironment.Server.SimulateMessage(
                 member.Instance.NetPeer,
-                new NetworkMissionEntered(member.ControllerId, InstanceId)));
+                new NetworkMissionEntered(member.ControllerId, InstanceId, 0)));
 
     /// <summary>Simulates the server receiving a MissionLeft over the member's connection.</summary>
     private void Leave(Member member) =>

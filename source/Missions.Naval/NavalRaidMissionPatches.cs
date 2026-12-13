@@ -7,6 +7,7 @@ using GameInterface.Services.MapEvents.Handlers;
 using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using Missions.Messages;
+using Missions.Services.Network;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
@@ -45,9 +46,10 @@ internal class NavalRaidMissionPatches
         if (__state == null || __result is not Mission mission) return;
         if (!ContainerProvider.TryResolve<INetwork>(out var network) ||
             !ContainerProvider.TryResolve<IControllerIdProvider>(out var controllerIdProvider) ||
-            !ContainerProvider.TryResolve<IMessageBroker>(out var messageBroker)) return;
+            !ContainerProvider.TryResolve<IMessageBroker>(out var messageBroker) ||
+            !ContainerProvider.TryResolve<IMissionContext>(out var missionContext)) return;
 
-        network.SendAll(new NetworkMissionEntered(controllerIdProvider.ControllerId, __state));
+        network.SendAll(new NetworkMissionEntered(controllerIdProvider.ControllerId, __state, missionContext.Generation));
         mission.AddMissionBehavior(new NavalRaidMissionMembershipLogic(network, controllerIdProvider.ControllerId, __state));
         // A raid scene without landing points throws in vanilla's deployment end (Bjorenbyr, #4953); the guard ends the mission
         // instead of the tick catch rerunning the team setup, which spawns the fleet again each time.

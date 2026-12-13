@@ -113,7 +113,7 @@ public class SiegeKeepStageTests : MapEventTestBase
                 broker.Publish(this, new PlayerEnteredBattle(mapEvent));
                 broker.Publish(this, new BattleMissionReady(keep.Battle.MapEventId));
             });
-            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, keep.Battle.MapEventId));
+            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(controllerId, keep.Battle.MapEventId, 0));
         }
 
         for (var index = 0; index < clients.Length; index++)

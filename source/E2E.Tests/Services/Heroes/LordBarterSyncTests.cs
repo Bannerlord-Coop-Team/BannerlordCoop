@@ -2,6 +2,7 @@
 using Common.Util;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
+using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Barters.Handlers;
@@ -1241,20 +1242,20 @@ public class LordBarterSyncTests : MapEventTestBase
     }
 
     /// <summary>
-    /// A dungeon talk resolves the Settlement context, and so does a lord a vassal's party holds inside
-    /// a settlement the player's clan owns. Vanilla offers the recruit line for both, and its
-    /// PrisonerReleaseCampaignBehavior frees the lord on the server once his clan joins.
+    /// A settlement-menu conversation can recruit a lord held in the dungeon or by a vassal's party
+    /// in the player's town. The lord's release replicates once his clan joins.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void JoinKingdomBarter_PrisonerInPlayerOwnedDungeon_SettlementContext_IsAccepted(bool heldInDungeon)
+    public void JoinKingdomBarter_PrisonerAtPlayerOwnedTown_ReleasesOnServerAndClients(bool heldInDungeon)
     {
         var client = Clients.First();
         var fixture = CreateDefectionFixture(client);
         var vassalCaptor = CreatePartyWithRegisteredLeader();
         var settlementId = CreateTownOwnedBy(fixture.PlayerHeroId);
 
+        using var nativeState = new NativeHeroStateScope();
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.PlayerMobilePartyId, out var playerParty));
@@ -1285,6 +1286,13 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.Same(settlement, targetHero.CurrentSettlement);
         });
 
+        PumpClients();
+        foreach (var observer in Clients)
+        {
+            observer.Call(() =>
+                Assert.True(observer.GetRegisteredObject<Hero>(fixture.TargetHeroId).IsPrisoner));
+        }
+
         var harmony = AcceptEveryDefectionOffer(scoreFiefsAsZero: true);
         try
         {
@@ -1292,6 +1300,18 @@ public class LordBarterSyncTests : MapEventTestBase
 
             Assert.True(result.Accepted, result.Reason);
             AssertDefection(fixture, defected: true);
+            foreach (var instance in Clients.Append(Server))
+            {
+                instance.Call(() =>
+                {
+                    var lord = instance.GetRegisteredObject<Hero>(fixture.TargetHeroId);
+                    var captor = heldInDungeon
+                        ? instance.GetRegisteredObject<Settlement>(settlementId).Party
+                        : instance.GetRegisteredObject<MobileParty>(vassalCaptor.MobilePartyId).Party;
+                    Assert.Equal(Hero.CharacterStates.Released, lord.HeroState);
+                    Assert.False(captor.PrisonRoster.Contains(lord.CharacterObject));
+                });
+            }
         }
         finally
         {

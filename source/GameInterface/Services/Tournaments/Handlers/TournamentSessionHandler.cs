@@ -8,6 +8,7 @@ using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using GameInterface.Services.Players.Messages;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Tournaments.Messages;
@@ -37,6 +38,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly ITournamentSessionRegistry sessionRegistry;
     private readonly ITournamentGameInterface tournamentGameInterface;
+    private readonly ITournamentMatchResultBuilder matchResultBuilder;
     private readonly ITournamentNativeRemovalAuthorization nativeRemovalAuthorization;
     private readonly Dictionary<string, BetLedgerEntry> betLedger = new();
     private readonly Dictionary<string, TournamentCompletionTransaction> completionTransactions = new();
@@ -53,6 +55,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         IControllerIdProvider controllerIdProvider,
         ITournamentSessionRegistry sessionRegistry,
         ITournamentGameInterface tournamentGameInterface,
+        ITournamentMatchResultBuilder matchResultBuilder,
         ITournamentNativeRemovalAuthorization nativeRemovalAuthorization)
     {
         this.messageBroker = messageBroker;
@@ -62,6 +65,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         this.controllerIdProvider = controllerIdProvider;
         this.sessionRegistry = sessionRegistry;
         this.tournamentGameInterface = tournamentGameInterface;
+        this.matchResultBuilder = matchResultBuilder;
         this.nativeRemovalAuthorization = nativeRemovalAuthorization;
 
         messageBroker.Subscribe<NetworkRequestJoinTournament>(Handle_Join);
@@ -79,6 +83,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         messageBroker.Subscribe<NetworkTournamentSpawnManifest>(Handle_SpawnManifestSnapshot);
         messageBroker.Subscribe<NetworkEnterTournamentMission>(Handle_EnterMission);
         messageBroker.Subscribe<PlayerDisconnected>(Handle_Disconnected);
+        messageBroker.Subscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
     }
 
@@ -99,6 +104,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         messageBroker.Unsubscribe<NetworkTournamentSpawnManifest>(Handle_SpawnManifestSnapshot);
         messageBroker.Unsubscribe<NetworkEnterTournamentMission>(Handle_EnterMission);
         messageBroker.Unsubscribe<PlayerDisconnected>(Handle_Disconnected);
+        messageBroker.Unsubscribe<PlayerRegistrationRemoved>(Handle_PlayerRegistrationRemoved);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
     }
 
@@ -136,7 +142,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         }
         if (current.Phase != TournamentSessionPhase.Preparation)
         {
-            RequestActiveSpectate(peer, player.ControllerId, current);
+            JoinActive(peer, player, current);
             return;
         }
 
@@ -202,6 +208,33 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
         BroadcastSnapshot(current);
         network.Send(peer, new NetworkEnterTournamentMission(current, true));
+    }
+
+    private void JoinActive(NetPeer peer, Player player, TournamentSessionSnapshot current)
+    {
+        if (current.IsCompleted)
+        {
+            SendCanonical(peer, current);
+            return;
+        }
+
+        if (!TryGetPlayerSlot(current, player.ControllerId, out var slot))
+        {
+            RequestActiveSpectate(peer, player.ControllerId, current);
+            return;
+        }
+
+        if (slot.CharacterId != player.CharacterObjectId)
+        {
+            SendRejection(peer, current.TownId, "A different character is registered for your tournament slot.");
+            return;
+        }
+
+        // Confirmed entrants are already in the mission, so a repeat Continue needs no reply.
+        if (IsConfirmedEntrant(current, player.ControllerId))
+            return;
+
+        network.Send(peer, new NetworkEnterTournamentMission(current, false));
     }
 
     private void JoinPreparation(
@@ -422,8 +455,8 @@ internal sealed partial class TournamentSessionHandler : IHandler
                 canonical.Revision);
             if (status == TournamentMutationStatus.Applied && outcome == TournamentBallotOutcome.SimulateMatch)
             {
-                TournamentSessionSnapshot simulated = SimulateCurrentMatchAndAdvance(snapshot, player.ControllerId);
-                if (simulated.Revision == snapshot.Revision)
+                var simulationStatus = SimulateCurrentMatchAndAdvance(snapshot, player.ControllerId, out _);
+                if (simulationStatus != TournamentMutationStatus.Applied)
                     BroadcastSnapshot(snapshot);
             }
             else
@@ -583,7 +616,8 @@ internal sealed partial class TournamentSessionHandler : IHandler
                 bracket.CurrentMatchId,
                 bracket.WinnerSlotId,
                 bracket.IsCompleted,
-                out var snapshot);
+                out var snapshot,
+                out var disconnectedLosers);
             if (status != TournamentMutationStatus.Applied)
             {
                 Logger.Warning(
@@ -597,10 +631,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             }
 
             liveCombatSessions.Add(result.SessionId);
-            ResolveBets(current, bracket.MatchWinnerSlotIds);
-            BroadcastSnapshot(snapshot);
-            if (bracket.IsCompleted)
-                CompleteTournament(snapshot);
+            PublishAppliedMatchResult(current, snapshot, bracket.MatchWinnerSlotIds, disconnectedLosers);
         }, context: nameof(Handle_MatchResult));
     }
 
@@ -653,7 +684,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
             }
 
             if (launcher.OpenCoopTournament(snapshot, payload.What.IsSpectator) == null)
-                return;
+                Logger.Debug("[Tournament] Could not open mission for session={SessionId}", snapshot.SessionId);
         }, context: nameof(Handle_EnterMission));
     }
 
@@ -667,6 +698,31 @@ internal sealed partial class TournamentSessionHandler : IHandler
         GameThread.RunSafe(
             () => ProcessDisconnected(controllerId),
             context: nameof(Handle_Disconnected));
+    }
+
+    private void Handle_PlayerRegistrationRemoved(MessagePayload<PlayerRegistrationRemoved> payload)
+    {
+        if (ModInformation.IsClient)
+            return;
+
+        var removed = payload.What;
+        GameThread.RunSafe(() =>
+        {
+            foreach (var snapshot in sessionRegistry.GetAll())
+            {
+                if (!IsActiveMember(snapshot, removed.ControllerId, out var slot))
+                    continue;
+                // A new hero can reuse the controller id, so only release the removed hero's slot.
+                if (slot != null && slot.CharacterId != removed.CharacterId)
+                    continue;
+
+                // A removed registration cannot resume, so release its slot.
+                if (snapshot.Phase == TournamentSessionPhase.Preparation)
+                    LeavePreparationWithoutPeer(removed.ControllerId, snapshot);
+                else
+                    LeaveActive(snapshot.SessionId, snapshot.Revision, removed.ControllerId, null);
+            }
+        }, context: nameof(Handle_PlayerRegistrationRemoved));
     }
 
     private bool TryResolveDisconnectedController(NetPeer playerId, out string controllerId)
@@ -690,21 +746,32 @@ internal sealed partial class TournamentSessionHandler : IHandler
         string controllerId,
         TournamentSessionSnapshot snapshot)
     {
-        bool involved = snapshot.Contestants.Any(contestant => contestant.ControllerId == controllerId) ||
-            snapshot.SpectatorControllerIds.Contains(controllerId);
-        if (!involved && snapshot.Phase == TournamentSessionPhase.Preparation)
+        if (!IsActiveMember(snapshot, controllerId, out _))
             return;
 
         if (snapshot.Phase == TournamentSessionPhase.Preparation)
         {
-            LeavePreparationAfterDisconnect(controllerId, snapshot);
+            LeavePreparationWithoutPeer(controllerId, snapshot);
             return;
         }
-        if (involved)
-            LeaveActive(snapshot.SessionId, snapshot.Revision, controllerId, null);
+        DisconnectActive(controllerId, snapshot);
     }
 
-    private void LeavePreparationAfterDisconnect(
+    private void DisconnectActive(string controllerId, TournamentSessionSnapshot snapshot)
+    {
+        if (TryHandleCompletedLeave(snapshot, controllerId, isMember: true, peer: null))
+            return;
+
+        var status = sessionRegistry.TryDisconnect(
+            snapshot.SessionId,
+            snapshot.Revision,
+            controllerId,
+            out var disconnected,
+            out var outcome);
+        FinishViewerDeparture(snapshot, disconnected, controllerId, status, outcome, null);
+    }
+
+    private void LeavePreparationWithoutPeer(
         string controllerId,
         TournamentSessionSnapshot snapshot)
     {
@@ -739,11 +806,15 @@ internal sealed partial class TournamentSessionHandler : IHandler
             return;
         }
 
-        bool isMember = IsActiveMember(current, controllerId);
+        bool isMember = IsActiveMember(current, controllerId, out _);
         if (TryHandleCompletedLeave(current, controllerId, isMember, peer))
             return;
         if (!TryResolveReplacementName(current, out var replacementName))
         {
+            if (peer == null)
+                Logger.Warning(
+                    "[Tournament] Server-driven departure could not resolve replacement troop session={SessionId}, controller={ControllerId}, town={TownId}",
+                    current.SessionId, controllerId, current.TownId);
             SendCanonical(peer, current);
             return;
         }
@@ -758,10 +829,10 @@ internal sealed partial class TournamentSessionHandler : IHandler
 
     private static bool IsActiveMember(
         TournamentSessionSnapshot snapshot,
-        string controllerId)
+        string controllerId,
+        out TournamentContestantData slot)
     {
-        return snapshot.Contestants.Any(contestant =>
-                contestant.IsHuman && contestant.ControllerId == controllerId) ||
+        return TryGetPlayerSlot(snapshot, controllerId, out slot) ||
             snapshot.SpectatorControllerIds.Contains(controllerId);
     }
 
@@ -814,25 +885,68 @@ internal sealed partial class TournamentSessionHandler : IHandler
             MBRandom.RandomInt(int.MaxValue),
             replacementName,
             out var snapshot,
-            out var outcome,
-            out var noViewers);
+            out var outcome);
         if (status == TournamentMutationStatus.Applied)
             SettleBetLedger(current.SessionId, controllerId, snapshot.Revision, current.CurrentMatchId, "Tournament bet forfeited", peer);
-        PublishMutation(status, peer, snapshot);
-        PublishHostMigration(current, snapshot, status);
-        if (status == TournamentMutationStatus.Applied && outcome == TournamentBallotOutcome.SimulateMatch)
-            snapshot = SimulateCurrentMatchAndAdvance(snapshot, controllerId);
-        if (status == TournamentMutationStatus.Applied && noViewers && snapshot != null)
+        FinishViewerDeparture(current, snapshot, controllerId, status, outcome, peer);
+    }
+
+    private void FinishViewerDeparture(
+        TournamentSessionSnapshot previous,
+        TournamentSessionSnapshot snapshot,
+        string controllerId,
+        TournamentMutationStatus status,
+        TournamentBallotOutcome outcome,
+        NetPeer peer)
+    {
+        if (status != TournamentMutationStatus.Applied)
+        {
+            if (peer == null && status != TournamentMutationStatus.NoChange)
+                Logger.Warning(
+                    "[Tournament] Server-driven departure failed session={SessionId}, controller={ControllerId}, status={Status}",
+                    previous.SessionId, controllerId, status);
+            SendCanonical(peer, snapshot);
+            return;
+        }
+
+        if (outcome == TournamentBallotOutcome.SimulateMatch)
+        {
+            // A simulated match needs no client host or migrated spawn manifest.
+            var simulationStatus = SimulateCurrentMatchAndAdvance(snapshot, controllerId, out var simulated);
+            if (simulationStatus == TournamentMutationStatus.Applied)
+                snapshot = simulated;
+            else
+                BroadcastSnapshot(snapshot);
+        }
+        else
+        {
+            BroadcastSnapshot(snapshot);
+            PublishHostMigration(previous, snapshot);
+        }
+
+        if (snapshot.VoterCount == 0)
             ResolveAfterLastHumanLeaves(snapshot);
+    }
+
+    private void PublishAppliedMatchResult(
+        TournamentSessionSnapshot previous,
+        TournamentSessionSnapshot snapshot,
+        string[] winnerSlotIds,
+        string[] disconnectedLosers)
+    {
+        ResolveBets(previous, winnerSlotIds);
+        BroadcastSnapshot(snapshot);
+        foreach (string controllerId in disconnectedLosers)
+            messageBroker.Publish(this, new TournamentDisconnectLossRecorded(controllerId));
+        if (snapshot.IsCompleted)
+            CompleteTournament(snapshot);
     }
 
     private void PublishHostMigration(
         TournamentSessionSnapshot previous,
-        TournamentSessionSnapshot snapshot,
-        TournamentMutationStatus status)
+        TournamentSessionSnapshot snapshot)
     {
-        if (status != TournamentMutationStatus.Applied ||
-            snapshot.HostControllerId == previous.HostControllerId ||
+        if (snapshot.HostControllerId == previous.HostControllerId ||
             !sessionRegistry.TryGetSpawnManifest(snapshot.SessionId, out var migrationManifest))
             return;
 
@@ -843,36 +957,45 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private void ResolveAfterLastHumanLeaves(TournamentSessionSnapshot snapshot)
     {
         Logger.Information(
-            "[Tournament] Last human left active tournament session={SessionId}, phase={Phase}, revision={Revision}; resolving remaining bracket immediately",
+            "[Tournament] Last human left active tournament session={SessionId}, phase={Phase}, revision={Revision}; attempting to simulate the remaining bracket",
             snapshot.SessionId,
             snapshot.Phase,
             snapshot.Revision);
         if (!snapshot.IsCompleted)
             SimulateRemainingTournament(snapshot);
 
-        if (sessionRegistry.TryGet(snapshot.SessionId, out var completed) && completed.IsCompleted)
+        if (sessionRegistry.TryGet(snapshot.SessionId, out var canonical) && canonical.IsCompleted)
         {
             Logger.Information(
                 "[Tournament] Last-human leave completed simulation session={SessionId}, winner={WinnerSlotId}; finalizing immediately",
-                completed.SessionId,
-                completed.WinnerSlotId);
-            FinalizeCompletedTournament(completed);
+                canonical.SessionId,
+                canonical.WinnerSlotId);
+            FinalizeCompletedTournament(canonical);
+            return;
+        }
+
+        // An absent entrant's reserved slot blocks empty simulation, so the bracket waits for them to resume or be removed.
+        if (canonical?.Phase == TournamentSessionPhase.AwaitingChoices)
+        {
+            Logger.Information(
+                "[Tournament] Last human left session={SessionId}; bracket parked, phase={Phase}",
+                canonical.SessionId,
+                canonical.Phase);
             return;
         }
 
         Logger.Error(
             "[Tournament] Last-human leave failed to complete tournament session={SessionId}; canonicalPresent={CanonicalPresent}, phase={Phase}, match={MatchId}, revision={Revision}",
             snapshot.SessionId,
-            completed != null,
-            completed?.Phase,
-            completed?.CurrentMatchId,
-            completed?.Revision);
+            canonical != null,
+            canonical?.Phase,
+            canonical?.CurrentMatchId,
+            canonical?.Revision);
     }
     private bool TryAuthenticate(object source, out NetPeer peer, out Player player)
     {
         peer = source as NetPeer;
-        player = null;
-        if (peer == null || !playerManager.TryGetPlayer(peer, out player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out player))
         {
             Logger.Warning("Rejected tournament request without an authenticated player peer");
             return false;

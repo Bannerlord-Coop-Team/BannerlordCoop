@@ -116,7 +116,6 @@ public partial class MovementTrafficTests
             broker,
             registry,
             peer.Resolve<IControllerIdProvider>(),
-            peer.Resolve<IAgentEquipmentApplier>(),
             new MovementBatchSender(
                 network,
                 new MovementPacketCompressor(serializer, new MovementSnapshotCodec()),

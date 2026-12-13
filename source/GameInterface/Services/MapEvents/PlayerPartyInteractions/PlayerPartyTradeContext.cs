@@ -10,6 +10,7 @@ using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.ViewModelCollection.Barter;
+using TaleWorlds.Core;
 using TaleWorlds.GauntletUI.BaseTypes;
 using TaleWorlds.Library;
 
@@ -45,14 +46,17 @@ internal interface IPlayerPartyTradeContext
     // Takes over a barter screen opened for the active trade.
     void SetBarterVM(BarterVM barterVM);
 
-    // Maps the marriage group onto the Diplomatic columns of the barter screen.
-    void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData);
+    // Maps the marriage group onto the Diplomatic columns of the barter screen, and the ship group onto the Ships columns.
+    void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData);
 
     // Applies both players' acceptance from the server.
     void UpdateAcceptance(bool localAccepted, bool remoteAccepted);
 
     // Whether the local player may move this barterable on or off the offer.
     bool CanOffer(Barterable barterable);
+
+    // Whether the offered ships leave every party at sea with a ship, showing why not when they don't.
+    bool CanAccept();
 
     // Whether a barter item's offered amount may change, which a server offer always may.
     bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount);
@@ -65,6 +69,9 @@ internal interface IPlayerPartyTradeContext
 
     // Whether a transfer-all button moves anything the local player may offer.
     bool CanOfferTransferAll(BarterVM barterVM, string methodName);
+
+    // Whether any of these barter items is one the local player may offer.
+    bool CanOfferAny(IEnumerable<BarterItemVM> items);
 
     // Marks the local player as having accepted the current offers.
     void SetLocalAccepted();
@@ -173,28 +180,43 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         if (!IsActive) return;
 
         activeBarterVM = barterVM;
-        UseMarriageItemVMs(barterVM.LeftDiplomaticList);
-        UseMarriageItemVMs(barterVM.RightDiplomaticList);
+        foreach (var items in barterVM._leftList.Values.Concat(barterVM._rightList.Values))
+            UsePlayerTradeItemVMs(items);
+
         RefreshBarterControls();
     }
 
-    // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
-    public void AddMarriageGroupLists(BarterVM barterVM, BarterData barterData)
+    public void AddPlayerTradeGroupLists(BarterVM barterVM, BarterData barterData)
     {
-        var group = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
-        if (group == null) return;
+        // Vanilla never maps a group to the Diplomatic column, so marriages take it over as their own category.
+        var marriageGroup = barterData?.GetBarterGroup<PlayerPartyMarriageBarterGroup>();
+        if (marriageGroup != null)
+        {
+            barterVM._leftList[marriageGroup] = barterVM.LeftDiplomaticList;
+            barterVM._rightList[marriageGroup] = barterVM.RightDiplomaticList;
+        }
 
-        barterVM._leftList[group] = barterVM.LeftDiplomaticList;
-        barterVM._rightList[group] = barterVM.RightDiplomaticList;
+        var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
+        if (shipGroup == null || barterVM is not PlayerPartyBarterVM playerTradeVM) return;
+
+        barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
+        barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
     }
 
     // Runs from the BarterVM constructor postfix, before the barter movie binds to these lists.
-    private void UseMarriageItemVMs(MBBindingList<BarterItemVM> items)
+    private void UsePlayerTradeItemVMs(MBBindingList<BarterItemVM> items)
     {
         for (int i = 0; i < items.Count; i++)
         {
-            if (items[i].Barterable is PlayerPartyMarriageBarterable marriage)
-                items[i] = new PlayerPartyMarriageBarterItemVM(marriage, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+            switch (items[i].Barterable)
+            {
+                case PlayerPartyMarriageBarterable marriage:
+                    items[i] = new PlayerPartyMarriageBarterItemVM(marriage, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+                    break;
+                case PlayerPartyShipBarterable ship:
+                    items[i] = new PlayerPartyShipBarterItemVM(ship, activeBarterVM.TransferItem, activeBarterVM.OnOfferedAmountChange);
+                    break;
+            }
         }
     }
 
@@ -214,6 +236,25 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             return IsOwnedByLocalParty(fiefBarterable);
 
         return barterable.OriginalParty == localParty;
+    }
+
+    public bool CanAccept()
+    {
+        if (activeBarterVM == null) return true;
+
+        var offeredShips = GetOfferedBarterables().OfType<PlayerPartyShipBarterable>().ToArray();
+        var party = PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips);
+        if (party == null) return true;
+
+        if (party == localParty)
+        {
+            InformationManager.DisplayMessage(new InformationMessage(GameTexts.FindText("str_coop_player_trade_last_ship_self").ToString()));
+            return false;
+        }
+
+        var message = GameTexts.FindText("str_coop_player_trade_last_ship_other").SetTextVariable("NAME", party.LeaderHero?.Name ?? party.Name);
+        InformationManager.DisplayMessage(new InformationMessage(message.ToString()));
+        return false;
     }
 
     public bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount)
@@ -351,6 +392,12 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
             .SelectMany(list => list)
             .Distinct();
 
+    // Both offer columns, because the local party can be on either side.
+    private IEnumerable<Barterable> GetOfferedBarterables()
+        => activeBarterVM.LeftOfferList
+            .Concat(activeBarterVM.RightOfferList)
+            .Select(item => item.Barterable);
+
     // Fiefs can have no original party, so they fall back to the party of the hero who holds them.
     private static PartyBase GetOfferingParty(Barterable barterable)
     {
@@ -361,16 +408,11 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                fief.TargetSettlement?.OwnerClan?.Leader?.PartyBelongedTo?.Party;
     }
 
-    // Reads both offer columns because the local party can be on either side, keeping what it may offer.
     public IReadOnlyCollection<Barterable> GetLocalOffer()
     {
         if (activeBarterVM == null) return Array.Empty<Barterable>();
 
-        return activeBarterVM.LeftOfferList
-            .Concat(activeBarterVM.RightOfferList)
-            .Select(item => item.Barterable)
-            .Where(CanOffer)
-            .ToArray();
+        return GetOfferedBarterables().Where(CanOffer).ToArray();
     }
 
     public void RefreshBarterControls()
@@ -392,9 +434,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
     // Hides marriages that share a hero with an offered marriage until that marriage is taken off the offer.
     private void RefreshHiddenMarriages()
     {
-        var offeredHeroes = new HashSet<Hero>(activeBarterVM.LeftOfferList
-            .Concat(activeBarterVM.RightOfferList)
-            .Select(item => item.Barterable)
+        var offeredHeroes = new HashSet<Hero>(GetOfferedBarterables()
             .OfType<PlayerPartyMarriageBarterable>()
             .SelectMany(marriage => new[] { marriage.HeroBeingMarried, marriage.Spouse }));
 
@@ -463,6 +503,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         return fiefBarterable.TargetSettlement?.OwnerClan?.Leader == localParty.LeaderHero;
     }
 
-    private bool CanOfferAny(IEnumerable<BarterItemVM> items)
+    public bool CanOfferAny(IEnumerable<BarterItemVM> items)
         => items != null && items.Any(item => CanOffer(item?.Barterable));
 }

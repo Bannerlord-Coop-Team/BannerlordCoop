@@ -131,7 +131,7 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             if (lateJoiners.Contains(id)) continue;
 
             EnterBattle(client, battle.MapEventId);
-            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId));
+            Server.SimulateMessage(client.NetPeer, new NetworkMissionEntered(id, battle.MapEventId, 0));
         }
         var members = playerIds.Except(lateJoiners).ToArray();
         AssertHost(Server, battle.MapEventId, members[0], members.Skip(1).ToArray());
@@ -511,6 +511,8 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
 
         public IReadOnlyCollection<string> ControllersInMission => members.ToArray();
 
+        public int Generation { get; private set; }
+
         public void Enter(string controllerId) => members.Add(controllerId);
 
         /// <summary>Takes a member out of this client's view without a departure, as before the server told a joiner of it.</summary>
@@ -532,7 +534,11 @@ public abstract class NavalBattleTestEnvironment : MissionTestEnvironment, IDisp
             return false;
         }
 
-        public void EndInstance() => members.Clear();
+        public void EndInstance()
+        {
+            members.Clear();
+            Generation++;
+        }
 
         public void Dispose()
         {

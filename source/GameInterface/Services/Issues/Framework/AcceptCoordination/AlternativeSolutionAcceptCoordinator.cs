@@ -43,6 +43,7 @@ internal class AlternativeSolutionAcceptCoordinator : IHandler
     private readonly IIssueAcceptPreconditions acceptPreconditions;
     private readonly IAlternativeSolutionCommitments commitments;
     private readonly IQuestJournalOwnerResolver journal;
+    private readonly IIssueJournalPeerCache journalPeers;
     private readonly IIssueConversationGuard conversationGuard;
 
     public AlternativeSolutionAcceptCoordinator(
@@ -57,6 +58,7 @@ internal class AlternativeSolutionAcceptCoordinator : IHandler
         IIssueAcceptPreconditions acceptPreconditions,
         IAlternativeSolutionCommitments commitments,
         IQuestJournalOwnerResolver journal,
+        IIssueJournalPeerCache journalPeers,
         IIssueConversationGuard conversationGuard)
     {
         this.messageBroker = messageBroker;
@@ -70,6 +72,7 @@ internal class AlternativeSolutionAcceptCoordinator : IHandler
         this.acceptPreconditions = acceptPreconditions;
         this.commitments = commitments;
         this.journal = journal;
+        this.journalPeers = journalPeers;
         this.conversationGuard = conversationGuard;
 
         messageBroker.Subscribe<AlternativeSolutionAcceptRequested>(Handle_AlternativeSolutionAcceptRequested);
@@ -186,6 +189,7 @@ internal class AlternativeSolutionAcceptCoordinator : IHandler
             return;
         }
 
+        journalPeers.Remember(issue, player.ControllerId);
         messageBroker.Publish(this, new AlternativeSolutionAcceptedOnServer(
             data.IssueOwnerId, data.IssueId, player.ControllerId));
         network.SendAll(new NetworkAlternativeSolutionAccepted(

@@ -1,6 +1,7 @@
 ﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
+using E2E.Tests.Util;
 using GameInterface.Services.Entity;
 using GameInterface.Services.Issues.Framework.Interface;
 using GameInterface.Services.Players;
@@ -8,6 +9,8 @@ using GameInterface.Services.Players.Data;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
 using System.Reflection;
 using AllowedIssue = TaleWorlds.CampaignSystem.Issues.GangLeaderNeedsToOffloadStolenGoodsIssueBehavior.GangLeaderNeedsToOffloadStolenGoodsIssue;
 
@@ -126,6 +129,55 @@ internal sealed class QuestScenario
         });
 
         return quest;
+    }
+
+    // ControllerA's disabled companion and three troops are out on the issue on every machine
+    public void SendTroops(string companionId, string troopId)
+    {
+        var rosterId = testEnvironment.CreateRegisteredObject<TroopRoster>();
+        foreach (var instance in new[] { Server, ClientA, ClientB })
+        {
+            instance.Call(() =>
+            {
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(NotableId, out var giver));
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(OwnerHeroId, out var owner));
+                Assert.True(instance.ObjectManager.TryGetObject<MobileParty>(OwnerPartyId, out var party));
+                Assert.True(instance.ObjectManager.TryGetObject<Hero>(companionId, out var companion));
+                Assert.True(instance.ObjectManager.TryGetObject<CharacterObject>(troopId, out var troop));
+                Assert.True(instance.ObjectManager.TryGetObject<TroopRoster>(rosterId, out var roster));
+                using (new AllowedThread())
+                {
+                    party.Party.MemberRoster = roster;
+                    roster.OwnerParty = party.Party;
+                    owner.PartyBelongedTo = party;
+                    giver.Issue._issueState = IssueBase.IssueState.SolvingWithAlternativeSolution;
+                    giver.Issue.AlternativeSolutionSentTroops.AddToCounts(companion.CharacterObject, 1);
+                    giver.Issue.AlternativeSolutionSentTroops.AddToCounts(troop, 3);
+                    companion._heroState = Hero.CharacterStates.Disabled;
+                }
+                Assert.True(instance.Resolve<IIssueOwnershipRegistry>().TrySetOwner(NotableId, IssueId, ControllerA));
+            });
+        }
+    }
+
+    // Gives the giver a settlement and throws on the first N companion teleports, matching vanilla's teleport listeners.
+    public Func<int> FailCompanionTeleports(object listenerOwner, int throwingTeleports)
+    {
+        var settlementId = testEnvironment.CreateRegisteredObject<Settlement>();
+        var teleports = 0;
+        Server.Call(() =>
+        {
+            using (new AllowedThread())
+                Server.GetRegisteredObject<Hero>(NotableId).StayingInSettlement =
+                    Server.GetRegisteredObject<Settlement>(settlementId);
+            // Vanilla calls teleport listeners like PlayerTrackCompanionBehavior's before it activates the companion
+            CampaignEvents.OnHeroTeleportationRequestedEvent.AddNonSerializedListener(listenerOwner, (_, _, _, _) =>
+            {
+                teleports++;
+                if (teleports <= throwingTeleports) ThrowingMethodsScope.Throw();
+            });
+        });
+        return () => teleports;
     }
 
     public string OwnerOnServer()
