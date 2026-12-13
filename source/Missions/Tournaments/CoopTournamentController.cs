@@ -645,12 +645,13 @@ public class CoopTournamentController : CoopMissionController
             activeDamageShotDifficulty = previousDamageShotDifficulty;
             activeDamageFatal = previousDamageFatal;
             applyingDamage.Remove(message.VictimAgentId);
-            // A lethal blow unseats the rider natively, so FadeOutRemoteAgent never sees this horse.
-            if (victim.IsActive())
-                puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
-            else
-                puppetMountStateRepairer.RepairAfterRiderDeath(mountBeforeBlow);
         }
+
+        // A lethal blow unseats the rider natively, so FadeOutRemoteAgent never sees this horse.
+        if (victim.IsActive())
+            puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
+        else
+            puppetMountStateRepairer.RepairAfterRiderDeath(mountBeforeBlow);
 
         appliedDamageSequences.TryAccept(message.OriginControllerId, message.Sequence);
         ApplyPendingKnockouts();
