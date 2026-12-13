@@ -40,8 +40,9 @@ public sealed class SiegeCaptureCoopCommand : ICoopCommand
             return Failed($"{settlement.Name} has no active siege leader");
         if (attacker.MapEvent != null || settlement.Party.MapEvent != null)
             return Failed($"Cannot capture {settlement.Name} during an active battle");
-        if (siege.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.Siege)
-            .Any(party => party.IsPlayerParty() || party.MobileParty?.Army?.IsPlayerArmy() == true))
+        bool playerInvolved = siege.GetInvolvedPartiesForEventType(MapEvent.BattleTypes.Siege)
+            .Any(party => party.IsPlayerParty() || party.MobileParty?.Army?.IsPlayerArmy() == true);
+        if (playerInvolved)
             return Failed($"A player is involved in the siege of {settlement.Name}");
 
         var previousFaction = settlement.MapFaction;
@@ -56,7 +57,8 @@ public sealed class SiegeCaptureCoopCommand : ICoopCommand
         assault.SetOverrideWinner(BattleSideEnum.Attacker);
         assault.FinalizeEvent();
 
-        if (!assault.IsFinalized || settlement.MapFaction == previousFaction)
+        bool captured = settlement.MapFaction != previousFaction;
+        if (!captured)
             return Failed($"The assault did not capture {settlement.Name}");
 
         return new CoopCommandResult(true, $"{attacker.StringId} captured {settlement.Name} ({settlement.StringId})");

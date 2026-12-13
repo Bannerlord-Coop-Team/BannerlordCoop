@@ -69,9 +69,9 @@ public class SiegeCaptureEntryTests : MapEventTestBase
             FactionManager.DeclareWar(capturer.MapFaction, settlement.MapFaction);
 
             CreateReplicableSiegeEvent(settlement, capturer);
-            MapEvent? assault = null;
 
             var garrisons = new GarrisonTroopsCampaignBehavior();
+            MapEvent? assault = null;
             Settlement? conqueredAfterCapture = null;
             Settlement? enteredEarly = null;
             CampaignEvents.OnSettlementOwnerChangedEvent.AddNonSerializedListener(garrisons, garrisons.OnSettlementOwnerChanged);
