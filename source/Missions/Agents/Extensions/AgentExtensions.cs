@@ -32,8 +32,8 @@ public static class AgentExtensions
     /// </summary>
     public static bool? CachedVisualsVisible(this Agent agent)
     {
-        if (agent._visualsWeakRef == null || !agent._visualsWeakRef.TryGetTarget(out var visuals) || visuals == null
-            || visuals.Pointer == UIntPtr.Zero || !visuals.IsValid()) return null;
+        if (agent._visualsWeakRef == null || !agent._visualsWeakRef.TryGetTarget(out var visuals) || visuals == null) return null;
+        if (visuals.Pointer == UIntPtr.Zero || !visuals.IsValid()) return null;
 
         return visuals.GetVisible();
     }

@@ -745,6 +745,7 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
         }
+
         float healthAfter = victim.Health;
         float appliedDamage = healthBefore - healthAfter;
         bool activeAfter = victim.IsActive();
@@ -813,7 +814,7 @@ public class BattleDamageRouter : IBattleDamageRouter
             RequestSurvivingHeroHealth(hero, healthAfter);
         }
 
-        // Last, so a throw in the diagnostic can only cost its own log line, never the blow or the hero's health sync.
+        // Last, so a throw in the diagnostic can't cost the blow or the hero's health sync; TryApplyNetworkDamage still logs it.
         visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
     }
 

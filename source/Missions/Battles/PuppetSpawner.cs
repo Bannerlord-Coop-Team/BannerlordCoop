@@ -36,7 +36,7 @@ public interface IPuppetSpawner : IDisposable
     void DrainPendingPuppets();
     bool HasRetainedPlayerAgent(Agent agent);
 
-    /// <summary>[Game thread] Buffered spawn records waiting on a team, party or hull, not on local deployment setup or a render slot.</summary>
+    /// <summary>[Game thread] Buffered spawn records waiting on a team, party or hull, not on deployment setup or a render slot.</summary>
     int StalledPuppetCount { get; }
 }
 
@@ -286,6 +286,7 @@ public class PuppetSpawner : IPuppetSpawner
             lock (pendingPuppetLock)
             {
                 pendingPuppets.RemoveAll(data => data.AgentId == pair.Key);
+                heldOnPurpose.Remove(pair.Key);
                 pendingAuthorities.Remove(returned.AgentId);
                 pendingAuthorities.Remove(returned.MountAgentId);
                 pendingPuppets.Insert(0, returned);
@@ -404,8 +405,9 @@ public class PuppetSpawner : IPuppetSpawner
     }
 
     // [Game thread] Spawn one puppet, consuming <paramref name="slotsAvailable"/> render slots on success.
-    // Returns false when a required team, explicit party identity, deployment state, or render slot is pending.
-    // A newly received catch-up drops an older queued regroup when its snapshot already carries the panic clear.
+    // Returns false when a required team, party identity, deployment state or render slot is pending; the last two mark
+    // heldOnPurpose, so every other false counts as stalled. A newly received catch-up drops an older queued regroup when
+    // its snapshot already carries the panic clear.
     private bool TrySpawnPuppetNow(BattleAgentSpawnData data, ref int slotsAvailable,
         bool refreshFormation = false, bool isFreshCatchUp = false)
     {

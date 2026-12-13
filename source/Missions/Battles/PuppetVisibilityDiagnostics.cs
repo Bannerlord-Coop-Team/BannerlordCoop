@@ -14,10 +14,10 @@ namespace Missions.Battles;
 /// </summary>
 public interface IPuppetVisibilityDiagnostics
 {
-    /// <summary>[Game thread] Every few seconds, logs the other owners' agents not drawn here and the spawn records stuck in the buffer.</summary>
+    /// <summary>[Game thread] Every few seconds, logs the other owners' agents not drawn here and the stalled spawn records.</summary>
     void Tick(float dt);
 
-    /// <summary>[Game thread] After a routed blow landed on an own agent, logs its attacker if it is missing, hidden or out of reach here.</summary>
+    /// <summary>[Game thread] After a routed blow landed on an own agent, logs its attacker if missing, hidden or out of reach here.</summary>
     void CheckRoutedAttacker(Guid attackerId, Agent attacker, Agent victim, bool isMissile);
 }
 
@@ -30,7 +30,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     internal enum Problem { None, Deleted, Removed, Hidden, Parked, Missing, OutOfReach }
 
     private const float SweepIntervalSeconds = 5f;
-    // A spawn backlog stalled this long after the local commit waits on something that never comes.
+    // Spawn records stalled this long after the local commit wait on something that never comes.
     private const float StalledSeconds = 10f;
     // Spear reach plus puppet interpolation lag; a melee blow from farther came from an attacker drawn somewhere else.
     private const float MeleeReachMetres = 8f;
@@ -84,34 +84,36 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
             }
         }
 
-        string summary = Summarize(unseen.Select(entry => (entry.Problem, TeamOf(entry.Info.Agent))), StalledRecordCount());
+        int stalledRecords = StalledRecords(puppetSpawner.StalledPuppetCount, deployment.IsCommitted, elapsed, ref stalledSince);
+        string summary = Summarize(unseen.Select(entry => (entry.Problem, TeamOf(entry.Info.Agent))), stalledRecords);
         if (summary == lastSummary) return;
 
         lastSummary = summary;
         if (summary.Length == 0)
         {
-            Logger.Information("[PuppetVisibility] Every other owner's agent is drawn here again");
+            Logger.Information("[PuppetVisibility] Every other owner's agent is spawned and drawn here again");
             return;
         }
 
         string samples = string.Join("; ", unseen.Take(MaxSamples).Select(entry => Describe(entry.Info, entry.Problem)));
-        Logger.Warning("[PuppetVisibility] Other owners' agents not drawn here: {Summary}; committed={Committed}; samples: {Samples}",
-            summary, deployment.IsCommitted, samples);
+        Logger.Warning("[PuppetVisibility] Other owners' agents not spawned or not drawn here: {Summary}; committed={Committed}; " +
+            "samples: {Samples}", summary, deployment.IsCommitted, samples);
     }
 
-    // The spawner's stalled records once its stalled backlog has stayed non-empty for StalledSeconds of sweeps after the local
-    // commit; before the commit, crew still waits for hulls that spawn only after this client's deployment.
-    private int StalledRecordCount()
+    /// <summary>
+    /// The spawner's stalled records once they have stayed non-empty for StalledSeconds after the local commit, else 0; before the
+    /// commit crew still waits for hulls that spawn only after this client's deployment. <paramref name="since"/> is -1 when idle.
+    /// </summary>
+    internal static int StalledRecords(int stalled, bool committed, float now, ref float since)
     {
-        int stalled = puppetSpawner.StalledPuppetCount;
-        if (stalled == 0 || !deployment.IsCommitted)
+        if (stalled == 0 || !committed)
         {
-            stalledSince = -1f;
+            since = -1f;
             return 0;
         }
 
-        if (stalledSince < 0f) stalledSince = elapsed;
-        return elapsed - stalledSince >= StalledSeconds ? stalled : 0;
+        if (since < 0f) since = now;
+        return now - since >= StalledSeconds ? stalled : 0;
     }
 
     /// <summary>Counts per problem and team, e.g. "Hidden=3 [EnemyTeam:3] stalledSpawnRecords=2"; empty when nothing is wrong.</summary>
@@ -134,19 +136,26 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     public void CheckRoutedAttacker(Guid attackerId, Agent attacker, Agent victim, bool isMissile)
     {
         var attackerProblem = attacker == null ? Problem.Missing : ProblemOf(attacker);
-        // Only an attacker still active here has a position to measure, which is every problem but these three.
-        bool attackerActive = attackerProblem != Problem.Missing && attackerProblem != Problem.Deleted
-            && attackerProblem != Problem.Removed;
-        float? distance = attackerActive && IsNativeAlive(victim) ? attacker.Position.Distance(victim.Position) : (float?)null;
-        var problem = RoutedProblem(attackerProblem, isMissile, distance);
-        if (problem == Problem.None) return;
-        if (attackerLoggedAt.TryGetValue(attackerId, out float last) && elapsed - last < AttackerLogIntervalSeconds) return;
+        float? distance = null;
+        if (IsNativeAlive(attacker) && attacker.IsActive() && IsNativeAlive(victim))
+            distance = attacker.Position.Distance(victim.Position);
 
-        attackerLoggedAt[attackerId] = elapsed;
+        var problem = RoutedProblem(attackerProblem, isMissile, distance);
+        if (problem == Problem.None || !ShouldLogAttacker(attackerId)) return;
+
         Logger.Warning("[PuppetVisibility] Own agent {VictimIndex} took a routed {Kind} blow from {AttackerId}, which is {Problem} " +
             "here: {Attacker}, distance {Distance}",
             victim.Index, isMissile ? "missile" : "melee", attackerId, problem, DescribeAgent(attacker),
             distance?.ToString("0.0") ?? "unknown");
+    }
+
+    /// <summary>Whether this attacker's routed-blow warning is due: at most one every AttackerLogIntervalSeconds per attacker.</summary>
+    internal bool ShouldLogAttacker(Guid attackerId)
+    {
+        if (attackerLoggedAt.TryGetValue(attackerId, out float last) && elapsed - last < AttackerLogIntervalSeconds) return false;
+
+        attackerLoggedAt[attackerId] = elapsed;
+        return true;
     }
 
     /// <summary>

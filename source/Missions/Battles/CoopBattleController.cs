@@ -371,7 +371,7 @@ public class CoopBattleController : CoopMissionController
         // BR-025: expire the local deployment time limit (auto-finishes deployment via the native Start
         // Battle path when the game-configured limit elapses; a no-op once deployment has finished).
         Deployment.Tick(dt);
-        // Last, so a diagnostic sweep can never skip this frame's gameplay ticks.
+        // Last, so a throw in the sweep can't skip this controller's gameplay ticks.
         visibilityDiagnostics.Tick(dt);
     }
 
