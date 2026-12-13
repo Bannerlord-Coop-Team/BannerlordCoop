@@ -179,6 +179,7 @@ public class CoopTournamentController : CoopMissionController
         messageBroker.Subscribe<TournamentSessionUpdated>(Handle_SessionUpdated);
         messageBroker.Subscribe<TournamentSpawnManifestUpdated>(Handle_ManifestUpdated);
         messageBroker.Subscribe<NetworkApplyTournamentDamage>(Handle_ApplyTournamentDamage);
+        messageBroker.Subscribe<NetworkStallTournamentAi>(Handle_StallAi);
         messageBroker.Subscribe<NetworkTournamentAgentKnockedOut>(Handle_AgentKnockedOut);
         messageBroker.Subscribe<NetworkTournamentRuntimeState>(Handle_RuntimeState);
         messageBroker.Subscribe<NetworkTournamentRoundEnded>(Handle_RoundEnded);
@@ -458,6 +459,27 @@ public class CoopTournamentController : CoopMissionController
             Mission.Current.AllowAiTicking = true;
             PublishRuntimeState();
         }
+    }
+
+    private void Handle_StallAi(MessagePayload<NetworkStallTournamentAi> payload)
+    {
+        GameThread.RunSafe(() =>
+        {
+            if (!session.IsLocalHost || session.SessionId != payload.What.SessionId ||
+                session.CurrentMatchId != payload.What.MatchId || snapshot.Phase != TournamentSessionPhase.LiveMatch ||
+                latestManifest == null || pendingManifest != null || fightController._endTimer != null) return;
+
+            int paused = 0;
+            foreach (Agent agent in fightController._currentTournamentAgents)
+            {
+                if (!agent.IsActive() || !agent.IsAIControlled) continue;
+                agent.SetTargetAgent(null);
+                agent.SetIsAIPaused(true);
+                paused++;
+            }
+            fightController.ResetCombatTimer();
+            Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
+        });
     }
 
     private void Handle_RuntimeState(MessagePayload<NetworkTournamentRuntimeState> payload)
@@ -2214,6 +2236,7 @@ public class CoopTournamentController : CoopMissionController
             () => messageBroker.Unsubscribe<TournamentSessionUpdated>(Handle_SessionUpdated),
             () => messageBroker.Unsubscribe<TournamentSpawnManifestUpdated>(Handle_ManifestUpdated),
             () => messageBroker.Unsubscribe<NetworkApplyTournamentDamage>(Handle_ApplyTournamentDamage),
+            () => messageBroker.Unsubscribe<NetworkStallTournamentAi>(Handle_StallAi),
             () => messageBroker.Unsubscribe<NetworkTournamentAgentKnockedOut>(Handle_AgentKnockedOut),
             () => messageBroker.Unsubscribe<NetworkTournamentRuntimeState>(Handle_RuntimeState),
             () => messageBroker.Unsubscribe<NetworkTournamentRoundEnded>(Handle_RoundEnded),

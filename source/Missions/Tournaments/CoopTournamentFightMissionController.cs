@@ -122,9 +122,15 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         float hitDistance,
         float shotDifficulty)
     {
-        ResetCombatTimer();
         if (affectorAgent?.IsMount == true && affectorAgent.RiderAgent != null)
             affectorAgent = affectorAgent.RiderAgent;
+
+        // A blocked spectator throw also reaches OnScoreHit without going through RegisterBlow.
+        Agent target = affectedAgent?.IsMount == true ? affectedAgent.RiderAgent : affectedAgent;
+        if (target?.IsActive() == true && affectorAgent?.IsActive() == true && target.Team != affectorAgent.Team &&
+            _currentTournamentAgents.Contains(target) && _currentTournamentAgents.Contains(affectorAgent))
+            ResetCombatTimer();
+
         guardReactionRecorder?.Invoke(
             affectedAgent,
             affectorAgent,

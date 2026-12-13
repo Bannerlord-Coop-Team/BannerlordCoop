@@ -1,7 +1,11 @@
-﻿using Common.Util;
+﻿using Common.Commands;
+using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Time.UI;
@@ -14,16 +18,22 @@ using System.Reflection;
 using SandBox.Missions.MissionLogics;
 using SandBox.Missions.MissionLogics.Arena;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.Source.Missions;
+using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMissionRulesTests
 {
+    private readonly ITestOutputHelper output;
+
+    public TournamentMissionRulesTests(ITestOutputHelper output) => this.output = output;
+
     private static TournamentContestantData Contestant(
         string slotId,
         string characterId,
@@ -455,6 +465,70 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
+    public void StallCommand_PausesOnlyTheAiOnTheMatchHostUntilRecovery()
+    {
+        using var environment = new E2ETestEnvironment(output);
+        using var engine = new MissionEngineFixture();
+        var server = environment.Server;
+        var host = environment.Clients.First();
+        var snapshot = Snapshot(new[]
+        {
+            Contestant("npc", "npc-character", 11),
+            Contestant("human", "human-character", 22, "host", true)
+        });
+        var manifest = new TournamentSpawnManifestData("session", "match", 8, 4, 1, new[]
+        {
+            Agent(Guid.NewGuid(), "npc", "npc-character", 11, "red", 1, "host"),
+            Agent(Guid.NewGuid(), "human", "human-character", 22, "blue", 2, "host")
+        });
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        host.Call(() =>
+        {
+            host.Resolve<IControllerIdProvider>().SetControllerId("host");
+            var controller = host.Resolve<CoopTournamentController>();
+            Assert.True(controller.Session.TryApplyState("session", "mission", 8, 4, "match", "host", Array.Empty<string>()));
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(controller, snapshot);
+            typeof(CoopTournamentController).GetField("latestManifest", flags)!.SetValue(controller, manifest);
+            typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(controller, fight);
+            var npc = Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI);
+            var player = Fighter(new MockTeam(BattleSideEnum.Defender).Shell, AgentControllerType.Player);
+            fight._currentTournamentAgents = new List<Agent> { npc, player };
+            npc.SetTargetAgent(player);
+            fight.ReengageIdleContestants(10f);
+        });
+
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.AddExisting("town", ObjectHelper.SkipConstructor<Town>()));
+            var sessions = server.Resolve<ITournamentSessionRegistry>();
+            Assert.True(sessions.ApplySnapshot(snapshot));
+            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(manifest, "host", out _));
+            var players = server.Resolve<IPlayerManager>();
+            var player = new Player("host", "hero", "party", "clan", "human-character");
+            Assert.True(players.AddPlayer(player));
+            Assert.True(players.TrySetPeer(player, host.NetPeer));
+            var args = new CoopCommandArgsFactory().FromValues(new[] { "town" });
+            var result = server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.tournaments.stall_ai", args);
+            Assert.True(result.Succeeded, result.Output);
+        });
+
+        host.PumpGameThread();
+        host.Call(() =>
+        {
+            Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[0], out var npc));
+            Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[1], out var player));
+            fight.ReengageIdleContestants(14f);
+            Assert.True(npc.IsAiPaused);
+            Assert.Null(npc.TargetAgent);
+            Assert.False(player.IsAiPaused);
+            fight.ReengageIdleContestants(1f);
+            Assert.False(npc.IsAiPaused);
+            Assert.Same(fight._currentTournamentAgents[1], npc.TargetAgent);
+        });
+    }
+
+    [Fact]
     public void IdleContestants_ReengageOpponentsAfterCombatStops()
     {
         using var engine = new MissionEngineFixture();
@@ -482,12 +556,23 @@ public class TournamentMissionRulesTests
         playerState.Position = new Vec3(10f, 0f, 0f);
         riderState.Position = new Vec3(20f, 0f, 0f);
         riderState.MountAgent = ObjectHelper.SkipConstructor<Agent>();
-        AgentMirror.Bind(riderState.MountAgent, new MirrorAgent { IsMount = true, RealGlobalVelocity = Vec3.Forward });
+        AgentMirror.Bind(riderState.MountAgent, new MirrorAgent
+        {
+            IsMount = true, RiderAgent = rider, RealGlobalVelocity = Vec3.Forward
+        });
+        Agent spectator = Fighter(null, AgentControllerType.None);
 
+        Advance(10f);
+        fight.OnScoreHit(first, riderState.MountAgent, null, false, false, default, default, 5f, 0f, 0f);
+        Advance(10f);
+        fight.OnScoreHit(riderState.MountAgent, first, null, false, false, default, default, 5f, 0f, 0f);
         Advance(10f);
         fight.OnScoreHit(first, second, null, true, false, default, default, 0f, 0f, 0f);
         Advance(10f);
         Assert.Null(firstState.TargetAgent);
+
+        fight.OnScoreHit(first, remotePlayer, null, true, false, default, default, 0f, 0f, 0f);
+        fight.OnScoreHit(first, spectator, null, true, false, default, default, 0f, 0f, 0f);
         Advance(6f);
 
         Assert.Same(second, firstState.TargetAgent);
