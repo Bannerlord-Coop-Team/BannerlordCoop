@@ -2991,6 +2991,37 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
     }
 
+    // Issue #3056: a captive's client never finishes its encounter, so the capture must free the captor.
+    [Fact]
+    public void CapturedByHeldParty_OtherPlayerRequest_IsAllowed()
+    {
+        var parties = CreateTwoPlayerPartiesWithHeroes();
+        var (_, captorMobilePartyId, captorPartyId) = CreateAiPartyWithRegisteredLeader();
+        PreparePlayerPartyForCapture(parties.InitiatorHeroId, parties.InitiatorPartyId);
+
+        Server.Call(() =>
+            Assert.True(Server.Resolve<ConversationPartyTracker>().TryBeginEngagement(
+                parties.Client1.NetPeer,
+                parties.InitiatorPartyId,
+                captorPartyId,
+                wasAiDisabled: false,
+                requestId: "e2e-conversation-request")));
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(parties.InitiatorHeroId, out var captive));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(captorMobilePartyId, out var captor));
+            TakePrisonerAction.Apply(captor.Party, captive);
+        }, MapEventDisabledMethods);
+        AssertCaptivity(Server, parties.InitiatorHeroId, captorMobilePartyId);
+
+        Server.NetworkSentMessages.Clear();
+        RequestInteraction(parties.Client2, parties.ResponderPartyId, captorPartyId);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+    }
+
     [Fact]
     public async System.Threading.Tasks.Task ConversationDenial_QueuedBeforeRetry_DoesNotClearNewPendingRequest()
     {
