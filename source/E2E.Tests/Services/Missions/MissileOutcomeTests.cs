@@ -1058,6 +1058,42 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void UnappliedOutcome_ExpiresOnTheFirstDrainAfterThePruneInterval()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            peer.Receive(shooter.Shoot());
+            peer.Instance.Call(() =>
+            {
+                peer.Handler.DrainPendingShots();
+                var agents = peer.Instance.Resolve<INetworkAgentRegistry>();
+                Assert.True(agents.RemoveAgent(peer.VictimId));
+                agents.ForgetCosmeticAgent(peer.Victim);
+            });
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(true), shooter.Victim);
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+            });
+            peer.Receive(outcome!);
+            peer.Instance.Call(() =>
+            {
+                var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler), "replayOutcomes").GetValue(peer.Handler)!;
+                object replay = Assert.Single(unresolved.Values.Cast<object>());
+                DateTime deadline = (DateTime)AccessTools.Property(replay.GetType(), "Expires").GetValue(replay)!;
+                peer.Handler.DrainPendingShots(deadline.AddTicks(-1));
+                peer.Handler.DrainPendingShots(deadline);
+                Assert.Single(unresolved);
+                peer.Handler.DrainPendingShots(deadline.AddSeconds(0.25));
+                Assert.Empty(unresolved);
+                Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
+            });
+        });
+    }
+
     [Theory]
     [InlineData(MissileOutcomeKind.Ground, false)]
     [InlineData(MissileOutcomeKind.Ground, true)]

@@ -1,5 +1,4 @@
-﻿using Common;
-using Common.Logging;
+﻿using Common.Logging;
 using Common.Messaging;
 using GameInterface.Services.MapEvents;
 using Missions.Agents.Handlers;
@@ -135,6 +134,7 @@ public partial class MissileHandler : IMissileHandler
         completedOutcomes.Clear();
         completedOutcomeOrder.Clear();
         pendingOutcomes.Clear();
+        receivedOutcomeIds.Clear();
         bouncingItems.Clear();
         bodyMissileItemIds.Clear();
         missingSceneParentIds.Clear();
@@ -202,10 +202,26 @@ public partial class MissileHandler : IMissileHandler
         pendingShots.Enqueue((shot, 0));
     }
 
-    public void DrainPendingShots()
+    public void DrainPendingShots() => DrainPendingShots(DateTime.UtcNow);
+
+    // [Game thread] Called from the mission tick.
+    internal void DrainPendingShots(DateTime now)
     {
-        if (replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0)
-            GameThread.RunSafe(() => PruneOutcomes(DateTime.UtcNow));
+        try
+        {
+            RetryReceivedOutcomes(now);
+            if (now >= nextOutcomePrune
+                && (replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0))
+            {
+                nextOutcomePrune = now + OutcomePruneInterval;
+                PruneOutcomes(now);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Failed to update missile outcomes");
+        }
+
         int count = pendingShots.Count;
         for (int i = 0; i < count && pendingShots.TryDequeue(out var pending); i++)
         {
