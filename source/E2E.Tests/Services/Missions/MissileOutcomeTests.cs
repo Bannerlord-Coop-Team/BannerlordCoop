@@ -463,20 +463,19 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(WeaponClass.OneHandedSword, false)]
-    [InlineData(WeaponClass.OneHandedSword, true)]
-    [InlineData(WeaponClass.Arrow, false)]
-    [InlineData(WeaponClass.Arrow, true)]
-    public void ReplicatedDeathDrop_SwapKeepsTheWeaponAndUsesTheOwnerId(WeaponClass kind, bool pickupBeforeResolution)
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, false)]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, true)]
+    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, false)]
+    [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, true)]
+    public void ReplicatedDeathDrop_SwapKeepsTheWeaponAndUsesTheOwnerId(
+        WeaponClass kind, WeaponFlags flags, short maxAmount, bool pickupBeforeResolution)
     {
         RunClients((client, owner, native) =>
         {
             native.EnableAgentDrops();
-            var item = MissileShotReplayTests.CreateItem("enemy_drop", kind,
-                kind == WeaponClass.Arrow ? WeaponFlags.Consumable : WeaponFlags.MeleeWeapon, false);
-            item.PrimaryWeapon.MaxDataValue = (short)(kind == WeaponClass.Arrow ? 24 : 1);
+            var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
+            item.PrimaryWeapon.MaxDataValue = maxAmount;
             var weapon = new MissionWeapon(item, null, null);
-            if (kind == WeaponClass.Arrow) Assert.Equal(24, weapon.Amount);
             const EquipmentIndex slot = EquipmentIndex.Weapon0;
             NetworkWeaponDropped? drop = null;
             owner.Instance.Call(() =>
@@ -491,12 +490,14 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             {
                 Assert.True(client.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
                 client.Victim.Equipment[slot] = weapon;
+                // Holds the owner's drop in the deferred queue until after the death replay, as on a slow client.
                 client.Mission.Shell.CurrentState = Mission.State.Initializing;
             });
             client.Receive(drop!);
             client.Instance.Call(() =>
             {
                 var controller = client.Mission.Shell.GetMissionBehavior<CoopMissionController>();
+                // RegisterBlow calls every behavior's OnScoreHit, and the controller's needs a hit handler this mission doesn't set up.
                 client.Mission.Shell.MissionBehaviors.Remove(controller);
                 using var deaths = new PuppetDeathApplier(client.Broker, controller.MissionComponent,
                     Mock.Of<ICasualtyAttributionMap>(), Mock.Of<IPuppetMountStateRepairer>());

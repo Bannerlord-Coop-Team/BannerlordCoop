@@ -57,7 +57,7 @@ namespace Missions.Agents.Patches
             if (__state.IsCaptured) WeaponDropItemTracker.End();
         }
 
-        // Captures the dropped slot's weapon for a registered agent; anything else is never announced.
+        // Captures the dropped slot's weapon for a registered agent, to announce or, for a replayed remote death, to observe.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
             if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
@@ -66,9 +66,12 @@ namespace Missions.Agents.Patches
                 return default;
             }
 
-            if (AllowedThread.IsThisThreadAllowed() &&
-                (!BattleSpawnGate.IsReplicatedDeath(agent) || registry.IsLocallyControlled(agent)))
+            // A replayed remote death drops what the owner drops, so observe it and take the owner's id.
+            bool observesReplayedDeath = BattleSpawnGate.IsReplicatedDeath(agent) && !registry.IsLocallyControlled(agent);
+            if (AllowedThread.IsThisThreadAllowed() && !observesReplayedDeath)
+            {
                 return default;
+            }
 
             MissionWeapon weapon = default;
             if (itemIndex >= EquipmentIndex.WeaponItemBeginSlot &&
