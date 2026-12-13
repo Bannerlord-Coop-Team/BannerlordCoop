@@ -1057,6 +1057,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     {
         RunClients((shooter, peer, native) =>
         {
+            DateTime received = DateTime.UtcNow;
+            peer.Now = received;
             peer.Receive(shooter.Shoot());
             peer.Instance.Call(() =>
             {
@@ -1076,23 +1078,23 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             peer.Instance.Call(() =>
             {
                 var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler), "replayOutcomes").GetValue(peer.Handler)!;
-                object replay = Assert.Single(unresolved.Values.Cast<object>());
-                PropertyInfo expires = AccessTools.Property(replay.GetType(), "Expires");
-                DateTime deadline = (DateTime)expires.GetValue(replay)!;
+                Assert.Single(unresolved);
+                DateTime deadline = received + MissileHandler.PendingOutcomeLifetime;
                 peer.Handler.DrainPendingShots();
-                Assert.Equal(deadline, (DateTime)expires.GetValue(replay)!);
                 // Just before the deadline the scan runs and keeps the replay, then throttles the drains after it.
                 DateTime lastScan = deadline.AddTicks(-1);
-                peer.Handler.DrainPendingShots(lastScan);
+                peer.Now = lastScan;
+                peer.Handler.DrainPendingShots();
                 Assert.Single(unresolved);
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
-                peer.Handler.DrainPendingShots(deadline);
+                peer.Now = deadline;
+                peer.Handler.DrainPendingShots();
                 Assert.Single(unresolved);
-                DateTime afterInterval = lastScan + MissileHandler.OutcomePruneInterval;
-                peer.Handler.DrainPendingShots(afterInterval);
+                peer.Now = lastScan + MissileHandler.OutcomePruneInterval;
+                peer.Handler.DrainPendingShots();
                 Assert.Empty(unresolved);
                 Assert.True(peer.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", peer.VictimId, peer.Victim));
-                peer.Handler.DrainPendingShots(afterInterval);
+                peer.Handler.DrainPendingShots();
                 Assert.Single(peer.Mission.Shell._missilesDictionary);
                 Assert.DoesNotContain(native.Attachments, value => ReferenceEquals(value.Victim, peer.Victim));
             });
@@ -1262,6 +1264,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public NetworkShipRegistry Ships { get; } = new();
         public RecordingSpawner Spawner { get; }
         public MissileHandler Handler { get; }
+        // Null reads the real clock.
+        public DateTime? Now { get; set; }
         private readonly WeaponDropHandler drops;
         private readonly WeaponPickupHandler pickups;
 
@@ -1300,7 +1304,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             native.Spawners[Mission.Shell] = Spawner;
             IWeaponDropWorldItemSpawner spawner = native.RealParenting ? new WeaponDropWorldItemSpawner() : Spawner;
             Handler = new MissileHandler(Network, Broker, agents, new MissileOrientationCodec(), spawner, Items,
-                new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine);
+                new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine,
+                () => Now ?? DateTime.UtcNow);
             drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner);
             pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>());
             var controller = ObjectHelper.SkipConstructor<CoopBattleController>();

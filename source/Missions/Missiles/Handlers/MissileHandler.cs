@@ -70,6 +70,7 @@ public partial class MissileHandler : IMissileHandler
     private readonly Dictionary<int, (Guid AgentId, long ShotSequence)> localShots = new();
     private readonly Dictionary<int, (Mission.Missile Missile, Guid AgentId, long ShotSequence)> reconstructedShots = new();
     private long nextShotSequence = CreateShotSequenceSeed();
+    private readonly Func<DateTime> utcNow;
     private volatile bool disposed;
     internal const int MaxReconstructionAttempts = 30;
 
@@ -91,8 +92,9 @@ public partial class MissileHandler : IMissileHandler
         INetworkAgentRegistry networkAgentRegistry, IMissileOrientationCodec orientationCodec,
         IWeaponDropWorldItemSpawner worldItemSpawner, INetworkWorldItemRegistry worldItemRegistry,
         IMissionObjectPath objectPath, IAgentVisualActionAccessor agentVisualActionAccessor,
-        INavalShipEngine shipEngine = null)
+        INavalShipEngine shipEngine = null, Func<DateTime> utcNow = null)
     {
+        this.utcNow = utcNow ?? (() => DateTime.UtcNow);
         this.network = network;
         this.messageBroker = messageBroker;
         this.networkAgentRegistry = networkAgentRegistry;
@@ -202,12 +204,10 @@ public partial class MissileHandler : IMissileHandler
         pendingShots.Enqueue((shot, 0));
     }
 
-    // Also runs the missile outcome upkeep.
-    public void DrainPendingShots() => DrainPendingShots(DateTime.UtcNow);
-
-    // [Game thread] Called from the mission tick. now must not go backwards across calls, or the prune throttle stalls.
-    internal void DrainPendingShots(DateTime now)
+    // [Game thread] Called from the mission tick; also runs the missile outcome upkeep.
+    public void DrainPendingShots()
     {
+        DateTime now = utcNow();
         UpdateOutcomes(now);
         int count = pendingShots.Count;
         for (int i = 0; i < count && pendingShots.TryDequeue(out var pending); i++)
@@ -396,14 +396,15 @@ public partial class MissileHandler : IMissileHandler
 
         Guid worldItemId = CreateMissileItemId(shot.AgentId, shot.ShotSequence);
         if (completedOutcomes.Contains(worldItemId)) return true;
-        if (!TryTrackOutcome(worldItemId, missileWeapon, out var outcome))
+        if (!TryTrackOutcome(worldItemId, missileWeapon, now, out var outcome))
         {
             Logger.Warning("Dropping missile replay: {Count} shots are unresolved", replayOutcomes.Count);
             return true;
         }
         if (outcome.Message != null)
         {
-            if (outcome.Expires <= now) return true;
+            // An expired outcome stops the reconstruction retries.
+            if (outcome.HasExpired(now)) return true;
             if (!TryCompleteOutcome(worldItemId, outcome, now)) return false;
         }
         if (outcome.Applied) return true;

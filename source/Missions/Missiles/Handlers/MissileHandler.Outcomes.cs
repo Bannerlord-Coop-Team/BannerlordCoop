@@ -18,7 +18,7 @@ public partial class MissileHandler
 {
     private const int MaxTrackedOutcomes = 8192;
     private const float RotationRoundTripToleranceSquared = 4e-12f;
-    private static readonly TimeSpan PendingOutcomeLifetime = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan PendingOutcomeLifetime = TimeSpan.FromSeconds(30);
     // Expiry only bounds memory, so a quarter second of slack on a 30 s lifetime is harmless.
     internal static readonly TimeSpan OutcomePruneInterval = TimeSpan.FromSeconds(0.25);
     private readonly IWeaponDropWorldItemSpawner worldItemSpawner;
@@ -32,7 +32,7 @@ public partial class MissileHandler
     private readonly Dictionary<Guid, (NetworkMissileOutcome Message, DateTime Expires)> pendingOutcomes = new();
     // Replays that were given an outcome, so the per-frame retry skips shots still waiting for one.
     private readonly List<Guid> receivedOutcomeIds = new();
-    private DateTime nextOutcomePrune;
+    private DateTime lastOutcomePrune = DateTime.MinValue;
     private readonly Dictionary<SpawnedItemEntity, Guid> bouncingItems = new();
     // Vanilla appends each body attachment and spawns it by that index when the agent becomes a corpse.
     private readonly Dictionary<Agent, Dictionary<int, Guid>> bodyMissileItemIds = new();
@@ -48,11 +48,13 @@ public partial class MissileHandler
         public bool Applied { get; set; }
         public DateTime Expires { get; private set; }
 
-        public ReplayOutcome(MissionWeapon weapon)
+        public ReplayOutcome(MissionWeapon weapon, DateTime expires)
         {
             Weapon = weapon;
-            Expires = DateTime.UtcNow.Add(PendingOutcomeLifetime);
+            Expires = expires;
         }
+
+        public bool HasExpired(DateTime now) => Expires <= now;
 
         // Only the first outcome counts; a later copy keeps the original deadline.
         public bool Attach(NetworkMissileOutcome message, DateTime expires)
@@ -244,8 +246,9 @@ public partial class MissileHandler
             if (completedOutcomes.Contains(message.WorldItemId)) return;
             if (replayOutcomes.TryGetValue(message.WorldItemId, out var replay))
             {
-                AttachOutcome(message.WorldItemId, replay, message, DateTime.UtcNow.Add(PendingOutcomeLifetime));
-                TryCompleteOutcome(message.WorldItemId, replay, DateTime.UtcNow);
+                DateTime now = utcNow();
+                AttachOutcome(message.WorldItemId, replay, message, now.Add(PendingOutcomeLifetime));
+                TryCompleteOutcome(message.WorldItemId, replay, now);
                 return;
             }
             if (pendingOutcomes.ContainsKey(message.WorldItemId)) return;
@@ -255,18 +258,18 @@ public partial class MissileHandler
                 Logger.Warning("Dropping missile outcome: {Count} shots are pending", pendingOutcomes.Count);
                 return;
             }
-            pendingOutcomes.Add(message.WorldItemId, (message, DateTime.UtcNow.Add(PendingOutcomeLifetime)));
+            pendingOutcomes.Add(message.WorldItemId, (message, utcNow().Add(PendingOutcomeLifetime)));
         });
     }
 
-    private bool TryTrackOutcome(Guid itemId, MissionWeapon weapon, out ReplayOutcome replay)
+    private bool TryTrackOutcome(Guid itemId, MissionWeapon weapon, DateTime now, out ReplayOutcome replay)
     {
         if (replayOutcomes.TryGetValue(itemId, out replay)) return true;
         while (replayOutcomes.Count + completedOutcomes.Count >= MaxTrackedOutcomes && completedOutcomeOrder.Count > 0)
             completedOutcomes.Remove(completedOutcomeOrder.Dequeue());
         if (replayOutcomes.Count >= MaxTrackedOutcomes) return false;
 
-        replay = new ReplayOutcome(weapon);
+        replay = new ReplayOutcome(weapon, now.Add(PendingOutcomeLifetime));
         if (pendingOutcomes.TryGetValue(itemId, out var pending))
         {
             AttachOutcome(itemId, replay, pending.Message, pending.Expires);
@@ -284,7 +287,7 @@ public partial class MissileHandler
 
     private bool TryCompleteOutcome(Guid itemId, ReplayOutcome replay, DateTime now)
     {
-        if (replay.Expires <= now || !TryApplyOutcome(replay.Message, replay)) return false;
+        if (replay.HasExpired(now) || !TryApplyOutcome(replay.Message, replay)) return false;
         replayOutcomes.Remove(itemId);
         return true;
     }
@@ -405,47 +408,48 @@ public partial class MissileHandler
         return true;
     }
 
-    // [Game thread] Every mission tick. Pruning goes first so a retry that keeps throwing can't stall expiry.
+    // [Game thread] Every mission tick.
     private void UpdateOutcomes(DateTime now)
     {
         if (disposed) return;
 
-        try
+        bool hasOutcomeState = replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0;
+        // A clock stepped back also prunes, so it can't hold the throttle shut.
+        if (hasOutcomeState && (now - lastOutcomePrune >= OutcomePruneInterval || now < lastOutcomePrune))
         {
-            bool hasOutcomeState = replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0;
-            if (hasOutcomeState && now >= nextOutcomePrune)
+            lastOutcomePrune = now;
+            try
             {
-                nextOutcomePrune = now + OutcomePruneInterval;
                 PruneOutcomes(now);
             }
-            RetryReceivedOutcomes(now);
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to prune missile outcomes");
+            }
         }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Failed to prune or retry missile outcomes");
-        }
+        RetryReceivedOutcomes(now);
     }
 
-    // continue drops the id: its replay is gone, has no message, or was applied. Failures are kept for the next
-    // frame, expired ones until PruneOutcomes logs and removes their replay.
+    // Dropped ids: replay gone, no message, applied, or threw. Failures are kept for the next frame.
     private void RetryReceivedOutcomes(DateTime now)
     {
         int kept = 0;
-        int i = 0;
-        try
+        for (int i = 0; i < receivedOutcomeIds.Count; i++)
         {
-            for (; i < receivedOutcomeIds.Count; i++)
+            Guid itemId = receivedOutcomeIds[i];
+            if (!replayOutcomes.TryGetValue(itemId, out var replay) || replay.Message == null) continue;
+            try
             {
-                Guid itemId = receivedOutcomeIds[i];
-                if (!replayOutcomes.TryGetValue(itemId, out var replay) || replay.Message == null
-                    || TryCompleteOutcome(itemId, replay, now)) continue;
-                receivedOutcomeIds[kept++] = itemId;
+                if (TryCompleteOutcome(itemId, replay, now)) continue;
             }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to apply missile outcome {WorldItemId}", itemId);
+                continue;
+            }
+            receivedOutcomeIds[kept++] = itemId;
         }
-        finally
-        {
-            receivedOutcomeIds.RemoveRange(kept, i - kept);
-        }
+        receivedOutcomeIds.RemoveRange(kept, receivedOutcomeIds.Count - kept);
     }
 
     private void PruneOutcomes(DateTime now)
@@ -465,7 +469,7 @@ public partial class MissileHandler
         List<Guid> expired = null;
         foreach (var replay in replayOutcomes)
         {
-            if (replay.Value.Expires <= now)
+            if (replay.Value.HasExpired(now))
             {
                 if (replay.Value.Message != null)
                     Logger.Warning("Failed to apply missile outcome using {WorldItemId}: victim={VictimId} parent={ParentId}",
