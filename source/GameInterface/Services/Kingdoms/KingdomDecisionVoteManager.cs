@@ -359,7 +359,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return null;
 
-            string baseTitle = roundPresentation.GetBaseDecisionTitle(decisionItem);
+            string baseTitle = roundPresentation.GetBallotTitle(decisionItem);
             int? remainingSeconds = TryGetRemainingSeconds(decisionItem);
             string title = roundPresentation.FormatTitle(baseTitle, remainingSeconds);
             decisionItem.TitleText = title;
@@ -664,9 +664,13 @@ namespace GameInterface.Services.Kingdoms
             if (isSettlementResult && IsLocalPlayerEligible(decision))
             {
                 resultPresentation.ShowOrQueue(
-                    state, outcomeKey, ActiveDecisionItems,
-                    () => IsLocalPlayerEligible(decision),
-                    item => ApplyAuthoritativeOutcomes(state, item));
+                    decision, outcomeKey, ActiveDecisionItems.ToArray(),
+                    isEligible: () => IsLocalPlayerEligible(decision),
+                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                    onShowing: item => ActiveDecisionItems.Remove(item),
+                    onMissingWinner: () => Logger.Warning(
+                        "Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
+                        outcomeKey, state.KingdomId, state.DecisionIndex));
                 return;
             }
 
@@ -2200,7 +2204,7 @@ namespace GameInterface.Services.Kingdoms
             votingRoundTimer?.Dispose();
         }
 
-        private class KingdomDecisionVoteState : IKingdomDecisionIdentity
+        private class KingdomDecisionVoteState
         {
             public string KingdomId { get; private set; }
             public KingdomDecision Decision { get; }

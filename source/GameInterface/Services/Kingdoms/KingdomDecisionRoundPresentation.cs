@@ -22,7 +22,7 @@ namespace GameInterface.Services.Kingdoms
 
     public interface IKingdomDecisionRoundPresentation
     {
-        string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem);
+        string GetBallotTitle(DecisionItemBaseVM decisionItem);
         string FormatTitle(string baseTitle, int? remainingSeconds);
         string GetBaseTitle(string currentTitle);
         KingdomDecisionWaitingFeedback FormatWaitingFeedback(
@@ -36,9 +36,9 @@ namespace GameInterface.Services.Kingdoms
         private const string CountdownPrefix = " (Voting ends in ";
         private const string CountdownSuffix = "s)";
 
-        public string GetBaseDecisionTitle(DecisionItemBaseVM decisionItem)
+        public string GetBallotTitle(DecisionItemBaseVM decisionItem)
         {
-            KingdomElection election = decisionItem?.KingdomDecisionMaker;
+            KingdomElection election = decisionItem.KingdomDecisionMaker;
             KingdomDecision decision = election?._decision;
             if (decision == null) return decisionItem.TitleText;
 

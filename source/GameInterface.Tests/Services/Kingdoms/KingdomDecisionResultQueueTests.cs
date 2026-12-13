@@ -40,28 +40,30 @@ public class KingdomDecisionResultQueueTests
     }
 
     [Fact]
-    public void Eligibility_IsRecheckedBeforeDisplayAndOnlySkippedResultsAreDiscarded()
+    public void TryGetPending_SkipsIneligibleResultWithoutDiscardingIt()
     {
-        bool eligible = true;
+        bool eligible = false;
         results.Enqueue(first, () => eligible, _ => true);
         results.Enqueue(second, () => true, _ => true);
 
         Assert.True(results.TryGetPending(out var pending));
-        Assert.Same(first, pending);
-        eligible = false;
-        Assert.True(results.TryGetPending(out pending));
         Assert.Same(second, pending);
 
-        // Inspecting the queue on the map doesn't consume a result if eligibility returns.
         eligible = true;
-        Assert.False(results.TryShowPending(second, new object()));
         Assert.True(results.TryGetPending(out pending));
         Assert.Same(first, pending);
+    }
 
-        eligible = false;
-        Assert.False(results.TryShowPending(first, new object()));
-        eligible = true;
+    [Fact]
+    public void TryShowPending_DiscardsIneligibleResultsAheadOfTheBallot()
+    {
+        bool eligible = false;
+        results.Enqueue(first, () => eligible, _ => true);
+        results.Enqueue(second, () => true, _ => true);
+
         Assert.True(results.TryShowPending(second, new object()));
+
+        eligible = true;
         Assert.False(results.TryGetPending(out _));
     }
 

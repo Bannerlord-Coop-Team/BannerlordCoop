@@ -1,6 +1,4 @@
-﻿using Common.Logging;
-using GameInterface.Services.ObjectManager;
-using Serilog;
+﻿using GameInterface.Services.ObjectManager;
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.Election;
@@ -8,21 +6,16 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.
 
 namespace GameInterface.Services.Kingdoms
 {
-    public interface IKingdomDecisionIdentity
-    {
-        KingdomDecision Decision { get; }
-        string KingdomId { get; }
-        int DecisionIndex { get; }
-    }
-
     public interface IKingdomDecisionResultPresentation
     {
         void ShowOrQueue(
-            IKingdomDecisionIdentity state,
+            KingdomDecision decision,
             string outcomeKey,
-            List<DecisionItemBaseVM> activeItems,
+            IReadOnlyList<DecisionItemBaseVM> activeItems,
             Func<bool> isEligible,
-            Action<DecisionItemBaseVM> applyOutcomes);
+            Action<DecisionItemBaseVM> applyQueuedOutcomes,
+            Action<DecisionItemBaseVM> onShowing,
+            Action onMissingWinner);
         bool TryGetPending(out KingdomDecision decision);
         bool TryShowPending(DecisionItemBaseVM item);
         bool IsShowing(DecisionItemBaseVM item);
@@ -33,7 +26,6 @@ namespace GameInterface.Services.Kingdoms
     /// <summary>Shows the server's fief winner on open ballots or when the next ballot opens.</summary>
     internal sealed class KingdomDecisionResultPresentation : IKingdomDecisionResultPresentation
     {
-        private static readonly ILogger Logger = LogManager.GetLogger<KingdomDecisionResultPresentation>();
         private readonly KingdomDecisionResultQueue<DecisionItemBaseVM> results = new();
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IObjectManager objectManager;
@@ -50,25 +42,27 @@ namespace GameInterface.Services.Kingdoms
         }
 
         public void ShowOrQueue(
-            IKingdomDecisionIdentity state,
+            KingdomDecision decision,
             string outcomeKey,
-            List<DecisionItemBaseVM> activeItems,
+            IReadOnlyList<DecisionItemBaseVM> activeItems,
             Func<bool> isEligible,
-            Action<DecisionItemBaseVM> applyOutcomes)
+            Action<DecisionItemBaseVM> applyQueuedOutcomes,
+            Action<DecisionItemBaseVM> onShowing,
+            Action onMissingWinner)
         {
             bool shown = false;
-            foreach (DecisionItemBaseVM item in activeItems.ToArray())
+            foreach (DecisionItemBaseVM item in activeItems)
             {
-                if (!item.IsActive || item.KingdomDecisionMaker._decision != state.Decision) continue;
+                if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
                 if (TryShow(item)) shown = true;
             }
 
             if (!shown)
             {
                 // The decision can leave the vote manager before the player opens the result.
-                results.Enqueue(state.Decision, isEligible, item =>
+                results.Enqueue(decision, isEligible, item =>
                 {
-                    applyOutcomes(item);
+                    applyQueuedOutcomes(item);
                     return TryShow(item);
                 });
             }
@@ -79,18 +73,17 @@ namespace GameInterface.Services.Kingdoms
                 // Vanilla marks the winner by reference to an option on this ballot.
                 if (!outcomeResolver.TryGetOutcomeByKey(outcomeKey, election, objectManager, out DecisionOutcome winner))
                 {
-                    Logger.Warning("Could not show fief winner {OutcomeKey} on the ballot for {KingdomId} decision {DecisionIndex}",
-                        outcomeKey, state.KingdomId, state.DecisionIndex);
+                    onMissingWinner();
                     return false;
                 }
 
-                activeItems.Remove(item);
+                onShowing(item);
                 results.MarkShowing(item);
                 // ExecuteDone reads _chosenOutcome, and _finalSelectionDone keeps voting disabled.
                 election._chosenOutcome = winner;
                 item._finalSelectionDone = true;
                 item.CanEndDecision = false;
-                item.TitleText = roundPresentation.GetBaseDecisionTitle(item);
+                item.TitleText = roundPresentation.GetBallotTitle(item);
                 item.OnKingdomDecisionConcluded(election._decision, winner, isPlayerInvolved: true);
                 return true;
             }
