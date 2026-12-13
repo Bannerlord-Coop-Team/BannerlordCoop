@@ -32,7 +32,7 @@ public class GameThreadDrainBudgetTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DrainedAction_RunsUnderItsOwnSession_AndThePumpSessionIsRestored(bool limited)
+    public void DrainedActions_EachRunUnderTheirOwnSession_AndThePumpSessionIsRestored(bool limited)
     {
         var queue = new GameThread.QueueContext();
         using var active = GameThread.ActivateQueue(queue);
@@ -40,18 +40,32 @@ public class GameThreadDrainBudgetTests : IDisposable
         using var budget = limited ? GameThread.Instance.LimitFrameDrain(TimeSpan.FromSeconds(1)) : null;
         using var ended = new CancellationTokenSource();
         ended.Cancel();
-        bool nestedRan = false;
+        using var otherSession = new CancellationTokenSource();
+        bool firstNestedRan = false;
+        bool secondNestedRan = false;
+        bool thirdNestedRan = false;
         bool ranAfterDrain = false;
 
-        // Queued under a live session; an inline Run is dropped only when the ambient session has ended.
-        GameThread.EnqueueSafe(() => GameThread.Run(() => nestedRan = true));
+        // An inline Run drops its action once the ambient session has ended, which shows the session each action saw.
+        GameThread.EnqueueSafe(() => GameThread.Run(() => firstNestedRan = true));
+        using (GameThread.ActivateCancellation(otherSession.Token))
+        {
+            GameThread.EnqueueSafe(() =>
+            {
+                otherSession.Cancel();
+                GameThread.Run(() => secondNestedRan = true);
+            });
+        }
+        GameThread.EnqueueSafe(() => GameThread.Run(() => thirdNestedRan = true));
         using (GameThread.ActivateCancellation(ended.Token))
         {
             GameThread.Instance.Update(TimeSpan.Zero);
             GameThread.Run(() => ranAfterDrain = true);
         }
 
-        Assert.True(nestedRan);
+        Assert.True(firstNestedRan);
+        Assert.False(secondNestedRan);
+        Assert.True(thirdNestedRan);
         Assert.False(ranAfterDrain);
     }
 

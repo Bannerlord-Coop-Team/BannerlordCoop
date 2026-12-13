@@ -335,6 +335,9 @@ public class GameThread : IUpdateable
             }
         }
 
+        // Queued work usually shares one session token, so one scope covers the batch instead of one per action.
+        using IDisposable batchCancellation = toBeRun.Count > 0 ? ActivateCancellationIfChanged(toBeRun[0].Cancellation) : null;
+
         if (!Instrument)
         {
             for (int index = 0; index < toBeRun.Count; index++)
@@ -437,11 +440,15 @@ public class GameThread : IUpdateable
     {
         int backlog;
         long frameEnd;
+        CancellationToken firstCancellation = default;
         lock (queue.gate)
         {
             backlog = queue.queue.Count;
             frameEnd = queue.removedTaskCount + backlog;
+            if (backlog > 0) firstCancellation = queue.queue.Peek().Cancellation;
         }
+
+        using IDisposable batchCancellation = backlog > 0 ? ActivateCancellationIfChanged(firstCancellation) : null;
 
         long started = Stopwatch.GetTimestamp();
         int actionsRun = 0;
@@ -1003,6 +1010,10 @@ public class GameThread : IUpdateable
     public static IDisposable ActivateCancellation(CancellationToken cancellation) =>
         new CancellationScope(cancellation);
 
+    // Each AsyncLocal write copies the execution context, so the drain skips the scope when the token already matches.
+    private static IDisposable ActivateCancellationIfChanged(CancellationToken cancellation) =>
+        cancellation == m_AmbientCancellation.Value ? null : ActivateCancellation(cancellation);
+
     /// <summary>
     /// Selects the queue owned by one isolated runtime while the scope is active. Production uses the
     /// default process queue; the in-process E2E harness assigns one context per simulated process.
@@ -1026,17 +1037,9 @@ public class GameThread : IUpdateable
 
         try
         {
-            // Each AsyncLocal write copies the execution context, so skip the scope when the token already matches.
-            if (task.Cancellation == m_AmbientCancellation.Value)
+            using (ActivateCancellationIfChanged(task.Cancellation))
             {
                 action?.Invoke();
-            }
-            else
-            {
-                using (ActivateCancellation(task.Cancellation))
-                {
-                    action?.Invoke();
-                }
             }
             task.CompleteExecuted();
             return true;
