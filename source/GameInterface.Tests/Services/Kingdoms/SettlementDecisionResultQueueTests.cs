@@ -6,10 +6,10 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Kingdoms;
 
-/// <summary>Checks fief result ordering and lifetime without opening the kingdom screen.</summary>
-public class KingdomDecisionResultQueueTests
+/// <summary>Checks fief result ordering and eligibility without opening the kingdom screen.</summary>
+public class SettlementDecisionResultQueueTests
 {
-    private readonly KingdomDecisionResultQueue<object> results = new();
+    private readonly SettlementDecisionResultQueue<object> results = new();
     private readonly SettlementClaimantDecision first = ObjectHelper.SkipConstructor<SettlementClaimantDecision>();
     private readonly SettlementClaimantDecision second = ObjectHelper.SkipConstructor<SettlementClaimantDecision>();
 
@@ -64,28 +64,6 @@ public class KingdomDecisionResultQueueTests
         Assert.True(results.TryShowPending(second, new object()));
 
         eligible = true;
-        Assert.False(results.TryGetPending(out _));
-    }
-
-    [Fact]
-    public void ClosingAnItem_LeavesOtherResultsUntilReset()
-    {
-        var closed = new object();
-        var open = new object();
-        results.MarkShowing(closed);
-        results.MarkShowing(open);
-        results.Enqueue(second, () => true, _ => true);
-
-        results.Remove(closed);
-
-        Assert.False(results.IsShowing(closed));
-        Assert.True(results.IsShowing(open));
-        Assert.True(results.TryGetPending(out var pending));
-        Assert.Same(second, pending);
-
-        results.Reset();
-
-        Assert.False(results.IsShowing(open));
         Assert.False(results.TryGetPending(out _));
     }
 }

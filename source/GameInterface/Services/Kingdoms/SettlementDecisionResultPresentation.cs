@@ -6,7 +6,7 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.KingdomManagement.Decisions.
 
 namespace GameInterface.Services.Kingdoms
 {
-    public interface IKingdomDecisionResultPresentation
+    public interface ISettlementDecisionResultPresentation
     {
         void ShowOrQueue(
             KingdomDecision decision,
@@ -19,19 +19,19 @@ namespace GameInterface.Services.Kingdoms
         bool TryGetPending(out KingdomDecision decision);
         bool TryShowPending(DecisionItemBaseVM item);
         bool IsShowing(DecisionItemBaseVM item);
-        void Remove(DecisionItemBaseVM item);
+        void StopShowing(DecisionItemBaseVM item);
         void Reset();
     }
 
     /// <summary>Shows the server's fief winner on open ballots or when the next ballot opens.</summary>
-    internal sealed class KingdomDecisionResultPresentation : IKingdomDecisionResultPresentation
+    internal sealed class SettlementDecisionResultPresentation : ISettlementDecisionResultPresentation
     {
-        private readonly KingdomDecisionResultQueue<DecisionItemBaseVM> results = new();
+        private readonly SettlementDecisionResultQueue<DecisionItemBaseVM> results = new();
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IObjectManager objectManager;
         private readonly IKingdomDecisionRoundPresentation roundPresentation;
 
-        public KingdomDecisionResultPresentation(
+        public SettlementDecisionResultPresentation(
             IKingdomDecisionOutcomeResolver outcomeResolver,
             IObjectManager objectManager,
             IKingdomDecisionRoundPresentation roundPresentation)
@@ -92,15 +92,15 @@ namespace GameInterface.Services.Kingdoms
         public bool TryGetPending(out KingdomDecision decision) => results.TryGetPending(out decision);
         public bool TryShowPending(DecisionItemBaseVM item) => results.TryShowPending(item.KingdomDecisionMaker._decision, item);
         public bool IsShowing(DecisionItemBaseVM item) => results.IsShowing(item);
-        public void Remove(DecisionItemBaseVM item) => results.Remove(item);
+        public void StopShowing(DecisionItemBaseVM item) => results.StopShowing(item);
         public void Reset() => results.Reset();
     }
 
-    /// <summary>Tracks pending and displayed fief results independently of the ballot view model.</summary>
-    internal sealed class KingdomDecisionResultQueue<TItem>
+    /// <summary>Tracks pending fief results and the ballots showing them.</summary>
+    internal sealed class SettlementDecisionResultQueue<TItem>
     {
         private readonly Queue<(KingdomDecision Decision, Func<bool> IsEligible, Func<TItem, bool> Show)> pending = new();
-        private readonly HashSet<TItem> displayed = new();
+        private readonly HashSet<TItem> showing = new();
 
         public void Enqueue(KingdomDecision decision, Func<bool> isEligible, Func<TItem, bool> show)
         {
@@ -141,14 +141,14 @@ namespace GameInterface.Services.Kingdoms
             return false;
         }
 
-        public void MarkShowing(TItem item) => displayed.Add(item);
-        public bool IsShowing(TItem item) => displayed.Contains(item);
-        public void Remove(TItem item) => displayed.Remove(item);
+        public void MarkShowing(TItem item) => showing.Add(item);
+        public bool IsShowing(TItem item) => showing.Contains(item);
+        public void StopShowing(TItem item) => showing.Remove(item);
 
         public void Reset()
         {
             pending.Clear();
-            displayed.Clear();
+            showing.Clear();
         }
     }
 }

@@ -93,7 +93,7 @@ namespace GameInterface.Services.Kingdoms
         private readonly IKingdomDecisionOutcomeResolver outcomeResolver;
         private readonly IKingdomDecisionOutcomeOrder outcomeOrder;
         private readonly IKingdomDecisionRoundPresentation roundPresentation;
-        private readonly IKingdomDecisionResultPresentation resultPresentation;
+        private readonly ISettlementDecisionResultPresentation resultPresentation;
         private readonly Timer votingRoundTimer;
         private int isDisposed;
 
@@ -104,7 +104,7 @@ namespace GameInterface.Services.Kingdoms
             IKingdomDecisionOutcomeResolver outcomeResolver,
             IKingdomDecisionOutcomeOrder outcomeOrder,
             IKingdomDecisionRoundPresentation roundPresentation,
-            IKingdomDecisionResultPresentation resultPresentation)
+            ISettlementDecisionResultPresentation resultPresentation)
         {
             this.playerManager = playerManager;
             this.objectManager = objectManager;
@@ -504,7 +504,7 @@ namespace GameInterface.Services.Kingdoms
         {
             if (decisionItem == null) return;
             ActiveDecisionItems.Remove(decisionItem);
-            resultPresentation.Remove(decisionItem);
+            resultPresentation.StopShowing(decisionItem);
         }
 
         public bool HandleVoteRequest(string controllerId, KingdomDecisionVoteData voteData)
