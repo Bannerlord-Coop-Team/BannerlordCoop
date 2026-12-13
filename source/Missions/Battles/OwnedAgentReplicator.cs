@@ -416,7 +416,7 @@ public class OwnedAgentReplicator : IOwnedAgentReplicator
         // they must show up frozen on every client during deployment (requirement #1).
         if (deployment.ShouldWithhold(playerParties.IsLocalPartyAgent(agent)))
         {
-            Logger.Information("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
+            Logger.Debug("[BattleSync] Withholding own spawn {Char} (agent {AgentId}) until deployment commit", characterId, agentId);
             return;
         }
 
