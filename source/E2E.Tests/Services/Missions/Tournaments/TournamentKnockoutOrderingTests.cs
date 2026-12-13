@@ -115,9 +115,11 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
 
         Guid attackerId = Guid.NewGuid();
         Guid victimId = Guid.NewGuid();
-        TournamentSpawnManifestData manifest = CreateManifest(attackerId, victimId);
+        Guid mountId = Guid.NewGuid();
+        TournamentSpawnManifestData manifest = CreateManifest(attackerId, victimId, mountId);
         CoopTournamentController hostController = null;
         Agent hostVictim = null;
+        Agent hostMount = null;
 
         host.Call(() =>
         {
@@ -129,9 +131,11 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.AI));
             hostVictim = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            hostMount = mock.SpawnMount(hostVictim);
 
             Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
             Assert.True(registry.TryRegisterAgent("victim", victimId, hostVictim));
+            Assert.True(registry.TryRegisterAgent("victim", mountId, hostMount));
         });
 
         victimOwner.Call(() =>
@@ -198,6 +202,13 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             Assert.Equal(0f, victimMirror.Health);
             Assert.False(victimMirror.IsActive);
             Assert.False(registry.TryGetAgentInfo(victimId, out _));
+
+            Assert.True(registry.TryGetAgentInfo(mountId, out _));
+            Assert.True(AgentMirror.TryGet(hostMount, out var mountMirror));
+            Assert.True(mountMirror.IsActive);
+            Assert.Null(mountMirror.RiderAgent);
+            Assert.Equal(AgentControllerType.None, mountMirror.Controller);
+            Assert.Single(mountMirror.Components.OfType<CommonAIComponent>());
         });
     }
 
