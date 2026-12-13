@@ -87,10 +87,12 @@ internal sealed class PlayerEncounterCleanup : IPlayerEncounterCleanup
 
         bool matchesDeferredSimulation = ReferenceEquals(encounter, deferredEncounter) &&
             ReferenceEquals(encounter.BattleSimulation, deferredSimulation);
-        bool matchesDestroyedBattle = matchesDeferredSimulation ||
-            (mapEvent.WinningSide != encounter.PlayerSide && encounter.ReferencesMapEvent(mapEvent));
-        if (!matchesDestroyedBattle)
-            return false;
+        if (!matchesDeferredSimulation)
+        {
+            bool lostThisBattle = mapEvent.WinningSide != encounter.PlayerSide && encounter.ReferencesMapEvent(mapEvent);
+            if (!lostThisBattle)
+                return false;
+        }
 
         return !StagedBattleResultUpdatePatch.KeepsStagedResultBattle(encounter);
     }
