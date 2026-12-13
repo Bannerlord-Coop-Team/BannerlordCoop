@@ -275,8 +275,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             int missileIndex = payload.What.Blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
             if (Mission.Current?._missilesDictionary.TryGetValue(missileIndex, out var missile) == true)
             {
-                if (objectManager.TryGetIdWithLogging(missile.Weapon.Item, out missileItemId))
-                    missileUsageIndex = missile.Weapon.CurrentUsageIndex;
+                objectManager.TryGetIdWithLogging(missile.Weapon.Item, out missileItemId);
+                missileUsageIndex = missile.Weapon.CurrentUsageIndex;
             }
             else
             {
@@ -748,10 +748,10 @@ public class BattleDamageRouter : IBattleDamageRouter
         bool disableDying = mission.DisableDying;
         MissionMode missionMode = mission.Mode;
         Agent mountBeforeBlow = victim.IsMount ? null : victim.MountAgent;
+        WeaponComponentData routedWeapon = ResolveMissileWeapon(damage.MissileItemId, damage.MissileUsageIndex);
         try
         {
-            BattleSpawnGate.RunWithRoutedBlow(
-                ResolveMissileWeapon(damage.MissileItemId, damage.MissileUsageIndex), damage.SourceControllerId,
+            BattleSpawnGate.RunWithRoutedBlow(routedWeapon, damage.SourceControllerId,
                 () => victim.RegisterBlow(blow, in collisionData));
         }
         finally
