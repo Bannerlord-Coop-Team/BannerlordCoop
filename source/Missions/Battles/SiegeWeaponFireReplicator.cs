@@ -371,7 +371,15 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
 
         if (msg.WeaponItemId != null)
         {
-            if (!session.IsLocalHost || msg.HostEpoch != session.HostEpoch) return;
+            int assignedEpoch = session.HostEpoch;
+            // A peer can route to the promoted host before its server assignment arrives here.
+            if (msg.HostEpoch > assignedEpoch)
+            {
+                BufferGateHit(msg);
+                return;
+            }
+
+            if (!session.IsLocalHost || msg.HostEpoch != assignedEpoch) return;
             if (!gateHitApplier.TryApply(msg, applyDamage: true))
                 BufferGateHit(msg);
             return;
