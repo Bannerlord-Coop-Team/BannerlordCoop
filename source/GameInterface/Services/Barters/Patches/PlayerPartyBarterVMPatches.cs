@@ -139,8 +139,6 @@ internal class PlayerPartyBarterTransferAllPatches
         yield return AccessTools.Method(typeof(BarterVM), nameof(BarterVM.ExecuteTransferAllRightOther));
         yield return AccessTools.Method(typeof(BarterVM), nameof(BarterVM.ExecuteTransferAllGoldLeft));
         yield return AccessTools.Method(typeof(BarterVM), nameof(BarterVM.ExecuteTransferAllGoldRight));
-        yield return AccessTools.Method(typeof(PlayerPartyBarterVM), nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip));
-        yield return AccessTools.Method(typeof(PlayerPartyBarterVM), nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip));
     }
 
     [HarmonyPrefix]

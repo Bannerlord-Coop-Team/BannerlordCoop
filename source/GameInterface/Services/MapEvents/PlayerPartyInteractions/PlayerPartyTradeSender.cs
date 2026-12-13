@@ -6,7 +6,6 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using Serilog;
 using System;
 using System.Linq;
-using TaleWorlds.Library;
 
 namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
 
@@ -101,13 +100,8 @@ internal class PlayerPartyTradeSender : IPlayerPartyTradeSender
         if (HasUnsentOffer) return true;
         if (trade.LocalAccepted) return true;
 
-        // Offering a ship can't be refused on click, or neither player could start a swap of their last ships.
-        var lastShipMessage = trade.GetLastShipMessage();
-        if (lastShipMessage != null)
-        {
-            InformationManager.DisplayMessage(new InformationMessage(lastShipMessage));
-            return true;
-        }
+        // The last-ship-at-sea rule is checked on accept, not when a ship is offered, or neither player could start a swap of their last ships.
+        if (!trade.CanAccept()) return true;
 
         trade.SetLocalAccepted();
         network.SendAll(new NetworkPlayerPartyTradeAcceptChanged(trade.SessionId, accepted: true));

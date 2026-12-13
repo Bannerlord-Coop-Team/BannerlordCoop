@@ -18,13 +18,24 @@ internal class PlayerPartyBarterVM : BarterVM
     [DataSourceProperty]
     public string ShipLbl => "Ships";
 
-    public PlayerPartyBarterVM(BarterData args) : base(args)
+    private readonly IPlayerPartyTradeContext trade;
+
+    public PlayerPartyBarterVM(BarterData args, IPlayerPartyTradeContext trade) : base(args)
     {
+        this.trade = trade;
     }
 
     public void ExecuteTransferAllLeftShip()
-        => ExecuteTransferAll(_otherCharacter, _barterData.GetBarterGroup<PlayerPartyShipBarterGroup>());
+    {
+        if (!trade.CanOfferAny(LeftShipList)) return;
+
+        ExecuteTransferAll(_otherCharacter, _barterData.GetBarterGroup<PlayerPartyShipBarterGroup>());
+    }
 
     public void ExecuteTransferAllRightShip()
-        => ExecuteTransferAll(CharacterObject.PlayerCharacter, _barterData.GetBarterGroup<PlayerPartyShipBarterGroup>());
+    {
+        if (!trade.CanOfferAny(RightShipList)) return;
+
+        ExecuteTransferAll(CharacterObject.PlayerCharacter, _barterData.GetBarterGroup<PlayerPartyShipBarterGroup>());
+    }
 }

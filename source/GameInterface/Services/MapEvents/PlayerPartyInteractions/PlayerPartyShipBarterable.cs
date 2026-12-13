@@ -1,4 +1,6 @@
-﻿using TaleWorlds.CampaignSystem;
+﻿using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Naval;
 using TaleWorlds.CampaignSystem.Party;
@@ -62,5 +64,17 @@ internal class PlayerPartyShipBarterable : Barterable
         if (givenShipCount == 0 || !isAtSea) return true;
 
         return party.Ships.Count - givenShipCount + receivedShipCount > 0;
+    }
+
+    // The party at sea that the offered ships would leave without one, or null. A trade has two parties, so one party's ships are the other's to receive.
+    public static PartyBase FindPartyLeftWithoutShipAtSea(PartyBase localParty, IReadOnlyCollection<PlayerPartyShipBarterable> offeredShips)
+    {
+        var otherShips = offeredShips.Where(ship => ship.OriginalParty != localParty).ToArray();
+        var localGivenCount = offeredShips.Count - otherShips.Length;
+        if (!KeepsShipAtSea(localParty, localGivenCount, otherShips.Length)) return localParty;
+        var otherParty = otherShips.FirstOrDefault()?.OriginalParty;
+        if (otherParty != null && !KeepsShipAtSea(otherParty, otherShips.Length, localGivenCount)) return otherParty;
+
+        return null;
     }
 }

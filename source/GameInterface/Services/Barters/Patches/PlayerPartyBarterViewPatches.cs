@@ -40,7 +40,7 @@ internal class PlayerPartyBarterViewPatches
     private static BarterVM CreateBarterVM(BarterData args)
     {
         if (ContainerProvider.TryResolve<IPlayerPartyTradeContext>(out var trade) && trade.IsActive)
-            return new PlayerPartyBarterVM(args);
+            return new PlayerPartyBarterVM(args, trade);
 
         return new BarterVM(args);
     }

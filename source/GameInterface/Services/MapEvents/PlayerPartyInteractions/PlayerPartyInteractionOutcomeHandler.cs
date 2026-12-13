@@ -573,11 +573,20 @@ internal class PlayerPartyInteractionOutcomeHandler
             !TryAddMarriages(responderParty, initiatorParty, outcome.ResponderOfferedMarriages, marriages)) return PlayerPartyTradeRefusedReason.MarriageUnavailable;
 
         // The leaders or the feud can change while the trade is open, so the trade is refused instead of going through without its settlement
-        var feudRefusal = GetBloodFeudSettlement(outcome, initiatorParty, responderParty, out var feudClans);
+        var feudRefusal = GetBloodFeudRefusal(outcome, initiatorParty, responderParty, out var feudClans);
         if (feudRefusal != PlayerPartyTradeRefusedReason.None) return feudRefusal;
 
         ApplyOffer(initiatorParty, responderParty, initiatorOffer);
         ApplyOffer(responderParty, initiatorParty, responderOffer);
+
+        // Where each fleet anchors depends on the ships it ends with, so this runs once both offers have moved theirs.
+        if (initiatorOffer.Ships.Count > 0 || responderOffer.Ships.Count > 0)
+        {
+            anchorPointInterface.ResetAnchorIfNoShips(initiatorParty.MobileParty);
+            anchorPointInterface.ResetAnchorIfNoShips(responderParty.MobileParty);
+            anchorPointInterface.AnchorUnanchoredFleetAtNearestPort(initiatorParty.MobileParty);
+            anchorPointInterface.AnchorUnanchoredFleetAtNearestPort(responderParty.MobileParty);
+        }
 
         if (outcome.InitiatorOfferedPeace && outcome.ResponderOfferedPeace)
         {
@@ -600,7 +609,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         return PlayerPartyTradeRefusedReason.None;
     }
 
-    private PlayerPartyTradeRefusedReason GetBloodFeudSettlement(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
+    private PlayerPartyTradeRefusedReason GetBloodFeudRefusal(PlayerPartyInteractionOutcome outcome, PartyBase initiatorParty, PartyBase responderParty, out (Clan Initiator, Clan Responder)? feudClans)
     {
         feudClans = null;
         if (!outcome.InitiatorOfferedBloodFeudSettlement || !outcome.ResponderOfferedBloodFeudSettlement) return PlayerPartyTradeRefusedReason.None;
@@ -687,8 +696,13 @@ internal class PlayerPartyInteractionOutcomeHandler
     {
         foreach (var shipId in offeredShips.Distinct())
         {
-            if (!objectManager.TryGetObject(shipId, out Ship ship)) continue;
-            if (ship.Owner != sourceParty || !PlayerPartyShipBarterable.CanOfferShip(ship)) continue;
+            // Not TryGetObjectWithLogging, because a ship sunk while the trade was open is expected and not an error.
+            if (!objectManager.TryGetObject(shipId, out Ship ship) || ship.Owner != sourceParty || !PlayerPartyShipBarterable.CanOfferShip(ship))
+            {
+                Logger.Warning("Left an offered ship out of a player-party trade because it no longer exists, changed owner or can no longer be traded. ShipId={ShipId}, PartyId={PartyId}",
+                    shipId, sourceParty.Id);
+                continue;
+            }
 
             offer.Ships.Add(ship);
         }
@@ -771,19 +785,14 @@ internal class PlayerPartyInteractionOutcomeHandler
         ApplyTroops(sourceParty, destinationParty, offer.Troops);
         ApplyPrisoners(sourceParty, destinationParty, offer.Prisoners);
         ApplyFiefs(destinationParty, offer.Fiefs);
-        ApplyShips(sourceParty, destinationParty, offer.Ships);
+        ApplyShips(destinationParty, offer.Ships);
     }
 
     // The transfer fires OnShipOwnerChanged, where the figurehead patch removes a figurehead that changes clan, like vanilla.
-    private void ApplyShips(PartyBase sourceParty, PartyBase destinationParty, List<Ship> ships)
+    private static void ApplyShips(PartyBase destinationParty, List<Ship> ships)
     {
-        if (ships.Count == 0) return;
-
         foreach (var ship in ships)
             ChangeShipOwnerAction.ApplyByTransferring(destinationParty, ship);
-
-        anchorPointInterface.ResetAnchorIfNoShips(sourceParty.MobileParty);
-        anchorPointInterface.AnchorUnanchoredFleetAtNearestPort(destinationParty.MobileParty);
     }
 
     private static void ApplyGold(PartyBase sourceParty, PartyBase destinationParty, int amount)

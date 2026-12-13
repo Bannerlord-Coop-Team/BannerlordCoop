@@ -18,6 +18,9 @@ public class BarterPrefabEditor : IBarterPrefabEditor
 {
     public const string ShipListIdSuffix = "PanelShipsList";
 
+    // Vanilla's barter screen spaces each column's gamepad indexes this far apart.
+    public const int ColumnIndexStep = 1000;
+
     public void AddSpousePortrait(XmlNode root)
     {
         var portrait = root.SelectSingleNode("./Children/ImageIdentifierWidget[@Id='ImageIdentifierWidget']");
@@ -73,27 +76,42 @@ public class BarterPrefabEditor : IBarterPrefabEditor
         var listId = side + ShipListIdSuffix;
         if (children == null || children.SelectSingleNode($"./NavigatableListPanel[@Id='{listId}']") != null) return;
 
-        var rightSideAttribute = isRightSide ? "Parameter.IsRightSideItem='true' " : string.Empty;
-        var rightSideMargin = isRightSide ? "MarginLeft='3' " : string.Empty;
         var transferAll = isRightSide ? nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip) : nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip);
         var shipList = isRightSide ? nameof(PlayerPartyBarterVM.RightShipList) : nameof(PlayerPartyBarterVM.LeftShipList);
-
-        // Ships take the Others navigation indexes and Others moves after them, so gamepad order follows the column order.
         var fragment = sidePanel.OwnerDocument.CreateDocumentFragment();
         fragment.InnerXml =
-            $"<BarterToggleTuple ListPanel='..\\{listId}' {rightSideAttribute}Parameter.ToggleTitleLbl='@{nameof(PlayerPartyBarterVM.ShipLbl)}' Parameter.ToggleValueLbl='' " +
-                $"Parameter.TransferAllAction='{transferAll}' WidgetToClose='..\\{listId}' RenderLate='true' GamepadNavigationIndex='5001' />" +
+            $"<BarterToggleTuple ListPanel='..\\{listId}' Parameter.ToggleTitleLbl='@{nameof(PlayerPartyBarterVM.ShipLbl)}' Parameter.ToggleValueLbl='' " +
+                $"Parameter.TransferAllAction='{transferAll}' WidgetToClose='..\\{listId}' RenderLate='true' />" +
             $"<NavigatableListPanel Id='{listId}' DataSource='{{{shipList}}}' WidthSizePolicy='StretchToParent' HeightSizePolicy='CoverChildren' " +
-                $"{rightSideMargin}StackLayout.LayoutMethod='VerticalTopToBottom' MarginTop='2' MinIndex='5002' MaxIndex='6000'>" +
-                $"<ItemTemplate><BarterItemTuple {rightSideAttribute}/></ItemTemplate>" +
+                "StackLayout.LayoutMethod='VerticalTopToBottom' MarginTop='2'>" +
+                "<ItemTemplate><BarterItemTuple /></ItemTemplate>" +
             "</NavigatableListPanel>";
+        var toggle = (XmlElement)fragment.FirstChild;
+        var list = (XmlElement)fragment.LastChild;
+        if (isRightSide)
+        {
+            toggle.SetAttribute("Parameter.IsRightSideItem", "true");
+            ((XmlElement)list.SelectSingleNode("./ItemTemplate/BarterItemTuple")).SetAttribute("Parameter.IsRightSideItem", "true");
+            list.SetAttribute("MarginLeft", "3");
+        }
 
         // Others is the Misc column, which stays at the bottom. Without it the Ships column just goes last.
         var othersToggle = children.SelectSingleNode($"./BarterToggleTuple[@ListPanel='..\\{side}PanelOthersList']") as XmlElement;
         var othersList = children.SelectSingleNode($"./NavigatableListPanel[@Id='{side}PanelOthersList']") as XmlElement;
-        othersToggle?.SetAttribute("GamepadNavigationIndex", "6001");
-        othersList?.SetAttribute("MinIndex", "6002");
-        othersList?.SetAttribute("MaxIndex", "7000");
+        if (othersList != null && int.TryParse(othersToggle?.GetAttribute("GamepadNavigationIndex"), out var othersIndex))
+        {
+            // Ships take the Others gamepad indexes and Others moves a column on, so gamepad order follows the column order.
+            SetColumnIndexes(toggle, list, othersIndex);
+            SetColumnIndexes(othersToggle, othersList, othersIndex + ColumnIndexStep);
+        }
         children.InsertBefore(fragment, othersToggle);
+    }
+
+    // Like vanilla's other columns, the list's items take every index after its toggle up to the next column's toggle.
+    private static void SetColumnIndexes(XmlElement toggle, XmlElement list, int toggleIndex)
+    {
+        toggle.SetAttribute("GamepadNavigationIndex", toggleIndex.ToString());
+        list.SetAttribute("MinIndex", (toggleIndex + 1).ToString());
+        list.SetAttribute("MaxIndex", (toggleIndex + ColumnIndexStep - 1).ToString());
     }
 }

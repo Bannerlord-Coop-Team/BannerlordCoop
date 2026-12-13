@@ -55,8 +55,8 @@ internal interface IPlayerPartyTradeContext
     // Whether the local player may move this barterable on or off the offer.
     bool CanOffer(Barterable barterable);
 
-    // Why the offered ships would leave a party at sea without a ship, or null when every party keeps one.
-    string GetLastShipMessage();
+    // Whether the offered ships leave every party at sea with a ship, showing why not when they don't.
+    bool CanAccept();
 
     // Whether a barter item's offered amount may change, which a server offer always may.
     bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount);
@@ -69,6 +69,9 @@ internal interface IPlayerPartyTradeContext
 
     // Whether a transfer-all button moves anything the local player may offer.
     bool CanOfferTransferAll(BarterVM barterVM, string methodName);
+
+    // Whether any of these barter items is one the local player may offer.
+    bool CanOfferAny(IEnumerable<BarterItemVM> items);
 
     // Marks the local player as having accepted the current offers.
     void SetLocalAccepted();
@@ -194,7 +197,7 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         }
 
         var shipGroup = barterData?.GetBarterGroup<PlayerPartyShipBarterGroup>();
-        if (shipGroup == null || !(barterVM is PlayerPartyBarterVM playerTradeVM)) return;
+        if (shipGroup == null || barterVM is not PlayerPartyBarterVM playerTradeVM) return;
 
         barterVM._leftList[shipGroup] = playerTradeVM.LeftShipList;
         barterVM._rightList[shipGroup] = playerTradeVM.RightShipList;
@@ -235,30 +238,27 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         return barterable.OriginalParty == localParty;
     }
 
-    public string GetLastShipMessage()
+    public bool CanAccept()
     {
-        if (activeBarterVM == null) return null;
+        if (activeBarterVM == null) return true;
 
         var offeredShips = activeBarterVM.LeftOfferList
             .Concat(activeBarterVM.RightOfferList)
             .Select(item => item.Barterable)
             .OfType<PlayerPartyShipBarterable>()
             .ToArray();
+        var party = PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips);
+        if (party == null) return true;
 
-        // A trade has two parties, so the ships one party doesn't give are the ships it receives.
-        foreach (var party in offeredShips.Select(ship => ship.OriginalParty).Distinct())
+        if (party == localParty)
         {
-            var givenShipCount = offeredShips.Count(ship => ship.OriginalParty == party);
-            if (PlayerPartyShipBarterable.KeepsShipAtSea(party, givenShipCount, offeredShips.Length - givenShipCount)) continue;
-
-            if (party == localParty) return GameTexts.FindText("str_coop_player_trade_last_ship_self").ToString();
-
-            return GameTexts.FindText("str_coop_player_trade_last_ship_other")
-                .SetTextVariable("NAME", party.LeaderHero?.Name ?? party.Name)
-                .ToString();
+            InformationManager.DisplayMessage(new InformationMessage(GameTexts.FindText("str_coop_player_trade_last_ship_self").ToString()));
+            return false;
         }
 
-        return null;
+        var message = GameTexts.FindText("str_coop_player_trade_last_ship_other").SetTextVariable("NAME", party.LeaderHero?.Name ?? party.Name);
+        InformationManager.DisplayMessage(new InformationMessage(message.ToString()));
+        return false;
     }
 
     public bool CanSetOfferedAmount(Barterable barterable, int currentAmount, int newAmount)
@@ -307,10 +307,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
                 return CanOfferAny(barterVM.LeftGoldList);
             case nameof(BarterVM.ExecuteTransferAllGoldRight):
                 return CanOfferAny(barterVM.RightGoldList);
-            case nameof(PlayerPartyBarterVM.ExecuteTransferAllLeftShip):
-                return barterVM is PlayerPartyBarterVM leftShipsVM && CanOfferAny(leftShipsVM.LeftShipList);
-            case nameof(PlayerPartyBarterVM.ExecuteTransferAllRightShip):
-                return barterVM is PlayerPartyBarterVM rightShipsVM && CanOfferAny(rightShipsVM.RightShipList);
             default:
                 return false;
         }
@@ -512,6 +508,6 @@ internal class PlayerPartyTradeContext : IPlayerPartyTradeContext
         return fiefBarterable.TargetSettlement?.OwnerClan?.Leader == localParty.LeaderHero;
     }
 
-    private bool CanOfferAny(IEnumerable<BarterItemVM> items)
+    public bool CanOfferAny(IEnumerable<BarterItemVM> items)
         => items != null && items.Any(item => CanOffer(item?.Barterable));
 }

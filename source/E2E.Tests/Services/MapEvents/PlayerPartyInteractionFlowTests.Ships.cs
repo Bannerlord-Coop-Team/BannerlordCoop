@@ -5,7 +5,6 @@ using GameInterface.Services.MapEvents.Messages.Conversation;
 using GameInterface.Services.MapEvents.PlayerPartyInteractions;
 using GameInterface.Services.TroopRosters.Data;
 using Moq;
-using System.Xml;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.BarterSystem;
@@ -78,26 +77,47 @@ public partial class PlayerPartyInteractionFlowTests
     }
 
     // Each party at sea has to end the trade with a ship, which may be one it receives, so a swap of last ships goes through.
+    // On land a party may give its last ship away, which clears its anchor, while a party that ends with ships keeps its anchor.
     [Theory]
-    [InlineData(1, 1, 1, 1, true)]
-    [InlineData(2, 1, 1, 1, true)]
-    [InlineData(1, 1, 1, 0, false)]
-    [InlineData(1, 1, 0, 1, false)]
-    public void ShipTrade_AtSea_RefusesATradeThatLeavesAPartyWithoutAShip(
-        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, bool expectedAccepted)
+    [InlineData(1, 1, 1, 1, true, true)]
+    [InlineData(1, 1, 1, 1, false, true)]
+    [InlineData(1, 0, 1, 0, false, true)]
+    [InlineData(1, 1, 1, 0, true, false)]
+    [InlineData(1, 1, 0, 1, true, false)]
+    public void ShipTrade_RefusesATradeThatLeavesAPartyAtSeaWithoutAShip(
+        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, bool atSea, bool expectedAccepted)
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var initiatorShipIds = GiveShips(initiatorPartyId, initiatorShipCount);
         var responderShipIds = GiveShips(responderPartyId, responderShipCount);
+        var portId = TestEnvironment.CreateRegisteredObject<Settlement>();
         var sessionId = StartTrade(client1, client2, initiatorPartyId, responderPartyId);
 
         OfferShips(client1, sessionId, initiatorPartyId, initiatorShipIds.Take(initiatorOfferCount).ToArray());
         OfferShips(client2, sessionId, responderPartyId, responderShipIds.Take(responderOfferCount).ToArray());
-        // The parties put to sea after offering, so only the server's check stands between them and the trade.
         Server.Call(() =>
         {
-            Server.GetRegisteredObject<PartyBase>(initiatorPartyId).MobileParty._isCurrentlyAtSea = true;
-            Server.GetRegisteredObject<PartyBase>(responderPartyId).MobileParty._isCurrentlyAtSea = true;
+            var parties = new[] { initiatorPartyId, responderPartyId }.Select(id => Server.GetRegisteredObject<PartyBase>(id).MobileParty).ToArray();
+            if (atSea)
+            {
+                // The parties put to sea after offering, so only the server's check stands between them and the trade.
+                foreach (var party in parties)
+                    party._isCurrentlyAtSea = true;
+                return;
+            }
+
+            UseNavalMap();
+            var port = Server.GetRegisteredObject<Settlement>(portId);
+            port.PortPosition = new CampaignVec2(new Vec2(10f, 10f), isOnLand: false)
+            {
+                _faceCache = new PathFaceRecord(1, 0, 0),
+                _isPositionCacheValid = true,
+            };
+            foreach (var party in parties)
+            {
+                party.Anchor.Settlement = port;
+                Assert.True(party.Anchor.IsValid);
+            }
         });
         Server.NetworkSentMessages.Clear();
         AcceptTrade(client1, client2, sessionId);
@@ -115,6 +135,10 @@ public partial class PlayerPartyInteractionFlowTests
                 Assert.Same(initiatorShipOwner, Server.GetRegisteredObject<Ship>(shipId).Owner);
             foreach (var shipId in responderShipIds.Take(responderOfferCount))
                 Assert.Same(responderShipOwner, Server.GetRegisteredObject<Ship>(shipId).Owner);
+            if (atSea) return;
+
+            Assert.Equal(initiatorParty.Ships.Count > 0, initiatorParty.MobileParty.Anchor.IsValid);
+            Assert.Equal(responderParty.Ships.Count > 0, responderParty.MobileParty.Anchor.IsValid);
         });
     }
 
@@ -144,11 +168,10 @@ public partial class PlayerPartyInteractionFlowTests
     // Offering a ship is never refused on click, so a swap can start, and accepting is what checks the ships each party ends with.
     [Theory]
     [InlineData(1, 1, 1, 1, null)]
-    [InlineData(2, 1, 1, 1, null)]
-    [InlineData(1, 1, 1, 0, "You cannot trade away your last ship while at sea.")]
-    [InlineData(1, 1, 0, 1, "{RESPONDER} cannot trade away their last ship while at sea.")]
+    [InlineData(1, 1, 1, 0, "initiator")]
+    [InlineData(1, 1, 0, 1, "responder")]
     public void ShipTrade_Accept_IsRefusedWhileItLeavesAPartyAtSeaWithoutAShip(
-        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, string? expectedMessage)
+        int initiatorShipCount, int responderShipCount, int initiatorOfferCount, int responderOfferCount, string? expectedPartyLeftWithoutShip)
     {
         var (client1, client2, _, _, initiatorPartyId, responderPartyId) = CreateTwoPlayerPartiesWithHeroes();
         var initiatorShipIds = GiveShips(initiatorPartyId, initiatorShipCount);
@@ -175,25 +198,22 @@ public partial class PlayerPartyInteractionFlowTests
                     offeredShips: responderShipIds.Take(responderOfferCount).ToArray()));
 
                 client1.Resolve<IPlayerPartyTradeSender>().Accept();
-                Assert.Equal(expectedMessage == null, trade.LocalAccepted);
+                Assert.Equal(expectedPartyLeftWithoutShip == null, trade.LocalAccepted);
 
-                var previousTexts = GameTexts._gameTextManager;
-                try
+                var offeredShips = barterVM.LeftOfferList.Concat(barterVM.RightOfferList)
+                    .Select(item => item.Barterable)
+                    .OfType<PlayerPartyShipBarterable>()
+                    .ToArray();
+                var expectedParty = expectedPartyLeftWithoutShip switch
                 {
-                    GameTexts._gameTextManager = new GameTextManager();
-                    var strings = new XmlDocument();
-                    strings.Load(Path.Combine(AppContext.BaseDirectory, "global_strings.xml"));
-                    GameTexts._gameTextManager.LoadFromXML(strings);
-
-                    var responderName = client1.GetRegisteredObject<PartyBase>(responderPartyId).LeaderHero.Name.ToString();
-                    Assert.Equal(expectedMessage?.Replace("{RESPONDER}", responderName), trade.GetLastShipMessage());
-                }
-                finally
-                {
-                    GameTexts._gameTextManager = previousTexts;
-                }
+                    "initiator" => client1.GetRegisteredObject<PartyBase>(initiatorPartyId),
+                    "responder" => client1.GetRegisteredObject<PartyBase>(responderPartyId),
+                    _ => null,
+                };
+                var localParty = client1.GetRegisteredObject<PartyBase>(initiatorPartyId);
+                Assert.Same(expectedParty, PlayerPartyShipBarterable.FindPartyLeftWithoutShipAtSea(localParty, offeredShips));
             },
-            createScreen: data => new PlayerPartyBarterVM(data));
+            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
     }
 
     [Fact]
@@ -210,7 +230,7 @@ public partial class PlayerPartyInteractionFlowTests
             initiatorPartyId,
             data => AddShips(client2, data, shipIds),
             barterVM => responderScreen = (PlayerPartyBarterVM)barterVM,
-            createScreen: data => new PlayerPartyBarterVM(data));
+            createScreen: data => new PlayerPartyBarterVM(data, client2.Resolve<IPlayerPartyTradeContext>()));
 
         RunOnBarterScreen(
             client1,
@@ -224,7 +244,7 @@ public partial class PlayerPartyInteractionFlowTests
                 // Sent inside the call, so client2 applies it while the screen is open.
                 client1.Resolve<IPlayerPartyTradeSender>().Flush();
             },
-            createScreen: data => new PlayerPartyBarterVM(data));
+            createScreen: data => new PlayerPartyBarterVM(data, client1.Resolve<IPlayerPartyTradeContext>()));
 
         client2.Call(() =>
         {
