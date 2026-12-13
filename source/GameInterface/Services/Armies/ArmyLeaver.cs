@@ -1,6 +1,4 @@
-﻿using Common;
-using Common.Messaging;
-using Common.Util;
+﻿using Common.Messaging;
 using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.Armies.Patches;
 using TaleWorlds.CampaignSystem;
@@ -14,6 +12,11 @@ public interface IArmyLeaver
     /// Takes this client's own party out of its army, if it is in one. Client side.
     /// </summary>
     void Leave(MobileParty party);
+
+    /// <summary>
+    /// Takes this client's own party out of its army, if it is in one and charges influence. Client side.
+    /// </summary>
+    void Abandon(MobileParty party);
 
     /// <summary>
     /// Takes a party out of its army and replicates the removal to clients. Server side.
@@ -38,15 +41,15 @@ internal sealed class ArmyLeaver : IArmyLeaver
         var army = party.Army;
         if (army == null) return;
 
-        // Applied ahead of the server's echo, because ArmyPatches drops a client's native Army write without publishing it
         messageBroker.Publish(army, new MobilePartyInArmyRemoved(army, party, clientMobileParty: party));
-        GameThread.RunSafe(() =>
-        {
-            using (new AllowedThread())
-            {
-                ArmyPatches.RemoveMobilePartyInArmyImmediate(party, army, clientMobileParty: party);
-            }
-        });
+    }
+
+    public void Abandon(MobileParty party)
+    {
+        var army = party.Army;
+        if (army == null) return;
+
+        messageBroker.Publish(army, new AbandonArmy(army, party));
     }
 
     public void Remove(MobileParty party, Army army)

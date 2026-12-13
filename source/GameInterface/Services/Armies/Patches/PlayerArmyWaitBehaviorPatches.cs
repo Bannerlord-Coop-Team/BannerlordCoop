@@ -1,7 +1,6 @@
 ﻿using Common;
 using Common.Messaging;
 using Common.Util;
-using GameInterface.Services.Armies.Messages;
 using GameInterface.Services.MobileParties.Messages.Behavior;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -181,6 +180,7 @@ internal class PlayerArmyWaitBehaviorPatches
     [HarmonyPrefix]
     private static bool WaitMenuLeavePrefix(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
         {
             PlayerEncounter.Finish(true);
@@ -194,15 +194,16 @@ internal class PlayerArmyWaitBehaviorPatches
             MessageBroker.Instance.Publish(MobileParty.MainParty, new EndSettlementEncounterAttempted(MobileParty.MainParty));
             PartyBase.MainParty.SetVisualAsDirty();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+
+        armyLeaver.Leave(MobileParty.MainParty);
         return false;
     }
+
     [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.wait_menu_army_abandon_on_consequence))]
     [HarmonyPrefix]
     private static bool Prefixwait_menu_army_abandon_on_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
     {
-        MessageBroker.Instance.Publish(__instance, new ChangeClanInfluence(Clan.PlayerClan, (int)(float)Campaign.Current.Models.DiplomacyModel.GetInfluenceCostOfAbandoningArmy()));
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
         if (PlayerEncounter.Current != null)
         {
             PlayerEncounter.Finish(true);
@@ -211,9 +212,20 @@ internal class PlayerArmyWaitBehaviorPatches
         {
             GameMenu.ExitToLast();
         }
-        var message = new MobilePartyInArmyRemoved(MobileParty.MainParty.Army, MobileParty.MainParty, MobileParty.MainParty);
-        ArmyPatches.RemoveMobilePartyInArmy(MobileParty.MainParty, MobileParty.MainParty.Army, MobileParty.MainParty);
-        MessageBroker.Instance.Publish(__instance, message);
+
+        armyLeaver.Abandon(MobileParty.MainParty);
+
+        return false;
+    }
+
+    [HarmonyPatch(typeof(PlayerArmyWaitBehavior), nameof(PlayerArmyWaitBehavior.player_kicked_out_from_army_consequence))]
+    [HarmonyPrefix]
+    private static bool Prefixplayer_kicked_out_from_army_consequence(PlayerArmyWaitBehavior __instance, MenuCallbackArgs args)
+    {
+        if (!ContainerProvider.TryResolve<IArmyLeaver>(out var armyLeaver)) return true;
+        armyLeaver.Leave(MobileParty.MainParty);
+
+        PlayerArmyWaitBehavior.army_dispersed_continue_on_consequence(args);
         return false;
     }
 }
