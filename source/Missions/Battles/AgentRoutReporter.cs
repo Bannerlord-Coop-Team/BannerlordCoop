@@ -17,8 +17,8 @@ namespace Missions.Battles;
 /// </summary>
 public interface IAgentRoutReporter : IDisposable
 {
-    /// <summary>[Game thread] Broadcast that a locally authoritative agent began fleeing.</summary>
-    void OnAgentFleeing(Agent agent);
+    /// <summary>[Game thread] Broadcast the locally authoritative agent's panic. Returns true when sent.</summary>
+    bool TryReportFleeing(Agent agent);
 }
 
 /// <inheritdoc cref="IAgentRoutReporter"/>
@@ -65,14 +65,14 @@ public class AgentRoutReporter : IAgentRoutReporter
     /// </summary>
     internal static bool IsBattlefieldRout(Mission.State missionState) => missionState == Mission.State.Continuing;
 
-    public void OnAgentFleeing(Agent agent)
+    public bool TryReportFleeing(Agent agent)
     {
-        var registry = coopMissionComponent.AgentRegistry;
-        if (!registry.TryGetAgentInfo(agent, out var info)) return;
-        if (info.CurrentAuthority != session.OwnControllerId) return;
+        if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agent, out var info)) return false;
+        if (info.CurrentAuthority != session.OwnControllerId) return false;
 
         Logger.Information("[BattleSync] Broadcasting fleeing state of agent {AgentId} to the battle mesh", info.AgentId);
         network.SendAll(new NetworkBattleAgentFleeing(info.AgentId, info.AuthorityRevision));
+        return true;
     }
 
     // Tells peers an owned troop's retreat flag changed. Authority is read here on the game thread, so a new owner reports its rallies.

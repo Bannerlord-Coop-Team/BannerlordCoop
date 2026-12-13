@@ -96,6 +96,34 @@ public class ClanMembersPrefabEditorTests
             Assert.Null(button.SelectSingleNode("ancestor::*[@DataSource]"));
     }
 
+    [Theory]
+    [InlineData("PlayerPaymentButton", "@CanSetPlayerPayment", "ExecuteSetPlayerPayment")]
+    [InlineData("SendTributeButton", "@CanSendTribute", "ExecuteSendTribute")]
+    public void FinanceButtons_AreAddedOnceToPartiesPanelOnly(string id, string visibility, string command)
+    {
+        var parties = new XmlDocument();
+        parties.Load(Path.Combine(AppContext.BaseDirectory, "ClanPartiesRightPanel.xml"));
+        var screen = new XmlDocument();
+        screen.Load(Path.Combine(AppContext.BaseDirectory, "ClanScreen.xml"));
+        var partiesRoot = parties.SelectSingleNode("/Prefab/Window/*")!;
+        var screenRoot = screen.SelectSingleNode("/Prefab/Window/*")!;
+        var editor = new ClanPrefabEditor();
+        editor.AddFinanceControls(partiesRoot);
+        editor.AddFinanceControls(partiesRoot);
+        editor.AddFinanceControls(screenRoot);
+
+        var button = Assert.Single(parties.SelectNodes($".//*[@Id='{id}']")!.Cast<XmlElement>());
+        var holder = (XmlElement)button.ParentNode!.ParentNode!;
+        var text = button.SelectSingleNode("./Children/TextWidget/@Text")!.Value;
+        Assert.Equal(visibility, holder.GetAttribute("IsVisible"));
+        Assert.Equal("{..\\..}", holder.GetAttribute("DataSource"));
+        Assert.Equal(command, button.GetAttribute("Command.Click"));
+        Assert.NotNull(typeof(CoopClanManagementVM).GetMethod(command));
+        Assert.NotNull(typeof(CoopClanManagementVM).GetProperty(visibility.TrimStart('@')));
+        Assert.NotNull(typeof(CoopClanManagementVM).GetProperty(text.TrimStart('@')));
+        Assert.Null(screen.SelectSingleNode($".//*[@Id='{id}']"));
+    }
+
     private static XmlDocument LoadPrefab()
     {
         var document = new XmlDocument();

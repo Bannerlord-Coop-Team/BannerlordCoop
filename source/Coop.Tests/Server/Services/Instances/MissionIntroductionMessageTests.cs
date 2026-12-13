@@ -33,4 +33,17 @@ public class MissionIntroductionMessageTests
         Assert.Equal(authorization.Token, received.Token);
         Assert.True(Guid.TryParseExact(received.Token, "N", out _));
     }
+
+    [Fact]
+    public void EntryRoundTripsTheGenerationTheRelayBarrierEchoes()
+    {
+        var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
+        var entry = new NetworkMissionEntered("76561198000000042", "town_ES1|tavern", 3);
+
+        var received = serializer.Deserialize<NetworkMissionEntered>(serializer.Serialize(entry));
+
+        Assert.Equal(entry.ControllerId, received.ControllerId);
+        Assert.Equal(entry.InstanceId, received.InstanceId);
+        Assert.Equal(3, received.Generation);
+    }
 }

@@ -49,6 +49,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
     private readonly ILocationConversationAgentGuard conversationAgentGuard;
     private readonly ILocationPartyPuppetRegistrar partyPuppetRegistrar;
     private readonly ILocationNpcAuthorityState authorityState;
+    private readonly IMissionContext missionContext;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
     //private readonly BoardGameManager boardGameManager;
@@ -93,6 +94,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         this.conversationAgentGuard = conversationAgentGuard;
         this.partyPuppetRegistrar = partyPuppetRegistrar;
         this.authorityState = authorityState;
+        this.missionContext = missionContext;
         //this.boardGameManager = boardGameManager;
 
         // Composition-root style (mirrors CoopBattleController): the per-mission session and NPC
@@ -451,7 +453,7 @@ public class CoopLocationsController : CoopMissionController, ILocationMissionBe
         network.ConnectToInstance(instanceId);
         coopMissionComponent.AgentRegistry.Clear();
 
-        relayNetwork.SendAll(new NetworkMissionEntered(controllerIdProvider.ControllerId, instanceId));
+        relayNetwork.SendAll(new NetworkMissionEntered(controllerIdProvider.ControllerId, instanceId, missionContext.Generation));
         Logger.Information("[Relay] Announced MissionEntered for instance {Instance}", instanceId);
     }
 

@@ -152,4 +152,26 @@ internal static class HideoutDebugCommands
             return new CoopCommandResult(true, "LIVE_TEST_JSON=" + JsonConvert.SerializeObject(status));
         }
     }
+#if DEBUG
+
+    /// <summary>Teleports every player's hero in the current hideout mission to the spawned boss.</summary>
+    public sealed class TeleportBossCoopCommand : ICoopCommand
+    {
+        public string Prefix => "coop.debug.hideout";
+        public string Name => "teleport_boss";
+        public string Description => "Teleports every player's hero in the current hideout mission to the spawned boss.";
+        public CoopCommandSide Side => CoopCommandSide.Client;
+        public IExpectedArgs[] ExpectedArgs { get; } = Array.Empty<IExpectedArgs>();
+
+        public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
+        {
+            var debug = Mission.Current?.GetMissionBehavior<HideoutDebugBehavior>();
+            if (debug == null)
+                return Failed("Not in a co-op hideout mission.", "mission_unavailable");
+            if (!debug.RequestTeleportToBoss())
+                return Failed("The boss has not spawned yet.", "boss_unavailable");
+            return new CoopCommandResult(true, "Teleported every player to the hideout boss.");
+        }
+    }
+#endif
 }

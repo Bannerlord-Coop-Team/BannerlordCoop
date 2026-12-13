@@ -35,6 +35,16 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     {
     }
 
+    /// <summary>Raises newly spawned contestants with nonpositive health to 1 HP.</summary>
+    public void RaiseZeroHealthContestants()
+    {
+        foreach (Agent agent in _currentTournamentAgents)
+        {
+            if (agent.Health <= 0f)
+                agent.Health = 1f;
+        }
+    }
+
     public void SetAgentRemovalProvider(Func<bool> provider)
     {
         shouldProcessAgentRemoval = provider ?? (() => true);

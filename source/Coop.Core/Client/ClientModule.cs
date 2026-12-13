@@ -28,6 +28,7 @@ using GameInterface.Services.UI.CoopOptions.Providers.VoiceTab;
 using Missions.Services.Voice;
 using LiteNetLib;
 using Missions;
+using Missions.Services.Network;
 using System.Runtime.CompilerServices;
 
 namespace Coop.Core.Client;
@@ -42,6 +43,11 @@ public class ClientModule : CommonModule
         base.Load(builder);
 
         builder.RegisterModule<MissionModule>();
+        // Client-only, so registered here: ServerModule loads MissionModule too, where it would sit beside ServerRelayPacketHandler.
+        builder.RegisterType<ClientRelayPacketHandler>()
+            .AsSelf()
+            .SingleInstance()
+            .AutoActivate();
         builder.RegisterType<SiegeCasualtyDecoder>().As<ISiegeCasualtyDecoder>().InstancePerDependency();
         builder.RegisterType<VoiceSceneSource>().As<IVoiceSceneSource>().InstancePerDependency();
         builder.RegisterType<VoiceGameInput>().As<IVoiceGameInput>().InstancePerDependency();
@@ -66,12 +72,17 @@ public class ClientModule : CommonModule
         builder.RegisterType<JoinDebugCommands.JoinStateCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<JoinDebugCommands.ArmInactivePartyDeficitCoopCommand>().As<ICoopCommand>().InstancePerDependency();
         builder.RegisterType<JoinDebugCommands.DisconnectCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        builder.RegisterType<JoinDebugCommands.DropTransportCoopCommand>().As<ICoopCommand>().InstancePerDependency();
 #endif
 
         builder.RegisterModule<DiscordPresenceModule>();
         builder.RegisterType<ClientContext>().AsSelf().SingleInstance();
         builder.RegisterType<ClientLogic>().As<ILogic>().As<IClientLogic>().SingleInstance();
-        builder.RegisterType<CoopClient>().As<ICoopClient>().As<INetwork>().As<IRelayNetwork>().As<INetEventListener>().SingleInstance();
+        builder.RegisterType<CoopClient>()
+#if DEBUG
+            .As<IClientTransportDrop>()
+#endif
+            .As<ICoopClient>().As<INetwork>().As<IRelayNetwork>().As<INetEventListener>().SingleInstance();
         builder.RegisterType<PlayerPartyTroopXpBaselineApplier>()
             .As<IPlayerPartyTroopXpBaselineApplier>()
             .InstancePerDependency();

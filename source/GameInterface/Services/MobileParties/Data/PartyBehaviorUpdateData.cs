@@ -1,5 +1,6 @@
 ﻿using GameInterface.Services.MobileParties.Handlers;
 using ProtoBuf;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -107,7 +108,7 @@ public struct PartyBehaviorUpdateData
 }
 
 [ProtoContract(SkipConstructor = true)]
-public struct NetworkPartyBehaviorUpdateData
+public struct NetworkPartyBehaviorUpdateData : IEquatable<NetworkPartyBehaviorUpdateData>
 {
     [ProtoMember(1)] public uint MobilePartyId { get; set; }
     [ProtoMember(2)] public AiBehavior NewAiBehavior { get; set; }
@@ -129,4 +130,31 @@ public struct NetworkPartyBehaviorUpdateData
     [ProtoMember(18)] public bool IsCurrentlyAtSea { get; set; }
     [ProtoMember(19)] public bool ResetMovementToHold { get; set; }
     [ProtoMember(20)] public bool IsInteractableWreckage { get; set; }
+
+    public bool Equals(NetworkPartyBehaviorUpdateData other) =>
+        MobilePartyId == other.MobilePartyId &&
+        NewAiBehavior == other.NewAiBehavior &&
+        InteractablePointId == other.InteractablePointId &&
+        BestTargetPoint == other.BestTargetPoint &&
+        PartyPosition == other.PartyPosition &&
+        DefaultBehavior == other.DefaultBehavior &&
+        TargetPosition == other.TargetPosition &&
+        DesiredAiNavigationType == other.DesiredAiNavigationType &&
+        OriginControllerId == other.OriginControllerId &&
+        ForcePosition == other.ForcePosition &&
+        TargetPartyId == other.TargetPartyId &&
+        TargetSettlementId == other.TargetSettlementId &&
+        MoveTargetPoint == other.MoveTargetPoint &&
+        IsTargetingPort == other.IsTargetingPort &&
+        PartyMoveMode == other.PartyMoveMode &&
+        MoveTargetPartyId == other.MoveTargetPartyId &&
+        IsInteractableAnchor == other.IsInteractableAnchor &&
+        IsCurrentlyAtSea == other.IsCurrentlyAtSea &&
+        ResetMovementToHold == other.ResetMovementToHold &&
+        IsInteractableWreckage == other.IsInteractableWreckage;
+
+    public override bool Equals(object obj) =>
+        obj is NetworkPartyBehaviorUpdateData data && Equals(data);
+
+    public override int GetHashCode() => MobilePartyId.GetHashCode();
 }

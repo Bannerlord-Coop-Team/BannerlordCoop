@@ -40,6 +40,7 @@ namespace Missions.Battles;
 /// <list type="bullet">
 /// <item><see cref="BattleInstanceLifecycle"/> — mesh connect + relay announce on entry/leave.</item>
 /// <item><see cref="OwnedAgentReplicator"/> — owner-side spawn capture, joiner catch-up, deployment reveal.</item>
+/// <item><see cref="OwnedFormationReplicator"/> — queued formation changes and panic clear coverage.</item>
 /// <item><see cref="AgentDeathReporter"/> / <see cref="PuppetDeathApplier"/> — owner death broadcast + server
 /// casualty; peer-side puppet kill.</item>
 /// <item><see cref="PuppetSpawner"/> — peer-side puppet spawn/buffer/drain.</item>
@@ -73,6 +74,7 @@ public class CoopBattleController : CoopMissionController
 
     private readonly IBattleInstanceLifecycle lifecycle;
     private readonly IOwnedAgentReplicator replicator;
+    private readonly IOwnedFormationReplicator formationReplicator;
     private readonly IAgentDeathReporter deathReporter;
     private readonly IAgentRoutReporter routReporter;
     private readonly IPuppetSpawner puppetSpawner;
@@ -116,6 +118,7 @@ public class CoopBattleController : CoopMissionController
         INetworkWorldItemRegistry worldItemRegistry,
         IBattleHostRegistry hostRegistry,
         IAgentFormationAssigner formationAssigner,
+        IOwnedFormationReplicatorFactory formationReplicatorFactory,
         IMissionContext missionContext,
         IHostEpochPolicy hostEpochPolicy,
         IBattleAgentBudget agentBudget,
@@ -127,6 +130,7 @@ public class CoopBattleController : CoopMissionController
         IMissionWeaponDataMapper missionWeaponDataMapper,
         ISiegeGateHitApplier siegeGateHitApplier,
         IRangedSiegeWeaponPresentation rangedSiegeWeaponPresentation,
+        ISiegeLadderPresentation siegeLadderPresentation,
         IBattleTeamResolver teamResolver,
         IBattleAgentFader agentFader,
         IBattlePlayerPartyResolver playerParties,
@@ -193,6 +197,7 @@ public class CoopBattleController : CoopMissionController
             authorityChanged);
         authorityMigrator = new BattleAuthorityMigrator(relayNetwork, messageBroker, objectManager, playerManager, coopMissionComponent, session, deployment, formationAssigner, missionContext, reinforcementFielder,
             partyWithdrawal, playerParties, authorityChanged);
+        formationReplicator = formationReplicatorFactory.Create(coopMissionComponent, session, deployment);
         ownedAgentReplicator = new OwnedAgentReplicator(
             network,
             messageBroker,
@@ -203,6 +208,7 @@ public class CoopBattleController : CoopMissionController
             deployment,
             spawnBatchCodec,
             missionWeaponDataMapper,
+            playerParties,
             authorityMigrator);
         replicator = ownedAgentReplicator;
         puppetSpawner = new PuppetSpawner(
@@ -225,7 +231,8 @@ public class CoopBattleController : CoopMissionController
         // — a superseded hosting generation is dropped consistently across both. The policy is a
         // per-battle transient (see MissionModule), so this controller's per-battle lifetime resets it.
         siegeEngineDeployment = new SiegeEngineDeploymentReplicator(network, messageBroker, session, hostEpochPolicy);
-        siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry, hostEpochPolicy, rangedSiegeWeaponPresentation);
+        siegeMachineState = new SiegeMachineStateReplicator(network, messageBroker, session, coopMissionComponent.AgentRegistry,
+            hostEpochPolicy, rangedSiegeWeaponPresentation, siegeLadderPresentation);
         siegeWeaponFire = new SiegeWeaponFireReplicator(network, messageBroker, coopMissionComponent.AgentRegistry, session, siegeMachineState, siegeGateHitApplier, hostEpochPolicy, rangedSiegeWeaponPresentation);
         supplyReporter = new SupplyProgressReporter(relayNetwork, session);
 
@@ -250,6 +257,7 @@ public class CoopBattleController : CoopMissionController
             () => messageBroker.Publish(this, new BattleMissionEnded(Session.InstanceId)),
             lifecycle.Dispose,
             replicator.Dispose,
+            formationReplicator.Dispose,
             deathReporter.Dispose,
             routReporter.Dispose,
             puppetSpawner.Dispose,
@@ -308,7 +316,7 @@ public class CoopBattleController : CoopMissionController
     {
         // Reliable spawn work is queued before this frame's unreliable movement traffic.
         replicator.FlushPendingSpawns();
-        replicator.FlushPendingFormations();
+        formationReplicator.FlushPendingFormations();
         base.OnMissionTick(dt);
 
         // The mission host is the single siege authority (engine deployment and machine simulation);
@@ -475,7 +483,27 @@ public class CoopBattleController : CoopMissionController
     public override void OnAgentFleeing(Agent affectedAgent)
     {
         base.OnAgentFleeing(affectedAgent);
-        routReporter.OnAgentFleeing(affectedAgent);
+        // Mission.OnAgentFleeing calls this behavior before Agent.OnFleeing clears the formation.
+        try
+        {
+            formationReplicator.FlushPendingFormationOf(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "[BattleSync] Failed to flush formation for fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+
+        bool panicSent = false;
+        try
+        {
+            panicSent = routReporter.TryReportFleeing(affectedAgent);
+        }
+        catch (Exception exception)
+        {
+            // Let vanilla finish fleeing so its formation clear still replicates after a failed send.
+            Logger.Error(exception, "[BattleSync] Failed to report fleeing agent {AgentIndex}", affectedAgent.Index);
+        }
+        formationReplicator.SetFleeingClearCovered(affectedAgent, panicSent);
     }
 
     public override void OnScoreHit(

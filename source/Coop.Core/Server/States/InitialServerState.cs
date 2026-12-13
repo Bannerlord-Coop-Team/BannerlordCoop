@@ -1,12 +1,10 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using Coop.Core.Server.Services.Save;
 using GameInterface.Registry;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
-using GameInterface.Services.Clans;
-using GameInterface.Services.MapEvents;
-using GameInterface.Services.MobileParties;
 using GameInterface.Services.MobileParties.Messages;
 using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
@@ -24,10 +22,7 @@ public class InitialServerState : ServerStateBase
 
     private readonly IMessageBroker messageBroker;
     private readonly IRegistryManager registryManager;
-    private readonly IMapEventLoadCleaner mapEventLoadCleaner;
-    private readonly ILeaderlessClanResolver leaderlessClanResolver;
-    private readonly IEmptyLordPartyResetter emptyLordPartyResetter;
-    private readonly IBattleRewardLoadRepairer battleRewardLoadRepairer;
+    private readonly ILoadedSaveRepairer loadedSaveRepairer;
     private readonly IModuleValidator moduleValidator;
     private readonly IGameStateInterface gameStateInterface;
     private readonly ILoadingInterface loadingInterface;
@@ -37,10 +32,7 @@ public class InitialServerState : ServerStateBase
         IServerLogic context,
         IMessageBroker messageBroker,
         IRegistryManager registryManager,
-        IMapEventLoadCleaner mapEventLoadCleaner,
-        ILeaderlessClanResolver leaderlessClanResolver,
-        IEmptyLordPartyResetter emptyLordPartyResetter,
-        IBattleRewardLoadRepairer battleRewardLoadRepairer,
+        ILoadedSaveRepairer loadedSaveRepairer,
         IModuleInfoProvider moduleInfoProvider,
         IModuleValidator moduleValidator,
         IGameStateInterface gameStateInterface,
@@ -49,10 +41,7 @@ public class InitialServerState : ServerStateBase
     {
         this.messageBroker = messageBroker;
         this.registryManager = registryManager;
-        this.mapEventLoadCleaner = mapEventLoadCleaner;
-        this.leaderlessClanResolver = leaderlessClanResolver;
-        this.emptyLordPartyResetter = emptyLordPartyResetter;
-        this.battleRewardLoadRepairer = battleRewardLoadRepairer;
+        this.loadedSaveRepairer = loadedSaveRepairer;
         this.moduleValidator = moduleValidator;
         this.gameStateInterface = gameStateInterface;
         this.loadingInterface = loadingInterface;
@@ -67,8 +56,8 @@ public class InitialServerState : ServerStateBase
 
     internal void Handle_CampaignReady(MessagePayload<CampaignReady> payload)
     {
-        // Coop supports no DLC other than NavalDLC. Warn the host if another is enabled before the server
-        // becomes joinable; clients with one enabled are rejected separately during module validation.
+        // Warn the host if an unsupported DLC is enabled before the server becomes joinable; clients with one
+        // enabled are rejected separately during module validation.
         if (!moduleValidator.ValidateNoDlc(moduleInfoProvider.GetModuleInfos(), out var dlcError))
         {
             Logger.Error("Hosting with unsupported modules enabled. {error}", dlcError);
@@ -84,10 +73,7 @@ public class InitialServerState : ServerStateBase
 
         loadingInterface.SetLoadingMessage("Hosting Coop Server", "Applying synced object lifetimes...");
         registryManager.PatchLifetimes();
-        mapEventLoadCleaner.CleanUpLoadedMapEvents();
-        leaderlessClanResolver.RepairLoadedClans();
-        emptyLordPartyResetter.ResetEmptyLordParties();
-        battleRewardLoadRepairer.RepairLoadedRewards();
+        loadedSaveRepairer.RepairLoadedSave();
 
         Logic.SetState<ServerRunningState>();
     }

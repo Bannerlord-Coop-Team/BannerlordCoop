@@ -1,9 +1,15 @@
-﻿using HarmonyLib;
+﻿using Common.Logging;
+using HarmonyLib;
+using SandBox.CampaignBehaviors;
 using SandBox.Missions;
 using SandBox.Missions.MissionLogics.Hideout;
+using Serilog;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
+using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 
 namespace Missions.Hideouts;
@@ -44,13 +50,50 @@ internal static class HideoutStealthFailurePatch
 [HarmonyPatchCategory(MissionModule.HideoutPatchCategory)]
 internal static class HideoutStealthFailurePopupPatch
 {
-    private static bool Prefix()
+    private static bool Prefix(StealthFailCounterMissionLogic __instance)
     {
         var coop = Mission.Current?.GetMissionBehavior<CoopHideoutMissionLogic>();
         if (coop == null) return true;
+        // Native's popup stops the counter first; without that the bar restarts.
+        __instance.IsActive = false;
         coop.OnStealthFailure();
         return false;
     }
+}
+
+[HarmonyPatch(typeof(HideoutConversationsCampaignBehavior))]
+[HarmonyPatchCategory(MissionModule.HideoutPatchCategory)]
+internal static class HideoutBossDuelPatches
+{
+    private const string DuelLineId = "bandit_hideout_start_defender_1";
+    private static readonly ILogger Logger = LogManager.GetLogger(typeof(HideoutBossDuelPatches));
+
+    // Native's duel answer has no condition, so attach one that hides it while other players share the mission.
+    [HarmonyPatch(nameof(HideoutConversationsCampaignBehavior.AddDialogs))]
+    [HarmonyPostfix]
+    private static void HideDuelWithOtherPlayers(CampaignGameStarter campaignGameStarter)
+    {
+        var line = campaignGameStarter._conversationManager._sentences.FirstOrDefault(sentence => sentence.Id == DuelLineId);
+        if (line == null)
+        {
+            Logger.Warning("Hideout duel line {Id} was not found, so the duel stays on offer with other players present", DuelLineId);
+            return;
+        }
+        line.OnCondition = () => !HasOtherPlayers();
+    }
+
+    // Native only counts AI companions, so the battle answer must stay clickable when the other fighters are players.
+    [HarmonyPatch(nameof(HideoutConversationsCampaignBehavior.bandit_hideout_continue_battle_on_clickable_condition))]
+    [HarmonyPostfix]
+    private static void AllowBattleWithOtherPlayers(ref bool __result, ref TextObject explanation)
+    {
+        if (__result || !HasOtherPlayers()) return;
+        __result = true;
+        explanation = TextObject.GetEmpty();
+    }
+
+    private static bool HasOtherPlayers()
+        => Mission.Current?.GetMissionBehavior<CoopHideoutMissionLogic>()?.HasOtherPlayers == true;
 }
 
 [HarmonyPatch(typeof(HideoutAmbushMissionController), nameof(HideoutAmbushMissionController.SpawnRemainingTroopsForBossFight))]

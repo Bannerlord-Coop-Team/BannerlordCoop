@@ -19,6 +19,7 @@ using Missions.Hideouts;
 using Missions.Messages;
 using Missions.Services.Network;
 using Moq;
+using SandBox.Missions;
 using SandBox.GauntletUI.Map;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -159,6 +160,9 @@ public class MissionTestEnvironment : E2ETestEnvironment
         logic.Native = (ICoopHideoutNativeController)native;
         mock.Shell.MissionBehaviors.Add(logic);
         mock.Shell.MissionBehaviors.Add(native);
+        // The launcher always gives the ambush a fail counter.
+        if (!direct)
+            mock.Shell.MissionBehaviors.Add(new StealthFailCounterMissionLogic { Mission = mock.Shell });
         logic.Native.Apply(phase, null, InitialHideoutPopulation);
         return (logic, native, attackerTeam, defenderTeam);
     }
