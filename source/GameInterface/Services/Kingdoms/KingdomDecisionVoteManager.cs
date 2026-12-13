@@ -663,34 +663,38 @@ namespace GameInterface.Services.Kingdoms
 
             if (isSettlementResult && IsLocalPlayerEligible(decision))
             {
-                bool shown = false;
-                foreach (DecisionItemBaseVM item in ActiveDecisionItems.ToArray())
-                {
-                    if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
-                    if (!resultPresentation.TryGetWinner(item, outcomeKey, out DecisionOutcome winner))
-                    {
-                        LogMissingWinner();
-                        continue;
-                    }
-
-                    ActiveDecisionItems.Remove(item);
-                    resultPresentation.Show(item, winner);
-                    shown = true;
-                }
-
-                if (!shown)
-                {
-                    resultPresentation.Queue(
-                        decision, outcomeKey,
-                        isEligible: () => IsLocalPlayerEligible(decision),
-                        applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
-                        onMissingWinner: LogMissingWinner);
-                }
-
+                ShowOrQueueSettlementDecisionResult(state, outcomeKey);
                 return;
             }
 
             CloseDecision(decision);
+        }
+
+        private void ShowOrQueueSettlementDecisionResult(KingdomDecisionVoteState state, string outcomeKey)
+        {
+            KingdomDecision decision = state.Decision;
+            bool shown = false;
+            foreach (DecisionItemBaseVM item in ActiveDecisionItems.ToArray())
+            {
+                if (!item.IsActive || item.KingdomDecisionMaker._decision != decision) continue;
+                if (!resultPresentation.TryShow(item, outcomeKey))
+                {
+                    LogMissingWinner();
+                    continue;
+                }
+
+                ActiveDecisionItems.Remove(item);
+                shown = true;
+            }
+
+            if (!shown)
+            {
+                resultPresentation.Queue(
+                    decision, outcomeKey,
+                    isEligible: () => IsLocalPlayerEligible(decision),
+                    applyQueuedOutcomes: item => ApplyAuthoritativeOutcomes(state, item),
+                    onMissingWinner: LogMissingWinner);
+            }
 
             void LogMissingWinner()
             {

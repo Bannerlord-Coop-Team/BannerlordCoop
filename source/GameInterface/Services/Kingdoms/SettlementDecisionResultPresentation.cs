@@ -8,8 +8,7 @@ namespace GameInterface.Services.Kingdoms
 {
     public interface ISettlementDecisionResultPresentation
     {
-        bool TryGetWinner(DecisionItemBaseVM item, string outcomeKey, out DecisionOutcome winner);
-        void Show(DecisionItemBaseVM item, DecisionOutcome winner);
+        bool TryShow(DecisionItemBaseVM item, string outcomeKey);
         void Queue(
             KingdomDecision decision,
             string outcomeKey,
@@ -42,22 +41,21 @@ namespace GameInterface.Services.Kingdoms
             this.roundPresentation = roundPresentation;
         }
 
-        public bool TryGetWinner(DecisionItemBaseVM item, string outcomeKey, out DecisionOutcome winner)
+        public bool TryShow(DecisionItemBaseVM item, string outcomeKey)
         {
-            // Vanilla marks the winner by reference to an option on this ballot.
-            return outcomeResolver.TryGetOutcomeByKey(outcomeKey, item.KingdomDecisionMaker, objectManager, out winner);
-        }
-
-        public void Show(DecisionItemBaseVM item, DecisionOutcome winner)
-        {
-            showing.Add(item);
-            // ExecuteDone reads _chosenOutcome, and _finalSelectionDone keeps voting disabled.
             KingdomElection election = item.KingdomDecisionMaker;
+            // Vanilla marks the winner by reference to an option on this ballot.
+            if (!outcomeResolver.TryGetOutcomeByKey(outcomeKey, election, objectManager, out DecisionOutcome winner))
+                return false;
+
+            showing.Add(item);
+            // ExecuteDone reads _chosenOutcome, and _finalSelectionDone prevents RefreshCanEndDecision from enabling voting.
             election._chosenOutcome = winner;
             item._finalSelectionDone = true;
             item.CanEndDecision = false;
             item.TitleText = roundPresentation.GetBallotTitle(item);
             item.OnKingdomDecisionConcluded(election._decision, winner, isPlayerInvolved: true);
+            return true;
         }
 
         public void Queue(
@@ -71,14 +69,10 @@ namespace GameInterface.Services.Kingdoms
             results.Enqueue(decision, isEligible, item =>
             {
                 applyQueuedOutcomes(item);
-                if (!TryGetWinner(item, outcomeKey, out DecisionOutcome winner))
-                {
-                    onMissingWinner();
-                    return false;
-                }
+                if (TryShow(item, outcomeKey)) return true;
 
-                Show(item, winner);
-                return true;
+                onMissingWinner();
+                return false;
             });
         }
 
