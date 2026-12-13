@@ -276,7 +276,7 @@ namespace Coop.IntegrationTests.MobileParties
 
             Assert.Equal(1, client1.NetworkSentMessages.GetMessageCount<NetworkRequestStartSettlementEncounter>());
 
-            now = (long)(ClientSettlementExitEnterHandler.RejectedEntryRetryDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+            now = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
             GameThreadTestRunner.Run(() =>
                 client1.SimulateMessage(this, new StartSettlementEncounterAttempted(party, settlement)));
 

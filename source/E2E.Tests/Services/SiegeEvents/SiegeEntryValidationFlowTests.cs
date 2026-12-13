@@ -584,7 +584,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
         Server.Resolve<ServerSettlementExitEnterHandler>().Timestamp = () => now;
-        long retryDelay = StopwatchTicks(ClientSettlementExitEnterHandler.RejectedEntryRetryDelay);
+        long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
         MoveServerParty(context, Position(900f, 900f));
 
         // The client is at the gate while the server's copy of its party is still on the road.
@@ -709,6 +709,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     public void RejectedGenericBattleRecovery_RetriesAfterExplicitEntryOrBattleChange(bool explicitEntry, bool differentBattle, bool leaveBattle)
     {
         var client = Clients.First();
+        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
         var context = CreateEntryContext(client);
         var battle = CreateServerMapEvent();
         var nextBattle = differentBattle ? CreateServerMapEvent() : battle;

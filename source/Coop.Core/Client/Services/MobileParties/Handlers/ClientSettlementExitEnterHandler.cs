@@ -46,7 +46,7 @@ public class ClientSettlementExitEnterHandler : IHandler
     private (uint PartyId, uint SettlementId, long RejectedAt) lastRejectedStart;
 
     // The server's copy of a moving party can trail the client's, so the map tick would retry a rejected arrival every round trip.
-    internal static readonly TimeSpan RejectedEntryRetryDelay = TimeSpan.FromSeconds(1);
+    internal static readonly long RejectedEntryRetryTicks = Stopwatch.Frequency;
 
     internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
@@ -99,13 +99,6 @@ public class ClientSettlementExitEnterHandler : IHandler
         if (pendingStart != null)
             return;
 
-        // Automatic recovery has its own repeat guard below, so it never waits on a rejected arrival.
-        bool waitingAfterRejection = lastRejectedStart.PartyId == partyId &&
-            lastRejectedStart.SettlementId == settlementId &&
-            !HasElapsed(lastRejectedStart.RejectedAt, Timestamp(), RejectedEntryRetryDelay);
-        if (!payload.IsAutomaticRecovery && waitingAfterRejection)
-            return;
-
         if (payload.IsAutomaticRecovery)
         {
             var recovery = (payload.Party, payload.Settlement, payload.Settlement.Party.MapEvent);
@@ -114,6 +107,10 @@ public class ClientSettlementExitEnterHandler : IHandler
                 return;
             lastAutomaticRecovery = recovery;
         }
+        else if (lastRejectedStart.PartyId == partyId &&
+            lastRejectedStart.SettlementId == settlementId &&
+            Timestamp() - lastRejectedStart.RejectedAt < RejectedEntryRetryTicks)
+            return;
 
         var request = new NetworkRequestStartSettlementEncounter(partyId, settlementId);
         pendingStart = new PendingStart(
@@ -207,10 +204,6 @@ public class ClientSettlementExitEnterHandler : IHandler
             pendingStart = null;
         });
     }
-
-    // Compared in stopwatch ticks, because TimeSpan.FromSeconds rounds to milliseconds on .NET Framework.
-    private static bool HasElapsed(long from, long to, TimeSpan span) =>
-        to - from >= (long)(span.TotalSeconds * Stopwatch.Frequency);
 
     private bool IsPendingStart(uint partyId, uint settlementId, PendingStartState state) =>
         pendingStart != null &&
