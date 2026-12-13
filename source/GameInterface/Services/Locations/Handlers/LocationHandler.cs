@@ -33,15 +33,18 @@ public class LocationHandler : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly ILocationNpcRoster roster;
 
     public LocationHandler(
         IMessageBroker messageBroker,
         INetwork network,
-        IObjectManager objectManager)
+        IObjectManager objectManager,
+        ILocationNpcRoster roster)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.roster = roster;
 
         messageBroker.Subscribe<LocationCharacterAdded>(Handle_LocationCharacterAdded);
         messageBroker.Subscribe<LocationCharacterRemovalRequested>(Handle_LocationCharacterRemovalRequested);
@@ -170,21 +173,23 @@ public class LocationHandler : IHandler
             {
                 if (TryCreateFromData(data, out var location, out var locationCharacter) == false) return;
 
-                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter, data.EntryId);
+                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
+                if (roster.FindById(location, data.EntryId) != null) return;
+                LocationCharacterListPatches.AddEntry(roster, location, locationCharacter, data.EntryId);
             }
         });
     }
 
     private void Handle_NetworkRemoveLocationCharacter(MessagePayload<NetworkRemoveLocationCharacter> payload)
     {
-        LocationCharacterListPatches.RemoveLocationCharacter(objectManager, payload.What);
+        LocationCharacterListPatches.RemoveLocationCharacter(roster, objectManager, payload.What);
     }
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)
     {
         if (objectManager.TryGetObjectWithLogging(payload.What.LocationId, out Location location) == false) return;
 
-        LocationCharacterListPatches.RemoveAllLocationCharacters(location);
+        LocationCharacterListPatches.RemoveAllLocationCharacters(roster, location);
     }
 
     private void Handle_NetworkAddLocationSpecialItem(MessagePayload<NetworkAddLocationSpecialItem> payload)
@@ -289,14 +294,14 @@ public class LocationHandler : IHandler
                 queue.Enqueue(desired);
             }
 
-            var currentSynced = location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced).ToList()
+            var currentSynced = location.GetCharacterList()?.Where(roster.IsSynced).ToList()
                 ?? new List<LocationCharacter>();
 
             foreach (var current in currentSynced)
             {
                 if (current.Character != null &&
                     objectManager.TryGetId(current.Character, out var characterId) &&
-                    desiredByEntry.TryGetValue((characterId, SyncedLocationCharacters.GetEntryId(current)), out var queue) &&
+                    desiredByEntry.TryGetValue((characterId, roster.GetEntryId(current)), out var queue) &&
                     queue.Count > 0)
                 {
                     // Entry already present; consume the matching snapshot entry.
@@ -304,14 +309,14 @@ public class LocationHandler : IHandler
                     continue;
                 }
 
-                LocationCharacterListPatches.RemoveEntry(location, current);
+                LocationCharacterListPatches.RemoveEntry(roster, location, current);
             }
 
             foreach (var missing in desiredByEntry.Values.SelectMany(queue => queue))
             {
                 if (TryCreateFromData(missing, out var entryLocation, out var locationCharacter) == false) continue;
 
-                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter, missing.EntryId);
+                LocationCharacterListPatches.AddEntry(roster, entryLocation, locationCharacter, missing.EntryId);
             }
         }
     }

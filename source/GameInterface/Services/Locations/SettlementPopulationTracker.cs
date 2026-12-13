@@ -35,6 +35,7 @@ internal class SettlementPopulationTracker : IHandler
     private readonly IMessageBroker messageBroker;
     private readonly INetwork network;
     private readonly IObjectManager objectManager;
+    private readonly ILocationNpcRoster roster;
     private readonly FixedTownNpcService fixedTownNpcService;
     private readonly ISettlementHeroSpawnPool heroSpawnPool;
     private readonly IPlayerManager playerManager;
@@ -47,6 +48,7 @@ internal class SettlementPopulationTracker : IHandler
         IMessageBroker messageBroker,
         INetwork network,
         IObjectManager objectManager,
+        ILocationNpcRoster roster,
         FixedTownNpcService fixedTownNpcService,
         ISettlementHeroSpawnPool heroSpawnPool,
         IPlayerManager playerManager)
@@ -54,6 +56,7 @@ internal class SettlementPopulationTracker : IHandler
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
+        this.roster = roster;
         this.fixedTownNpcService = fixedTownNpcService;
         this.heroSpawnPool = heroSpawnPool;
         this.playerManager = playerManager;
@@ -278,14 +281,16 @@ internal class SettlementPopulationTracker : IHandler
 
             foreach (var locationCharacter in location.GetCharacterList() ?? Enumerable.Empty<LocationCharacter>())
             {
+                if (locationCharacter?.Character == null) continue;
+
                 // Players are represented inside interiors by the P2P mission layer, never by the
                 // location roster. Excluding them here (server is authoritative on who is a player)
                 // keeps clients from spawning a frozen roster duplicate next to the P2P agent.
-                var hero = locationCharacter?.Character?.HeroObject;
+                var hero = locationCharacter.Character.HeroObject;
                 if (hero != null && hero.IsPlayerHero()) continue;
 
-                SyncedLocationCharacters.AssignEntryId(locationCharacter);
-                if (LocationCharacterFactory.TryCreateData(objectManager, locationId, locationCharacter, out var data))
+                var entryId = roster.AssignEntryId(locationCharacter);
+                if (LocationCharacterFactory.TryCreateData(objectManager, locationId, locationCharacter, entryId, out var data))
                 {
                     entries.Add(data);
                 }

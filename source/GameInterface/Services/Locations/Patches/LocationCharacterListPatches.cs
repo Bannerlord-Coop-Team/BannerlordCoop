@@ -57,9 +57,10 @@ internal class LocationCharacterListPatches
             return true;
         }
 
-        SyncedLocationCharacters.AssignEntryId(locationCharacter);
+        if (!ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) return true;
+        var entryId = roster.AssignEntryId(locationCharacter);
         MessageBroker.Instance.Publish(__instance,
-            LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter));
+            LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter, entryId));
 
         return true;
     }
@@ -85,7 +86,8 @@ internal class LocationCharacterListPatches
             return false;
         }
 
-        var entryId = SyncedLocationCharacters.GetEntryId(locationCharacter);
+        if (!ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) return true;
+        var entryId = roster.GetEntryId(locationCharacter);
         if (entryId == null || !ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
 
         var decision = DecideMissionRemoval(authority, CampaignMission.Current?.Location == __instance,
@@ -179,26 +181,13 @@ internal class LocationCharacterListPatches
         }
     }
 
-    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter, string entryId)
-    {
-        GameThread.Run(() =>
-        {
-            using (new AllowedThread())
-            {
-                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
-                if (SyncedLocationCharacters.FindById(location, entryId) != null) return;
-                AddEntry(location, locationCharacter, entryId);
-            }
-        });
-    }
-
     /// <summary>
     /// Adds an entry on the main thread under an allowed scope. Vanilla AddCharacter dereferences
     /// the owner complex for hero entries, so an ownerless network-created location adds to the
     /// list directly; owned locations go through ChangeLocation, which also notifies a running
     /// mission at this location so the new arrival is spawned into the scene immediately.
     /// </summary>
-    internal static void AddEntry(Location location, LocationCharacter locationCharacter, string entryId)
+    internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
 
@@ -213,10 +202,10 @@ internal class LocationCharacterListPatches
         }
 
         // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
-        SyncedLocationCharacters.Register(locationCharacter, entryId);
+        roster.Register(locationCharacter, entryId);
     }
 
-    public static void RemoveLocationCharacter(IObjectManager objectManager, NetworkRemoveLocationCharacter removal)
+    public static void RemoveLocationCharacter(ILocationNpcRoster roster, IObjectManager objectManager, NetworkRemoveLocationCharacter removal)
     {
         GameThread.RunSafe(() =>
         {
@@ -224,12 +213,12 @@ internal class LocationCharacterListPatches
             LocationCharacter entry;
             if (removal.EntryId != null)
             {
-                entry = SyncedLocationCharacters.FindById(location, removal.EntryId);
+                entry = roster.FindById(location, removal.EntryId);
             }
             else
             {
                 if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
-                entry = SyncedLocationCharacters.Find(location, character);
+                entry = roster.Find(location, character);
             }
             if (entry == null)
             {
@@ -241,7 +230,7 @@ internal class LocationCharacterListPatches
             using (new AllowedThread())
             {
                 // The dead agent is already gone. Notifying the mission again can fade a survivor of the same template.
-                RemoveEntry(location, entry, notifyMission: !removal.AgentAlreadyRemoved);
+                RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
             }
         });
     }
@@ -252,9 +241,9 @@ internal class LocationCharacterListPatches
     /// encounter whenever any mission runs, so missions without one (field battles) fall back to
     /// the plain removal.
     /// </summary>
-    internal static void RemoveEntry(Location location, LocationCharacter entry, bool notifyMission = true)
+    internal static void RemoveEntry(ILocationNpcRoster roster, Location location, LocationCharacter entry, bool notifyMission = true)
     {
-        SyncedLocationCharacters.Unregister(entry);
+        roster.Unregister(entry);
 
         if (IsLocalPrisonBreakLocation(location)) return;
 
@@ -268,7 +257,7 @@ internal class LocationCharacterListPatches
         location._ownerComplex.ChangeLocation(entry, location, null);
     }
 
-    public static void RemoveAllLocationCharacters(Location location)
+    public static void RemoveAllLocationCharacters(ILocationNpcRoster roster, Location location)
     {
         GameThread.Run(() =>
         {
@@ -276,7 +265,7 @@ internal class LocationCharacterListPatches
             {
                 foreach (var entry in location.GetCharacterList()?.ToList() ?? new List<LocationCharacter>())
                 {
-                    SyncedLocationCharacters.Unregister(entry);
+                    roster.Unregister(entry);
                 }
 
                 if (IsLocalPrisonBreakLocation(location)) return;

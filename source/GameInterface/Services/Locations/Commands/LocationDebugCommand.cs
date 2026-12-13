@@ -354,10 +354,12 @@ public class LocationDebugCommand
     public sealed class RemoveCharacterCoopCommand : ICoopCommand
     {
         private readonly ICommandObjectResolver resolver;
+        private readonly ILocationNpcRoster roster;
 
-        public RemoveCharacterCoopCommand(ICommandObjectResolver resolver)
+        public RemoveCharacterCoopCommand(ICommandObjectResolver resolver, ILocationNpcRoster roster)
         {
             this.resolver = resolver;
+            this.roster = roster;
         }
 
         public string Prefix => "coop.debug.location";
@@ -391,7 +393,7 @@ public class LocationDebugCommand
                 return Failed($"'{args[1]}' is not a character in {resolver.DisplayId(location)}.");
             }
 
-            var entry = SyncedLocationCharacters.Find(location, character);
+            var entry = roster.Find(location, character);
 
             GameThread.Run(() => location.RemoveLocationCharacter(entry));
 

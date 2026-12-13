@@ -1,12 +1,34 @@
 ﻿using Common.Messaging;
 using GameInterface.Services.Locations.Messages;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 
 namespace GameInterface.Services.Locations;
 
-/// <summary>Removes one server NPC by roster id and publishes the confirmed removal.</summary>
+/// <summary>
+/// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
+/// entry id because several entries can share a template and roster positions change on removal.
+/// </summary>
 public interface ILocationNpcRoster : IGameAbstraction
 {
+    /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
+    string AssignEntryId(LocationCharacter entry);
+    string GetEntryId(LocationCharacter entry);
+    bool IsSynced(LocationCharacter entry);
+    void Register(LocationCharacter entry, string entryId);
+    void Unregister(LocationCharacter entry);
+    LocationCharacter FindById(Location location, string entryId);
+
+    /// <summary>
+    /// Finds a roster entry for the given character template, preferring synced entries so that a
+    /// broadcast removal never consumes a locally generated ambient entry of the same template.
+    /// Falls back to any matching entry for untracked rosters.
+    /// </summary>
+    LocationCharacter Find(Location location, CharacterObject character);
+
+    /// <summary>Removes one server NPC by roster id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
 }
 
@@ -14,15 +36,52 @@ public interface ILocationNpcRoster : IGameAbstraction
 internal sealed class LocationNpcRoster : ILocationNpcRoster
 {
     private readonly IMessageBroker messageBroker;
+    private readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
+    private long nextEntryId;
 
     public LocationNpcRoster(IMessageBroker messageBroker)
     {
         this.messageBroker = messageBroker;
     }
 
+    public string AssignEntryId(LocationCharacter entry) =>
+        !entry.Character.IsHero ? syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString()) : null;
+
+    public string GetEntryId(LocationCharacter entry) =>
+        syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+
+    public bool IsSynced(LocationCharacter entry) =>
+        entry != null && syncedCharacters.TryGetValue(entry, out _);
+
+    public void Register(LocationCharacter entry, string entryId)
+    {
+        if (entry == null) return;
+
+        syncedCharacters.Remove(entry);
+        syncedCharacters.Add(entry, entryId);
+    }
+
+    public void Unregister(LocationCharacter entry)
+    {
+        if (entry != null) syncedCharacters.Remove(entry);
+    }
+
+    public LocationCharacter FindById(Location location, string entryId) =>
+        string.IsNullOrEmpty(entryId) ? null :
+            location.GetCharacterList()?.FirstOrDefault(entry => GetEntryId(entry) == entryId);
+
+    public LocationCharacter Find(Location location, CharacterObject character)
+    {
+        var characterList = location?.GetCharacterList();
+        if (characterList == null) return null;
+
+        return characterList.FirstOrDefault(entry => entry.Character == character && IsSynced(entry))
+            ?? characterList.FirstOrDefault(entry => entry.Character == character);
+    }
+
     public bool TryRemoveMissionNpc(Location location, string entryId)
     {
-        var entry = SyncedLocationCharacters.FindById(location, entryId);
+        var entry = FindById(location, entryId);
         if (entry == null || !location._characterList.Remove(entry)) return false;
 
         messageBroker.Publish(location,

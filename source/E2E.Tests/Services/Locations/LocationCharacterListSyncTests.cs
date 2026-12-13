@@ -96,10 +96,12 @@ public class LocationCharacterListSyncTests : IDisposable
             var location = server.GetRegisteredObject<Location>(locationId);
             var entry = LocationRosterSetup.CreateEntry(server.GetRegisteredObject<CharacterObject>(characterId));
 
-            Assert.True(LocationCharacterFactory.TryCreateData(server.ObjectManager, locationId, entry, out var data));
+            var roster = server.Resolve<ILocationNpcRoster>();
+            var entryId = roster.GetEntryId(entry);
+            Assert.True(LocationCharacterFactory.TryCreateData(server.ObjectManager, locationId, entry, entryId, out var data));
             Assert.Null(data.EntryId);
-            Assert.Null(LocationCharacterFactory.CreateAddedEvent(location, entry).EntryId);
-            Assert.False(SyncedLocationCharacters.IsSynced(entry));
+            Assert.Null(LocationCharacterFactory.CreateAddedEvent(location, entry, entryId).EntryId);
+            Assert.False(roster.IsSynced(entry));
         });
     }
 
@@ -116,13 +118,18 @@ public class LocationCharacterListSyncTests : IDisposable
 
         // Assert
         Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var serverLocation));
-        Assert.Single(serverLocation.GetCharacterList());
+        var serverEntry = Assert.Single(serverLocation.GetCharacterList());
+        var entryId = server.Resolve<ILocationNpcRoster>().GetEntryId(serverEntry);
+        Assert.NotNull(entryId);
 
         foreach (var client in TestEnvironment.Clients)
         {
             Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var location));
 
             var locationCharacter = Assert.Single(location.GetCharacterList());
+            var roster = client.Resolve<ILocationNpcRoster>();
+            Assert.Equal(entryId, roster.GetEntryId(locationCharacter));
+            Assert.Null(roster.GetEntryId(serverEntry));
             Assert.True(client.ObjectManager.TryGetId(locationCharacter.Character, out var clientCharacterId));
             Assert.Equal(characterId, clientCharacterId);
         }
