@@ -583,7 +583,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
-        Server.Resolve<SettlementRejectionMessageTracker>().Timestamp = () => now;
+        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => now;
         long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
         MoveServerParty(context, Position(900f, 900f));
 
@@ -633,13 +633,12 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     }
 
     [Fact]
-    public void RejectedSettlementEntry_RepeatsReasonOnlyAfterInterval()
+    public void RejectedSettlementEntry_ShowsEachReasonOnceAndRejectsEveryRequest()
     {
         var client = Clients.First();
         var context = CreateEntryContext(client);
-        long now = 0;
-        Server.Resolve<SettlementRejectionMessageTracker>().Timestamp = () => now;
-        long interval = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
+        // A frozen clock keeps every repeat inside the quiet period; the timing rules are in the tracker tests.
+        ((SettlementRejectionMessageTracker)Server.Resolve<ISettlementRejectionMessageTracker>()).Timestamp = () => 0;
         var battle = CreateServerMapEvent();
         MoveServerParty(context, Position(900f, 900f));
         const string tooFar = "Unable to enter the settlement: your party is too far from the settlement.";
@@ -648,22 +647,13 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             client.InternalMessages.GetMessages<SendInformationMessage>().Select(message => message.Text);
 
         SendSettlementEncounterRequest(client, context);
-        // Another reason at the same settlement in between must not restart the first reason's quiet period.
-        now = interval / 2;
         SetServerPartyMapEventSide(context, battle.MapEventId);
         SendSettlementEncounterRequest(client, context);
         SetServerPartyMapEventSide(context, mapEventId: null);
         SendSettlementEncounterRequest(client, context);
-        now = interval - 1;
-        SendSettlementEncounterRequest(client, context);
 
+        Assert.Equal(3, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
         Assert.Equal(new[] { tooFar, inMapEvent }, MessageTexts());
-
-        now = interval;
-        SendSettlementEncounterRequest(client, context);
-
-        Assert.Equal(5, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
-        Assert.Equal(new[] { tooFar, inMapEvent, tooFar }, MessageTexts());
     }
 
     private void SetServerPartyMapEventSide(EntryContext context, string? mapEventId) => Server.Call(() =>

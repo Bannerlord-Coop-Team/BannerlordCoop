@@ -80,7 +80,6 @@ public class ServerModule : CommonModule
         builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
         builder.RegisterType<SettlementRejectionMessageTracker>()
             .As<ISettlementRejectionMessageTracker>()
-            .AsSelf()
             .InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
         builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
