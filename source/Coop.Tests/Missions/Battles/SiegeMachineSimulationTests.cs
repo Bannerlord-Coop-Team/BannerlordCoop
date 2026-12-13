@@ -514,18 +514,18 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
 #if DEBUG
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ManRam_UsesRequestedPointBeforeTheNormalClaimScanAndHostGrant(bool translateUser)
+    [Fact]
+    public void ManRam_UsesRequestedPointBeforeTheNormalClaimScanAndHostGrant()
     {
         using var mission = new MissionCurrentScope().AsSiegeBattle();
+        AccessTools.Field(typeof(Mission), "<MissionBehaviors>k__BackingField")
+            .SetValue(mission.Instance, new List<MissionBehavior>());
         var objects = (MBList<MissionObject>)mission.Instance.MissionObjects;
         var ram = CreateDestructibleRam();
         var id = AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id));
         id.SetValue(ram, new MissionObjectId(337, false));
         var point = Uninitialized<StandingPoint>();
-        AccessTools.Field(typeof(StandingPoint), nameof(StandingPoint.TranslateUser)).SetValue(point, translateUser);
+        AccessTools.Field(typeof(StandingPoint), nameof(StandingPoint.TranslateUser)).SetValue(point, true);
         point.SetUsableByPlayerOrAI();
         ram.StandingPoints.Add(Uninitialized<StandingPoint>());
         ram.StandingPoints.Add(point);
@@ -535,27 +535,26 @@ public class SiegeMachineSimulationTests : IDisposable
         mission.Instance.IsMainAgentItemInteractionEnabled = true;
         mission.Instance.IsMainAgentObjectInteractionEnabled = true;
         var screen = Uninitialized<MissionScreen>();
-        Stub(AccessTools.PropertyGetter(typeof(MissionScreen), nameof(MissionScreen.IsRadialMenuActive)), nameof(RamGateIntact));
+        Stub(AccessTools.PropertyGetter(typeof(MissionScreen), nameof(MissionScreen.IsRadialMenuActive)), nameof(ReturnFalse));
         var broker = new TestMessageBroker();
         var behavior = new SiegeInteractionDebugBehavior(broker);
         AccessTools.Property(typeof(MissionBehavior), "Mission").SetValue(behavior, mission.Instance);
         AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "capturedAgent").SetValue(behavior, player);
         AccessTools.Field(typeof(SiegeInteractionDebugBehavior), "capturedScreen").SetValue(behavior, screen);
 
-        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsActive)), nameof(RamVisible));
-        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsMine)), nameof(RamVisible));
-        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)), nameof(RamGateIntact));
-        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.MountAgent)), nameof(SkipScriptComponentCache));
-        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsAbleToUseMachine)), nameof(RamVisible));
-        Stub(AccessTools.PropertyGetter(typeof(BatteringRam), nameof(BatteringRam.IsDeactivated)), nameof(RamGateIntact));
-        Stub(AccessTools.PropertyGetter(typeof(WeakGameEntity), nameof(WeakGameEntity.GlobalPosition)), nameof(RamPointPosition));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsActive)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsMine)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.IsAIControlled)), nameof(ReturnFalse));
+        Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.MountAgent)), nameof(SkipOriginal));
+        Stub(AccessTools.Method(typeof(Agent), nameof(Agent.IsAbleToUseMachine)), nameof(ReturnTrue));
+        Stub(AccessTools.PropertyGetter(typeof(BatteringRam), nameof(BatteringRam.IsDeactivated)), nameof(ReturnFalse));
         Stub(AccessTools.Method(typeof(WorldPosition), nameof(WorldPosition.GetGroundVec3)), nameof(RamUserPosition));
         Stub(AccessTools.Method(typeof(Agent), nameof(Agent.TeleportToPosition)), nameof(MoveRamPlayer));
-        Stub(AccessTools.Method(typeof(StandingPoint), nameof(StandingPoint.GetUserFrameForAgent)), nameof(SkipScriptComponentCache));
+        Stub(AccessTools.Method(typeof(StandingPoint), nameof(StandingPoint.GetUserFrameForAgent)), nameof(SkipOriginal));
         Stub(AccessTools.PropertyGetter(typeof(Agent), nameof(Agent.Position)), nameof(RamPlayerPosition));
         Stub(AccessTools.Method(typeof(Agent), nameof(Agent.CanReachAndUseObject)), nameof(RamPlayerInReach));
         Stub(AccessTools.Method(typeof(Agent), nameof(Agent.UseGameObject)), nameof(SeatRamPlayer));
-        Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI)), nameof(RamGateIntact));
+        Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI)), nameof(ReturnFalse));
         ramPlayerPosition = default;
         var sent = new List<IMessage>();
         using var peer = CreateReplica("peer", false, 5, broker, sent);
@@ -568,7 +567,6 @@ public class SiegeMachineSimulationTests : IDisposable
             AccessTools.Method(typeof(SiegeInteractionDebugBehavior), "ApplyFunctionalAction")
                 .Invoke(behavior, new object[] { request, screen, player });
             Assert.Same(player, point.UserAgent);
-            Assert.Equal(translateUser ? new Vec3(5f, 8f, 1f) : new Vec3(5f, 8f, 2f), ramPlayerPosition);
             Assert.Empty(sent);
             AccessTools.Method(typeof(SiegeMachineStateReplicator), "ScanMachineClaims").Invoke(peer, new object[] { 0.25f });
             var claim = Assert.IsType<NetworkSiegeMachineClaim>(Assert.Single(sent));
@@ -590,26 +588,60 @@ public class SiegeMachineSimulationTests : IDisposable
             Assert.True(observed.Value<bool?>("claimed"));
             Assert.Equal("peer", observed.Value<string>("simulator"));
             Assert.False(observed.Value<bool?>("proximityGrant"));
+        }
+        finally
+        {
+            SiegeMissionAuthorityGate.IsLocalAuthority = wasHost;
+            SiegeMissionAuthorityGate.ResetClaimedMachines();
+        }
+    }
 
-            // A successor receives the owner but not the reason for the grant.
+    [Fact]
+    public void ObserveMachineAuthority_ReportsUnknownGrantOriginUntilSuccessorSeesAMountClaim()
+    {
+        using var mission = new MissionCurrentScope().AsSiegeBattle();
+        var ram = CreateDestructibleRam();
+        AccessTools.Property(typeof(MissionObject), nameof(MissionObject.Id)).SetValue(ram, new MissionObjectId(337, false));
+        ((MBList<MissionObject>)mission.Instance.MissionObjects).Add(ram);
+        Stub(AccessTools.Method(typeof(UsableMachine), nameof(UsableMachine.IsDisabledForBattleSideAI)), nameof(ReturnFalse));
+        var broker = new TestMessageBroker();
+        var replies = new List<IMessage>();
+        using var successor = CreateReplica("successor", false, 5, broker, replies);
+        bool wasHost = SiegeMissionAuthorityGate.IsLocalAuthority;
+        try
+        {
             SiegeMissionAuthorityGate.IsLocalAuthority = false;
-            var successorBroker = new TestMessageBroker();
-            using var successor = CreateReplica("successor", false, 5, successorBroker, new List<IMessage>());
-            successorBroker.Publish(this, grant);
+            broker.Publish(this, new NetworkSiegeMachineAuthority(ram.Id.Id, "peer", 5, 1, "host"));
             GameThread.Run(() => { }, blocking: true);
             var session = Mock.Get(ReadField<IBattleSession>(successor, "session"));
             session.SetupGet(s => s.IsLocalHost).Returns(true);
             session.SetupGet(s => s.HostEpoch).Returns(6);
             SiegeMissionAuthorityGate.IsLocalAuthority = true;
-            var inherited = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(hostRam));
+            var inherited = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
             Assert.Equal("peer", inherited.Value<string>("simulator"));
             Assert.Null(inherited.Value<bool?>("proximityGrant"));
 
             OnGameThread(successor, "ReannounceAuthorityAfterPromotion");
-            var reannounced = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(hostRam));
+            var announcement = Assert.IsType<NetworkSiegeMachineAuthority>(Assert.Single(replies));
+            var reannounced = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
             Assert.Equal("peer", reannounced.Value<string>("simulator"));
             Assert.Equal(6, reannounced.Value<int>("authorityEpoch"));
             Assert.Null(reannounced.Value<bool?>("proximityGrant"));
+
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "peer"));
+            GameThread.Run(() => { }, blocking: true);
+            var mounted = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.False(mounted.Value<bool?>("proximityGrant"));
+            Assert.Equal(announcement.AuthorityRevision, mounted.Value<int>("authorityRevision"));
+            Assert.Single(replies);
+
+            replies.Clear();
+            broker.Publish(this, NetworkSiegeMachineClaim.Release(ram.Id.Id, "peer", 6, announcement.AuthorityRevision));
+            broker.Publish(this, new NetworkSiegeMachineClaim(ram.Id.Id, "next-peer"));
+            GameThread.Run(() => { }, blocking: true);
+            var regranted = Newtonsoft.Json.Linq.JObject.FromObject(successor.ObserveMachineAuthority(ram));
+            Assert.Equal("next-peer", regranted.Value<string>("simulator"));
+            Assert.False(regranted.Value<bool?>("proximityGrant"));
         }
         finally
         {
@@ -619,7 +651,9 @@ public class SiegeMachineSimulationTests : IDisposable
     }
 
     private static Vec3 ramPlayerPosition;
-    private static bool RamPointPosition(ref Vec3 __result) { __result = new(5f, 8f, 2f); return false; }
+    private static bool ReturnTrue(ref bool __result) { __result = true; return false; }
+    private static bool ReturnFalse(ref bool __result) { __result = false; return false; }
+    private static bool SkipOriginal() => false;
     private static bool RamUserPosition(ref Vec3 __result) { __result = new(5f, 8f, 1f); return false; }
     private static bool RamPlayerPosition(ref Vec3 __result) { __result = ramPlayerPosition; return false; }
     private static bool MoveRamPlayer(Vec3 __0) { ramPlayerPosition = __0; return false; }

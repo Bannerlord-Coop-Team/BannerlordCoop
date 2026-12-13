@@ -167,12 +167,12 @@ internal static class BattleDebugCommands
                     if (args.Count == 2 && machine is SiegeLadder ladder &&
                         !(args[1] == "fork" ? ReferenceEquals(candidate, ladder._forkPickUpStandingPoint) :
                             ladder._attackerStandingPoints.Contains(candidate))) return false;
-                    if (SiegeMachineStateReplicator.IsCrewGrantableMachine(machine) &&
-                        (machine.IsDeactivated || machine.IsDisabled || candidate.IsInstantUse || !candidate.IsUsableByAgent(agent))) return false;
-                    return !candidate.IsDeactivated && !candidate.IsDisabledForPlayers &&
-                        !candidate.IsDisabledForAgent(agent) && (!candidate.HasUser || candidate.HasAIUser) &&
-                        (machine is RangedSiegeWeapon ranged ? ReferenceEquals(candidate, ranged.PilotStandingPoint) :
-                            !(machine is StonePile stones) || stones.AmmoPickUpPoints.Contains(candidate));
+                    bool vacant = SiegeMachineStateReplicator.IsCrewGrantableMachine(machine)
+                        ? SiegeInteractionDebugBehavior.IsVacantCrewPoint(machine, candidate, agent)
+                        : !candidate.IsDeactivated && !candidate.IsDisabledForPlayers &&
+                            !candidate.IsDisabledForAgent(agent) && (!candidate.HasUser || candidate.HasAIUser);
+                    return vacant && (machine is RangedSiegeWeapon ranged ? ReferenceEquals(candidate, ranged.PilotStandingPoint) :
+                        !(machine is StonePile stones) || stones.AmmoPickUpPoints.Contains(candidate));
                 });
             if (target == null) return Failed("The current machine has no active vacant player standing point for the requested action.");
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
@@ -188,21 +188,27 @@ internal static class BattleDebugCommands
 
     public sealed class SiegeInteractionRequestCoopCommand : ICoopCommand
     {
+        private static readonly string[] AttackerActions = { "capture", "dismount", "man", "handler-stop", "restore" };
+        private static readonly string[] DefenderOnlyActions =
+        {
+            "stage", "approach", "aim", "watch", "arm-use", "arm-stop", "use", "fire", "attack", "stop",
+            "handler-use", "handler-fire", "handler-reload", "prepare-arrows", "handler-throw"
+        };
+
         private readonly IPlayerManager players;
         private readonly IObjectManager objects;
         private readonly INetwork network;
 
         public string Prefix => "coop.debug.battle";
         public string Name => "siege_interaction_request";
-        public string Description => "For a ram claim, use a non-host attacker controlling only their hero. Dismount with machine id 0, " +
-            "then run siege_interaction_target. Check the ram is host-owned before capture and man. Finish with handler-stop and restore.";
+        public string Description => "Routes a siege interaction fixture action to a connected participant.";
         public CoopCommandSide Side => CoopCommandSide.Server;
         public IExpectedArgs[] ExpectedArgs { get; } = new IExpectedArgs[]
         {
-            new ExpectedArgs("controller_id", "Connected siege participant. Attackers can dismount, capture, man, handler-stop and restore."),
+            new ExpectedArgs("controller_id", "Connected siege participant. Attacker actions: " + string.Join(", ", AttackerActions) + "."),
             new ExpectedArgs("request_id", "Unique native input request."),
             new ExpectedArgs("machine_id", "Use 0 for dismount, then the id from siege_interaction_target."),
-            new ExpectedArgs("action", "capture, prepare-arrows, dismount, stage, approach, aim, watch, use, man, handler-stop, fire, attack, stop or restore."),
+            new ExpectedArgs("action", string.Join(", ", AttackerActions.Concat(DefenderOnlyActions)) + "."),
             new ExpectedArgs("standing_point", "Existing standing point index.", isRequired: false)
         };
 
@@ -221,12 +227,10 @@ internal static class BattleDebugCommands
                 !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int machineId))
                 return Failed("Expected controller_id, unique request_id, machine_id, action and optional standing_point.");
             int standingPoint = 0;
-            bool crewAction = args[3] is "capture" or "dismount" or "man" or "handler-stop" or "restore";
-            if ((!crewAction && args[3] is not ("stage" or "approach" or "aim" or "watch" or "arm-use" or "arm-stop" or
-                    "use" or "fire" or "attack" or "stop" or "handler-use" or "handler-fire" or "handler-reload" or
-                    "prepare-arrows" or "handler-throw")) ||
-                (args.Count == 5 && !int.TryParse(args[4], out standingPoint)))
-                return Failed("Invalid action or standing point.");
+            string action = args[3];
+            bool attackerAllowed = AttackerActions.Contains(action);
+            if (!attackerAllowed && !DefenderOnlyActions.Contains(action)) return Failed("Invalid action.");
+            if (args.Count == 5 && !int.TryParse(args[4], out standingPoint)) return Failed("Invalid standing point.");
             if (!players.TryGetPlayer(args[0], out var player) ||
                 !players.TryGetPeer(args[0], out var peer) || peer == null || peer.ConnectionState != ConnectionState.Connected ||
                 !players.TryGetPlayer(peer, out var boundPlayer) || !ReferenceEquals(player, boundPlayer) ||
@@ -234,9 +238,9 @@ internal static class BattleDebugCommands
                 party.MapEvent?.IsSiegeAssault != true || !objects.TryGetId(party.MapEvent, out string mapEventId))
                 return Failed("The controller must be connected and in the active siege assault.");
             var side = party.MapEventSide?.MissionSide;
-            if (side != BattleSideEnum.Defender && !(crewAction && side == BattleSideEnum.Attacker))
-                return Failed("This siege interaction is unavailable on the participant's side.");
-            network.Send(peer, new NetworkSiegeInteractionDebugRequest(mapEventId, args[0], args[1], machineId, args[3], standingPoint));
+            bool sideAllowed = side == BattleSideEnum.Defender || (attackerAllowed && side == BattleSideEnum.Attacker);
+            if (!sideAllowed) return Failed("This siege interaction is unavailable on the participant's side.");
+            network.Send(peer, new NetworkSiegeInteractionDebugRequest(mapEventId, args[0], args[1], machineId, action, standingPoint));
             return Succeeded("LIVE_TEST_JSON=" + JsonConvert.SerializeObject(new
             {
                 success = true, status = "routed_outcome_pending", controllerId = args[0],

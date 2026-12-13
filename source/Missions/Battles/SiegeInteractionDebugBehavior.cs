@@ -9,6 +9,7 @@ using GameInterface.Services.MapEvents.Messages;
 using TaleWorlds.Core;
 using Missions.Messages;
 using Missions.Missiles.Message;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -650,10 +651,33 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         if (!externalInput) Input.PressKey(key.KeyboardKey.InputKey);
     }
 
+    internal static bool IsVacantCrewPoint(UsableMachine machine, StandingPoint point, Agent agent)
+        => !machine.IsDeactivated && !machine.IsDisabled && !point.IsDeactivated && !point.IsDisabledForPlayers &&
+            !point.IsInstantUse && agent.CanUseObject(point) && agent.ObjectHasVacantPosition(point);
+
+    internal bool CanStartUsing(bool man, UsableMachine machine, StandingPoint point, MissionScreen screen, Agent agent)
+    {
+        if (!man && (!ReferenceEquals(interaction?._currentInteractableObject, point) ||
+            !ReferenceEquals(interaction.CurrentFocusedMachine, machine))) return false;
+        if (!Mission.IsMainAgentItemInteractionEnabled || screen.IsRadialMenuActive || Mission.IsOrderMenuOpen) return false;
+
+        if (man)
+        {
+            return SiegeMachineStateReplicator.IsCrewGrantableMachine(machine) && agent.IsMine &&
+                Mission.IsMainAgentObjectInteractionEnabled && !agent.IsUsingGameObject && agent.IsAbleToUseMachine() &&
+                IsVacantCrewPoint(machine, point, agent);
+        }
+
+        return !machine.IsDeactivated && !machine.IsDisabled && !point.IsDeactivated && !point.IsDisabledForPlayers &&
+            !point.IsDisabledForAgent(agent) && !agent.IsUsingGameObject && agent.IsAbleToUseMachine() &&
+            agent.ObjectHasVacantPosition(point);
+    }
+
     private void ApplyFunctionalAction(NetworkSiegeInteractionDebugRequest request, MissionScreen screen, Agent agent)
     {
+        bool man = request.Action == "man";
         functionalAction = null;
-        status = "fixture_handler_rejected";
+        status = man ? "fixture_man_rejected" : "fixture_handler_rejected";
         if (capturedAgent != agent || agent == null || !agent.IsActive() || capturedScreen != screen ||
             agent.Mission != Mission || pressInvoked || externalInputArmed) return;
         var machine = Mission.MissionObjects.OfType<UsableMachine>()
@@ -663,25 +687,25 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
         bool usingTarget = agent.IsUsingGameObject && usedPoint != null &&
             machine.StandingPoints.Contains(usedPoint) && ReferenceEquals(usedPoint.UserAgent, agent);
         StandingPoint point;
-        bool startUsing = request.Action is "man" or "handler-use";
+        bool startUsing = man || request.Action == "handler-use";
+        JObject authorityBeforeUse = null;
         if (startUsing)
         {
             if (request.StandingPointIndex < 0 || request.StandingPointIndex >= machine.StandingPoints.Count) return;
             point = machine.StandingPoints[request.StandingPointIndex];
-            if (request.Action == "handler-use" && (!ReferenceEquals(interaction?._currentInteractableObject, point) ||
-                !ReferenceEquals(interaction.CurrentFocusedMachine, machine))) return;
-            if (!Mission.IsMainAgentItemInteractionEnabled || screen.IsRadialMenuActive || Mission.IsOrderMenuOpen ||
-                machine.IsDeactivated || machine.IsDisabled || point.IsDeactivated || point.IsDisabledForPlayers ||
-                agent.IsUsingGameObject || !agent.IsAbleToUseMachine() || !agent.CanUseObject(point) ||
-                !agent.ObjectHasVacantPosition(point)) return;
-            if (request.Action == "man")
+            if (point == null || !CanStartUsing(man, machine, point, screen, agent)) return;
+            if (man)
             {
-                if (!SiegeMachineStateReplicator.IsCrewGrantableMachine(machine) || !agent.IsMine || point.IsInstantUse ||
-                    !Mission.IsMainAgentObjectInteractionEnabled) return;
+                var controller = Mission.GetMissionBehavior<CoopBattleController>();
+                if (controller?.DebugSiegeMachineState?.TryGetMachineAuthority(machine.Id.Id,
+                    out var simulator, out var hostEpoch, out var authorityRevision) == true)
+                    authorityBeforeUse = JObject.FromObject(new { simulator, hostEpoch, authorityRevision });
+
                 // A moving seat can leave camera focus between staging and use.
                 agent.TeleportToPosition(point.TranslateUser
                     ? point.GetUserFrameForAgent(agent).Origin.GetGroundVec3()
                     : point.GameEntity.GlobalPosition);
+                status = "fixture_man_unreachable";
             }
             float distance = point.GetUserFrameForAgent(agent).Origin.AsVec2.DistanceSquared(agent.Position.AsVec2);
             if (!agent.CanReachAndUseObject(point, distance)) return;
@@ -720,6 +744,12 @@ public sealed class SiegeInteractionDebugBehavior : MissionBehavior, ISiegeInter
             requestId, action = request.Action, machineId = machine.Id.Id, pointId = point.Id.Id,
             tick, usingBefore, usingAfter = agent.IsUsingGameObject, usedObject = Describe(agent.CurrentlyUsedGameObject)
         };
+        if (man)
+        {
+            var result = JObject.FromObject(functionalAction);
+            result["authorityBeforeUse"] = authorityBeforeUse;
+            functionalAction = result;
+        }
         status = "fixture_handler_invoked";
     }
 
