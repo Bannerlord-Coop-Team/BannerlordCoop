@@ -18,7 +18,7 @@ public interface INavalDeckMovementProbe
     void RemoveRecipient(string recipient);
     /// <summary>Starts fresh and stops recording when the mission's deck seam changes.</summary>
     void Reset();
-    /// <summary>Reports the last ten simulation seconds of actual per-agent sends.</summary>
+    /// <summary>Reports the recorded sends from the last ten simulation seconds; empty until recording starts.</summary>
     object Inspect(float time);
 #if DEBUG
     /// <summary>Replaces the selected remote agent's rejection budget; zero cancels it.</summary>

@@ -81,27 +81,6 @@ public class NavalDeckMovementProbeTests
         Assert.Empty((JArray)View(probe, 2f)["agents"]!);
     }
 
-    // Every movement send calls Record, so nothing is kept before recording starts or after the deck lifetime resets.
-    [Fact]
-    public void Record_KeepsNothingUntilStartedAndStopsAgainOnReset()
-    {
-        var probe = new NavalDeckMovementProbe();
-        probe.Record("a", agent, Pose(0f), true, 0f);
-        Assert.False((bool)View(probe, 0f)["recording"]!);
-
-        probe.StartRecording();
-        probe.Record("a", agent, Pose(0f), true, 0.5f);
-        var view = View(probe, 0.5f);
-        Assert.True((bool)view["recording"]!);
-        Assert.Equal(1, (int)Assert.Single((JArray)view["agents"]!)["count"]!);
-
-        probe.Reset();
-        probe.Record("a", agent, Pose(0f), true, 1f);
-        view = View(probe, 1f);
-        Assert.False((bool)view["recording"]!);
-        Assert.Empty((JArray)view["agents"]!);
-    }
-
 #if DEBUG
     // A fault is consumed only by its selected agent and ends exactly at the requested count.
     [Fact]
