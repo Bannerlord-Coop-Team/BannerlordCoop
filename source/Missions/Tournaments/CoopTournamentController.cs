@@ -1972,11 +1972,10 @@ public class CoopTournamentController : CoopMissionController
         if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
+        // The next authoritative movement poll gives a mount its AI controller and speed.
+        if (agent.IsMount) return;
         agent.Controller = AgentControllerType.AI;
-        if (agent.IsMount)
-            agent.SetMaximumSpeedLimit(-1f, isMultiplier: false);
-        else
-            AgentAiWaker.Wake(agent);
+        AgentAiWaker.Wake(agent);
     }
 
     private void ResumeHostFight()

@@ -33,6 +33,7 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             riderMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
 
             MigrateToNewHost(controller);
+            newHost.Resolve<ICoopMissionComponent>().AgentMovementHandler.PollMovement(0f);
 
             AssertMountRunsUnderNewHostAi(registry, mountId);
             Assert.Same(rider, mount.RiderAgent);
@@ -64,6 +65,7 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             Assert.False(rider.IsActive());
 
             MigrateToNewHost(controller);
+            newHost.Resolve<ICoopMissionComponent>().AgentMovementHandler.PollMovement(0f);
 
             AssertMountRunsUnderNewHostAi(registry, mountId);
             Assert.Null(mount.RiderAgent);
@@ -121,7 +123,7 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
         Assert.True(AgentMirror.TryGet(mountInfo.Agent, out var mountMirror));
         Assert.Equal(AgentControllerType.AI, mountMirror.Controller);
         Assert.Equal(-1f, mountMirror.MaximumSpeedLimit);
-        Assert.Equal(1, mountMirror.SetMaximumSpeedLimitCalls);
+        Assert.Single(mountMirror.Components.OfType<CommonAIComponent>());
         Assert.Equal(AgentMovementLockedState.None, mountMirror.MovementLockedState);
     }
 
