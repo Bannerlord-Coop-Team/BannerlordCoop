@@ -144,7 +144,7 @@
     <string id="str_coop_in_clan" text="{=str_coop_in_clan}In Clan" />
     <string id="str_coop_clan_status" text="{=str_coop_clan_status}Clan Status" />
     <string id="str_coop_ransom_no_longer_enough_gold" text="{=str_coop_ransom_no_longer_enough_gold}You no longer have enough gold to pay the ransom." />
-    <string id="str_coop_education_stage_changed" text="{=str_coop_education_stage_changed}{CHILD}'s education choices were not applied because a parent's attributes changed. The education notice will return tomorrow." />
+    <string id="str_coop_education_stage_changed" text="{=str_coop_education_stage_changed}{CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow." />
     <string id="str_coop_education_not_educator" text="{=str_coop_education_not_educator}{CHILD}'s education choices were not applied because this education is no longer yours to choose." />
     <string id="str_coop_prison_break_not_enough_gold" text="{=str_coop_prison_break_not_enough_gold}You no longer have enough gold to pay the guard." />
     <string id="str_coop_prison_break_prisoner_unavailable" text="{=str_coop_prison_break_prisoner_unavailable}The prisoner is no longer held here." />
