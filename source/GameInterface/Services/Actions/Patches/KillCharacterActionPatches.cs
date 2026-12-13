@@ -43,6 +43,7 @@ internal class KillCharacterActionPatches
         if (!victim.IsAlive) return false;
 
         MobileParty partyBelongedTo = victim.PartyBelongedTo;
+        bool victimLedParty = partyBelongedTo?.LeaderHero == victim;
         bool skipDeathMarkCheck = false;
         if ((partyBelongedTo?.MapEvent) == null)
         {
@@ -117,8 +118,8 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
-        // Both holds above clear a leaderless raft's move to shore, and its disabled AI won't give it another.
-        if (partyBelongedTo is { IsActive: true, IsInRaftState: true, LeaderHero: null } &&
+        // The leader's death holds clear a raft's move to shore, and its disabled AI won't give it another.
+        if (victimLedParty && partyBelongedTo is { IsActive: true, IsInRaftState: true } &&
             ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
         {
             raftFleet.ResumeRaft(partyBelongedTo);

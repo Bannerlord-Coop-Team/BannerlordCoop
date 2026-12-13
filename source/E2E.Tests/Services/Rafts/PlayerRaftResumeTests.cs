@@ -30,7 +30,7 @@ namespace E2E.Tests.Services.Rafts;
 
 /// <summary>
 /// A player's raft at sea gets its move to the nearest shore again after the move was lost: on reconnect, after a
-/// battle, from coop.unstuck and after a clan party's leader dies. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
+/// battle, from coop.unstuck and after its leader dies. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
 /// </summary>
 public class PlayerRaftResumeTests : MapEventTestBase
 {
@@ -149,9 +149,12 @@ public class PlayerRaftResumeTests : MapEventTestBase
         Assert.Equal(new[] { "player_raft_state" }, menuRecorder.MenusFor(Client));
     }
 
-    [Fact]
-    public void CompanionDiesInSailingArmy_ShiplessFollowerKeepsMovingToShore()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompanionDiesInSailingArmy_ShiplessFollowerKeepsMovingToShore(bool otherHeroInParty)
     {
+        var otherHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var leaderId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var partyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var shipId = TestEnvironment.CreateRegisteredObject<Ship>();
@@ -180,6 +183,8 @@ public class PlayerRaftResumeTests : MapEventTestBase
                 companion.CompanionOf = leader.ActualClan;
                 party.ActualClan = leader.ActualClan;
                 party.MemberRoster.AddToCounts(Server.GetRegisteredObject<CharacterObject>(troopId), 10);
+                if (otherHeroInParty)
+                    party.MemberRoster.AddToCounts(Server.GetRegisteredObject<Hero>(otherHeroId).CharacterObject, 1);
                 ChangeShipOwnerAction.ApplyByProduction(leader.Party, Server.GetRegisteredObject<Ship>(shipId));
                 leader.Position = party.Position = SeaSpot;
                 leader._isCurrentlyAtSea = party._isCurrentlyAtSea = true;
@@ -203,12 +208,12 @@ public class PlayerRaftResumeTests : MapEventTestBase
             KillCharacterAction.ApplyInternal(companion, null, KillCharacterAction.KillCharacterActionDetail.DiedOfOldAge, false, true);
 
             Assert.False(companion.IsAlive);
-            Assert.Null(party.LeaderHero);
+            Assert.Same(otherHeroInParty ? Server.GetRegisteredObject<Hero>(otherHeroId) : null, party.LeaderHero);
             Assert.Null(party.Army);
             Assert.Null(party.AttachedTo);
             Assert.True(party.IsInRaftState);
             Assert.True(party.Ai.IsDisabled);
-            Assert.True(disband.IsPartyWaitingForDisband(party));
+            Assert.Equal(!otherHeroInParty, disband.IsPartyWaitingForDisband(party));
             Assert.Equal(MoveModeType.Point, party.PartyMoveMode);
         }, MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(KillCharacterAction), nameof(KillCharacterAction.CreateObituary)))

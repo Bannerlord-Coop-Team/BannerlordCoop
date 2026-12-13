@@ -47,7 +47,7 @@ public interface IPlayerRaftFleetInterface : IGameAbstraction
     void LeaveRaftAtSea(MobileParty party);
 
     /// <summary>
-    /// Sends a raft free at sea, a player's or a leaderless clan party's, to the nearest shore again after its move to land
+    /// Sends a raft free at sea, a player's or one whose leader died, to the nearest shore again after its move to land
     /// was lost, on the server and every client. Returns false for a party that isn't a raft free at sea.
     /// </summary>
     bool ResumeRaft(MobileParty party);
