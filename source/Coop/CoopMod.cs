@@ -27,7 +27,9 @@ using GameInterface.Services.UI.CrashReporting;
 using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
+using Missions.Tournaments;
 using Serilog;
+using Serilog.Events;
 using System;
 #if DEBUG
 using System.Collections.Generic;
@@ -303,10 +305,11 @@ namespace Coop
                     preservedLogBeginningBytes,
                     compactedLogFileSizeBytes))
 #if DEBUG
-                .MinimumLevel.Debug();
+                .MinimumLevel.Debug()
 #else
-                .MinimumLevel.Information();
+                .MinimumLevel.Information()
 #endif
+                .MinimumLevel.Override(typeof(CoopTournamentFightMissionController).FullName, LogEventLevel.Debug);
             Logger = LogManager.GetLogger<CoopMod>();
         }
 

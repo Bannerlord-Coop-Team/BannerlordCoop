@@ -477,7 +477,7 @@ public class CoopTournamentController : CoopMissionController
                 agent.SetIsAIPaused(true);
                 paused++;
             }
-            fightController.ResetCombatTimer();
+            fightController.StartStallDiagnostics(session.CurrentMatchId);
             Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
         });
     }
@@ -2054,7 +2054,7 @@ public class CoopTournamentController : CoopMissionController
     {
         if (fightController == null) return;
 
-        fightController.ResetCombatTimer();
+        fightController.ResetRecovery();
         fightController._match = null;
         fightController._currentTournamentAgents = new List<Agent>();
         fightController._currentTournamentMountAgents = new List<Agent>();
