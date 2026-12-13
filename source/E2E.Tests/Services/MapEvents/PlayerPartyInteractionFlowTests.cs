@@ -4314,7 +4314,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NpcPeaceBarter_DuringSiege_EndsSiegeWithoutOpeningServerMenu(bool playerBesieges)
+    public void NpcPeaceBarter_BesiegerOrDefender_EndsSiegeWithoutOpeningServerMenu(bool playerBesieges)
     {
         const int initialPlayerGold = 1_000_000;
         const int offeredGold = 500_000;
@@ -4348,6 +4348,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
                 settlement._partiesCache.Add(playerParty);
                 targetParty.SetShortTermBehavior(AiBehavior.AssaultSettlement, settlement.Party);
             }
+
+            // Enable vanilla's diplomacy teardown and map menu path in the test campaign.
             Campaign.Current.SiegeEventManager._siegeEvents.Add(settlement.SiegeEvent);
             Campaign.Current.Models.PartyImpairmentModel = new DefaultPartyImpairmentModel();
             Campaign.Current.Models.PartyNavigationModel = new DefaultPartyNavigationModel();
@@ -4367,6 +4369,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
             if (!playerBesieges)
             {
+                // The queued assault must leave the defender's encounter open until submission.
                 Assert.Equal(AiBehavior.AssaultSettlement, targetParty.ShortTermBehavior);
                 Assert.False(InvokeEncounterPrefix("Prefix", targetParty, settlement));
                 Assert.Null(targetParty.MapEvent);

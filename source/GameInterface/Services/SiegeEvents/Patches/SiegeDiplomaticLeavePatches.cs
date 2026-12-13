@@ -59,7 +59,7 @@ internal class SiegeDiplomaticLeavePatches
         var getPlayerSiegeEvent = AccessTools.PropertyGetter(typeof(PlayerSiege), nameof(PlayerSiege.PlayerSiegeEvent));
         var playerSiegeEvent = codes.Single(code => code.Calls(getPlayerSiegeEvent));
 
-        // This check only runs on the server, where a peace barter can temporarily set MainParty.
+        // Skip vanilla's local-player siege branch on the server even when a peace barter sets MainParty.
         playerSiegeEvent.opcode = OpCodes.Ldnull;
         playerSiegeEvent.operand = null;
         return codes;
