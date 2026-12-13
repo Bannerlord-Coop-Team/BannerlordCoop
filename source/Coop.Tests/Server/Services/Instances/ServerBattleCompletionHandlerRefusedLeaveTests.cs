@@ -101,6 +101,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 
         Retreats(leaderPeer, LeaderControllerId);
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+        Assert.Empty(broker.Messages.GetMessages<AuthoritativeBattleConclusionRequested>());
 
         Publish(this, new CampaignTick());
 
