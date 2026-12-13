@@ -100,9 +100,10 @@ public class ClientSettlementExitEnterHandler : IHandler
             return;
 
         // Automatic recovery has its own repeat guard below, so it never waits on a rejected arrival.
-        if (!payload.IsAutomaticRecovery &&
-            lastRejectedStart.PartyId == partyId && lastRejectedStart.SettlementId == settlementId &&
-            !HasElapsed(lastRejectedStart.RejectedAt, Timestamp(), RejectedEntryRetryDelay))
+        bool waitingAfterRejection = lastRejectedStart.PartyId == partyId &&
+            lastRejectedStart.SettlementId == settlementId &&
+            !HasElapsed(lastRejectedStart.RejectedAt, Timestamp(), RejectedEntryRetryDelay);
+        if (!payload.IsAutomaticRecovery && waitingAfterRejection)
             return;
 
         if (payload.IsAutomaticRecovery)
