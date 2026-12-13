@@ -16,8 +16,8 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Party;
 
-/// <summary>Withdrawals from a garrison or dungeon whose local xp has drifted from the server.</summary>
-public class GarrisonRosterXpTests : SyncTestBase
+/// <summary>Settlement roster XP synchronization for garrison and dungeon withdrawals.</summary>
+public class SettlementRosterXpTests : SyncTestBase
 {
     private EnvironmentInstance Client => Clients.First();
     private TestNetworkRouter Router => Client.Resolve<TestNetworkRouter>();
@@ -28,7 +28,7 @@ public class GarrisonRosterXpTests : SyncTestBase
     private string partyId = null!;
     private PartyScreenLogic logic = null!;
 
-    public GarrisonRosterXpTests(ITestOutputHelper output) : base(output)
+    public SettlementRosterXpTests(ITestOutputHelper output) : base(output)
     {
     }
 
@@ -97,6 +97,7 @@ public class GarrisonRosterXpTests : SyncTestBase
     {
         CreateFixture(PartyScreenLogic.TroopType.Prisoner, count: 2, serverXp: 279, hasPrisoner: true);
         OpenScreen(clientXp: 558);
+        // This makes the SetXp apply throw while the client refreshes recruitable prisoners.
         var model = new FailingRecruitmentModel();
         Client.Call(() =>
         {

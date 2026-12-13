@@ -9,7 +9,7 @@ using Xunit;
 namespace GameInterface.Tests.Services.MobilePartyAIs;
 
 /// <summary>Verifies the native stronger-party check is the only IsMainParty read replaced.</summary>
-public class DefaultMobilePartyAIModelPatchesTests
+public class StrongerPlayerAttackSuppressionPatchTests
 {
     [Fact]
     public void TranspilerSwapsOnlyTheStrongerPartyRead()
@@ -25,7 +25,7 @@ public class DefaultMobilePartyAIModelPatchesTests
             .Where(index => original[index].Calls(getter) && original[index + 4].Calls(strength));
         int strongerCheckIndex = Assert.Single(strengthReads);
 
-        var patched = DefaultMobilePartyAIModelPatches.ReplaceStrongerMainPartyCheck(original).ToList();
+        var patched = StrongerPlayerAttackSuppressionPatch.ReplaceStrongerMainPartyCheck(original).ToList();
         var untouchedRead = Assert.Single(patched, code => code.Calls(getter));
         Assert.Same(mainPartyReads[1], untouchedRead);
         Assert.Equal(original.Count, patched.Count);
@@ -37,7 +37,7 @@ public class DefaultMobilePartyAIModelPatchesTests
 
         var strongerPartyCheck = patched[strongerCheckIndex];
         Assert.Equal(OpCodes.Call, strongerPartyCheck.opcode);
-        var activePlayerCheck = AccessTools.Method(typeof(DefaultMobilePartyAIModelPatches), "IsActivePlayerParty");
+        var activePlayerCheck = AccessTools.Method(typeof(StrongerPlayerAttackSuppressionPatch), "IsActivePlayerParty");
         Assert.True(strongerPartyCheck.Calls(activePlayerCheck));
     }
 }

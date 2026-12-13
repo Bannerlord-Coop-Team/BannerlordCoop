@@ -66,7 +66,7 @@ public class ConnectionLogic : IConnectionLogic
     }
 
     public TransferSaveState SetTransferSaveState(Player acknowledgedPlayer) =>
-        ChangeState(CreateTransferSaveState(acknowledgedPlayer));
+        ChangeState(new TransferSaveState(this, context.CreateJoinSaveTransfer(), acknowledgedPlayer));
 
     private TState ChangeState<TState>(TState newState) where TState : IConnectionState
     {
@@ -102,12 +102,6 @@ public class ConnectionLogic : IConnectionLogic
             [typeof(MissionState)] = () => new MissionState(this, context.MessageBroker),
         };
     }
-
-    // Kept out of the table because it needs the acknowledged player; SetTransferSaveState is its only caller.
-    private TransferSaveState CreateTransferSaveState(Player acknowledgedPlayer) => new TransferSaveState(
-        this, context.MessageBroker, context.Network, context.CoopSessionProvider, context.SaveInterface,
-        context.ConnectionMessageQueue, context.Coalescer, context.AttachmentIdMapper, context.ServerOptionsProvider,
-        context.LootShipHold, context.PlayerManager, acknowledgedPlayer);
 
     public void Dispose()
     {
