@@ -6,7 +6,10 @@ namespace Missions.Battles;
 /// <summary>Picks the local team for reinforcements, replicated agents and hulls.</summary>
 public interface IBattleTeamResolver
 {
-    /// <summary>Commanded troops and troops in the player's army stay on PlayerTeam. Other allies join PlayerAllyTeam when it exists.</summary>
+    /// <summary>
+    /// [Game thread] On the player's side, commanded troops and troops in the player's army stay on <c>PlayerTeam</c> and other
+    /// allies join <c>PlayerAllyTeam</c> when it exists. Any other main team is returned as is.
+    /// </summary>
     Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin);
 
     /// <summary>
