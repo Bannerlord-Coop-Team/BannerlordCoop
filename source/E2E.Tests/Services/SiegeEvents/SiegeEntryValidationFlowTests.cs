@@ -649,6 +649,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
 
         SendSettlementEncounterRequest(client, context);
         // Another reason at the same settlement in between must not restart the first reason's quiet period.
+        now = interval / 2;
         SetServerPartyMapEventSide(context, battle.MapEventId);
         SendSettlementEncounterRequest(client, context);
         SetServerPartyMapEventSide(context, mapEventId: null);
