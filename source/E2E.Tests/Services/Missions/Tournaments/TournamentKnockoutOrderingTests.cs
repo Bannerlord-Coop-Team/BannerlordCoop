@@ -99,7 +99,8 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
         {
             Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mount));
             Assert.Equal(AgentControllerType.None, mount.Agent.Controller);
-            Assert.Single(mount.Agent.Components.OfType<CommonAIComponent>());
+            Assert.True(AgentMirror.TryGet(mount.Agent, out var mountMirror));
+            Assert.Single(mountMirror.Components.OfType<CommonAIComponent>());
         });
     }
 
