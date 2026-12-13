@@ -29,6 +29,9 @@ public interface ISaveInterface : IGameAbstraction
 
     /// <summary>The slot every save of an ironman campaign goes to, or null when the campaign is not ironman.</summary>
     string IronmanSaveName { get; }
+
+    /// <summary>The server's reusable slot for player-requested saves, or null without a campaign.</summary>
+    string CampaignSaveName { get; }
 }
 
 internal class SaveInterface : ISaveInterface
@@ -41,6 +44,8 @@ internal class SaveInterface : ISaveInterface
 
     public string IronmanSaveName =>
         CampaignOptions.IsIronmanMode ? Campaign.Current?.SaveHandler?.IronmanModSaveName : null;
+
+    public string CampaignSaveName => CanQueueSave ? IronmanSaveName ?? $"Coop_{Campaign.Current.UniqueGameId}" : null;
 
     public bool TryQueueSave(string saveName)
     {
