@@ -125,14 +125,19 @@ public class MobilePartyMovementTests : SyncTestBase
                 MobileParty.MainParty.Ai.CheckPartyNeedsUpdate();
             });
             TestEnvironment.PumpAndFlush();
-            Server.Call(() =>
-                Assert.Equal(AiBehavior.EngageParty, Server.GetRegisteredObject<MobileParty>(player.MobilePartyId).DefaultBehavior));
+            // Every other machine starts out engaging, so the asserts below show each one change to hold
+            foreach (var instance in Clients.Where(c => c != owner).Prepend(Server))
+            {
+                instance.Call(() =>
+                    Assert.Equal(AiBehavior.EngageParty, instance.GetRegisteredObject<MobileParty>(player.MobilePartyId).DefaultBehavior));
+            }
+            // The click order is already handled, so only the hidden target can change the behavior below
+            owner.Call(() => Assert.False(MobileParty.MainParty.Ai.DefaultBehaviorNeedsUpdate));
 
             // Act
             owner.Call(() =>
             {
                 var mainParty = MobileParty.MainParty;
-                Assert.False(mainParty.Ai.DefaultBehaviorNeedsUpdate);
                 owner.GetRegisteredObject<MobileParty>(TargetPartyId).IsVisible = false;
                 // Campaign time stands still here, so make the next AI check due
                 mainParty.Ai._nextAiCheckTime = CampaignTime.Now;
