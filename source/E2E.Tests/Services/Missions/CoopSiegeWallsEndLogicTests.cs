@@ -43,13 +43,7 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
             var attackerTeam = mock.AddTeam(BattleSideEnum.Attacker);
             mock.PlayerTeam = mock.AttackerTeam;
             var defenderTeam = mock.AddTeam(BattleSideEnum.Defender);
-            var spawnLogic = new Mock<IMissionAgentSpawnLogic>();
-            spawnLogic.Setup(logic => logic.GetReinforcementInterval(BattleSideEnum.Defender)).Returns(ReinforcementInterval);
-            var end = new CoopSiegeWallsEndLogic(defenderTroopsForPullBack: 1);
-            AccessTools.Property(typeof(MissionBehavior), nameof(MissionBehavior.Mission)).SetValue(end, mock.Shell);
-            end.OnBehaviorInitialize();
-            end._missionAgentSpawnLogic = spawnLogic.Object;
-            end.ChangeCanCheckForEndCondition(true);
+            var end = AddWallsEnd(mock);
 
             mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(attackerTeam).Controller(AgentControllerType.Player));
             var routed = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop).Team(defenderTeam).Controller(AgentControllerType.AI));
@@ -160,13 +154,7 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
             mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
                 .Team(attackers).Controller(AgentControllerType.Player));
 
-            var spawner = new Mock<IMissionAgentSpawnLogic>();
-            spawner.Setup(logic => logic.GetReinforcementInterval(BattleSideEnum.Defender)).Returns(ReinforcementInterval);
-            var end = new CoopSiegeWallsEndLogic(defenderTroopsForPullBack: 1) { Mission = mission.Shell };
-            mission.Shell.MissionBehaviors.Add(end);
-            end.OnBehaviorInitialize();
-            end._missionAgentSpawnLogic = spawner.Object;
-            end.ChangeCanCheckForEndCondition(true);
+            var end = AddWallsEnd(mission);
 
             var registry = client.Resolve<INetworkAgentRegistry>();
             foreach (var id in new[] { firstDefender, lastDefender })
@@ -220,6 +208,19 @@ public class CoopSiegeWallsEndLogicTests : MissionTestEnvironment
                 }, FixedMissionClock);
             }
         }
+    }
+
+    // Walls that fall back after one routed defender, with vanilla's retreat wait built from ReinforcementInterval.
+    private static CoopSiegeWallsEndLogic AddWallsEnd(MockMission mission)
+    {
+        var spawnLogic = new Mock<IMissionAgentSpawnLogic>();
+        spawnLogic.Setup(logic => logic.GetReinforcementInterval(BattleSideEnum.Defender)).Returns(ReinforcementInterval);
+        var end = new CoopSiegeWallsEndLogic(defenderTroopsForPullBack: 1) { Mission = mission.Shell };
+        mission.Shell.MissionBehaviors.Add(end);
+        end.OnBehaviorInitialize();
+        end._missionAgentSpawnLogic = spawnLogic.Object;
+        end.ChangeCanCheckForEndCondition(true);
+        return end;
     }
 
     // Restarting vanilla's retreat-check timer keeps its own depletion read, which needs a live mission, out of the tick.
