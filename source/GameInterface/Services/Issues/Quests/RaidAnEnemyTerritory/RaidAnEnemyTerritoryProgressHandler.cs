@@ -65,11 +65,12 @@ internal sealed class RaidAnEnemyTerritoryProgressHandler : IHandler
             villages[index] = village;
         }
 
-        journalReplayer.Replace(quest, data.Entries, () =>
+        var logs = data.Entries?.Select(entry => entry.ToJournalLog()).ToArray() ?? Array.Empty<JournalLog>();
+        journalReplayer.Replace(quest, logs, () =>
         {
             quest._raidedVillages.Clear();
             quest._raidedVillages.AddRange(villages);
-            quest._raidedVillagesTrackLog = quest.JournalEntries.FirstOrDefault(log => log.Type == LogType.Discreate);
+            quest._raidedVillagesTrackLog = logs.FirstOrDefault(log => log.Type == LogType.Discreate);
         });
     }
 }

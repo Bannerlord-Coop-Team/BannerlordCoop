@@ -340,7 +340,7 @@ public class EscortMerchantCaravanTests : IDisposable
     }
 
     [Fact]
-    public void ReceivedServerProgressDoesNotEchoTheJournalBack()
+    public void ReceivedServerProgressNotifiesOnceWithTheNewStartLogAndDoesNotEcho()
     {
         Accept();
         environment.FlushCoalescer();
