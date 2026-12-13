@@ -3,9 +3,12 @@ using TaleWorlds.MountAndBlade;
 
 namespace Missions.Battles;
 
-/// <summary>Picks the local team for another owner's replicated agents and hulls.</summary>
+/// <summary>Picks the local team for reinforcements, replicated agents and hulls.</summary>
 public interface IBattleTeamResolver
 {
+    /// <summary>Commanded troops and troops in the player's army stay on PlayerTeam. Other allies join PlayerAllyTeam when it exists.</summary>
+    Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin);
+
     /// <summary>
     /// [Game thread] The team for a replicated record on <paramref name="side"/>: our own records go to the side's
     /// main team, another owner's never to <c>PlayerTeam</c>. Null while the teams are not created yet.
@@ -22,6 +25,9 @@ public interface IBattleTeamResolver
 /// <inheritdoc cref="IBattleTeamResolver"/>
 public class BattleTeamResolver : IBattleTeamResolver
 {
+    public Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin)
+        => mainTeam == Mission.Current.PlayerTeam ? Mission.GetAgentTeam(origin, isPlayerSide: true) : mainTeam;
+
     public Team ResolveReplicatedTeam(BattleSideEnum side, bool isOwn)
     {
         var mission = Mission.Current;

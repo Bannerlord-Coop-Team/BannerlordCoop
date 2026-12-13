@@ -50,17 +50,11 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
                 new[] { new CoopAgentOrigin(character, party.Party, 0, null, new UniqueTroopDescriptor(1), "besiegers") });
             mock.SpawnMounted = true; // the troop's equipment would mount a horse
 
-            int spawned = FieldRecoverySide(fielder, BattleSideEnum.Attacker, available: 1, sideSpawnsHorses);
+            int spawned = fielder.FieldRecoverySide(BattleSideEnum.Attacker, 1, new Dictionary<Formation, bool>(), sideSpawnsHorses);
 
             Assert.Equal(1, spawned);
             Assert.Equal(expectedMounts, Mission.Current.Agents.Count(agent => agent.IsMount));
         });
-    }
-
-    private static int FieldRecoverySide(ReinforcementFielder fielder, BattleSideEnum side, int available, bool sideSpawnsHorses)
-    {
-        var method = AccessTools.Method(typeof(ReinforcementFielder), "FieldRecoverySide");
-        return (int)method.Invoke(fielder, new object[] { side, available, new Dictionary<Formation, bool>(), sideSpawnsHorses })!;
     }
 
     // The queue TryQueueMigrationReserves builds from the roster once both reserve replies arrived.

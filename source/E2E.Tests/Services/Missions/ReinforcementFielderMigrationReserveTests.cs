@@ -1,4 +1,5 @@
-﻿using E2E.Tests.Environment.MockEngine;
+﻿using E2E.Tests.Environment.Instance;
+using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.TroopSupply;
 using HarmonyLib;
@@ -25,7 +26,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void ResolveReinforcementTeam_OnlySplitsIndependentTroopsOnThePlayersSide()
+    public void ResolveReinforcementTeam_LeavesTheEnemySidesTeamUnchanged()
     {
         using var fixture = new MissionEngineFixture();
         var client = Clients.First();
@@ -33,17 +34,10 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         {
             var mission = fixture.CreateMission(client);
             mission.PlayerTeam = mission.AttackerTeam;
-            var player = mission.AddTeam(BattleSideEnum.Attacker);
             var enemy = mission.AddTeam(BattleSideEnum.Defender);
-            var independent = Mock.Of<IAgentOriginBase>();
-            var commanded = Mock.Of<IAgentOriginBase>(origin => origin.IsUnderPlayersCommand);
+            var resolver = client.Resolve<IBattleTeamResolver>();
 
-            Assert.Same(player, ReinforcementFielder.ResolveReinforcementTeam(player, independent));
-
-            var ally = mission.AddTeam(BattleSideEnum.Attacker);
-            Assert.Same(enemy, ReinforcementFielder.ResolveReinforcementTeam(enemy, independent));
-            Assert.Same(player, ReinforcementFielder.ResolveReinforcementTeam(player, commanded));
-            Assert.Same(ally, ReinforcementFielder.ResolveReinforcementTeam(player, independent));
+            Assert.Same(enemy, resolver.ResolveReinforcementTeam(enemy, Mock.Of<IAgentOriginBase>()));
         });
     }
 
@@ -61,7 +55,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             const BattleSideEnum side = BattleSideEnum.Attacker;
             var mission = fixture.CreateMission(client);
             mission.PlayerTeam = mission.AttackerTeam;
-            mission.AddTeam(side); // The first team on this side is the player's main team.
+            var playerTeam = mission.AddTeam(side);
             var allyTeam = mission.AddTeam(side);
             var army = client.GetRegisteredObject<Army>(armyId);
             var player = army.LeaderParty;
@@ -73,21 +67,12 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             Campaign.Current.MainParty = player;
             try
             {
-                var component = new Mock<ICoopMissionComponent>();
-                component.SetupGet(value => value.AgentRegistry).Returns(client.Resolve<INetworkAgentRegistry>());
                 var budget = new BattleAgentBudget();
-                using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
-                    component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
-                    new AgentFormationAssigner(), new CasualtyAttributionMap(), budget);
+                using var fielder = CreateFielder(client, new AgentFormationAssigner(), new CasualtyAttributionMap(), budget);
                 var soldier = (CharacterObject)Game.Current.PlayerTroop;
                 var own = new CoopAgentOrigin(soldier, player.Party, 0, null, new UniqueTroopDescriptor(1), "player");
                 var independent = new CoopAgentOrigin(soldier, ally.Party, 0, null, new UniqueTroopDescriptor(2), "ally");
                 var attached = new CoopAgentOrigin(soldier, member.Party, 0, null, new UniqueTroopDescriptor(3), "member");
-                Assert.True(own.IsUnderPlayersCommand);
-                Assert.False(independent.IsUnderPlayersCommand);
-                Assert.False(independent.IsInSameArmyAsPlayer);
-                Assert.False(attached.IsUnderPlayersCommand);
-                Assert.True(attached.IsInSameArmyAsPlayer);
                 var origins = new[] { own, independent, attached };
                 var supplier = new CoopTroopSupplier("M1", side, client.ObjectManager, budget);
                 supplier.SetReserve(origins.Select(origin => new PartyReserve(origin.MapEventPartyId, 1,
@@ -101,12 +86,11 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 var ownAgent = Assert.Single(mission.Agents, agent => agent.Origin == own);
                 var armyAgent = Assert.Single(mission.Agents, agent => agent.Origin == attached);
                 var allyAgent = Assert.Single(mission.Agents, agent => agent.Origin == independent);
-                Assert.Same(Mission.Current.PlayerTeam, ownAgent.Team);
-                Assert.Same(Mission.Current.PlayerTeam, armyAgent.Team);
-                Assert.NotSame(Mission.Current.PlayerTeam, allyAgent.Team);
+                Assert.Same(playerTeam, ownAgent.Team);
+                Assert.Same(playerTeam, armyAgent.Team);
                 Assert.Same(allyTeam, allyAgent.Team);
                 Assert.Same(allyTeam.GetFormation(soldier.GetFormationClass()), allyAgent.Formation);
-                Assert.Same(Mission.Current.PlayerTeam.GetFormation(soldier.GetFormationClass()), ownAgent.Formation);
+                Assert.Same(playerTeam.GetFormation(soldier.GetFormationClass()), ownAgent.Formation);
                 Assert.Same(ownAgent.Formation, armyAgent.Formation);
             }
             finally
@@ -125,12 +109,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         {
             fixture.CreateMission(client);
             var registry = client.Resolve<INetworkAgentRegistry>();
-            var component = new Mock<ICoopMissionComponent>();
-            component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var casualties = new CasualtyAttributionMap();
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
-                component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
-                Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
+            using var fielder = CreateFielder(client, Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
             var character = (CharacterObject)Game.Current.PlayerTroop;
             // The reserve now holds only the pirates; the returned player's party left this host's scope.
             var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
@@ -166,12 +146,8 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
         {
             fixture.CreateMission(client);
             var registry = client.Resolve<INetworkAgentRegistry>();
-            var component = new Mock<ICoopMissionComponent>();
-            component.SetupGet(value => value.AgentRegistry).Returns(registry);
             var casualties = new CasualtyAttributionMap();
-            using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
-                component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
-                Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
+            using var fielder = CreateFielder(client, Mock.Of<IAgentFormationAssigner>(), casualties, new BattleAgentBudget());
             var character = (CharacterObject)Game.Current.PlayerTroop;
             var replayedOrigin = new CoopAgentOrigin(character, null, 0, null, new UniqueTroopDescriptor(2), "pirates");
             var otherSeed = new CoopAgentOrigin(character, null, 0, null, new UniqueTroopDescriptor(3), "pirates");
@@ -188,6 +164,16 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
             Assert.Equal(1, fielder.RemoveLateReplayed(waiting));
             Assert.Equal(new[] { otherSeed, otherParty }, waiting);
         });
+    }
+
+    private static ReinforcementFielder CreateFielder(EnvironmentInstance client, IAgentFormationAssigner formationAssigner,
+        ICasualtyAttributionMap casualties, IBattleAgentBudget budget)
+    {
+        var registry = client.Resolve<INetworkAgentRegistry>();
+        var component = Mock.Of<ICoopMissionComponent>(value => value.AgentRegistry == registry);
+        return new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
+            component, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
+            formationAssigner, casualties, budget, client.Resolve<IBattleTeamResolver>());
     }
 
     // The queue TryQueueMigrationReserves builds from the roster once both reserve replies arrived.

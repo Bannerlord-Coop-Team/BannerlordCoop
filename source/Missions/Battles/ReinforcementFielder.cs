@@ -56,6 +56,7 @@ public class ReinforcementFielder : IReinforcementFielder
     private readonly IAgentFormationAssigner formationAssigner;
     private readonly ICasualtyAttributionMap casualties;
     private readonly IBattleAgentBudget agentBudget;
+    private readonly IBattleTeamResolver teamResolver;
 
     /// <summary>Reserve state captured before the promoted host requests its expanded ownership.</summary>
     private sealed class MigrationReserveSnapshot
@@ -105,7 +106,8 @@ public class ReinforcementFielder : IReinforcementFielder
         IBattleDeploymentCoordinator deployment,
         IAgentFormationAssigner formationAssigner,
         ICasualtyAttributionMap casualties,
-        IBattleAgentBudget agentBudget)
+        IBattleAgentBudget agentBudget,
+        IBattleTeamResolver teamResolver = null)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -115,6 +117,7 @@ public class ReinforcementFielder : IReinforcementFielder
         this.formationAssigner = formationAssigner;
         this.casualties = casualties;
         this.agentBudget = agentBudget;
+        this.teamResolver = teamResolver ?? new BattleTeamResolver();
 
         messageBroker.Subscribe<BattleHostMigrated>(Handle_BattleHostMigrated);
         messageBroker.Subscribe<NetworkBattleReserveOwnershipExpanded>(Handle_ReserveOwnershipExpanded);
@@ -436,7 +439,7 @@ public class ReinforcementFielder : IReinforcementFielder
             }
             else if (origin != null)
             {
-                var team = ResolveReinforcementTeam(mainTeam, origin);
+                var team = teamResolver.ResolveReinforcementTeam(mainTeam, origin);
                 var agent = SpawnReinforcementTroop(Mission.Current, team, origin, sideSpawnsHorses);
                 var formation = agent?.Formation;
                 if (formation != null)
@@ -647,10 +650,6 @@ public class ReinforcementFielder : IReinforcementFielder
             else chargedNew++;
         }
     }
-
-    // Apply vanilla's Mission.GetAgentTeam rule only on the local player's side.
-    internal static Team ResolveReinforcementTeam(Team mainTeam, IAgentOriginBase origin)
-        => mainTeam == Mission.Current.PlayerTeam ? Mission.GetAgentTeam(origin, isPlayerSide: true) : mainTeam;
 
     // [Host, game thread] Spawn one reinforcement troop AI-controlled. With no InitialPosition set, the engine
     // positions it at the side's reinforcement spawn frame; we then drop it into its troop-class formation.
