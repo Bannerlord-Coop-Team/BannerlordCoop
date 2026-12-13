@@ -16,7 +16,7 @@ public class NavalDeckMovementProbeTests
     [Fact]
     public void Heartbeats_AreMeasuredPerRecipientWithTheirOwnIdleIntervals()
     {
-        var probe = new NavalDeckMovementProbe();
+        var probe = Recording();
         foreach (float time in new[] { 0f, 0.25f, 0.5f })
         {
             probe.Record("a", agent, Pose(0f), true, time);
@@ -37,7 +37,7 @@ public class NavalDeckMovementProbeTests
     [Fact]
     public void IdleIntervals_ExcludeMovingEndpointsAndHullTransitions()
     {
-        var probe = new NavalDeckMovementProbe();
+        var probe = Recording();
         probe.Record("a", agent, Pose(0f), true, 0f);
         probe.Record("a", agent, Pose(2f), true, 0.1f);
         probe.Record("a", agent, Pose(0f), true, 0.2f);
@@ -56,7 +56,7 @@ public class NavalDeckMovementProbeTests
     [Fact]
     public void Window_ExpiresSamplesAndDoesNotMeasureAcrossItsBoundary()
     {
-        var probe = new NavalDeckMovementProbe();
+        var probe = Recording();
         probe.Record("a", agent, Pose(0f), true, 0f);
         probe.Record("a", agent, Pose(0f), true, 9f);
         var row = Assert.Single((JArray)View(probe, 11f)["agents"]!);
@@ -69,7 +69,7 @@ public class NavalDeckMovementProbeTests
     [Fact]
     public void NonDeckNonAiAndRecipientDeparture_RemoveTheirMeasurements()
     {
-        var probe = new NavalDeckMovementProbe();
+        var probe = Recording();
         probe.Record("a", agent, Pose(0f), true, 0f);
         probe.Record("b", agent, Pose(0f), true, 0f);
         probe.Record("a", agent, default, true, 1f);
@@ -81,12 +81,31 @@ public class NavalDeckMovementProbeTests
         Assert.Empty((JArray)View(probe, 2f)["agents"]!);
     }
 
+    // Every movement send calls Record, so nothing is kept before an inspect or after the deck lifetime resets.
+    [Fact]
+    public void Record_KeepsNothingUntilInspectedAndStopsAgainOnReset()
+    {
+        var probe = new NavalDeckMovementProbe();
+        probe.Record("a", agent, Pose(0f), true, 0f);
+        Assert.False(probe.IsRecording);
+        Assert.Empty((JArray)View(probe, 0f)["agents"]!);
+
+        Assert.True(probe.IsRecording);
+        probe.Record("a", agent, Pose(0f), true, 0.5f);
+        Assert.Equal(1, (int)Assert.Single((JArray)View(probe, 0.5f)["agents"]!)["count"]!);
+
+        probe.Reset();
+        probe.Record("a", agent, Pose(0f), true, 1f);
+        Assert.False(probe.IsRecording);
+        Assert.Empty((JArray)View(probe, 1f)["agents"]!);
+    }
+
 #if DEBUG
     // A fault is consumed only by its selected agent and ends exactly at the requested count.
     [Fact]
     public void RejectionBudget_IsSelectedBoundedReplaceableAndClearedOnTeardown()
     {
-        var probe = new NavalDeckMovementProbe();
+        var probe = Recording();
         probe.RejectNext(agent, 2);
         Assert.False(probe.ShouldReject(Guid.NewGuid()));
         Assert.True(probe.ShouldReject(agent));
@@ -104,6 +123,14 @@ public class NavalDeckMovementProbeTests
         Assert.Equal(0, (int)View(probe, 0f)["rejection"]!["injected"]!);
     }
 #endif
+
+    // A probe already armed by an inspect, as naval inspect leaves it.
+    private NavalDeckMovementProbe Recording()
+    {
+        var probe = new NavalDeckMovementProbe();
+        probe.Inspect(0f);
+        return probe;
+    }
 
     // Supplies a deck sample with a controlled deck-relative speed.
     private AgentData Pose(float speed)
