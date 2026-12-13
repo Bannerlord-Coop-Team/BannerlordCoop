@@ -25,6 +25,9 @@ namespace Coop.Tests.Commands;
 [Collection(ModInformationRoleCollection.Name)]
 public class ConnectionDirectCommandTests
 {
+    private const int PollMs = 15;
+    private const int DisconnectTimeoutMs = 15_000;
+
     [Fact]
     public void SessionCommands_AreDirectCommandsInTheOwningType()
     {
@@ -93,7 +96,7 @@ public class ConnectionDirectCommandTests
         var server = new NetManager(listener)
         {
             // A timeout cannot satisfy the assertion; the server must receive a transport close.
-            DisconnectTimeout = 15_000,
+            DisconnectTimeout = DisconnectTimeoutMs,
         };
         try
         {
@@ -105,9 +108,9 @@ public class ConnectionDirectCommandTests
             config.SetupGet(value => value.Token).Returns(token);
             config.SetupGet(value => value.BindAddressIPv4).Returns(IPAddress.Loopback);
             config.SetupGet(value => value.BindAddressIPv6).Returns(IPAddress.IPv6Loopback);
-            config.SetupGet(value => value.DisconnectTimeout).Returns(TimeSpan.FromSeconds(15));
-            config.SetupGet(value => value.UpdateTime).Returns(TimeSpan.FromMilliseconds(15));
-            config.SetupGet(value => value.NetworkPollInterval).Returns(TimeSpan.FromMilliseconds(15));
+            config.SetupGet(value => value.DisconnectTimeout).Returns(TimeSpan.FromMilliseconds(DisconnectTimeoutMs));
+            config.SetupGet(value => value.UpdateTime).Returns(TimeSpan.FromMilliseconds(PollMs));
+            config.SetupGet(value => value.NetworkPollInterval).Returns(TimeSpan.FromMilliseconds(PollMs));
 
             using var cancellation = new CancellationTokenSource();
             using var broker = new TestMessageBroker();
@@ -123,6 +126,10 @@ public class ConnectionDirectCommandTests
             Assert.True(result.Succeeded, result.Output);
             PumpUntil(server, () => remoteReason.HasValue);
             Assert.Equal(DisconnectReason.RemoteConnectionClose, remoteReason);
+
+            // A queued local disconnect would be delivered on a subsequent client poll.
+            var observation = Stopwatch.StartNew();
+            PumpUntil(server, () => observation.ElapsedMilliseconds >= 7 * PollMs);
             Assert.Empty(broker.GetMessagesFromType<NetworkDisconnected>());
         }
         finally
@@ -137,7 +144,7 @@ public class ConnectionDirectCommandTests
         while (!complete() && timer.Elapsed < TimeSpan.FromSeconds(5))
         {
             server.PollEvents();
-            server.ManualUpdate(15);
+            server.ManualUpdate(PollMs);
             Thread.Sleep(1);
         }
 

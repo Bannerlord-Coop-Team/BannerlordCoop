@@ -80,7 +80,7 @@ public class ClientModule : CommonModule
         builder.RegisterType<ClientLogic>().As<ILogic>().As<IClientLogic>().SingleInstance();
         builder.RegisterType<CoopClient>()
 #if DEBUG
-            .AsSelf()
+            .As<IClientTransportDrop>()
 #endif
             .As<ICoopClient>().As<INetwork>().As<IRelayNetwork>().As<INetEventListener>().SingleInstance();
         builder.RegisterType<PlayerPartyTroopXpBaselineApplier>()

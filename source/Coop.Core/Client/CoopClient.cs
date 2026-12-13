@@ -30,7 +30,7 @@ public interface ICoopClient : IRelayNetwork, IUpdateable, INetEventListener, ID
 }
 
 /// <inheritdoc cref="ICoopClient"/>
-public class CoopClient : CoopNetworkBase, ICoopClient
+public partial class CoopClient : CoopNetworkBase, ICoopClient
 {
     public override int Priority => 0;
     // The client's relays name the target controller, its mission route.
@@ -45,9 +45,6 @@ public class CoopClient : CoopNetworkBase, ICoopClient
     private bool isConnected = false;
     private bool reconnectPending = false;
     private DateTime reconnectAfter = DateTime.MinValue;
-#if DEBUG
-    private int transportDropRequested;
-#endif
 
     public CoopClient(
         INetworkConfig config,
@@ -218,10 +215,6 @@ public class CoopClient : CoopNetworkBase, ICoopClient
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>
     public override void Start()
     {
-#if DEBUG
-        if (Volatile.Read(ref transportDropRequested) != 0) return;
-#endif
-
         messageBroker.Publish(this, new SendInformationMessage("Connecting..."));
 
         if (isConnected)
@@ -315,18 +308,10 @@ public class CoopClient : CoopNetworkBase, ICoopClient
         return false;
     }
 
-#if DEBUG
-    internal bool TryRequestTransportDrop()
-    {
-        return netManager.ConnectedPeersCount > 0 &&
-            Interlocked.CompareExchange(ref transportDropRequested, 1, 0) == 0;
-    }
-#endif
-
     public override void Update(TimeSpan frameTime)
     {
 #if DEBUG
-        if (Volatile.Read(ref transportDropRequested) != 0)
+        if (Interlocked.Exchange(ref transportDropRequested, 0) != 0)
         {
             // Close between polls so no local disconnect handler takes the client out of the mission.
             netManager.Stop();
