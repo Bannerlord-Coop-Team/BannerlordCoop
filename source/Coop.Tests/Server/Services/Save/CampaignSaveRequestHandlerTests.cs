@@ -104,8 +104,10 @@ public class CampaignSaveRequestHandlerTests
         return container;
     }
 
-    [Fact]
-    public void ServerModule_PlayerSaveCommitsBothFilesAndRestoresBothAfterAFailedWrite()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServerModule_PlayerSaveCommitsBothFilesAndRestoresBothAfterAFailedWrite(bool holdJsonOpen)
     {
         string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         using var container = BuildServer(root);
@@ -143,15 +145,17 @@ public class CampaignSaveRequestHandlerTests
 
             players.SetupGet(value => value.Players).Returns(Array.Empty<Player>());
             fail = true;
+            // This reader permits writing the session but denies the delete access needed for replacement.
+            using var reader = holdJsonOpen ? File.Open(path + ".json", FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
             Assert.Contains("failed to save", RequestSave());
             Assert.Equal("world", File.ReadAllText(path + ".sav"));
             Assert.Equal(previous, File.ReadAllBytes(path + ".json"));
         }
         finally
         {
-            File.Delete(path + ".sav");
-            File.Delete(path + ".json");
-            Directory.Delete(Path.GetDirectoryName(path)!);
+            string directory = Path.GetDirectoryName(path)!;
+            foreach (var file in Directory.GetFiles(directory, SaveName + ".*")) File.Delete(file);
+            Directory.Delete(directory);
             Directory.Delete(root);
         }
     }

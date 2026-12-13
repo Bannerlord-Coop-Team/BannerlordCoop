@@ -78,8 +78,23 @@ internal class CampaignSaveRunner : ICampaignSaveRunner
                 if (backup != null) File.Delete(backup);
             }
             else if (backup == null) File.Delete(path);
-            else if (File.Exists(path)) File.Replace(backup, path, null);
-            else File.Move(backup, path);
+            else if (!File.Exists(path)) File.Move(backup, path);
+            else
+            {
+                try
+                {
+                    File.Replace(backup, path, null);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // A reader can allow writes while denying the delete access needed by Replace.
+                    using (var source = File.OpenRead(backup))
+                    using (var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                        source.CopyTo(target);
+
+                    File.Delete(backup);
+                }
+            }
         }
         catch (Exception ex)
         {
