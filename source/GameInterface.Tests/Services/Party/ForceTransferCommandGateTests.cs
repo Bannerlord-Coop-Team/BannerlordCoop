@@ -56,7 +56,7 @@ public class ForceTransferCommandGateTests
                 null, 1, 0, 0);
 
             var result = false;
-            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(command, ref result));
+            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(null, command, ref result));
             Assert.False(result);
         }
         finally
@@ -78,7 +78,7 @@ public class ForceTransferCommandGateTests
                 PartyScreenLogic.TroopType.Prisoner);
 
             var result = false;
-            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(command, ref result));
+            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(null, command, ref result));
             Assert.False(result);
         }
         finally
@@ -102,7 +102,7 @@ public class ForceTransferCommandGateTests
             FillCommand(command, code);
 
             var result = false;
-            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(command, ref result));
+            Assert.False(PartyScreenLogicPatches.ValidateCommandPrefix(null, command, ref result));
             Assert.False(result);
         }
         finally
@@ -150,7 +150,7 @@ public class ForceTransferCommandGateTests
                 null, 1, 0, 0);
 
             var result = false;
-            Assert.True(PartyScreenLogicPatches.ValidateCommandPrefix(command, ref result));
+            Assert.True(PartyScreenLogicPatches.ValidateCommandPrefix(null, command, ref result));
         }
         finally
         {
@@ -170,6 +170,6 @@ public class ForceTransferCommandGateTests
             null, 1, 0, 0);
 
         var result = false;
-        Assert.True(PartyScreenLogicPatches.ValidateCommandPrefix(command, ref result));
+        Assert.True(PartyScreenLogicPatches.ValidateCommandPrefix(null, command, ref result));
     }
 }
