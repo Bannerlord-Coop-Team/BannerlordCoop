@@ -41,6 +41,7 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot;
     private readonly IPartyNavigationRepair partyNavigationRepair;
     private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly IPartyPositionAuthority positionAuthority;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -49,7 +50,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         IObjectManager objectManager,
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
         IPartyNavigationRepair partyNavigationRepair,
-        IMenuOptionsRefresher menuOptionsRefresher)
+        IMenuOptionsRefresher menuOptionsRefresher,
+        IPartyPositionAuthority positionAuthority)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -58,6 +60,7 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.objectManager = objectManager;
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
         this.menuOptionsRefresher = menuOptionsRefresher;
+        this.positionAuthority = positionAuthority;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -174,9 +177,7 @@ internal class MobilePartyBehaviorHandler : IHandler
                 if (ModInformation.IsClient)
                 {
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
-                    if (!data.ForcePosition && ShouldApplyAuthoritativePosition(
-                            isSelfEcho,
-                            data.ForcePosition,
+                    if (!data.ForcePosition && !isSelfEcho && positionAuthority.TakesServerPosition(
                             party.PartyMoveMode == MoveModeType.Hold,
                             party.Position,
                             data.PartyPosition))
@@ -243,16 +244,5 @@ internal class MobilePartyBehaviorHandler : IHandler
 
         var partyId = Compact(data.MobilePartyId, typeof(MobileParty));
         return latestPredictions.TryGetValue(partyId, out data);
-    }
-
-    internal static bool ShouldApplyAuthoritativePosition(
-        bool isSelfEcho,
-        bool forcePosition,
-        bool isHolding,
-        CampaignVec2 currentPosition,
-        CampaignVec2 authoritativePosition)
-    {
-        return !isSelfEcho &&
-            (forcePosition || isHolding || currentPosition.IsOnLand != authoritativePosition.IsOnLand);
     }
 }

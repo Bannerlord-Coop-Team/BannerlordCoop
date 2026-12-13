@@ -1288,6 +1288,10 @@ public class CoopTournamentController : CoopMissionController
         tournamentBehavior.CurrentMatch.Start();
         Mission.Current.SetMissionMode(TaleWorlds.Core.MissionMode.Tournament, true);
         fightController.StartMatch(tournamentBehavior.CurrentMatch, isLastRound);
+
+        // Vanilla can spawn a contestant at zero campaign HP, which the spawn manifest validator rejects.
+        fightController.RaiseZeroHealthContestants();
+
         startedMatchId = snapshot.CurrentMatchId;
     }
 

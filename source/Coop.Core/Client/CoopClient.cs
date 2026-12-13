@@ -32,7 +32,7 @@ public interface ICoopClient : IRelayNetwork, IUpdateable, INetEventListener, ID
 }
 
 /// <inheritdoc cref="ICoopClient"/>
-public class CoopClient : CoopNetworkBase, ICoopClient
+public partial class CoopClient : CoopNetworkBase, ICoopClient
 {
     public override int Priority => 0;
     // The client's relays name the target controller, its mission route.
@@ -312,6 +312,15 @@ public class CoopClient : CoopNetworkBase, ICoopClient
 
     public override void Update(TimeSpan frameTime)
     {
+#if DEBUG
+        if (Interlocked.Exchange(ref transportDropRequested, 0) != 0)
+        {
+            // Close between polls so no local disconnect handler takes the client out of the mission.
+            netManager.Stop();
+            return;
+        }
+#endif
+
         netManager.PollEvents();
 
         // Send any sub-budget aggregated messages so nothing waits longer than one poll interval.

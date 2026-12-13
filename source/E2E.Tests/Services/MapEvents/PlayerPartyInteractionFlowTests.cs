@@ -1744,6 +1744,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         var ended = Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionEnded>().Single();
         Assert.Equal(PlayerPartyInteractionOutcomeType.TradeDeclined, ended.OutcomeType);
+        Assert.Equal(PlayerPartyTradeRefusedReason.BloodFeudEnded, ended.TradeRefusedReason);
         Server.Call(() => Assert.Equal(initiatorGold, Server.GetRegisteredObject<Hero>(initiatorHeroId).Gold));
     }
 
@@ -2989,6 +2990,39 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
 
         Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+    }
+
+    // Issue #3056: a captive's client never finishes its encounter, so the capture must free the captor.
+    [Fact]
+    public void CapturedByHeldParty_OtherPlayerRequest_IsAllowed()
+    {
+        var parties = CreateTwoPlayerPartiesWithHeroes();
+        var (_, captorMobilePartyId, captorPartyId) = CreateAiPartyWithRegisteredLeader();
+        PreparePlayerPartyForCapture(parties.InitiatorHeroId, parties.InitiatorPartyId);
+
+        Server.Call(() =>
+            Assert.True(Server.Resolve<ConversationPartyTracker>().TryBeginEngagement(
+                parties.Client1.NetPeer,
+                parties.InitiatorPartyId,
+                captorPartyId,
+                wasAiDisabled: false,
+                requestId: "e2e-conversation-request")));
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(parties.InitiatorHeroId, out var captive));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(captorMobilePartyId, out var captor));
+            TakePrisonerAction.Apply(captor.Party, captive);
+        }, MapEventDisabledMethods);
+        AssertCaptivity(Server, parties.InitiatorHeroId, captorMobilePartyId);
+
+        Server.NetworkSentMessages.Clear();
+        RequestInteraction(parties.Client2, parties.ResponderPartyId, captorPartyId);
+
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+        var allowed = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+        Assert.Equal(parties.ResponderPartyId, allowed.AttackerId);
+        Assert.Equal(captorPartyId, allowed.DefenderId);
     }
 
     [Fact]
@@ -5755,7 +5789,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         string otherPartyId,
         Action<BarterData> addBarterables,
         Action<BarterVM> action,
-        IEnumerable<MethodBase>? disabledMethods = null)
+        IEnumerable<MethodBase>? disabledMethods = null,
+        Func<BarterData, BarterVM>? createScreen = null)
     {
         client.Call(() =>
         {
@@ -5771,7 +5806,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             addBarterables(barterData);
 
             using var playerContext = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
-            action(new BarterVM(barterData));
+            action(createScreen?.Invoke(barterData) ?? new BarterVM(barterData));
         }, disabledMethods);
         client.PumpGameThread();
     }
