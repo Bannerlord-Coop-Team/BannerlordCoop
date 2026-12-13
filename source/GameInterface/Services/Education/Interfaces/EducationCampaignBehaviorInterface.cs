@@ -313,6 +313,9 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
             return EducationStageUpdateResult.NotEducator;
         }
 
+        // The educator's client already closed its notice, OnDailyTick sends a new one if this is rejected
+        RemovePendingNotification(childKey);
+
         // A cached stage may hold parent attributes from before they changed
         educationBehavior._activeStage = null;
 
@@ -321,14 +324,10 @@ public class EducationCampaignBehaviorInterface : IEducationCampaignBehaviorInte
         if (!IsAvailableStagePath(stage, chosenOptions))
         {
             Logger.Warning($"Education stage for key ({childKey.child.StringId}, {childKey.Item2}) sent choices the stage doesn't allow. Education changes not applied.");
-
-            // The educator's client already closed its notice, OnDailyTick sends a new one
-            RemovePendingNotification(childKey);
             return EducationStageUpdateResult.StageChanged;
         }
 
         OnFinalize(child, target, stage, chosenOptions);
-        RemovePendingNotification(childKey);
         return EducationStageUpdateResult.Applied;
     }
 

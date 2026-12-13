@@ -149,9 +149,13 @@ internal class EducationCampaignBehaviorHandler : IHandler
             if (!objectManager.TryGetObjectWithLogging<Hero>(data.ChildHandle, out var child)) return;
 
             var sender = (NetPeer)obj.Who;
-            var result = playerManager.TryGetPlayer(sender, out var senderPlayer)
-                ? educationInterface.UpdateEducationStage(child, data.Target, data.ChosenOptions ?? new List<string>(), senderPlayer.ControllerId)
-                : EducationStageUpdateResult.NotEducator;
+            if (!playerManager.TryGetPlayer(sender, out var senderPlayer))
+            {
+                network.Send(sender, new NetworkEducationStageRejected(data.ChildHandle, EducationStageUpdateResult.NotEducator));
+                return;
+            }
+
+            var result = educationInterface.UpdateEducationStage(child, data.Target, data.ChosenOptions ?? new List<string>(), senderPlayer.ControllerId);
             if (result == EducationStageUpdateResult.Applied) return;
 
             network.Send(sender, new NetworkEducationStageRejected(data.ChildHandle, result));
