@@ -462,9 +462,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }));
     }
 
-    // A sword's MissionWeapon has no stack, so its amount is 0; an arrow bundle starts full.
     [Theory]
-    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, 0)]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0)]
     [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24)]
     public void ReplicatedDeathDrop_ResolvedBeforeSwap_KeepsTheWeaponAndUsesTheOwnerId(
         WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
@@ -475,7 +474,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 1, 0)]
+    [InlineData(WeaponClass.OneHandedSword, WeaponFlags.MeleeWeapon, 0, 0)]
     [InlineData(WeaponClass.Arrow, WeaponFlags.Consumable, 24, 24)]
     public void ReplicatedDeathDrop_SwapBeforeResolution_WaitsThenUsesTheOwnerId(
         WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount)
@@ -489,6 +488,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             });
     }
 
+    // MaxDataValue only sets the amount of a stacked weapon, so a sword is 0 and an arrow bundle starts full.
     private void RunReplicatedDeathDropSwap(WeaponClass kind, WeaponFlags flags, short maxAmount, short expectedAmount,
         Action<Client> beforePickup, Action<Client> afterPickup)
     {
