@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Network;
 using Common.Util;
+using Coop.Core.Client.Services.MobileParties.Handlers;
 using Coop.Core.Client.Services.MobileParties.Messages;
 using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
@@ -573,6 +574,60 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
         Assert.Equal(client.GetHandle<Settlement>(context.SettlementId), request.SettlementId);
     }
+
+    [Fact]
+    public void SettlementArrival_WhileServerPartyIsBehind_RetriesQuietlyUntilServerArrives()
+    {
+        var client = Clients.First();
+        var context = CreateEntryContext(client);
+        var clientHandler = client.Resolve<ClientSettlementExitEnterHandler>();
+        clientHandler.RejectedEntryRetryDelay = TimeSpan.FromMinutes(1);
+        MoveServerParty(context, Position(900f, 900f));
+
+        // The client is at the gate while the server's copy of its party is still on the road.
+        void ArriveAtGate() => client.Call(() =>
+        {
+            var settlement = PrepareClientMenuContext(client, context);
+            client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+            Campaign.Current.PlayerEncounter = null;
+            EnsureEncounterModel();
+            EngageSettlement(MobileParty.MainParty, settlement, atSea: false);
+
+            EncounterManager.HandleEncounterForMobileParty(MobileParty.MainParty, 0f);
+        }, SiegeEntryDisabledMethods);
+
+        ArriveAtGate();
+        ArriveAtGate();
+        ArriveAtGate();
+
+        Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>());
+        AssertInformationMessage(client, "Unable to enter the settlement: your party is too far from the settlement.");
+
+        clientHandler.RejectedEntryRetryDelay = TimeSpan.Zero;
+        ArriveAtGate();
+
+        Assert.Equal(2, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
+        Assert.Single(client.InternalMessages.GetMessages<SendInformationMessage>());
+
+        // CreateEntryContext puts the server's gate here.
+        MoveServerParty(context, Position(20f, 30f));
+        ArriveAtGate();
+
+        Assert.Equal(3, client.NetworkSentMessages.GetMessages<NetworkRequestStartSettlementEncounter>().Count());
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkStartSettlementEncounter>());
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+            Assert.Same(settlement, party.CurrentSettlement);
+        });
+    }
+
+    private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        using (new AllowedThread()) party.Position = position;
+    });
 
     [Fact]
     public void GenericTownMenu_WithoutBattle_DoesNotRequestEncounterRecovery()

@@ -17,6 +17,8 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
 using LiteNetLib;
 using Serilog;
+using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -37,6 +39,10 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ISettlementEncounterDistanceValidator distanceValidator;
     private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
+
+    // A client whose party is ahead of the server's copy retries its arrival until the copy catches up, so one reason is enough.
+    private static readonly TimeSpan RepeatedRejectionMessageInterval = TimeSpan.FromSeconds(10);
+    private readonly Dictionary<uint, (uint SettlementId, string Reason, DateTime SentAtUtc)> lastRejectionMessages = new();
 
     public ServerSettlementExitEnterHandler(
         IMessageBroker messageBroker,
@@ -178,6 +184,14 @@ public class ServerSettlementExitEnterHandler : IHandler
             payload.PartyId, payload.SettlementId, reason);
 #endif
         network.Send(peer, new NetworkSettlementEncounterRejected(payload));
+
+        var now = DateTime.UtcNow;
+        if (lastRejectionMessages.TryGetValue(payload.PartyId, out var last) &&
+            last.SettlementId == payload.SettlementId && last.Reason == reason &&
+            now - last.SentAtUtc < RepeatedRejectionMessageInterval)
+            return;
+
+        lastRejectionMessages[payload.PartyId] = (payload.SettlementId, reason, now);
         network.Send(
             peer,
             new SendInformationMessage($"Unable to enter the settlement: {reason}."));
