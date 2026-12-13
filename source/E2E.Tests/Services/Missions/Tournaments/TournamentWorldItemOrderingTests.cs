@@ -1199,7 +1199,7 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
     private static readonly Guid SecondRankedPickupId = new("00000000-0000-0000-0000-000000000002");
 
     [Fact]
-    public void NativeDrop_OfANeverRegisteredAgent_IsNotCapturedOrAnnounced()
+    public void NativeDeathDrop_OfAnUnregisteredAgent_IsNotCapturedOrAnnounced()
     {
         RunWithAgentShims(observer =>
         {

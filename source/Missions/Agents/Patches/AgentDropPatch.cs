@@ -1,7 +1,6 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using GameInterface;
-using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Agents.Messages;
 using TaleWorlds.Core;
@@ -17,10 +16,7 @@ namespace Missions.Agents.Patches
     [HarmonyPatchCategory(MissionModule.WeaponDropPatchCategory)]
     public class AgentDropPatch
     {
-        /// <summary>
-        /// The weapon an agent is about to drop, captured before the slot empties: a registered agent's, or in a battle a
-        /// dead agent's death drop after its death deregistered it.
-        /// </summary>
+        /// <summary>The weapon a registered agent is about to drop, captured before the slot empties.</summary>
         internal readonly struct DropState
         {
             public bool IsCaptured { get; }
@@ -60,25 +56,12 @@ namespace Missions.Agents.Patches
             if (__state.IsCaptured) WeaponDropItemTracker.End();
         }
 
-        // Captures the dropped slot's weapon for a registered agent or a death drop; anything else is never announced.
+        // Captures the dropped slot's weapon for a registered agent; anything else is never announced.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
-            if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)) return default;
-
-            if (!registry.TryGetAgentInfo(agent, out _))
-            {
-                // In a battle the engine drops a dead agent's weapons after its death deregistered it, on the owner and
-                // on every observer, so the drop handler announces or observes them by who the agent was, whatever the
-                // thread. Tournament knockouts keep their own path.
-                if (!BattleSpawnGate.IsCoopBattleActive || agent.IsActive() ||
-                    !registry.TryGetCosmeticAgentId(agent, out _))
-                {
-                    return default;
-                }
-            }
-            // Vanilla drops a banner inside the death, so an observer replaying it observes and takes the owner's id.
-            else if (AllowedThread.IsThisThreadAllowed() &&
-                !(BattleSpawnGate.IsReplicatedDeath(agent) && !registry.IsLocallyControlled(agent)))
+            if (agent == null || AllowedThread.IsThisThreadAllowed()) return default;
+            if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
+                !registry.TryGetAgentInfo(agent, out _))
             {
                 return default;
             }
