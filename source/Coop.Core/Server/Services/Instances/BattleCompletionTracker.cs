@@ -38,8 +38,10 @@ public interface IBattleCompletionTracker
         out int hostEpoch,
         out int memberCount);
 
-    /// <summary>Whether the current host reported a result, even one its members do not match yet.</summary>
-    bool HasAuthoritativeReport(string instanceId);
+    void RecordRefusedFinalize(string instanceId);
+
+    /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
+    bool TryTakeRefusedFinalize(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
@@ -60,6 +62,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
     private readonly Dictionary<string, BattleResultReport> authoritativeReports = new();
     // Battles whose wait for their members expired, so the host's report concludes them alone.
     private readonly HashSet<string> membersNotAwaited = new();
+    private readonly HashSet<string> refusedFinalizes = new();
 
     public bool TryRecordResult(
         string instanceId,
@@ -169,13 +172,27 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         }
     }
 
-    public bool HasAuthoritativeReport(string instanceId)
+    public void RecordRefusedFinalize(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return;
+
+        lock (gate)
+            refusedFinalizes.Add(instanceId);
+    }
+
+    public bool TryTakeRefusedFinalize(string instanceId)
     {
         if (string.IsNullOrEmpty(instanceId))
             return false;
 
         lock (gate)
-            return authoritativeReports.ContainsKey(instanceId);
+        {
+            if (authoritativeReports.ContainsKey(instanceId))
+                return false;
+
+            return refusedFinalizes.Remove(instanceId);
+        }
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
@@ -325,6 +342,7 @@ public class BattleCompletionTracker : IBattleCompletionTracker
         participants.Remove(instanceId);
         authoritativeReports.Remove(instanceId);
         membersNotAwaited.Remove(instanceId);
+        refusedFinalizes.Remove(instanceId);
     }
 
     private readonly struct BattleResultReport

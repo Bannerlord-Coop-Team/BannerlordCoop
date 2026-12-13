@@ -87,6 +87,18 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     /// <summary>Unsubscribes the handler under test.</summary>
     public void Dispose() => handler.Dispose();
 
+    [Fact]
+    public void EmptiedWithoutAResult_AppliesTheRefusedLeave()
+    {
+        SetAssignment(keptAfterResult: false);
+        Retreats(leaderPeer, LeaderControllerId);
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+
+        Retreats(hostPeer, HostControllerId);
+
+        Assert.Single(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
     // A kept host's result that the leader contradicts is not settled when the mission empties: Q7 concludes it later.
     [Fact]
     public void ConflictingResultWithAKeptHost_ConcludesAtTheDeadlineInsteadOfFinalizing()

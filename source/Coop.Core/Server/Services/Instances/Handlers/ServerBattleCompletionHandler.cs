@@ -46,8 +46,6 @@ public class ServerBattleCompletionHandler : IHandler
     private readonly Dictionary<string, DateTime> conclusionRetries = new();
     // When each kept host's battle stops waiting for members that never match its report (Q7).
     private readonly Dictionary<string, DateTime> keptHostDeadlines = new();
-    // Battles a side leader asked to end while another player hosted them; they end once emptied without a result.
-    private readonly HashSet<string> refusedFinalizes = new();
 
     internal TimeSpan JoinReservationTimeout { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan ConclusionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -217,8 +215,8 @@ public class ServerBattleCompletionHandler : IHandler
             bool hasPendingJoiners = HasPendingJoiners(instanceId);
             if (!missionManager.TryGetControllers(instanceId, out var currentMembers))
             {
-                if (!hasPendingJoiners)
-                    TryConcludeAbandonedBattle(instanceId);
+                if (!hasPendingJoiners && !TryConcludeAbandonedBattle(instanceId))
+                    ApplyRefusedFinalize(instanceId);
 
                 return;
             }
@@ -245,9 +243,8 @@ public class ServerBattleCompletionHandler : IHandler
         }
     }
 
-    // Concludes an emptied battle from its retained reports, or applies a refused finalize when it has none. Callers
-    // hold it while a join is pending, and the cancel, refusal and expiry paths call back in once the join is released.
-    private void TryConcludeAbandonedBattle(string instanceId)
+    // Concludes an emptied battle from its retained reports.
+    private bool TryConcludeAbandonedBattle(string instanceId)
     {
         if (!completionTracker.TryConcludeAbandoned(
                 instanceId,
@@ -255,22 +252,23 @@ public class ServerBattleCompletionHandler : IHandler
                 out var abandonedEpoch,
                 out var abandonedMemberCount))
         {
-            ApplyRefusedFinalize(instanceId);
-            return;
+            return false;
         }
 
-        ConcludeAbandonedBattle(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
+            return false;
+
+        hostRegistry.Remove(instanceId);
+        PublishConclusion(instanceId, abandonedMemberCount, abandonedState, abandonedEpoch);
+        return true;
     }
 
-    // Without a result the emptied battle stays open for a new mission (BR-017), unless its side leader's Leave was
-    // refused while another player hosted it. That client does not ask again, so the Leave is applied now. A host
-    // result its members do not match yet is not "no result": it waits for its members or the kept-host deadline (Q7).
+    // The side leader's client does not repeat a refused Leave when the mission empties (BR-017).
     private void ApplyRefusedFinalize(string instanceId)
     {
-        if (!refusedFinalizes.Contains(instanceId) || completionTracker.HasAuthoritativeReport(instanceId))
+        if (!completionTracker.TryTakeRefusedFinalize(instanceId))
             return;
 
-        refusedFinalizes.Remove(instanceId);
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
@@ -281,7 +279,7 @@ public class ServerBattleCompletionHandler : IHandler
     private void Handle_MapEventFinalizeRefused(MessagePayload<MapEventFinalizeRefused> payload)
     {
         var mapEventId = payload.What.MapEventId;
-        RunSerialized(() => refusedFinalizes.Add(mapEventId));
+        RunSerialized(() => completionTracker.RecordRefusedFinalize(mapEventId));
     }
 
     private bool HasPendingJoiners(string instanceId)
@@ -369,13 +367,9 @@ public class ServerBattleCompletionHandler : IHandler
                 entry.InstanceId,
                 entry.ControllerId,
                 entry.IsFirstMember);
-            // A new instance of the map event must not inherit the kept-host deadline or the refused Leave of the one
-            // that emptied (BR-104).
+            // A new instance of the map event must not inherit the kept-host deadline of the one that emptied.
             if (entry.IsFirstMember)
-            {
                 keptHostDeadlines.Remove(entry.InstanceId);
-                refusedFinalizes.Remove(entry.InstanceId);
-            }
             RemovePendingJoiner(entry.InstanceId, entry.ControllerId, Guid.Empty);
             // Keep campaign objects alive until the entrant's loaded mission reports its own result.
         });
@@ -682,29 +676,14 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, refused finalize, joins
-    // and reports.
+    // Everything this handler holds for one battle's conclusion: its retry, kept-host deadline, joins and reports.
     private void ForgetConclusionState(string mapEventId)
     {
         conclusionRetries.Remove(mapEventId);
         keptHostDeadlines.Remove(mapEventId);
-        refusedFinalizes.Remove(mapEventId);
         lock (pendingJoinersGate)
             pendingJoiners.Remove(mapEventId);
         completionTracker.Clear(mapEventId);
-    }
-
-    private void ConcludeAbandonedBattle(
-        string instanceId,
-        int memberCount,
-        BattleState concludedState,
-        int hostEpoch)
-    {
-        if (!missionManager.TryBeginEmptyInstanceConclusion(instanceId))
-            return;
-
-        hostRegistry.Remove(instanceId);
-        PublishConclusion(instanceId, memberCount, concludedState, hostEpoch);
     }
 
     // Keep membership signals, host changes, and result decisions on one FIFO queue.

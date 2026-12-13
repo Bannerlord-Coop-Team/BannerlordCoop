@@ -380,6 +380,34 @@ public class BattleCompletionTrackerTests
         Assert.Equal(2, memberCount);
     }
 
+    [Fact]
+    public void HostReport_HoldsTheRefusedFinalizeUntilTheHostChanges()
+    {
+        var tracker = CreateTracker();
+        tracker.RecordRefusedFinalize("battle");
+        Assert.False(tracker.TryRecordResult(
+            "battle", "host", BattleState.AttackerVictory, 1, new[] { "host", "peer" }, "host", 1, out _));
+
+        Assert.False(tracker.TryTakeRefusedFinalize("battle"));
+        tracker.HostAssigned("battle", "peer", 2);
+
+        Assert.True(tracker.TryTakeRefusedFinalize("battle"));
+        Assert.False(tracker.TryTakeRefusedFinalize("battle"));
+    }
+
+    [Fact]
+    public void Clear_ForgetsOnlyThatBattlesRefusedFinalize()
+    {
+        var tracker = CreateTracker();
+        tracker.RecordRefusedFinalize("battle");
+        tracker.RecordRefusedFinalize("other");
+
+        tracker.Clear("battle");
+
+        Assert.False(tracker.TryTakeRefusedFinalize("battle"));
+        Assert.True(tracker.TryTakeRefusedFinalize("other"));
+    }
+
     // A tracker with no reports yet.
     private static BattleCompletionTracker CreateTracker() => new BattleCompletionTracker();
 }
