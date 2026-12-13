@@ -396,7 +396,7 @@ public class ReinforcementFielder : IReinforcementFielder
     // whole side's active allocation. Exhausted parties leave the queue; the rest refill future casualty slots.
     // joinedFormations maps each formation this batch reached to whether it was empty before the batch.
     // sideSpawnsHorses is the side's native spawn setting: a siege assault spawns everyone on foot (#4650).
-    private int FieldRecoverySide(BattleSideEnum side, int available, Dictionary<Formation, bool> joinedFormations,
+    internal int FieldRecoverySide(BattleSideEnum side, int available, Dictionary<Formation, bool> joinedFormations,
         bool sideSpawnsHorses)
     {
         if (available <= 0) return 0;

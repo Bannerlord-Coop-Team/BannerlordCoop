@@ -25,6 +25,29 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
     public ReinforcementFielderMigrationReserveTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
+    public void ResolveReinforcementTeam_OnlySplitsIndependentTroopsOnThePlayersSide()
+    {
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mission = fixture.CreateMission(client);
+            mission.PlayerTeam = mission.AttackerTeam;
+            var player = mission.AddTeam(BattleSideEnum.Attacker);
+            var enemy = mission.AddTeam(BattleSideEnum.Defender);
+            var independent = Mock.Of<IAgentOriginBase>();
+            var commanded = Mock.Of<IAgentOriginBase>(origin => origin.IsUnderPlayersCommand);
+
+            Assert.Same(player, ReinforcementFielder.ResolveReinforcementTeam(player, independent));
+
+            var ally = mission.AddTeam(BattleSideEnum.Attacker);
+            Assert.Same(enemy, ReinforcementFielder.ResolveReinforcementTeam(enemy, independent));
+            Assert.Same(player, ReinforcementFielder.ResolveReinforcementTeam(player, commanded));
+            Assert.Same(ally, ReinforcementFielder.ResolveReinforcementTeam(player, independent));
+        });
+    }
+
+    [Fact]
     public void FieldRecoverySide_SeparatesIndependentAlliesFromPlayerAndArmyTroops()
     {
         using var fixture = new MissionEngineFixture();
@@ -73,8 +96,7 @@ public class ReinforcementFielderMigrationReserveTests : MissionTestEnvironment
                 foreach (var origin in origins)
                     QueueRecovery(fielder, supplier, side, origin.MapEventPartyId, new[] { origin });
 
-                AccessTools.Method(typeof(ReinforcementFielder), "FieldRecoverySide")
-                    .Invoke(fielder, new object[] { side, 3, new Dictionary<Formation, bool>(), false });
+                fielder.FieldRecoverySide(side, origins.Length, new Dictionary<Formation, bool>(), sideSpawnsHorses: false);
 
                 var ownAgent = Assert.Single(mission.Agents, agent => agent.Origin == own);
                 var armyAgent = Assert.Single(mission.Agents, agent => agent.Origin == attached);
