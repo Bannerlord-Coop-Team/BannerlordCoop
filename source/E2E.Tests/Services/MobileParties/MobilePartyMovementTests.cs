@@ -147,6 +147,7 @@ public class MobilePartyMovementTests : SyncTestBase
                 {
                     var party = instance.GetRegisteredObject<MobileParty>(player.MobilePartyId);
                     Assert.Equal(AiBehavior.Hold, party.DefaultBehavior);
+                    Assert.Equal(MoveModeType.Hold, party.PartyMoveMode);
                     Assert.Null(party.TargetParty);
                 });
             }
