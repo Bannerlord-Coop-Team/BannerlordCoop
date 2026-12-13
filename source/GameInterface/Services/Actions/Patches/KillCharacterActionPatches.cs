@@ -118,7 +118,7 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
-        // The leader's death holds clear a raft's move to shore, and its disabled AI won't give it another.
+        // The hold above clears a raft's move to shore, and its disabled AI won't give it another.
         if (victimLedParty && partyBelongedTo is { IsActive: true, IsInRaftState: true } &&
             ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
         {

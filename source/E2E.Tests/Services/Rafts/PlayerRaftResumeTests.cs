@@ -29,8 +29,9 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Rafts;
 
 /// <summary>
-/// A player's raft at sea gets its move to the nearest shore again after the move was lost: on reconnect, after a
-/// battle, from coop.unstuck and after its leader dies. The server's map is a fake mesh, so the real MovePartyToTheClosestLand runs.
+/// A raft at sea gets its move to the nearest shore again after the move was lost: a player's on reconnect, after a
+/// battle and from coop.unstuck, and any party's after its leader dies. The server's map is a fake mesh, so the real
+/// MovePartyToTheClosestLand runs.
 /// </summary>
 public class PlayerRaftResumeTests : MapEventTestBase
 {
