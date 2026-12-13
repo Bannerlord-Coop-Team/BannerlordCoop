@@ -85,18 +85,20 @@ public class LocationCompanionAuthorityPatchTests
     }
 
     [Theory]
-    [InlineData(true, true, true, MissionRemoval.RunOriginal)]
-    [InlineData(true, false, true, MissionRemoval.Request)]
-    [InlineData(false, false, true, MissionRemoval.BlockNonHost)]
-    [InlineData(true, false, false, MissionRemoval.AlreadyGone)]
+    [InlineData(true, true, true, true, true, MissionRemoval.RunOriginal)]
+    [InlineData(false, true, true, false, true, MissionRemoval.RunOriginal)]
+    [InlineData(true, false, true, false, true, MissionRemoval.RunOriginal)]
+    [InlineData(true, true, true, false, true, MissionRemoval.Request)]
+    [InlineData(true, true, false, false, true, MissionRemoval.BlockNonHost)]
+    [InlineData(true, true, true, false, false, MissionRemoval.AlreadyGone)]
     public void DecideMissionRemoval_RequestsOnlyPresentNpcsOnTheHost(
-        bool isHost, bool isPassageMove, bool containsEntry, Enum expected)
+        bool isCurrentLocation, bool missionActive, bool isHost, bool isPassageMove, bool containsEntry, Enum expected)
     {
         var authority = Mock.Of<ILocationNpcAuthorityState>(state =>
-            state.IsCoopLocationMissionActive && state.IsLocalHostConfirmed == isHost);
+            state.IsCoopLocationMissionActive == missionActive && state.IsLocalHostConfirmed == isHost);
 
         Assert.Equal(expected, LocationCharacterListPatches.DecideMissionRemoval(
-            authority, isCurrentLocation: true, isPassageMove, containsEntry));
+            authority, isCurrentLocation, isPassageMove, containsEntry));
     }
 
     /// <summary>Builds an authority state over a real, empty host registry.</summary>
