@@ -3566,11 +3566,68 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var (client, _, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
         var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
         PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
-        PrepareClientSiegeEncounter(client, defenderPartyId, siege.SettlementId);
+        var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+
+        DeliverSallyOutApproval(client, approval);
+
+        var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
+            Assert.True(mapEvent.IsSallyOut);
+            Assert.Same(mapEvent, PlayerEncounter.Current._mapEvent);
+        });
+    }
+
+    [Fact]
+    public void SallyOutConsequence_CampLeaderLeavesAfterApproval_RejectsBattleCreation()
+    {
+        var (client, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        var besiegerMobilePartyId = GetMobilePartyId(Server, besiegerPartyId);
+        var siege = CreateSyncedSiege(besiegerMobilePartyId);
+        PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
+        var remainingPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+
+        // Keep the defender's camp update in flight until it has sent the battle request using the approval.
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(besiegerMobilePartyId, out var besieger));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(remainingPartyId, out var remainingParty));
+            var camp = besieger.BesiegerCamp;
+            remainingParty.ActualClan = besieger.ActualClan;
+            remainingParty.LeaderHero._partyBelongedTo = remainingParty;
+            remainingParty._besiegerCamp = camp;
+            camp._besiegerParties.Add(remainingParty);
+            EnsureEncounterModel();
+
+            Server.SimulateMessage(besiegerClient.NetPeer, new NetworkRequestBreakSiege(besiegerMobilePartyId));
+
+            Assert.Null(besieger.SiegeEvent);
+            Assert.Same(camp.SiegeEvent, camp.SiegeEvent.BesiegedSettlement.SiegeEvent);
+            Assert.Same(remainingParty, camp.LeaderParty);
+        }, WithoutNetworkDelivery().Concat(SiegeCreationDisabledMethods)
+            .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
+
+        DeliverSallyOutApproval(client, approval);
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCreateMapEvent>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.Equal(MapEventCreationOutcome.Rejected, reply.Outcome);
+
+        client.PumpGameThread();
+        client.Call(() => Assert.Null(PlayerEncounter.Current), MapEventDisabledMethods);
+    }
+
+    private NetworkAllowConversation ApproveSallyOut(EnvironmentInstance client, string defenderPartyId, string settlementId)
+    {
+        PrepareClientSiegeEncounter(client, defenderPartyId, settlementId);
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(defenderPartyId, out var defender));
-            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(siege.SettlementId, out var settlement));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
             defender.MobileParty._currentSettlement = settlement;
         });
 
@@ -3581,20 +3638,14 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.Call(() => Server.SimulateMessage(client.NetPeer, request), WithoutNetworkDelivery());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
-        var approval = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+    }
 
+    private void DeliverSallyOutApproval(EnvironmentInstance client, NetworkAllowConversation approval)
+    {
         // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
         client.Call(() => client.SimulateMessage(Server.NetPeer, approval), MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) })));
-
-        var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
-        Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
-        client.Call(() =>
-        {
-            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
-            Assert.True(mapEvent.IsSallyOut);
-            Assert.Same(mapEvent, PlayerEncounter.Current._mapEvent);
-        });
     }
 
     [Fact]

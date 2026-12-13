@@ -1,5 +1,6 @@
 ﻿using Common.Logging;
 using GameInterface.Services.MobilePartyAIs.Patches;
+using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.Issues.Quests.ArmyOfPoachers;
 using Serilog;
 using System.Linq;
@@ -51,6 +52,12 @@ internal sealed class MapEventBattleFactory
 
         if (TryCreateAmbushOrBlockadeMapEvent(attacker, defender, flags, out mapEvent))
             return mapEvent;
+
+        // The camp can change leaders between approving the player encounter and creating the sally-out battle.
+        var siege = attacker.MobileParty?.CurrentSettlement?.SiegeEvent;
+        if (siege != null && attacker.MobileParty.IsPlayerParty() && defender.MobileParty?.IsPlayerParty() == true &&
+            siege.BesiegerCamp?.LeaderParty != defender.MobileParty)
+            return null;
 
         if (TryCreateMobileSettlementMapEvent(attacker, defender, out mapEvent))
             return mapEvent;
