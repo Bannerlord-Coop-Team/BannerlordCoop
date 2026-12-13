@@ -55,7 +55,9 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     public void PeerRebuiltNpc_IsNotDuplicatedBySnapshotOrLateAdd()
     {
         var (peer, data, partyId) = SpawnSecondNpcOnHost();
-        var lateAdd = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().Last();
+        var adds = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().ToList();
+        Assert.Equal(2, adds.Count);
+        var lateAdd = adds[1];
         Assert.NotNull(lateAdd.Data.EntryId);
         Assert.Equal(lateAdd.Data.EntryId, data.EntryId);
         LocationCharacter first = null!;

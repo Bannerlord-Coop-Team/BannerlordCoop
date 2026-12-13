@@ -17,7 +17,7 @@ internal static class SyncedLocationCharacters
     /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
     internal static void AssignEntryId(LocationCharacter entry)
     {
-        if (entry?.Character?.IsHero == false)
+        if (!entry.Character.IsHero)
             syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
     }
 

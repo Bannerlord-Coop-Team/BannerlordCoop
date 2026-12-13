@@ -13,64 +13,6 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
 
-/// <summary>Sets up server roster additions for both campaign and mission tests.</summary>
-internal static class LocationRosterSetup
-{
-    /// <summary>
-    /// Creates a character registered on the server and all clients. Network created characters
-    /// do not carry the body property range vanilla loads from xml, which building the roster
-    /// entry on clients requires, so it is initialized on every client.
-    /// </summary>
-    internal static string CreateSyncedCharacter(this E2ETestEnvironment environment)
-    {
-        var characterId = environment.CreateRegisteredObject<CharacterObject>();
-
-        foreach (var client in environment.Clients)
-        {
-            client.Call(() =>
-            {
-                Assert.True(client.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-
-                using (new AllowedThread())
-                {
-                    character.BodyPropertyRange = new MBBodyProperty();
-                }
-            });
-        }
-
-        return characterId;
-    }
-
-    /// <summary>
-    /// Builds a roster entry for the given character on the server and adds it to the location
-    /// through the patched mutator so the addition broadcasts to clients.
-    /// </summary>
-    internal static void AddCharacterToLocation(this E2ETestEnvironment environment, string locationId, string characterId)
-    {
-        var server = environment.Server;
-
-        server.Call(() =>
-        {
-            Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var location));
-            Assert.True(server.ObjectManager.TryGetObject<CharacterObject>(characterId, out var character));
-
-            location.AddCharacter(CreateEntry(character));
-        });
-    }
-
-    internal static LocationCharacter CreateEntry(CharacterObject character) =>
-        LocationCharacterFactory.Create(
-            character,
-            originParty: null,
-            specialItem: null,
-            spawnTag: "sp_notable",
-            actionSetCode: null,
-            behaviorsMethodName: null,
-            characterRelation: (int)LocationCharacter.CharacterRelations.Neutral,
-            fixedLocation: false,
-            useCivilianEquipment: true);
-}
-
 /// <summary>Checks that only the server changes the synced roster and every client receives those changes.</summary>
 public class LocationCharacterListSyncTests : IDisposable
 {
