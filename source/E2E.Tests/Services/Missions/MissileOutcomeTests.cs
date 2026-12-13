@@ -776,6 +776,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         return item;
     }
 
+    /// <summary>Runs a callback from OnAgentRemoved, while the replayed death is still in progress.</summary>
     private sealed class AfterRemoval : MissionBehavior
     {
         private readonly Action onRemoved;
