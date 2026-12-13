@@ -71,10 +71,7 @@ internal static class LocationRosterSetup
             useCivilianEquipment: true);
 }
 
-/// <summary>
-/// Verifies that mutations of <see cref="Location"/>'s character list are server authoritative
-/// and synced to every client
-/// </summary>
+/// <summary>Checks that only the server changes the synced roster and every client receives those changes.</summary>
 public class LocationCharacterListSyncTests : IDisposable
 {
     E2ETestEnvironment TestEnvironment { get; }
