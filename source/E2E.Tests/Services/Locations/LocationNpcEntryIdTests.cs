@@ -1,0 +1,93 @@
+﻿using Common.Messaging;
+using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Messages;
+using SandBox;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
+using Xunit.Abstractions;
+
+namespace E2E.Tests.Services.Locations;
+
+/// <summary>Checks that puppet binding and roster updates distinguish NPCs with the same template.</summary>
+public class LocationNpcEntryIdTests : SettlementTestEnvironment
+{
+    public LocationNpcEntryIdTests(ITestOutputHelper output) : base(output)
+    {
+    }
+
+    private (SettlementClientFixture peer, LocationCharacterData data, string partyId) SpawnSecondNpcOnHost()
+    {
+        var (instanceId, partyIds) = CreateSettlement("A", "B");
+        string locationId = instanceId.Split('|')[1];
+        var characterId = this.CreateSyncedCharacter();
+        this.AddCharacterToLocation(locationId, characterId);
+        this.AddCharacterToLocation(locationId, characterId);
+
+        var host = EnterLocation(Clients.First(), instanceId);
+        var peer = EnterLocation(Clients.Last(), instanceId);
+        LocationCharacterData data = null!;
+        host.Instance.Call(() =>
+        {
+            var agent = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
+            Assert.True(host.Instance.Resolve<ILocationPuppetRosterBinder>().TryExtractRosterData(agent, out data));
+        });
+        return (peer, data, partyIds[1]);
+    }
+
+    [Fact]
+    public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
+    {
+        var (peer, data, _) = SpawnSecondNpcOnHost();
+        peer.Instance.Call(() =>
+        {
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            var expected = peer.Location.GetCharacterList().Last();
+            Assert.True(binder.TryBindOrReconstruct(data, out var bound));
+            Assert.Same(expected, bound);
+            Assert.Equal(2, peer.Location.GetCharacterList().Count());
+        });
+    }
+
+    [Fact]
+    public void PeerRebuiltNpc_IsNotDuplicatedBySnapshotOrLateAdd()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        var lateAdd = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().Last();
+        Assert.NotNull(lateAdd.Data.EntryId);
+        Assert.Equal(lateAdd.Data.EntryId, data.EntryId);
+        LocationCharacter first = null!;
+        LocationCharacter rebuilt = null!;
+        peer.Instance.Call(() =>
+        {
+            // An active town encounter lets RemoveEntry notify the mission through ChangeLocation.
+            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
+            // The peer missed the second add, so the puppet has to rebuild that NPC.
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out rebuilt));
+        });
+
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var settlement = Server.GetRegisteredObject<Settlement>(peer.InstanceId.Split('|')[0]);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            Server.Resolve<SettlementPopulationTracker>().OnPartyEnteredSettlement(settlement, party);
+        });
+
+        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
+        Assert.Equal(2, snapshot.Entries.Length);
+        Assert.Single(snapshot.Entries, entry => entry.EntryId == lateAdd.Data.EntryId);
+        peer.Instance.Call(() =>
+        {
+            var expected = new[] { first, rebuilt };
+            Assert.Equal(expected, peer.Location.GetCharacterList());
+            peer.Instance.Resolve<IMessageBroker>().Publish(this, lateAdd);
+            Assert.Equal(expected, peer.Location.GetCharacterList());
+        });
+    }
+}

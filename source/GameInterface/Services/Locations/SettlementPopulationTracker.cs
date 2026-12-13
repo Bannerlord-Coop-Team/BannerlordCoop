@@ -284,6 +284,7 @@ internal class SettlementPopulationTracker : IHandler
                 var hero = locationCharacter?.Character?.HeroObject;
                 if (hero != null && hero.IsPlayerHero()) continue;
 
+                SyncedLocationCharacters.AssignEntryId(locationCharacter);
                 if (LocationCharacterFactory.TryCreateData(objectManager, locationId, locationCharacter, out var data))
                 {
                     entries.Add(data);

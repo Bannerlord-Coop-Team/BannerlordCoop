@@ -42,7 +42,7 @@ internal static class LocationCharacterFactory
             (int)locationCharacter.CharacterRelation,
             locationCharacter.FixedLocation,
             locationCharacter.UseCivilianEquipment,
-            SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter));
+            SyncedLocationCharacters.GetEntryId(locationCharacter));
     }
 
     public static LocationCharacter Create(
@@ -149,7 +149,7 @@ internal static class LocationCharacterFactory
             locationCharacter.UseCivilianEquipment,
             prefabBones,
             prefabNames,
-            SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter));
+            SyncedLocationCharacters.GetEntryId(locationCharacter));
 
         return true;
     }

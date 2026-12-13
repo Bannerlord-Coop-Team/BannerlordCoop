@@ -55,6 +55,7 @@ internal class LocationCharacterListPatches
             return true;
         }
 
+        SyncedLocationCharacters.AssignEntryId(locationCharacter);
         MessageBroker.Instance.Publish(__instance,
             LocationCharacterFactory.CreateAddedEvent(__instance, locationCharacter));
 
@@ -158,6 +159,7 @@ internal class LocationCharacterListPatches
         {
             using (new AllowedThread())
             {
+                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
                 if (SyncedLocationCharacters.FindById(location, entryId) != null) return;
                 AddEntry(location, locationCharacter, entryId);
             }
