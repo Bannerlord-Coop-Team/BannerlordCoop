@@ -46,6 +46,7 @@ public class CoopTournamentController : CoopMissionController
     private readonly ITournamentSpectatorAgentManager spectatorAgentManager;
     private readonly TournamentSpawnManifestBuilder manifestBuilder;
     private readonly IMissionContext missionContext;
+    private readonly IPuppetMountStateRepairer puppetMountStateRepairer;
     internal MissionMapTimeView MapTimeView { get; }
     internal PlayerNameplateMissionView PlayerNameplateView { get; }
     private TournamentSessionSnapshot snapshot;
@@ -152,6 +153,7 @@ public class CoopTournamentController : CoopMissionController
         ITournamentSpectatorAgentManagerFactory spectatorAgentManagerFactory,
         IGuardedHitWindow guardedHitWindow,
         IMissionContext missionContext,
+        IPuppetMountStateRepairer puppetMountStateRepairer,
         MissionMapTimeView mapTimeView,
         PlayerNameplateMissionView playerNameplateView)
         : base(
@@ -168,6 +170,7 @@ public class CoopTournamentController : CoopMissionController
         this.worldItemRegistry = worldItemRegistry;
         this.guardedHitWindow = guardedHitWindow;
         this.missionContext = missionContext;
+        this.puppetMountStateRepairer = puppetMountStateRepairer;
         spectatorAgentManager = spectatorAgentManagerFactory.Create(coopMissionComponent);
         session = new TournamentMissionSession(controllerIdProvider);
         coopMissionComponent.WeaponDropHandler.ConfigureLocalHostProvider(
@@ -899,11 +902,16 @@ public class CoopTournamentController : CoopMissionController
             PublishRuntimeState();
     }
 
-    private static void FadeOutRemoteAgent(Agent agent)
+    private void FadeOutRemoteAgent(Agent agent)
     {
         if (agent == null || !agent.IsActive()) return;
         // Native FadeOut keeps the horse linked to its rider, so the new host's AI couldn't move it.
-        if (agent.HasMount) agent.MountAgent = null;
+        Agent mount = agent.MountAgent;
+        if (mount != null)
+        {
+            agent.MountAgent = null;
+            puppetMountStateRepairer.RepairAfterRiderDeath(mount);
+        }
         agent.FadeOut(hideInstantly: false, hideMount: false);
     }
 

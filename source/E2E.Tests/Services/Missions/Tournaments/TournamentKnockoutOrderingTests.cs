@@ -94,6 +94,13 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
                 Assert.True(mount.Agent.IsActive(), "Living horse was faded out");
             });
         }
+
+        host.Call(() =>
+        {
+            Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mount));
+            Assert.Equal(AgentControllerType.None, mount.Agent.Controller);
+            Assert.NotNull(mount.Agent.CommonAIComponent);
+        });
     }
 
     [Fact]
