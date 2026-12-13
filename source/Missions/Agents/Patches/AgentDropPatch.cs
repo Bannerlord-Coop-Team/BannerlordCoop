@@ -1,6 +1,7 @@
 ﻿using Common.Messaging;
 using Common.Util;
 using GameInterface;
+using GameInterface.Services.MapEvents;
 using HarmonyLib;
 using Missions.Agents.Messages;
 using TaleWorlds.Core;
@@ -59,12 +60,15 @@ namespace Missions.Agents.Patches
         // Captures the dropped slot's weapon for a registered agent; anything else is never announced.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
-            if (agent == null || AllowedThread.IsThisThreadAllowed()) return default;
-            if (!ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
+            if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry) ||
                 !registry.TryGetAgentInfo(agent, out _))
             {
                 return default;
             }
+
+            if (AllowedThread.IsThisThreadAllowed() &&
+                (!BattleSpawnGate.IsReplicatedDeath(agent) || registry.IsLocallyControlled(agent)))
+                return default;
 
             MissionWeapon weapon = default;
             if (itemIndex >= EquipmentIndex.WeaponItemBeginSlot &&
