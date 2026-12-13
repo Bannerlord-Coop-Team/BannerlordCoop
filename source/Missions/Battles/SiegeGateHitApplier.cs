@@ -1,7 +1,10 @@
-﻿using Missions.Messages;
+﻿using Common.Logging;
+using Missions.Messages;
+using Serilog;
 using TaleWorlds.Core;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
+using TaleWorlds.ObjectSystem;
 
 namespace Missions.Battles;
 
@@ -13,6 +16,8 @@ public interface ISiegeGateHitApplier
 
 public class SiegeGateHitApplier : ISiegeGateHitApplier
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<SiegeGateHitApplier>();
+
     public bool TryApply(NetworkGateHit message, bool applyDamage)
     {
         var gate = FindMissionObject<CastleGate>(message.GateId);
@@ -20,11 +25,32 @@ public class SiegeGateHitApplier : ISiegeGateHitApplier
 
         if (applyDamage)
         {
-            var ram = FindMissionObject<BatteringRam>(message.RamId);
-            if (ram == null || gate.DestructionComponent == null) return false;
+            if (gate.DestructionComponent == null) return false;
 
-            gate.DestructionComponent.TriggerOnHit(null, message.Damage, gate.GameEntity.GlobalPosition,
-                gate.GameEntity.GetGlobalFrame().rotation.f, in MissionWeapon.Invalid, -1, ram);
+            BatteringRam ram = null;
+            var weapon = MissionWeapon.Invalid;
+            if (message.WeaponItemId == null)
+            {
+                ram = FindMissionObject<BatteringRam>(message.RamId);
+                if (ram == null) return false;
+            }
+            else
+            {
+                var item = MBObjectManager.Instance.GetObject<ItemObject>(message.WeaponItemId);
+                weapon = new MissionWeapon(item, null, null);
+                if (message.WeaponUsageIndex < 0 || message.WeaponUsageIndex >= weapon.WeaponsCount)
+                {
+                    Logger.Warning("Cannot apply gate hit from {WeaponItemId} with usage {WeaponUsageIndex}",
+                        message.WeaponItemId, message.WeaponUsageIndex);
+                    return true;
+                }
+                // DestructableComponent.OnHit discards non-ram damage from an empty weapon.
+                weapon.CurrentUsageIndex = message.WeaponUsageIndex;
+            }
+
+            var frame = gate.GameEntity.GetGlobalFrame();
+            // A null attacker keeps a received weapon hit out of the local capture path.
+            gate.DestructionComponent.TriggerOnHit(null, message.Damage, frame.origin, frame.rotation.f, in weapon, -1, ram);
             return true;
         }
 

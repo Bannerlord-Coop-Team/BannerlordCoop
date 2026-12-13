@@ -64,6 +64,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         messageBroker.Subscribe<RamHitStarted>(Handle_LocalRamHit);
         messageBroker.Subscribe<NetworkRamHit>(Handle_NetworkRamHit);
         messageBroker.Subscribe<GateHitByRam>(Handle_LocalGateHit);
+        messageBroker.Subscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
         messageBroker.Subscribe<NetworkGateHit>(Handle_NetworkGateHit);
     }
 
@@ -77,9 +78,9 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         foreach (int machineId in machineIds)
             DrainPendingNetworkFires(machineId);
 
-        var ramIds = new List<int>(pendingGateHits.Keys);
-        foreach (int ramId in ramIds)
-            DrainPendingGateHits(ramId);
+        var gateHitSourceIds = new List<int>(pendingGateHits.Keys);
+        foreach (int sourceId in gateHitSourceIds)
+            DrainPendingGateHits(sourceId);
     }
 
     public void Dispose()
@@ -92,6 +93,7 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         messageBroker.Unsubscribe<RamHitStarted>(Handle_LocalRamHit);
         messageBroker.Unsubscribe<NetworkRamHit>(Handle_NetworkRamHit);
         messageBroker.Unsubscribe<GateHitByRam>(Handle_LocalGateHit);
+        messageBroker.Unsubscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
         messageBroker.Unsubscribe<NetworkGateHit>(Handle_NetworkGateHit);
         pendingNetworkFires.Clear();
         pendingGateHits.Clear();
@@ -346,9 +348,18 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
             authorityRevision));
     }
 
-    // A granted ram strikes only on its simulator. The host applies the carried damage through vanilla
-    // TriggerOnHit even when a peer simulates the gate; the host snapshot carries hit points and destruction.
-    // Non-hosts replay only CastleGate.OnHitTaken's cosmetic reaction.
+    private void Handle_LocalGateWeaponHit(MessagePayload<GateHitByWeapon> payload)
+    {
+        string hostId = session.HostControllerId;
+        var hit = payload.What;
+        if (Mission.Current?.IsSiegeBattle != true || session.IsLocalHost || string.IsNullOrEmpty(hostId) ||
+            !registry.IsLocallyControlled(hit.Hitter)) return;
+
+        network.Send(hostId, new NetworkGateHit(hit.Gate.Id.Id, ramId: -1, hit.Damage, session.OwnControllerId,
+            session.HostEpoch, authorityRevision: 0, weaponItemId: hit.Weapon.Item.StringId,
+            weaponUsageIndex: hit.Weapon.CurrentUsageIndex));
+    }
+
     private void Handle_NetworkGateHit(MessagePayload<NetworkGateHit> payload)
     {
         GameThread.RunSafe(() => Handle_NetworkGateHitOnGameThread(payload.What));
@@ -357,6 +368,15 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
     private void Handle_NetworkGateHitOnGameThread(NetworkGateHit msg)
     {
         if (disposed || Mission.Current == null) return;
+
+        if (msg.WeaponItemId != null)
+        {
+            if (!session.IsLocalHost || msg.HostEpoch != session.HostEpoch) return;
+            if (!gateHitApplier.TryApply(msg, applyDamage: true))
+                BufferGateHit(msg);
+            return;
+        }
+
         if (hostEpochPolicy.IsStale(msg.HostEpoch, session.HostEpoch)) return;
         if (!machineState.TryGetMachineAuthority(
                 msg.RamId,
@@ -388,20 +408,21 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
 
     private void BufferGateHit(NetworkGateHit message)
     {
-        if (!pendingGateHits.TryGetValue(message.RamId, out var pending))
+        int sourceId = message.WeaponItemId != null ? message.GateId : message.RamId;
+        if (!pendingGateHits.TryGetValue(sourceId, out var pending))
         {
             pending = new List<NetworkGateHit>();
-            pendingGateHits[message.RamId] = pending;
+            pendingGateHits[sourceId] = pending;
         }
         pending.Add(message);
     }
 
-    private void DrainPendingGateHits(int ramId)
+    private void DrainPendingGateHits(int sourceId)
     {
-        if (disposed || Mission.Current == null || !pendingGateHits.TryGetValue(ramId, out var pending))
+        if (disposed || Mission.Current == null || !pendingGateHits.TryGetValue(sourceId, out var pending))
             return;
 
-        pendingGateHits.Remove(ramId);
+        pendingGateHits.Remove(sourceId);
         foreach (var message in pending)
         {
             // Retry only before native application; replay after a partial throw could duplicate damage.
