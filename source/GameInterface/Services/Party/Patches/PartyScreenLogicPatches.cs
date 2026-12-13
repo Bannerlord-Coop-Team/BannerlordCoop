@@ -104,10 +104,11 @@ internal class PartyScreenLogicPatches
     [HarmonyPostfix]
     private static void IsDoneActivePostfix(PartyScreenLogic __instance, ref bool __result)
     {
-        if (!ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) || !handler.IsWaitingForRosterXp(__instance)) return;
-
-        __result = false;
-        __instance.DoneReasonString = SettlementRosterXpHandler.WaitingForXpMessage;
+        if (ContainerProvider.TryResolve<SettlementRosterXpHandler>(out var handler) && handler.IsWaitingForRosterXp(__instance))
+        {
+            __result = false;
+            __instance.DoneReasonString = SettlementRosterXpHandler.WaitingForXpMessage;
+        }
     }
 
     [HarmonyPatch(nameof(PartyScreenLogic.DoneLogic))]
