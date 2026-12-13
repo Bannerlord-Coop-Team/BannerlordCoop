@@ -6,9 +6,9 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.MapEvents;
 
 /// <summary>
-/// BR-110: the Bannerlord engine can only render a maximum of <see cref="MaxRenderedAgents"/> agents, so no
-/// coop spawn path may push a mission's live agent count — humans and mounts alike — past that ceiling. Spawn
-/// systems consult the remaining capacity before spawning and defer what does not fit.
+/// BR-110: the engine renders at most <see cref="MaxRenderedAgents"/> agents, humans and mounts alike, so spawn
+/// systems check the remaining capacity and defer what does not fit. Reinforcements also stay within the
+/// configured battle size, which counts active humans only (see <see cref="RemainingBattleSizeSlots"/>).
 /// </summary>
 public interface IBattleAgentBudget
 {

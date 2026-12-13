@@ -18,6 +18,7 @@ namespace GameInterface.Services.MapEvents.Patches;
 /// call — two slots), stopping at the first troop that no longer fits. A cavalry drip with a single slot left
 /// therefore spawns nothing — never 2001. Deferred troops stay reserved and the drip retries as removals free
 /// slots. Only active inside a coop battle (see <see cref="BattleSpawnGate"/>); ordinary battles are untouched.
+/// Reinforcement drips also stay within the battle size (see <see cref="ClampReinforcements"/>).
 /// </summary>
 [HarmonyPatch(typeof(MissionBattleSideSpawnContext), nameof(MissionBattleSideSpawnContext.SpawnTroops),
     new[] { typeof(int), typeof(bool) })]
