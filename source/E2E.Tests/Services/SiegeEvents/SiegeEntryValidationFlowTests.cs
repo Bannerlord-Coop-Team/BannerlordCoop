@@ -640,25 +640,39 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         long now = 0;
         Server.Resolve<ServerSettlementExitEnterHandler>().Timestamp = () => now;
         long interval = StopwatchTicks(ServerSettlementExitEnterHandler.RepeatedRejectionMessageInterval);
+        var battle = CreateServerMapEvent();
         MoveServerParty(context, Position(900f, 900f));
         const string tooFar = "Unable to enter the settlement: your party is too far from the settlement.";
-        const string missing = "Unable to enter the settlement: the settlement is no longer available.";
+        const string inMapEvent = "Unable to enter the settlement: your party is already in a map event.";
+        IEnumerable<string> MessageTexts() =>
+            client.InternalMessages.GetMessages<SendInformationMessage>().Select(message => message.Text);
 
         SendSettlementEncounterRequest(client, context);
-        // Another reason in between must not restart the first reason's quiet period.
-        client.Call(() => client.Resolve<INetwork>().SendAll(
-            new NetworkRequestStartSettlementEncounter(client.GetHandle<MobileParty>(context.PartyId), uint.MaxValue)));
+        // Another reason at the same settlement in between must not restart the first reason's quiet period.
+        SetServerPartyMapEventSide(context, battle.MapEventId);
+        SendSettlementEncounterRequest(client, context);
+        SetServerPartyMapEventSide(context, mapEventId: null);
         SendSettlementEncounterRequest(client, context);
         now = interval - 1;
         SendSettlementEncounterRequest(client, context);
+
+        Assert.Equal(new[] { tooFar, inMapEvent }, MessageTexts());
+
         now = interval;
         SendSettlementEncounterRequest(client, context);
 
         Assert.Equal(5, Server.NetworkSentMessages.GetMessages<NetworkSettlementEncounterRejected>().Count());
-        Assert.Equal(
-            new[] { tooFar, missing, tooFar },
-            client.InternalMessages.GetMessages<SendInformationMessage>().Select(message => message.Text));
+        Assert.Equal(new[] { tooFar, inMapEvent, tooFar }, MessageTexts());
     }
+
+    private void SetServerPartyMapEventSide(EntryContext context, string? mapEventId) => Server.Call(() =>
+    {
+        Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(context.PartyId, out var party));
+        MapEvent? mapEvent = null;
+        if (mapEventId != null)
+            Assert.True(Server.ObjectManager.TryGetObject(mapEventId, out mapEvent));
+        using (new AllowedThread()) party.Party._mapEventSide = mapEvent?.DefenderSide;
+    });
 
     private static long StopwatchTicks(TimeSpan span) =>
         (long)(span.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
@@ -743,6 +757,8 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     {
         var client = Clients.First();
         var context = CreateEntryContext(client);
+        // A frozen clock keeps the arrival wait open, so only the recovery exemption lets the second request out.
+        client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
         var battle = CreateServerMapEvent();
         client.NetworkSentMessages.Clear();
 
