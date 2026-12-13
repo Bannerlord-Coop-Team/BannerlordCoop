@@ -97,16 +97,7 @@ public class ContainerProviderTests
     public void MenuLinkOpener_IsUsedBeforeDuringAndAfterSession()
     {
         var menuOpener = new LinkOpener();
-        var sessionOpener = new LinkOpener();
-        var builder = new ContainerBuilder();
-        builder.RegisterInstance<ILinkOpener>(sessionOpener);
-        using var sessionScope = builder.Build();
-
-        UseScope(sessionScope, () =>
-        {
-            Assert.True(ContainerProvider.TryResolveLinkOpener(out var fallback));
-            Assert.Same(sessionOpener, fallback);
-        });
+        using var sessionScope = new ContainerBuilder().Build();
 
         ContainerProvider.SetMenuLinkOpener(menuOpener);
         try

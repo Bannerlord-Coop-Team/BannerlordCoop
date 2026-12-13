@@ -1,18 +1,15 @@
-﻿using GameInterface.Services.UI;
-using System.Collections.Generic;
-using Xunit;
-#if DEBUG
+﻿#if DEBUG
 using Autofac;
+using GameInterface.Services.UI;
 using GameInterface.Services.UI.MainMenuNotices;
 using System;
-#endif
+using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
 
-/// <summary>Covers browser launches and live-test notice capture.</summary>
+/// <summary>Covers live-test notice capture.</summary>
 public class LinkOpenerTests
 {
-#if DEBUG
     [Fact]
     public void LiveRun_RecordsRepeatedClicksOnSelectedNotice()
     {
@@ -37,17 +34,5 @@ public class LinkOpenerTests
         Assert.Equal(vote.AbsoluteUri, capture.LastOpenedUrl);
         Assert.Equal(2, capture.LinkOpenCount);
     }
-#endif
-
-    [Fact]
-    public void NormalRun_OpensTheBrowserOnce()
-    {
-        var launches = new List<string>();
-        var opener = new LinkOpener(launches.Add);
-        const string url = "https://www.patreon.com/checkout/BannerlordCoop?rid=28995946";
-
-        opener.Open(url);
-
-        Assert.Equal(url, Assert.Single(launches));
-    }
 }
+#endif

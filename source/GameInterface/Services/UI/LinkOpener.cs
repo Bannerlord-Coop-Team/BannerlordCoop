@@ -15,23 +15,12 @@ public interface ILinkOpener
 public sealed class LinkOpener : ILinkOpener
 {
     private static readonly ILogger Logger = LogManager.GetLogger<LinkOpener>();
-    private readonly Action<string> openBrowser;
-
-    public LinkOpener()
-        : this(url => Process.Start(url))
-    {
-    }
-
-    internal LinkOpener(Action<string> openBrowser)
-    {
-        this.openBrowser = openBrowser;
-    }
 
     public void Open(string url)
     {
         try
         {
-            openBrowser(url);
+            Process.Start(url);
         }
         catch (Exception exception)
         {

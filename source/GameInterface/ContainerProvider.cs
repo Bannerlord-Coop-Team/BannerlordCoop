@@ -44,14 +44,12 @@ public class ContainerProvider
     }
 
     /// <summary>
-    /// Resolves the main menu's opener for the whole run, or a test scope's opener.
+    /// Returns the main menu's opener, or false before it is set.
     /// </summary>
     public static bool TryResolveLinkOpener(out ILinkOpener opener)
     {
         opener = _menuLinkOpener;
-        if (opener != null) return true;
-
-        return TryResolve(out opener);
+        return opener != null;
     }
 
     /// <summary>

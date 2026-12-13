@@ -32,9 +32,9 @@ public static class LiveTestProtocol
         var token = ReadArgument(arguments, "/cooptestrun");
         if (string.IsNullOrWhiteSpace(token) || token.Length > 64) return null;
 
-        return token.All(character => char.IsLetterOrDigit(character) || character == '-' || character == '_')
-            ? token
-            : null;
+        if (!token.All(character => char.IsLetterOrDigit(character) || character == '-' || character == '_')) return null;
+
+        return token;
     }
 
     public static string GetPipeName(int processId)
