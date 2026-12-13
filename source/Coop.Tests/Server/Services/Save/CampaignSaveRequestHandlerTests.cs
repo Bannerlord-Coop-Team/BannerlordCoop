@@ -1,22 +1,31 @@
-﻿using Common;
+﻿using Autofac;
+using Autofac.Builder;
+using Common;
 using Common.Serialization;
 using Common.Tests.Utils;
+using Coop.Core.Server;
 using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Handlers;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Tests.Mocks;
 using GameInterface.Configuration;
+using GameInterface.CoopSessionData;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Heroes.Interfaces;
+using GameInterface.Services.Heroes.Messages;
+using GameInterface.Services.Players;
+using GameInterface.Services.Players.Data;
 using GameInterface.Services.Save.Messages;
 using Moq;
 using System;
+using System.IO;
 using TaleWorlds.Core;
 using Xunit;
 
 namespace Coop.Tests.Server.Services.Save;
 
 /// <summary>Exercises synchronous file saves and deferred dedicated-server transactions.</summary>
+[Collection(ModInformationRoleCollection.Name)]
 public class CampaignSaveRequestHandlerTests
 {
     private const string SaveName = "player_save_5262";
@@ -53,7 +62,8 @@ public class CampaignSaveRequestHandlerTests
             if (gameSaved) broker.Publish(this, new CoopSessionWritten(SaveName, sessionWritten));
             return new SaveResults(gameSaved, Array.Empty<byte>(), "campaign");
         });
-        using var handler = new CampaignSaveRequestHandler(broker, network, new CampaignSaveRunner(saves.Object), config, saves.Object);
+        using var container = BuildServer(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        using var handler = new CampaignSaveRequestHandler(broker, network, container.Resolve<ICampaignSaveRunner>(), config, saves.Object);
         var player = network.CreatePeer();
         var serializer = new ProtoBufSerializer(new SerializableTypeMapper());
         var request = serializer.Serialize(new NetworkRequestCampaignSave());
@@ -73,40 +83,122 @@ public class CampaignSaveRequestHandlerTests
                 : "The server failed to save the campaign.", reply.Text));
     }
 
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void RefusedStart_AllowsRetryAndWaitsForTheDedicatedServerCommit(bool sessionWritten, bool committed)
+    private IContainer BuildServer(string userDir)
+    {
+        var builder = new ContainerBuilder();
+        builder.RegisterModule<ServerModule>();
+        builder.RegisterInstance(saves.Object).As<ISaveInterface>();
+        var container = builder.Build(ContainerBuildOptions.IgnoreStartableComponents);
+
+        // Resolve the shared save manager against a disposable user directory before starting any writes.
+        var previous = Environment.GetEnvironmentVariable("BANNERLORD_USER_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("BANNERLORD_USER_DIR", userDir);
+            container.Resolve<ICoopSaveManager>();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BANNERLORD_USER_DIR", previous);
+        }
+        return container;
+    }
+
+    [Fact]
+    public void ServerModule_PlayerSaveCommitsBothFilesAndRestoresBothAfterAFailedWrite()
+    {
+        string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        using var container = BuildServer(root);
+        var runner = Assert.IsType<CampaignSaveRunner>(container.Resolve<ICampaignSaveRunner>());
+        var manager = container.Resolve<ICoopSaveManager>();
+        var path = Path.Combine(root, "Game Saves", SaveName);
+        var players = new Mock<IPlayerManager>();
+        players.SetupGet(value => value.Players).Returns(new[] { new Player("player", "hero", "party", "clan", "character") });
+        using var session = new SaveGameHandler(broker, manager, new CoopSessionProvider(), players.Object, null!, network, null!);
+        saves.SetupGet(value => value.CampaignSaveName).Returns(SaveName);
+        bool fail = false;
+        saves.Setup(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs?>())).Returns(() =>
+        {
+            broker.Publish(this, new GameSaved(SaveName));
+            File.WriteAllText(path + ".sav", fail ? "partial" : "world");
+            return new SaveResults(!fail, Array.Empty<byte>(), "campaign");
+        });
+
+        string RequestSave()
+        {
+            using var handler = new CampaignSaveRequestHandler(broker, network, runner, config, saves.Object);
+            var peer = network.CreatePeer();
+            network.Clear();
+            broker.Publish(peer, new NetworkRequestCampaignSave());
+            GameThread.Run(() => { }, blocking: true);
+            return Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(peer)).Text;
+        }
+
+        try
+        {
+            Assert.Contains("Campaign saved", RequestSave());
+            Assert.Equal("world", File.ReadAllText(path + ".sav"));
+            Assert.Single(manager.LoadCoopSession(SaveName).Players);
+            byte[] previous = File.ReadAllBytes(path + ".json");
+
+            players.SetupGet(value => value.Players).Returns(Array.Empty<Player>());
+            fail = true;
+            Assert.Contains("failed to save", RequestSave());
+            Assert.Equal("world", File.ReadAllText(path + ".sav"));
+            Assert.Equal(previous, File.ReadAllBytes(path + ".json"));
+        }
+        finally
+        {
+            File.Delete(path + ".sav");
+            File.Delete(path + ".json");
+            Directory.Delete(Path.GetDirectoryName(path)!);
+            Directory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public void FailedWriteBeforeCompletion_ConsumesTheSharedCooldown()
     {
         var runner = new Mock<ICampaignSaveRunner>();
         runner.SetupGet(value => value.SaveName).Returns(SaveName);
-        CampaignSaveRequest? pending = null;
-        runner.Setup(value => value.TrySave(It.IsAny<CampaignSaveRequest>()))
-            .Returns((CampaignSaveRequest request) =>
-            {
-                bool retry = pending != null;
-                pending = request;
-                return retry;
-            });
+        runner.Setup(value => value.TrySave(It.IsAny<CampaignSaveRequest>())).Returns(false);
         using var handler = new CampaignSaveRequestHandler(broker, network, runner.Object, config, saves.Object);
         var player = network.CreatePeer();
         var other = network.CreatePeer("127.0.0.2");
 
         broker.Publish(player, new NetworkRequestCampaignSave());
         broker.Publish(other, new NetworkRequestCampaignSave());
+        GameThread.Run(() => { }, blocking: true);
+
+        Assert.Contains("could not start", Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(player)).Text);
+        Assert.Contains("every 300 seconds", Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(other)).Text);
+        runner.Verify(value => value.TrySave(It.IsAny<CampaignSaveRequest>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void DedicatedServerSave_WaitsForTheCommit(bool sessionWritten, bool committed)
+    {
+        var runner = new Mock<ICampaignSaveRunner>();
+        runner.SetupGet(value => value.SaveName).Returns(SaveName);
+        CampaignSaveRequest? pending = null;
+        runner.Setup(value => value.TrySave(It.IsAny<CampaignSaveRequest>()))
+            .Callback<CampaignSaveRequest>(request => pending = request).Returns(true);
+        using var handler = new CampaignSaveRequestHandler(broker, network, runner.Object, config, saves.Object);
+        var player = network.CreatePeer();
+        broker.Publish(player, new NetworkRequestCampaignSave());
         GameThread.Run(() =>
         {
             broker.Publish(this, new CoopSessionWritten(SaveName, sessionWritten));
             broker.Publish(this, new CoopSessionWritten("TransferSave", true));
-            Assert.False(network.SentNetworkMessages.ContainsKey(other.Id));
+            Assert.False(network.SentNetworkMessages.ContainsKey(player.Id));
             Assert.Equal(sessionWritten, pending!.SessionWritten);
             pending.Completed(committed);
         }, blocking: true);
 
-        var refusal = Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(player));
-        Assert.Contains("could not start", refusal.Text);
-        var result = Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(other));
+        var result = Assert.Single(network.GetPeerMessagesFromType<SendInformationMessage>(player));
         Assert.Equal(sessionWritten && committed
             ? $"Campaign saved on the server as {SaveName}."
             : "The server failed to save the campaign.", result.Text);

@@ -1,5 +1,9 @@
-﻿using GameInterface.Services.Heroes.Interfaces;
+﻿using Common.Logging;
+using GameInterface.Services.Heroes.Interfaces;
+using Serilog;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using TaleWorlds.Core;
 
 namespace Coop.Core.Server.Services.Save;
@@ -17,12 +21,15 @@ public interface ICampaignSaveRunner
 /// <summary>Writes directly like save_as on an in-game server. The dedicated server supplies its own runner.</summary>
 internal class CampaignSaveRunner : ICampaignSaveRunner
 {
+    private static readonly ILogger Logger = LogManager.GetLogger<CampaignSaveRunner>();
     private readonly ISaveInterface saves;
+    private readonly ICoopSaveManager saveManager;
     private string saveName;
 
-    public CampaignSaveRunner(ISaveInterface saves)
+    public CampaignSaveRunner(ISaveInterface saves, ICoopSaveManager saveManager)
     {
         this.saves = saves;
+        this.saveManager = saveManager;
     }
 
     // Keep the first available slot for a new campaign that hasn't loaded a named save.
@@ -31,9 +38,54 @@ internal class CampaignSaveRunner : ICampaignSaveRunner
 
     public bool TrySave(CampaignSaveRequest request)
     {
-        var result = saves.SaveCurrentGameToFile(request.SaveName, request.Metadata);
-        request.Completed(result.Success);
+        string slot = Path.Combine(saveManager.DefaultPath, request.SaveName);
+        var backups = new List<(string Path, string Backup)>();
+        bool started = false;
+        bool success = false;
+        try
+        {
+            // Game.Save writes the session first, and the engine can still replace the campaign if that fails.
+            foreach (string path in new[] { slot + ".sav", slot + saveManager.FileType })
+            {
+                string backup = null;
+                if (File.Exists(path))
+                {
+                    backup = path + "." + Path.GetRandomFileName();
+                    File.Copy(path, backup);
+                }
+                backups.Add((path, backup));
+            }
+
+            started = true;
+            success = saves.SaveCurrentGameToFile(request.SaveName, request.Metadata).Success && request.SessionWritten;
+        }
+        finally
+        {
+            foreach (var (path, backup) in backups)
+                FinishFile(path, backup, started && !success);
+        }
+
+        request.Completed(success);
         return true;
+    }
+
+    private static void FinishFile(string path, string backup, bool restore)
+    {
+        try
+        {
+            if (!restore)
+            {
+                if (backup != null) File.Delete(backup);
+            }
+            else if (backup == null) File.Delete(path);
+            else if (File.Exists(path)) File.Replace(backup, path, null);
+            else File.Move(backup, path);
+        }
+        catch (Exception ex)
+        {
+            // A locked file must not prevent restoring its sibling. Keep its snapshot for recovery.
+            Logger.Error(ex, "Could not finish save for {Path}, previous copy at {Backup}", path, backup);
+        }
     }
 }
 

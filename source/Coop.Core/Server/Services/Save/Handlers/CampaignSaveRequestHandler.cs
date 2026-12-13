@@ -60,16 +60,16 @@ internal class CampaignSaveRequestHandler : IHandler
         // A request received during the write can reach the game thread after the save finishes.
         GameThread.RunSafe(() =>
         {
+            if (pending != null || runner.IsSaving)
+            {
+                network.Send(peer, new SendInformationMessage("The server is already saving."));
+                return;
+            }
+
             if (payload.When < nextRequestAt)
             {
                 network.Send(peer, new SendInformationMessage(
                     $"Players can request one save every {cooldownSeconds} seconds across the server."));
-                return;
-            }
-
-            if (pending != null || runner.IsSaving)
-            {
-                network.Send(peer, new SendInformationMessage("The server is already saving."));
                 return;
             }
 
@@ -81,6 +81,8 @@ internal class CampaignSaveRequestHandler : IHandler
                     // The direct file save can publish CoopSessionWritten and complete inside TrySave.
                     pending = new CampaignSaveRequest(saveName, saves.GetWorldSaveMetaData(saveName), success =>
                         GameThread.RunSafe(() => FinishSave(peer, success)));
+                    // A failed start can already have copied the world and its history.
+                    nextRequestAt = DateTime.UtcNow.AddSeconds(cooldownSeconds);
                     if (runner.TrySave(pending)) return;
                 }
             }
@@ -104,7 +106,6 @@ internal class CampaignSaveRequestHandler : IHandler
     {
         var request = pending;
         pending = null;
-        nextRequestAt = DateTime.UtcNow.AddSeconds(cooldownSeconds);
         network.Send(peer, new SendInformationMessage(success && request.SessionWritten
             ? $"Campaign saved on the server as {request.SaveName}."
             : "The server failed to save the campaign."));
