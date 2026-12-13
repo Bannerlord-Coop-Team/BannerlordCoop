@@ -3,6 +3,7 @@ using E2E.Tests.Util;
 using GameInterface.Configuration;
 using GameInterface.Services.Difficulties.Handlers;
 using HarmonyLib;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using Xunit.Abstractions;
 
@@ -11,6 +12,12 @@ namespace E2E.Tests.Services.Heroes;
 /// <summary>Switching the server's birthAndDeath setting keeps every living hero's age (#4867).</summary>
 public class LifeDeathCycleToggleTests : IDisposable
 {
+    // Apply reads BannerlordConfig, whose static initializer asks the native layer for the system language
+    private static readonly MethodBase[] DisabledMethods =
+    {
+        AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)),
+    };
+
     private readonly E2ETestEnvironment environment;
 
     public LifeDeathCycleToggleTests(ITestOutputHelper output)
@@ -26,8 +33,6 @@ public class LifeDeathCycleToggleTests : IDisposable
         var server = environment.Server;
         var heroId = environment.CreateRegisteredObject<Hero>();
         long serverBirthDay = 0;
-        // Apply reads BannerlordConfig, whose static initializer asks the native layer for the system language
-        var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
 
         server.Call(() =>
         {
@@ -43,7 +48,7 @@ public class LifeDeathCycleToggleTests : IDisposable
             Assert.False(CampaignOptions.IsLifeDeathCycleDisabled);
             Assert.Equal(20f, hero.Age, 2);
             serverBirthDay = hero._birthDay.NumTicks;
-        }, disabledMethods);
+        }, DisabledMethods);
 
         foreach (var client in environment.Clients)
         {
@@ -56,7 +61,6 @@ public class LifeDeathCycleToggleTests : IDisposable
     {
         var server = environment.Server;
         var heroId = environment.CreateRegisteredObject<Hero>();
-        var disabledMethods = new[] { AccessTools.Method(typeof(TaleWorlds.Engine.Utilities), nameof(TaleWorlds.Engine.Utilities.GetSystemLanguage)) };
 
         server.Call(() =>
         {
@@ -73,14 +77,15 @@ public class LifeDeathCycleToggleTests : IDisposable
             Assert.Equal(33f, hero.Age, 2);
             Campaign.Current.MapTimeTracker._numTicks += CampaignTime.Years(1).NumTicks;
             Assert.Equal(33f, hero.Age, 2);
-        }, disabledMethods);
+        }, DisabledMethods);
     }
 
     private void ApplyBirthAndDeath(bool enabled)
     {
         var config = new TestModConfig();
         config.Data.Difficulty = new DifficultyConfigData { BirthAndDeath = enabled };
-        new CampaignDifficultyHandler(environment.Server.Resolve<Common.Messaging.IMessageBroker>(), config).Apply();
+        using var handler = new CampaignDifficultyHandler(environment.Server.Resolve<Common.Messaging.IMessageBroker>(), config);
+        handler.Apply();
     }
 
     private sealed class TestModConfig : IModConfig
