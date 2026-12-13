@@ -11,6 +11,7 @@ using Missions.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
@@ -35,8 +36,8 @@ public interface IPuppetSpawner : IDisposable
     void DrainPendingPuppets();
     bool HasRetainedPlayerAgent(Agent agent);
 
-    /// <summary>Spawn records still buffered for a team, party, hull, deployment state or render slot.</summary>
-    int PendingPuppetCount { get; }
+    /// <summary>[Game thread] Buffered spawn records waiting on a team, party or hull, not on local deployment setup or a render slot.</summary>
+    int StalledPuppetCount { get; }
 }
 
 /// <inheritdoc cref="IPuppetSpawner"/>
@@ -72,6 +73,8 @@ public class PuppetSpawner : IPuppetSpawner
     private readonly HashSet<string> disconnectedControllers = new HashSet<string>();
     private readonly HashSet<string> withdrawnHostControllers = new HashSet<string>();
     private readonly HashSet<Guid> retainedFormerHostAgentIds = new HashSet<Guid>();
+    // [Game thread] Buffered records last held back on purpose: local deployment setup or no free render slot (BR-110).
+    private readonly HashSet<Guid> heldOnPurpose = new HashSet<Guid>();
     private readonly Dictionary<Guid, (string Controller, BattleAgentFormationData Data)> pendingFormations = new();
     private readonly HashSet<Guid> discardedFormationAgentIds = new();
     private bool disposed;
@@ -122,6 +125,7 @@ public class PuppetSpawner : IPuppetSpawner
         messageBroker.Unsubscribe<NetworkBattleAgentFormations>(Handle_Formations);
         pendingFormations.Clear();
         discardedFormationAgentIds.Clear();
+        heldOnPurpose.Clear();
         messageBroker.Unsubscribe<NetworkSpawnBattleAgents>(Handle_NetworkSpawnBattleAgents);
         messageBroker.Unsubscribe<NetworkRetainedPlayerHero>(Handle_RetainedPlayerHero);
         playerHandoffs.Clear();
@@ -289,9 +293,9 @@ public class PuppetSpawner : IPuppetSpawner
         }
     }
 
-    public int PendingPuppetCount
+    public int StalledPuppetCount
     {
-        get { lock (pendingPuppetLock) return pendingPuppets.Count; }
+        get { lock (pendingPuppetLock) return pendingPuppets.Count(data => !heldOnPurpose.Contains(data.AgentId)); }
     }
 
     public bool HasRetainedPlayerAgent(Agent agent)
@@ -406,6 +410,7 @@ public class PuppetSpawner : IPuppetSpawner
         bool refreshFormation = false, bool isFreshCatchUp = false)
     {
         var registry = coopMissionComponent.AgentRegistry;
+        heldOnPurpose.Remove(data.AgentId);
 
         if (Mission.Current == null)
         {
@@ -448,7 +453,11 @@ public class PuppetSpawner : IPuppetSpawner
 
         bool isOwnAgent = session.IsOwn(riderControllerId);
         bool retainedPlayerBootstrap = IsRetainedPlayerBootstrap(data);
-        if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap) return false;
+        if (LocalDeploymentBlocksSpawn(isOwnAgent) && !retainedPlayerBootstrap)
+        {
+            heldOnPurpose.Add(data.AgentId);
+            return false;
+        }
 
         // BR-110: the engine renders at most a fixed number of agents. At capacity the puppet is deferred, not
         // dropped — buffered and retried by DrainPendingPuppets as removals free slots. A mounted record spawns
@@ -457,7 +466,11 @@ public class PuppetSpawner : IPuppetSpawner
         // MountAgentId (the original horse already died) while its equipment still spawns a fresh mount. The
         // caller owns the running slot budget so a drain counts capacity once instead of per buffered puppet.
         int slotsNeeded = agentBudget.SlotsForEquipment(data.SpawnEquipment);
-        if (slotsNeeded > slotsAvailable) return false; // at capacity — buffer
+        if (slotsNeeded > slotsAvailable) // at capacity — buffer
+        {
+            heldOnPurpose.Add(data.AgentId);
+            return false;
+        }
 
         var team = teamResolver.ResolveReplicatedTeam(data.Side, session.IsOwn(data.OwnerControllerId));
         if (team == null) return false;                                 // teams not created yet — buffer

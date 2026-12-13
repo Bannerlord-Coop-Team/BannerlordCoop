@@ -1,5 +1,5 @@
 ﻿using Common.Logging;
-using GameInterface.Services.MapEvents;
+using Missions.Agents.Extensions;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -30,8 +30,8 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     internal enum Problem { None, Deleted, Removed, Hidden, Parked, Missing, OutOfReach }
 
     private const float SweepIntervalSeconds = 5f;
-    // Spawn records still buffered this long after the local commit wait on something that never comes.
-    private const float StuckPendingSeconds = 10f;
+    // A spawn backlog stalled this long after the local commit waits on something that never comes.
+    private const float StalledSeconds = 10f;
     // Spear reach plus puppet interpolation lag; a melee blow from farther came from an attacker drawn somewhere else.
     private const float MeleeReachMetres = 8f;
     // NavalTeamAgents.UnassignAgentAux parks agents 500 m up, and nothing in a battle stands this high.
@@ -43,23 +43,20 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     private readonly IBattleSession session;
     private readonly IBattleDeploymentCoordinator deployment;
     private readonly IPuppetSpawner puppetSpawner;
-    private readonly IBattleAgentBudget agentBudget;
     private readonly Dictionary<Guid, float> attackerLoggedAt = new Dictionary<Guid, float>();
     private float elapsed;
     private float nextSweepAt = SweepIntervalSeconds;
-    private float pendingSince = -1f;
-    private bool reported;
+    private float stalledSince = -1f;
     private string lastSummary = "";
 
-    // Reads the registry, the session's own controller, the local commit, the spawner's backlog and the render budget.
+    // Reads the registry, the session's own controller, the local commit and the spawner's stalled backlog.
     public PuppetVisibilityDiagnostics(ICoopMissionComponent missionComponent, IBattleSession session,
-        IBattleDeploymentCoordinator deployment, IPuppetSpawner puppetSpawner, IBattleAgentBudget agentBudget)
+        IBattleDeploymentCoordinator deployment, IPuppetSpawner puppetSpawner)
     {
         this.missionComponent = missionComponent;
         this.session = session;
         this.deployment = deployment;
         this.puppetSpawner = puppetSpawner;
-        this.agentBudget = agentBudget;
     }
 
     public void Tick(float dt)
@@ -71,7 +68,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
         Sweep();
     }
 
-    // Collects the agents not drawn here and the stuck spawn records, and logs whenever that picture changes.
+    // Collects the agents not drawn here and the stalled spawn records, and logs whenever that picture changes.
     private void Sweep()
     {
         var unseen = new List<(CoopAgentInfo Info, Problem Problem)>();
@@ -87,60 +84,60 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
             }
         }
 
-        int stuckPending = StuckPendingCount();
-        string summary = Summarize(unseen.Select(entry => (entry.Problem, TeamOf(entry.Info.Agent))), stuckPending);
+        string summary = Summarize(unseen.Select(entry => (entry.Problem, TeamOf(entry.Info.Agent))), StalledRecordCount());
         if (summary == lastSummary) return;
 
         lastSummary = summary;
         if (summary.Length == 0)
         {
-            if (reported) Logger.Information("[PuppetVisibility] Every other owner's agent is drawn here again");
+            Logger.Information("[PuppetVisibility] Every other owner's agent is drawn here again");
             return;
         }
 
-        reported = true;
+        string samples = string.Join("; ", unseen.Take(MaxSamples).Select(entry => Describe(entry.Info, entry.Problem)));
         Logger.Warning("[PuppetVisibility] Other owners' agents not drawn here: {Summary}; committed={Committed}; samples: {Samples}",
-            summary, deployment.IsCommitted, string.Join("; ", unseen.Take(MaxSamples).Select(entry => Describe(entry.Info, entry.Problem))));
+            summary, deployment.IsCommitted, samples);
     }
 
-    // Buffered spawn records count once they outlast the local commit by StuckPendingSeconds. Before the commit crew waits for
-    // its hull, and at the render cap the spawner defers records on purpose (BR-110), so neither counts.
-    private int StuckPendingCount()
+    // The spawner's stalled records once its stalled backlog has stayed non-empty for StalledSeconds of sweeps after the local
+    // commit; before the commit, crew still waits for hulls that spawn only after this client's deployment.
+    private int StalledRecordCount()
     {
-        int pending = puppetSpawner.PendingPuppetCount;
-        bool atRenderCap = agentBudget.RemainingCapacity(agentBudget.CountLiveAgents(Mission.Current)) == 0;
-        if (pending == 0 || !deployment.IsCommitted || atRenderCap)
+        int stalled = puppetSpawner.StalledPuppetCount;
+        if (stalled == 0 || !deployment.IsCommitted)
         {
-            pendingSince = -1f;
+            stalledSince = -1f;
             return 0;
         }
 
-        if (pendingSince < 0f) pendingSince = elapsed;
-        return elapsed - pendingSince >= StuckPendingSeconds ? pending : 0;
+        if (stalledSince < 0f) stalledSince = elapsed;
+        return elapsed - stalledSince >= StalledSeconds ? stalled : 0;
     }
 
-    // Counts per problem and team, e.g. "Hidden=3 [EnemyTeam:3] stuckSpawnRecords=2"; empty when nothing is wrong.
-    private static string Summarize(IEnumerable<(Problem Problem, string Team)> unseen, int stuckPending)
+    /// <summary>Counts per problem and team, e.g. "Hidden=3 [EnemyTeam:3] stalledSpawnRecords=2"; empty when nothing is wrong.</summary>
+    internal static string Summarize(IEnumerable<(Problem Problem, string Team)> unseen, int stalledRecords)
     {
         var parts = unseen
             .GroupBy(entry => entry.Problem)
             .OrderBy(group => group.Key)
             .Select(group => $"{group.Key}={group.Count()} [{TeamCounts(group.Select(entry => entry.Team))}]")
             .ToList();
-        if (stuckPending > 0) parts.Add($"stuckSpawnRecords={stuckPending}");
+        if (stalledRecords > 0) parts.Add($"stalledSpawnRecords={stalledRecords}");
         return string.Join(" ", parts);
     }
 
-    // "EnemyTeam:3, PlayerAllyTeam:1" for the teams of one problem's agents.
-    private static string TeamCounts(IEnumerable<string> teams) =>
+    /// <summary>"EnemyTeam:3, PlayerAllyTeam:1" for the teams of one problem's agents.</summary>
+    internal static string TeamCounts(IEnumerable<string> teams) =>
         string.Join(", ", teams.GroupBy(team => team).OrderBy(team => team.Key, StringComparer.Ordinal)
             .Select(team => $"{team.Key}:{team.Count()}"));
 
     public void CheckRoutedAttacker(Guid attackerId, Agent attacker, Agent victim, bool isMissile)
     {
         var attackerProblem = attacker == null ? Problem.Missing : ProblemOf(attacker);
-        bool positionsReadable = attacker != null && IsActiveHere(attacker) && IsNativeAlive(victim);
-        float? distance = positionsReadable ? attacker.Position.Distance(victim.Position) : (float?)null;
+        // Only an attacker still active here has a position to measure, which is every problem but these three.
+        bool attackerActive = attackerProblem != Problem.Missing && attackerProblem != Problem.Deleted
+            && attackerProblem != Problem.Removed;
+        float? distance = attackerActive && IsNativeAlive(victim) ? attacker.Position.Distance(victim.Position) : (float?)null;
         var problem = RoutedProblem(attackerProblem, isMissile, distance);
         if (problem == Problem.None) return;
         if (attackerLoggedAt.TryGetValue(attackerId, out float last) && elapsed - last < AttackerLogIntervalSeconds) return;
@@ -148,8 +145,8 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
         attackerLoggedAt[attackerId] = elapsed;
         Logger.Warning("[PuppetVisibility] Own agent {VictimIndex} took a routed {Kind} blow from {AttackerId}, which is {Problem} " +
             "here: {Attacker}, distance {Distance}",
-            victim.Index, isMissile ? "missile" : "melee", attackerId, problem,
-            attacker == null ? "no local agent" : DescribeAgent(attacker), distance?.ToString("0.0") ?? "unknown");
+            victim.Index, isMissile ? "missile" : "melee", attackerId, problem, DescribeAgent(attacker),
+            distance?.ToString("0.0") ?? "unknown");
     }
 
     /// <summary>
@@ -160,7 +157,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     {
         if (isMissile && (attackerProblem == Problem.Removed || attackerProblem == Problem.Deleted)) return Problem.None;
         if (attackerProblem != Problem.None) return attackerProblem;
-        if (!isMissile && distance > MeleeReachMetres) return Problem.OutOfReach;
+        if (!isMissile && distance is float metres && metres > MeleeReachMetres) return Problem.OutOfReach;
         return Problem.None;
     }
 
@@ -169,8 +166,10 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     {
         bool nativeAlive = IsNativeAlive(agent);
         bool active = nativeAlive && agent.IsActive();
-        bool judged = active && agent.IsHuman;
-        return Classify(nativeAlive, active, judged, !judged || IsDrawn(agent), judged ? agent.Position.z : 0f);
+        bool isHuman = active && agent.IsHuman;
+        bool drawn = !isHuman || IsDrawn(agent);
+        float height = isHuman ? agent.Position.z : 0f;
+        return Classify(nativeAlive, active, isHuman, drawn, height);
     }
 
     /// <summary>
@@ -187,30 +186,24 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     }
 
     // Both switches vanilla turns off to hide an agent: the render check and the cached visuals' visibility.
-    private static bool IsDrawn(Agent agent) => agent.GetRenderCheckEnabled() && !IsVisualsHidden(agent);
-
-    // Reads the cached visuals without the AgentVisuals getter, which hydrates the weak-reference cache; none built yet is not hidden.
-    private static bool IsVisualsHidden(Agent agent) =>
-        agent._visualsWeakRef != null && agent._visualsWeakRef.TryGetTarget(out var visuals) && visuals != null
-            && visuals.Pointer != UIntPtr.Zero && visuals.IsValid() && !visuals.GetVisible();
+    private static bool IsDrawn(Agent agent) => agent.GetRenderCheckEnabled() && agent.CachedVisualsVisible() != false;
 
     // Native reads are only safe while the agent still belongs to the running mission.
     private static bool IsNativeAlive(Agent agent) => agent != null && agent.Mission != null && agent.Mission == Mission.Current;
 
-    private static bool IsActiveHere(Agent agent) => IsNativeAlive(agent) && agent.IsActive();
-
     private static string TeamOf(Agent agent) => IsNativeAlive(agent) && agent.Team != null ? agent.Team.TeamSide.ToString() : "noTeam";
 
     private static string Describe(CoopAgentInfo info, Problem problem) =>
-        $"{info.AgentId} of {info.CurrentAuthority} {problem} " + (info.Agent == null ? "(no agent)" : DescribeAgent(info.Agent));
+        $"{info.AgentId} of {info.CurrentAuthority} {problem} {DescribeAgent(info.Agent)}";
 
     // Index, team, state, position and both visibility switches of a native agent.
     private static string DescribeAgent(Agent agent)
     {
+        if (agent == null) return "(no local agent)";
         if (!IsNativeAlive(agent)) return $"(index {agent.Index}, deleted)";
         if (!agent.IsActive()) return $"(index {agent.Index}, {TeamOf(agent)}, state {agent.State})";
 
         return $"(index {agent.Index}, {TeamOf(agent)}, at {agent.Position}, renderCheck {agent.GetRenderCheckEnabled()}, " +
-            $"visualsHidden {IsVisualsHidden(agent)})";
+            $"visualsVisible {agent.CachedVisualsVisible()?.ToString() ?? "unknown"})";
     }
 }

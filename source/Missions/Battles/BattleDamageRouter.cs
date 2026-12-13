@@ -745,9 +745,6 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
         }
-        // After the blow landed, so the diagnostic can never cost the victim its damage.
-        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
-
         float healthAfter = victim.Health;
         float appliedDamage = healthBefore - healthAfter;
         bool activeAfter = victim.IsActive();
@@ -815,6 +812,9 @@ public class BattleDamageRouter : IBattleDamageRouter
         {
             RequestSurvivingHeroHealth(hero, healthAfter);
         }
+
+        // Last, so a throw in the diagnostic can only cost its own log line, never the blow or the hero's health sync.
+        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
     }
 
     // Agent health reaches Hero.HitPoints only at the agent's removal, so the hero's health owner asks the server to mirror

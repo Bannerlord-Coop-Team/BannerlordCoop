@@ -213,8 +213,7 @@ public class CoopBattleController : CoopMissionController
             spawnBatchCodec,
             authorityMigrator,
             teamResolver);
-        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner,
-            agentBudget);
+        visibilityDiagnostics = new PuppetVisibilityDiagnostics(coopMissionComponent, session, deployment, puppetSpawner);
         damageRouter = new BattleDamageRouter(
             network,
             messageBroker,
