@@ -186,7 +186,7 @@ internal abstract class TestComponentBase
         RegisterMock<IVillageHostileActionInterface>(builder);
         RegisterMock<IClientVillageHostileActionTracker>(builder);
         RegisterMock<IClientForceActionDenialTracker>(builder);
-        RegisterMock<IClientDeferredLootScreenTracker>(builder);
+        RegisterMock<IClientDeferredForceTransferScreenTracker>(builder);
         RegisterMock<IIssueOwnershipRegistry>(builder);
         RegisterMock<IQuestFeatureFlag>(builder);
         RegisterMock<IEducationCampaignBehaviorInterface>(builder);

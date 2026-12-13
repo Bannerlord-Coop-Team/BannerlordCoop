@@ -40,5 +40,9 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool HasPendingForceTransferForParty(string partyId);
     void GrantForceTransferPool(MobileParty attacker, ForceTransferPoolData pool);
     bool IsForceTransferPoolValid(ForceTransferPoolData pool);
+    /// <summary>
+    /// [Client, game thread] Opens immediately. Use <see cref="IClientDeferredForceTransferScreenTracker"/>
+    /// to wait for the current mission to end.
+    /// </summary>
     void OpenForceTransferLootScreenNow(ForceTransferPoolData pool);
 }

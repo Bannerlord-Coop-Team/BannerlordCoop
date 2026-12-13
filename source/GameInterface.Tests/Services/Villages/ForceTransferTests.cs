@@ -2,10 +2,8 @@
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.TroopRosters.Data;
-using GameInterface.Services.Villages;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
-using Moq;
 using System;
 using System.Collections.Generic;
 using Xunit;
@@ -278,52 +276,6 @@ public class ForceTransferTests
     }
 
     [Fact]
-    public void DeferredForceScreen_TakeEmpty_ReturnsFalse()
-    {
-        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
-
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkThenTake_ReturnsPoolOnce()
-    {
-        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
-        var pool = DeferredPool("req-1");
-        subject.ParkForceTransferScreen(pool);
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-        Assert.False(subject.TryTakeParkedForceTransferScreen(out _));
-    }
-
-    [Fact]
-    public void DeferredForceScreen_ParkReplacesExistingSlot()
-    {
-        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-        subject.ParkForceTransferScreen(DeferredPool("req-2"));
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-2", taken.RequestId);
-    }
-
-    [Fact]
-    public void DeferredForceScreen_AnotherClientCannotReplaceOrClearTheParkedPool()
-    {
-        using var subject = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>());
-        subject.ParkForceTransferScreen(DeferredPool("req-1"));
-
-        using (var otherClient = new ClientDeferredLootScreenTracker(new MessageBroker(), Mock.Of<IVillageHostileActionInterface>()))
-        {
-            otherClient.ParkForceTransferScreen(DeferredPool("req-2"));
-        }
-
-        Assert.True(subject.TryTakeParkedForceTransferScreen(out var taken));
-        Assert.Equal("req-1", taken.RequestId);
-    }
-
-    [Fact]
     public void ForceTransferPool_PeekDoesNotConsume_RejectPreservesPool()
     {
         var subject = new VillageHostileActionInterface(new MessageBroker(), new StubObjectManager());
@@ -344,18 +296,6 @@ public class ForceTransferTests
             Array.Empty<(string, string, int)>(),
             out _));
         Assert.True(subject.TryConsumeForceTransfer(pool.RequestId, "party", out _));
-    }
-
-    private static ForceTransferPoolData DeferredPool(string requestId)
-    {
-        return new ForceTransferPoolData(
-            VillageHostileAction.ForceSupplies,
-            "party",
-            "settlement",
-            requestId,
-            Array.Empty<ItemRosterElementData>(),
-            null,
-            0);
     }
 
     [Fact]

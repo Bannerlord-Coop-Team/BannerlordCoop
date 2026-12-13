@@ -23,7 +23,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
-    private readonly IClientDeferredLootScreenTracker deferredLootScreenTracker;
+    private readonly IClientDeferredForceTransferScreenTracker deferredForceTransferScreenTracker;
     private readonly IClientVillageHostileActionTracker clientVillageHostileActionTracker;
     private readonly IClientForceActionDenialTracker forceActionDenialTracker;
 
@@ -33,7 +33,7 @@ internal class ClientVillageHostileActionHandler : IHandler
         IObjectManager objectManager,
         IControllerIdProvider controllerIdProvider,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IClientDeferredLootScreenTracker deferredLootScreenTracker,
+        IClientDeferredForceTransferScreenTracker deferredForceTransferScreenTracker,
         IClientVillageHostileActionTracker clientVillageHostileActionTracker,
         IClientForceActionDenialTracker forceActionDenialTracker)
     {
@@ -42,7 +42,7 @@ internal class ClientVillageHostileActionHandler : IHandler
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
         this.villageHostileActionInterface = villageHostileActionInterface;
-        this.deferredLootScreenTracker = deferredLootScreenTracker;
+        this.deferredForceTransferScreenTracker = deferredForceTransferScreenTracker;
         this.clientVillageHostileActionTracker = clientVillageHostileActionTracker;
         this.forceActionDenialTracker = forceActionDenialTracker;
 
@@ -153,7 +153,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     {
         var pool = payload.What.Pool;
         GameThread.RunSafe(
-            () => deferredLootScreenTracker.OpenForceTransferLootScreen(pool),
+            () => deferredForceTransferScreenTracker.OpenForceTransferLootScreen(pool),
             context: nameof(Handle_NetworkAuthorizeForceTransfer));
     }
 
