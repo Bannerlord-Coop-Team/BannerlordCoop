@@ -174,8 +174,17 @@ internal class TradeHandler : IHandler
             }
 
             var heroEquipments = fromRoster != null ? GetHeroTradeEquipments(message.CharacterIdEquipmentsData) : null;
-            var settled = tradeSettlement.Settle(toRoster, fromRoster, message.InitialPlayerRoster, message.ToItemRosterData,
-                message.FromItemRosterData, heroEquipments, boughtItems, soldItems, message.TotalAmount, message.IsTrading);
+            var settled = tradeSettlement.Settle(
+                toRoster,
+                fromRoster,
+                initialPartyRoster: message.InitialPlayerRoster,
+                submittedPartyRoster: message.ToItemRosterData,
+                submittedFromRoster: message.FromItemRosterData,
+                heroEquipments,
+                boughtItems: boughtItems,
+                soldItems: soldItems,
+                message.TotalAmount,
+                message.IsTrading);
             var merchantGold = message.MerchantGold;
 
             if (message.IsTrading)
@@ -215,12 +224,12 @@ internal class TradeHandler : IHandler
                 merchantGold,
                 currentMobileParty,
                 currentSettlementComponent,
-                settled.PurchasedItems,
+                settled.KeptPurchases,
                 settled.KeptSales
             );
 
             var exchangedSoldItems = message.CanGainXpFromDiscarding ? ResolveTradeItems(message.TransactionSoldItems) : settled.KeptSales;
-            SendTradeCompleted(peer, toRoster, hero, settled.PurchasedItems, exchangedSoldItems, message.IsTrading);
+            SendTradeCompleted(peer, toRoster, hero, settled.KeptPurchases, exchangedSoldItems, message.IsTrading);
         });
     }
 

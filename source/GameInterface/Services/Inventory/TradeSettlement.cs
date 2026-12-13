@@ -49,14 +49,14 @@ internal sealed class TradeSettlement : ITradeSettlement
     {
         var partyRosterData = RebaseInventoryData(partyRoster, initialPartyRoster, submittedPartyRoster, out var unremovedItems);
         var fromRosterData = submittedFromRoster;
-        var purchasedItems = boughtItems;
+        var keptPurchases = boughtItems;
         var keptSales = soldItems;
 
         // Loot is sent as purchases, so take back unavailable items there too.
         if (fromRoster != null)
         {
             totalAmount = ReconcilePurchases(fromRoster, partyRosterData, heroEquipments, boughtItems, totalAmount, out var keptItems);
-            purchasedItems = GetKeptPurchases(boughtItems, keptItems);
+            keptPurchases = GetKeptPurchases(boughtItems, keptItems);
 
             if (isTrading)
             {
@@ -65,7 +65,7 @@ internal sealed class TradeSettlement : ITradeSettlement
             }
         }
 
-        return new TradeSettlementResult(partyRosterData, fromRosterData, totalAmount, purchasedItems, keptSales);
+        return new TradeSettlementResult(partyRosterData, fromRosterData, totalAmount, keptPurchases, keptSales);
     }
 
     /// <summary>
@@ -209,6 +209,7 @@ internal sealed class TradeSettlement : ITradeSettlement
     /// <summary>
     /// Cuts each sale by what <see cref="RebaseInventoryData"/> could not remove from the party roster, and adds the
     /// unpaid share of its price back to the total the hero pays, which is negative when the hero is paid.
+    /// A screen that hasn't seen the player's last sale yet, like during a join, offers the same items again.
     /// Outputs each sale that is kept, at its kept quantity and price.
     /// </summary>
     internal int ReconcileSales(
@@ -289,20 +290,20 @@ internal readonly struct TradeSettlementResult
     public ItemRosterElement[] PartyRosterData { get; }
     public ItemRosterElement[] FromRosterData { get; }
     public int TotalAmount { get; }
-    public List<(ItemRosterElement, int)> PurchasedItems { get; }
+    public List<(ItemRosterElement, int)> KeptPurchases { get; }
     public List<(ItemRosterElement, int)> KeptSales { get; }
 
     public TradeSettlementResult(
         ItemRosterElement[] partyRosterData,
         ItemRosterElement[] fromRosterData,
         int totalAmount,
-        List<(ItemRosterElement, int)> purchasedItems,
+        List<(ItemRosterElement, int)> keptPurchases,
         List<(ItemRosterElement, int)> keptSales)
     {
         PartyRosterData = partyRosterData;
         FromRosterData = fromRosterData;
         TotalAmount = totalAmount;
-        PurchasedItems = purchasedItems;
+        KeptPurchases = keptPurchases;
         KeptSales = keptSales;
     }
 }

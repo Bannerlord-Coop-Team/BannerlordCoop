@@ -44,7 +44,7 @@ public class TradeSettlementTests
         Assert.Equal(0, AmountOf(result.FromRosterData, shield));
         Assert.Equal(2, AmountOf(result.FromRosterData, hides));
 
-        var (purchase, paid) = Assert.Single(result.PurchasedItems);
+        var (purchase, paid) = Assert.Single(result.KeptPurchases);
         Assert.Equal(1, purchase.Amount);
         Assert.Equal(100, paid);
         var (sale, earned) = Assert.Single(result.KeptSales);
