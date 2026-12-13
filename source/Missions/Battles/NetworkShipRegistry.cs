@@ -15,6 +15,9 @@ public interface INetworkShipRegistry
     bool TryGetByHull(MissionObject hull, out NetworkShipInfo ship);
     bool TryGetByFormation(Formation formation, out NetworkShipInfo ship);
 
+    /// <summary>The hull id the formation crews, or empty when it has no hull.</summary>
+    Guid GetShipIdOf(Formation formation);
+
     /// <summary>Points <paramref name="shipId"/> at a replacement hull, keeping its identity, authority and party.</summary>
     bool TryRebindHull(Guid shipId, MissionObject hull);
 
@@ -194,6 +197,9 @@ public class NetworkShipRegistry : INetworkShipRegistry
         ship = formation == null ? null : ships.Values.FirstOrDefault(entry => ReferenceEquals(entry.Formation, formation));
         return ship != null;
     }
+
+    public Guid GetShipIdOf(Formation formation) =>
+        TryGetByFormation(formation, out var ship) ? ship.ShipId : Guid.Empty;
 
     public bool TryRebindHull(Guid shipId, MissionObject hull)
     {
