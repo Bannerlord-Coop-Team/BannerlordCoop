@@ -1647,7 +1647,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PeaceTrade_EnemyLeadersSeeHowToMakePeaceAndSettleTheWar(bool responderRulesKingdom)
+    public void PeaceTrade_EnemyLeadersSettleTheWarAfterJoiningOpposingSides(bool responderRulesKingdom)
     {
         var (client1, client2, initiatorPartyId, responderPartyId) = CreateTwoPlayerParties();
         var (initiatorClanId, responderClanId) = AssignDistinctClans(initiatorPartyId, responderPartyId);
@@ -1681,10 +1681,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         {
             PlayerPartyInteractionDialogState.Apply(initial);
             var option = GetRegisteredTradeOption();
-            Assert.True(option.RunCondition());
             Assert.True(option.RunClickableCondition());
             tradeText = option.Text.ToString();
-            Assert.Contains("Peace", tradeText);
+            Assert.Equal("Let us discuss trade or peace.", tradeText);
             option.RunConsequence(Game.Current);
         });
 
@@ -1711,8 +1710,8 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         }
 
         Server.NetworkSentMessages.Clear();
-        var initiatorScreen = OfferPeace(client1, initiatorPartyId, barters, tradeText);
-        var responderScreen = OfferPeace(client2, responderPartyId, barters, tradeText);
+        var initiatorScreen = OfferPeace(client1, initiatorPartyId, barters);
+        var responderScreen = OfferPeace(client2, responderPartyId, barters);
         Server.Call(() =>
         {
             var pursuer = Server.GetRegisteredObject<MobileParty>(pursuerId);
@@ -6500,7 +6499,9 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         try
         {
             CampaignEvents.Instance.OnSessionStart(new CampaignGameStarter(campaign.GameMenuManager, campaign.ConversationManager));
-            return Assert.Single(campaign.ConversationManager._sentences, line => line.Id == "coop_player_party_interaction_trade");
+            return Assert.Single(campaign.ConversationManager._sentences, line =>
+                (line.Id == "coop_player_party_interaction_trade" || line.Id == "coop_player_party_interaction_trade_peace") &&
+                line.RunCondition());
         }
         finally
         {
@@ -6509,7 +6510,7 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     private static BarterVM OfferPeace(EnvironmentInstance client, string partyId,
-        Dictionary<PartyBase, BarterData> barters, string tradeText)
+        Dictionary<PartyBase, BarterData> barters)
     {
         BarterVM screen = null!;
         // The headless fixture has no body data for the troop portraits on the Misc tab.
@@ -6520,8 +6521,6 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             using var context = new BarterPlayerContext(party.LeaderHero, party.MobileParty);
             screen = new BarterVM(barters[party]);
             var peace = Assert.Single(screen.RightOtherList, item => item.Barterable is PlayerPartyPeaceBarterable);
-            Assert.Contains(screen.OtherLbl, tradeText);
-            Assert.Contains(peace.Barterable.Name.ToString(), tradeText);
             Assert.True(peace.IsItemTransferrable);
             screen.TransferItem(peace, false);
         }, new[] { troopPortrait });

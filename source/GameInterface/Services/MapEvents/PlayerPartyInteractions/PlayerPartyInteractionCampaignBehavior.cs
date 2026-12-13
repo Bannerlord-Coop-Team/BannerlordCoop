@@ -138,8 +138,21 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_trade",
             InitialToken,
             InitiatorWaitToken,
-            "{=!}{COOP_PLAYER_PARTY_TRADE_TEXT}",
-            HasTradeProposal,
+            "I have a proposal that may benefit us both.",
+            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
+                !PlayerPartyInteractionDialogState.CanOfferPeace,
+            () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
+            PlayerPartyDialogPriority,
+            IsTradeProposalEnabled,
+            null);
+
+        starter.AddPlayerLine(
+            "coop_player_party_interaction_trade_peace",
+            InitialToken,
+            InitiatorWaitToken,
+            PlayerPartyInteractionDialogState.TradeOrPeaceText,
+            () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
+                PlayerPartyInteractionDialogState.CanOfferPeace,
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
             IsTradeProposalEnabled,
@@ -346,14 +359,6 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             PlayerPartyDialogPriority,
             null,
             null);
-    }
-
-    private static bool HasTradeProposal()
-    {
-        if (!PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal)) return false;
-
-        MBTextManager.SetTextVariable("COOP_PLAYER_PARTY_TRADE_TEXT", PlayerPartyInteractionDialogState.GetTradeProposalText());
-        return true;
     }
 
     private static bool IsTradeProposalEnabled(out TextObject explanation)

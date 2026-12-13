@@ -1,10 +1,10 @@
 ﻿using Common;
 using Common.Logging;
 using GameInterface.Configuration;
-using GameInterface.Services.Barters;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Heroes.Extensions;
+using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.Inventory.Data;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.MapEvents.Data;
@@ -635,7 +635,7 @@ internal class PlayerPartyInteractionOutcomeHandler
         if (initiatorFaction == null || responderFaction == null || initiatorFaction == responderFaction) return;
 
         // Vanilla reads Hero.MainHero.MapFaction before dispatching the peace event.
-        using (new BarterPlayerContext(initiatorParty.LeaderHero, initiatorParty.MobileParty))
+        using (new MainHeroSubstitutionScope(initiatorParty.LeaderHero, initiatorParty.MobileParty))
         {
             MakePeaceAction.Apply(initiatorFaction, responderFaction);
         }
