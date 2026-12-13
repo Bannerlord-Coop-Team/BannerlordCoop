@@ -6,7 +6,7 @@ using Coop.Core.Client.Services.MobileParties.Messages;
 using GameInterface.Services.MobileParties.Messages;
 using Coop.Core.Client.Services.SiegeEvents.Handlers;
 using Coop.Core.Client.Services.SiegeEvents.Messages;
-using Coop.Core.Server.Services.MobileParties.Handlers;
+using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.MobileParties.Messages;
 using Coop.Core.Server.Services.SiegeEvents.Messages;
 using E2E.Tests.Environment.Instance;
@@ -583,7 +583,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var context = CreateEntryContext(client);
         long now = 0;
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => now;
-        Server.Resolve<ServerSettlementExitEnterHandler>().Timestamp = () => now;
+        Server.Resolve<SettlementRejectionMessageTracker>().Timestamp = () => now;
         long retryDelay = ClientSettlementExitEnterHandler.RejectedEntryRetryTicks;
         MoveServerParty(context, Position(900f, 900f));
 
@@ -638,8 +638,8 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
         var client = Clients.First();
         var context = CreateEntryContext(client);
         long now = 0;
-        Server.Resolve<ServerSettlementExitEnterHandler>().Timestamp = () => now;
-        long interval = StopwatchTicks(ServerSettlementExitEnterHandler.RepeatedRejectionMessageInterval);
+        Server.Resolve<SettlementRejectionMessageTracker>().Timestamp = () => now;
+        long interval = SettlementRejectionMessageTracker.RepeatedRejectionMessageTicks;
         var battle = CreateServerMapEvent();
         MoveServerParty(context, Position(900f, 900f));
         const string tooFar = "Unable to enter the settlement: your party is too far from the settlement.";
@@ -674,9 +674,6 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject(mapEventId, out mapEvent));
         using (new AllowedThread()) party.Party._mapEventSide = mapEvent?.DefenderSide;
     });
-
-    private static long StopwatchTicks(TimeSpan span) =>
-        (long)(span.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
 
     private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
     {

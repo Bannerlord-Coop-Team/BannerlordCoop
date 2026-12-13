@@ -17,10 +17,6 @@ using GameInterface.Services.Players;
 using GameInterface.Services.Settlements.Interfaces;
 using LiteNetLib;
 using Serilog;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -39,14 +35,9 @@ public class ServerSettlementExitEnterHandler : IHandler
     private readonly ISettlementInterface settlementInterface;
     private readonly IKingdomCreationSettlementTracker settlementTracker;
     private readonly ISettlementEncounterDistanceValidator distanceValidator;
+    private readonly ISettlementRejectionMessageTracker rejectionMessageTracker;
     private readonly IPlayerFerryInterface playerFerryInterface;
     private readonly ILogger Logger = LogManager.GetLogger<ServerSettlementExitEnterHandler>();
-
-    // A client whose party is ahead of the server's copy retries its arrival until the copy catches up, so one reason is enough.
-    internal static readonly TimeSpan RepeatedRejectionMessageInterval = TimeSpan.FromSeconds(10);
-    private readonly Dictionary<(uint PartyId, uint SettlementId, string Reason), long> sentRejectionMessages = new();
-
-    internal Func<long> Timestamp { get; set; } = Stopwatch.GetTimestamp;
 
     public ServerSettlementExitEnterHandler(
         IMessageBroker messageBroker,
@@ -56,6 +47,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         ISettlementInterface settlementInterface,
         IKingdomCreationSettlementTracker settlementTracker,
         ISettlementEncounterDistanceValidator distanceValidator,
+        ISettlementRejectionMessageTracker rejectionMessageTracker,
         IPlayerFerryInterface playerFerryInterface = null)
     {
         this.messageBroker = messageBroker;
@@ -65,6 +57,7 @@ public class ServerSettlementExitEnterHandler : IHandler
         this.settlementInterface = settlementInterface;
         this.settlementTracker = settlementTracker;
         this.distanceValidator = distanceValidator;
+        this.rejectionMessageTracker = rejectionMessageTracker;
         // Only registered while War Sails is on, which is the only time a client asks for a ferry
         this.playerFerryInterface = playerFerryInterface;
         messageBroker.Subscribe<NetworkRequestStartSettlementEncounter>(Handle);
@@ -72,7 +65,6 @@ public class ServerSettlementExitEnterHandler : IHandler
 
         messageBroker.Subscribe<PartyEnterSettlementAttempted>(Handle);
         messageBroker.Subscribe<PartyLeaveSettlementAttempted>(Handle);
-        messageBroker.Subscribe<MobilePartyDestroyed>(Handle);
     }
 
     public void Dispose()
@@ -82,15 +74,6 @@ public class ServerSettlementExitEnterHandler : IHandler
 
         messageBroker.Unsubscribe<PartyEnterSettlementAttempted>(Handle);
         messageBroker.Unsubscribe<PartyLeaveSettlementAttempted>(Handle);
-        messageBroker.Unsubscribe<MobilePartyDestroyed>(Handle);
-    }
-
-    // A re-registered party gets its retired handle back, so it must not inherit the old party's quiet period.
-    private void Handle(MessagePayload<MobilePartyDestroyed> payload)
-    {
-        if (!objectManager.TryGetHandle(payload.What.MobileParty, out var handle)) return;
-
-        RemoveRejectionMessages(key => key.PartyId == handle);
     }
 
     private void Handle(MessagePayload<NetworkRequestStartSettlementEncounter> obj)
@@ -198,29 +181,10 @@ public class ServerSettlementExitEnterHandler : IHandler
             payload.PartyId, payload.SettlementId, reason);
 #endif
         network.Send(peer, new NetworkSettlementEncounterRejected(payload));
+        if (!rejectionMessageTracker.ShouldSend(payload.PartyId, payload.SettlementId, reason)) return;
 
-        long now = Timestamp();
-        RemoveRejectionMessages(key => HasElapsed(sentRejectionMessages[key], now, RepeatedRejectionMessageInterval));
-
-        var messageKey = (payload.PartyId, payload.SettlementId, reason);
-        if (sentRejectionMessages.ContainsKey(messageKey))
-            return;
-
-        sentRejectionMessages[messageKey] = now;
-        network.Send(
-            peer,
-            new SendInformationMessage($"Unable to enter the settlement: {reason}."));
+        network.Send(peer, new SendInformationMessage($"Unable to enter the settlement: {reason}."));
     }
-
-    private void RemoveRejectionMessages(Func<(uint PartyId, uint SettlementId, string Reason), bool> match)
-    {
-        foreach (var key in sentRejectionMessages.Keys.Where(match).ToList())
-            sentRejectionMessages.Remove(key);
-    }
-
-    // Compared in stopwatch ticks, because TimeSpan.FromSeconds rounds to milliseconds on .NET Framework.
-    private static bool HasElapsed(long from, long to, TimeSpan span) =>
-        to - from >= (long)(span.TotalSeconds * Stopwatch.Frequency);
 
     private void Handle(MessagePayload<NetworkRequestEndSettlementEncounter> obj)
     {
