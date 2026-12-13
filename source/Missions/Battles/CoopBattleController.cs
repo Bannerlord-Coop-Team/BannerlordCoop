@@ -188,8 +188,7 @@ public class CoopBattleController : CoopMissionController
             guardedHitWindow,
             agentNativeMountState,
             puppetMountStateRepairer,
-            battleDamageDataMapper,
-            objectManager);
+            battleDamageDataMapper);
         reinforcementFielder = new ReinforcementFielder(messageBroker, objectManager, coopMissionComponent, session, deployment, formationAssigner, casualties, agentBudget);
         OwnedAgentReplicator ownedAgentReplicator = null;
         Action<IReadOnlyCollection<Guid>> authorityChanged = changedAgentIds => ownedAgentReplicator.BroadcastAuthorityRefresh(changedAgentIds);

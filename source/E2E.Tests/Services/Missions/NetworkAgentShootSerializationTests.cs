@@ -2,6 +2,9 @@
 using Common.PacketHandlers;
 using Common.Serialization;
 using GameInterface.Surrogates;
+using GameInterface.Services.ItemObjects;
+using GameInterface.Services.ObjectManager;
+using Moq;
 using Missions.Battles;
 using Missions.Messages;
 using Missions.Missiles;
@@ -145,7 +148,7 @@ public class NetworkAgentShootSerializationTests
         blow.WeaponRecord._isMissile = true;
         blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex = 42;
         AttackCollisionData collisionData = default;
-        var mapper = new BattleDamageDataMapper();
+        var mapper = new BattleDamageDataMapper(Mock.Of<IObjectManager>(), Mock.Of<IWeaponUsageResolver>());
         BattleDamageData damageData = mapper.Pack(in blow, in collisionData);
 
         var original = new NetworkApplyBattleDamage(

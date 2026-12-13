@@ -5,6 +5,7 @@ using Common.Network;
 using Common.Network.Messages;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
@@ -40,6 +41,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
     private readonly ITournamentGameInterface tournamentGameInterface;
     private readonly ITournamentMatchResultBuilder matchResultBuilder;
     private readonly ITournamentNativeRemovalAuthorization nativeRemovalAuthorization;
+    private readonly IWeaponUsageResolver weaponUsageResolver;
     private readonly Dictionary<string, BetLedgerEntry> betLedger = new();
     private readonly Dictionary<string, TournamentCompletionTransaction> completionTransactions = new();
     private readonly HashSet<string> completionInProgress = new();
@@ -56,7 +58,8 @@ internal sealed partial class TournamentSessionHandler : IHandler
         ITournamentSessionRegistry sessionRegistry,
         ITournamentGameInterface tournamentGameInterface,
         ITournamentMatchResultBuilder matchResultBuilder,
-        ITournamentNativeRemovalAuthorization nativeRemovalAuthorization)
+        ITournamentNativeRemovalAuthorization nativeRemovalAuthorization,
+        IWeaponUsageResolver weaponUsageResolver)
     {
         this.messageBroker = messageBroker;
         this.network = network;
@@ -67,6 +70,7 @@ internal sealed partial class TournamentSessionHandler : IHandler
         this.tournamentGameInterface = tournamentGameInterface;
         this.matchResultBuilder = matchResultBuilder;
         this.nativeRemovalAuthorization = nativeRemovalAuthorization;
+        this.weaponUsageResolver = weaponUsageResolver;
 
         messageBroker.Subscribe<NetworkRequestJoinTournament>(Handle_Join);
         messageBroker.Subscribe<NetworkRequestLeaveTournamentPreparation>(Handle_LeavePreparation);

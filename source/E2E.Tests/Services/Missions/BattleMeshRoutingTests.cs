@@ -98,6 +98,7 @@ public class BattleMeshRoutingTests : MissionTestEnvironment
         using var fixture = new MissionEngineFixture();
         var attacker = Clients.First();
         var owner = Clients.Skip(1).First();
+        // Usage 0 is melee, so only an honoured usage index hands the owner the javelin usage.
         ItemObject javelin = MissileShotReplayTests.CreateItem("routed_missile_javelin", WeaponClass.OneHandedPolearm,
             WeaponFlags.MeleeWeapon, usingTableau: false);
         javelin.AddWeapon(new WeaponComponentData(javelin, WeaponClass.Javelin,
