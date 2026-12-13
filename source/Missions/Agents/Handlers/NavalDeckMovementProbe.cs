@@ -41,7 +41,6 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
     private long injected;
 #endif
 
-    // Called for every movement send, so nothing is kept until a full naval inspect asks for it.
     public bool IsRecording => recording;
 
     public void StartRecording() => recording = true;
@@ -49,6 +48,7 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
     // Retains successful sends only, so budget deferral and recipient cadence remain visible.
     public void Record(string recipient, Guid agent, AgentData data, bool ai, float time)
     {
+        // Record runs for every movement send, so nothing is kept until recording starts.
         if (!recording) return;
 
         var key = (recipient, agent);
@@ -97,7 +97,7 @@ public sealed class NavalDeckMovementProbe : INavalDeckMovementProbe
             windowSeconds = WindowSeconds,
             idleSpeedMetresPerSecond = IdleSpeed,
             recording,
-            measurement = "Successful AI deck pose sends per recipient, in simulation seconds. Idle intervals require both endpoint speeds <= 0.1 m/s; intervening motion is not sampled. Seated crews send no poses. Recording starts at the first full inspect after deck setup; recording=false means no sends were kept.",
+            measurement = "Successful AI deck pose sends per recipient, in simulation seconds. Idle intervals require both endpoint speeds <= 0.1 m/s; intervening motion is not sampled. Seated crews send no poses. recording=false means no sends were kept since the last reset.",
             agents = sends.OrderBy(pair => pair.Key.Recipient).ThenBy(pair => pair.Key.Agent).Select(pair =>
             {
                 var samples = pair.Value.ToArray();
