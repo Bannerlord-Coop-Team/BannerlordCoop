@@ -81,7 +81,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         leaderPeer = RegisterPlayer(LeaderControllerId, port: 52311);
         Assert.True(missionManager.TryEnterMission(hostPeer, HostControllerId, MapEventId, out _));
         Assert.True(missionManager.TryEnterMission(leaderPeer, LeaderControllerId, MapEventId, out _));
-        Publish(this, new MapEventFinalizeRefused(MapEventId));
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
     }
 
     /// <summary>Unsubscribes the handler under test.</summary>

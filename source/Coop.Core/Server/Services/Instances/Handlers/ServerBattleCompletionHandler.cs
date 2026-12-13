@@ -83,7 +83,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Subscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Subscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
-        messageBroker.Subscribe<MapEventFinalizeRefused>(Handle_MapEventFinalizeRefused);
+        messageBroker.Subscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
     }
 
     public void Dispose()
@@ -100,7 +100,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Unsubscribe<BattleStateChangeProcessed>(Handle_BattleStateChangeProcessed);
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Unsubscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
-        messageBroker.Unsubscribe<MapEventFinalizeRefused>(Handle_MapEventFinalizeRefused);
+        messageBroker.Unsubscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
     }
 
     private void Handle_NetworkBattleResultReady(MessagePayload<NetworkBattleResultReady> payload)
@@ -276,7 +276,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 
-    private void Handle_MapEventFinalizeRefused(MessagePayload<MapEventFinalizeRefused> payload)
+    private void Handle_SideLeaderFinalizeRefused(MessagePayload<SideLeaderFinalizeRefused> payload)
     {
         var mapEventId = payload.What.MapEventId;
         RunSerialized(() => completionTracker.RecordRefusedFinalize(mapEventId));

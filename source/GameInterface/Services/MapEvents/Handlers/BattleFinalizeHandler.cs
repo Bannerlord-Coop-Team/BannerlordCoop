@@ -144,8 +144,7 @@ internal class BattleFinalizeHandler : IHandler
         // concluded early still runs vanilla's FinalizeEvent back on the map, and applying that here
         // would tear the battle down under everyone else (forced encounter close mid-mission). No reply
         // on a refusal — the finalized reply would pull the refused client off the menu vanilla parked
-        // it on. Server-local publishes (requester null) and battles with no elected host pass. A side
-        // leader's refusal is applied by ServerBattleCompletionHandler once the mission empties with no result.
+        // it on. Server-local publishes (requester null) and battles with no elected host pass.
         if (requester != null && hostRegistry.TryGet(payload.What.MapEventId, out var hostAssignment))
         {
             var isHost = playerManager.TryGetPlayer(requester, out var requestingPlayer)
@@ -157,7 +156,7 @@ internal class BattleFinalizeHandler : IHandler
                 // Coop's Leave sends a finalize only for the side leader; joiners leave through
                 // PlayerLeaveBattleAttempted. So only a side leader's refusal is kept.
                 if (LeadsItsSide(requestingPlayer))
-                    messageBroker.Publish(this, new MapEventFinalizeRefused(payload.What.MapEventId));
+                    messageBroker.Publish(this, new SideLeaderFinalizeRefused(payload.What.MapEventId));
                 return;
             }
 
@@ -234,7 +233,10 @@ internal class BattleFinalizeHandler : IHandler
 
     private bool LeadsItsSide(Player player)
     {
-        if (player == null || !objectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var party))
+        if (player == null)
+            return false;
+
+        if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return false;
 
         return party.Party.MapEventSide?.LeaderParty == party.Party;
