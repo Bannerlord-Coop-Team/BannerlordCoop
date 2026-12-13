@@ -276,6 +276,37 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ThrowingOutcomeApply_FinishesTheReplayInsteadOfHoldingItUntilExpiry()
+    {
+        RunClients((shooter, peer, native) =>
+        {
+            peer.Receive(shooter.Shoot());
+            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+            });
+            peer.Spawner.IsReady = false;
+            peer.Receive(outcome!);
+            peer.Instance.Call(() =>
+            {
+                var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler), "replayOutcomes").GetValue(peer.Handler)!;
+                Assert.Single(unresolved);
+                peer.Spawner.IsReady = true;
+                peer.Spawner.ThrowOnSpawn = true;
+                peer.Handler.DrainPendingShots();
+                Assert.Empty(unresolved);
+                peer.Spawner.ThrowOnSpawn = false;
+                peer.Handler.DrainPendingShots();
+                Assert.Empty(peer.Items.GetAll());
+            });
+        });
+    }
+
+    [Fact]
     public void InvisibleOutcome_SendsNothingAndPeerContactLeavesNothing()
     {
         RunClients((shooter, peer, native) =>
@@ -654,6 +685,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     {
         RunClients((shooter, peer, native) =>
         {
+            peer.Now = DateTime.UtcNow;
             NetworkAgentShoot shot = shooter.Shoot();
             peer.Instance.Call(() =>
             {
@@ -673,6 +705,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             peer.Instance.Call(() =>
             {
                 // Outlast the shot's reconstruction retries, so only the received-outcome retry can still apply it.
+                // The clock stays fixed, so every drain after the first prune scan lands on a throttled frame.
                 for (int i = 0; i <= MissileHandler.MaxReconstructionAttempts; i++) peer.Handler.DrainPendingShots();
                 Assert.False(peer.Handler.IsReconstructionPending(shot.AgentId, shot.ShotSequence));
                 Assert.Empty(peer.Mission.Shell._missilesDictionary);
@@ -1080,7 +1113,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 var unresolved = (System.Collections.IDictionary)AccessTools.Field(typeof(MissileHandler), "replayOutcomes").GetValue(peer.Handler)!;
                 Assert.Single(unresolved);
                 DateTime deadline = received + MissileHandler.PendingOutcomeLifetime;
-                peer.Handler.DrainPendingShots();
                 // Just before the deadline the scan runs and keeps the replay, then throttles the drains after it.
                 DateTime lastScan = deadline.AddTicks(-1);
                 peer.Now = lastScan;
@@ -1389,6 +1421,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         public Dictionary<SpawnedItemEntity, MatrixFrame> LocalFrames { get; } = new();
         public int SpawnCount { get; private set; }
         public bool IsReady { get; set; } = true;
+        public bool ThrowOnSpawn { get; set; }
         public RecordingSpawner(NativeFixture native) => this.native = native;
         public bool IsPresent(SpawnedItemEntity item) => Frames.ContainsKey(item);
         public bool IsRemoved(SpawnedItemEntity item) => !Frames.ContainsKey(item);
@@ -1403,6 +1436,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             float remainingLifeTime, MatrixFrame frame, out SpawnedItemEntity item, MissionObject? parent = null,
             GameEntity? attachmentParent = null)
         {
+            if (ThrowOnSpawn) throw new InvalidOperationException("Spawn failed");
             SpawnCount++;
             item = ObjectHelper.SkipConstructor<SpawnedItemEntity>();
             item._weapon = weapon;

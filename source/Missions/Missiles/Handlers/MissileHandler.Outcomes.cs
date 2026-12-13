@@ -57,6 +57,7 @@ public partial class MissileHandler
         public bool HasExpired(DateTime now) => Expires <= now;
 
         // Only the first outcome counts; a later copy keeps the original deadline.
+        // Call through AttachOutcome, which lists the replay for the per-frame retry.
         public bool Attach(NetworkMissileOutcome message, DateTime expires)
         {
             if (Message != null) return false;
@@ -360,8 +361,7 @@ public partial class MissileHandler
         }
 
         replay.Applied = true;
-        completedOutcomes.Add(message.WorldItemId);
-        completedOutcomeOrder.Enqueue(message.WorldItemId);
+        MarkOutcomeCompleted(message.WorldItemId);
         Mission.Missile missile = replay.Missile;
         replay.Missile = null;
         if (missile != null && mission._missilesDictionary.TryGetValue(missile.Index, out var flying)
@@ -408,6 +408,13 @@ public partial class MissileHandler
         return true;
     }
 
+    // Reconstruct and ReceiveOutcome skip completed ids, so the shot can't be tracked again.
+    private void MarkOutcomeCompleted(Guid itemId)
+    {
+        completedOutcomes.Add(itemId);
+        completedOutcomeOrder.Enqueue(itemId);
+    }
+
     // [Game thread] Every mission tick.
     private void UpdateOutcomes(DateTime now)
     {
@@ -415,7 +422,8 @@ public partial class MissileHandler
 
         bool hasOutcomeState = replayOutcomes.Count > 0 || pendingOutcomes.Count > 0 || bouncingItems.Count > 0;
         // A clock stepped back also prunes, so it can't hold the throttle shut.
-        if (hasOutcomeState && (now - lastOutcomePrune >= OutcomePruneInterval || now < lastOutcomePrune))
+        bool pruneDue = now - lastOutcomePrune >= OutcomePruneInterval || now < lastOutcomePrune;
+        if (hasOutcomeState && pruneDue)
         {
             lastOutcomePrune = now;
             try
@@ -430,7 +438,7 @@ public partial class MissileHandler
         RetryReceivedOutcomes(now);
     }
 
-    // Dropped ids: replay gone, no message, applied, or threw. Failures are kept for the next frame.
+    // Keeps ids whose outcome can't apply yet; drops ids whose replay is gone or applied, or whose apply threw.
     private void RetryReceivedOutcomes(DateTime now)
     {
         int kept = 0;
@@ -444,7 +452,10 @@ public partial class MissileHandler
             }
             catch (Exception ex)
             {
+                // A throw may have half-applied it, so finish it now rather than retry or hold its slot.
                 Logger.Error(ex, "Failed to apply missile outcome {WorldItemId}", itemId);
+                replayOutcomes.Remove(itemId);
+                MarkOutcomeCompleted(itemId);
                 continue;
             }
             receivedOutcomeIds[kept++] = itemId;
