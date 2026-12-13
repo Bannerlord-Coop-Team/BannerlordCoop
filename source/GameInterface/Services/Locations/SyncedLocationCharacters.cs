@@ -1,25 +1,39 @@
-﻿using System.Linq;
+﻿using Common;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 
 namespace GameInterface.Services.Locations;
 
 /// <summary>
-/// Client-side bookkeeping of which <see cref="LocationCharacter"/> entries were created from
-/// server broadcasts. Clients may also hold locally generated ambient entries (non-hero crowd
-/// spawned by mission behaviors), and roster reconciliation must only ever touch the synced ones.
+/// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
+/// server id because several entries can share a template and roster positions change on removal.
 /// </summary>
 internal static class SyncedLocationCharacters
 {
-    private static readonly ConditionalWeakTable<LocationCharacter, object> syncedCharacters = new ConditionalWeakTable<LocationCharacter, object>();
+    private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
+    private static long nextEntryId;
 
-    public static void Register(LocationCharacter locationCharacter)
+    internal static string GetOrAssignEntryId(LocationCharacter entry)
+    {
+        if (ModInformation.IsServer && !entry.Character.IsHero)
+            return syncedCharacters.GetValue(entry, _ => Interlocked.Increment(ref nextEntryId).ToString());
+
+        return syncedCharacters.TryGetValue(entry, out var id) ? id : null;
+    }
+
+    internal static LocationCharacter FindById(Location location, string entryId) =>
+        string.IsNullOrEmpty(entryId) ? null : location.GetCharacterList()?.FirstOrDefault(entry =>
+            syncedCharacters.TryGetValue(entry, out var id) && id == entryId);
+
+    public static void Register(LocationCharacter locationCharacter, string entryId)
     {
         if (locationCharacter == null) return;
 
         syncedCharacters.Remove(locationCharacter);
-        syncedCharacters.Add(locationCharacter, null);
+        syncedCharacters.Add(locationCharacter, entryId);
     }
 
     public static void Unregister(LocationCharacter locationCharacter)
@@ -37,7 +51,7 @@ internal static class SyncedLocationCharacters
     /// <summary>
     /// Finds a roster entry for the given character template, preferring synced entries so that a
     /// broadcast removal never consumes a locally generated ambient entry of the same template.
-    /// Falls back to any matching entry for server-side use, where nothing is registered as synced.
+    /// Falls back to any matching entry for untracked rosters.
     /// </summary>
     public static LocationCharacter Find(Location location, CharacterObject character)
     {

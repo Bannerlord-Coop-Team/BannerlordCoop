@@ -41,7 +41,8 @@ internal static class LocationCharacterFactory
             ExtractBehaviorsMethodName(locationCharacter),
             (int)locationCharacter.CharacterRelation,
             locationCharacter.FixedLocation,
-            locationCharacter.UseCivilianEquipment);
+            locationCharacter.UseCivilianEquipment,
+            SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter));
     }
 
     public static LocationCharacter Create(
@@ -147,7 +148,8 @@ internal static class LocationCharacterFactory
             locationCharacter.FixedLocation,
             locationCharacter.UseCivilianEquipment,
             prefabBones,
-            prefabNames);
+            prefabNames,
+            SyncedLocationCharacters.GetOrAssignEntryId(locationCharacter));
 
         return true;
     }

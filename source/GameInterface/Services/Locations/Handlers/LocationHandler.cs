@@ -107,7 +107,8 @@ public class LocationHandler : IHandler
             obj.BehaviorsMethodName,
             obj.CharacterRelation,
             obj.FixedLocation,
-            obj.UseCivilianEquipment);
+            obj.UseCivilianEquipment,
+            entryId: obj.EntryId);
 
         network.SendAll(new NetworkAddLocationCharacter(data));
     }
@@ -159,7 +160,7 @@ public class LocationHandler : IHandler
             {
                 if (TryCreateFromData(data, out var location, out var locationCharacter) == false) return;
 
-                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter);
+                LocationCharacterListPatches.AddLocationCharacter(location, locationCharacter, data.EntryId);
             }
         });
     }
@@ -271,13 +272,14 @@ public class LocationHandler : IHandler
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var desiredByCharacter = new Dictionary<string, Queue<LocationCharacterData>>();
+            var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
             foreach (var desired in desiredEntries ?? Enumerable.Empty<LocationCharacterData>())
             {
-                if (desiredByCharacter.TryGetValue(desired.CharacterId, out var queue) == false)
+                var key = (desired.CharacterId, desired.EntryId);
+                if (desiredByEntry.TryGetValue(key, out var queue) == false)
                 {
                     queue = new Queue<LocationCharacterData>();
-                    desiredByCharacter[desired.CharacterId] = queue;
+                    desiredByEntry[key] = queue;
                 }
                 queue.Enqueue(desired);
             }
@@ -289,7 +291,7 @@ public class LocationHandler : IHandler
             {
                 if (current.Character != null &&
                     objectManager.TryGetId(current.Character, out var characterId) &&
-                    desiredByCharacter.TryGetValue(characterId, out var queue) &&
+                    desiredByEntry.TryGetValue((characterId, SyncedLocationCharacters.GetOrAssignEntryId(current)), out var queue) &&
                     queue.Count > 0)
                 {
                     // Entry already present; consume the matching snapshot entry.
@@ -300,11 +302,11 @@ public class LocationHandler : IHandler
                 LocationCharacterListPatches.RemoveEntry(location, current);
             }
 
-            foreach (var missing in desiredByCharacter.Values.SelectMany(queue => queue))
+            foreach (var missing in desiredByEntry.Values.SelectMany(queue => queue))
             {
                 if (TryCreateFromData(missing, out var entryLocation, out var locationCharacter) == false) continue;
 
-                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter);
+                LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter, missing.EntryId);
             }
         }
     }

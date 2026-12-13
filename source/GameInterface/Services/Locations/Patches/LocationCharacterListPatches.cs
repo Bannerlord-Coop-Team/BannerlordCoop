@@ -152,13 +152,14 @@ internal class LocationCharacterListPatches
         }
     }
 
-    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter)
+    public static void AddLocationCharacter(Location location, LocationCharacter locationCharacter, string entryId)
     {
         GameThread.Run(() =>
         {
             using (new AllowedThread())
             {
-                AddEntry(location, locationCharacter);
+                if (SyncedLocationCharacters.FindById(location, entryId) != null) return;
+                AddEntry(location, locationCharacter, entryId);
             }
         });
     }
@@ -169,7 +170,7 @@ internal class LocationCharacterListPatches
     /// list directly; owned locations go through ChangeLocation, which also notifies a running
     /// mission at this location so the new arrival is spawned into the scene immediately.
     /// </summary>
-    internal static void AddEntry(Location location, LocationCharacter locationCharacter)
+    internal static void AddEntry(Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
 
@@ -184,7 +185,7 @@ internal class LocationCharacterListPatches
         }
 
         // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
-        SyncedLocationCharacters.Register(locationCharacter);
+        SyncedLocationCharacters.Register(locationCharacter, entryId);
     }
 
     public static void RemoveLocationCharacter(Location location, CharacterObject character)

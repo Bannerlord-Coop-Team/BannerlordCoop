@@ -1,10 +1,13 @@
 ﻿using Common.Util;
 using Common.Logging;
-using E2E.Tests.Environment;
+using Common.Messaging;
 using E2E.Tests.Util;
 using GameInterface.Services.Locations;
+using GameInterface.Services.Locations.Messages;
+using SandBox;
 using System.IO;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
@@ -19,10 +22,10 @@ namespace E2E.Tests.Services.Locations;
 /// </summary>
 public class LocationCharacterListSyncTests : IDisposable
 {
-    E2ETestEnvironment TestEnvironment { get; }
+    SettlementTestEnvironment TestEnvironment { get; }
     public LocationCharacterListSyncTests(ITestOutputHelper output)
     {
-        TestEnvironment = new E2ETestEnvironment(output);
+        TestEnvironment = new SettlementTestEnvironment(output);
     }
 
     public void Dispose()
@@ -156,6 +159,61 @@ public class LocationCharacterListSyncTests : IDisposable
         {
             try { File.Delete(xmlPath); } catch { }
         }
+    }
+
+    private (SettlementClientFixture host, Location serverLocation) EnterMissionWithSyncedNpcs(int count, params string[] controllerIds)
+    {
+        var (instanceId, _) = TestEnvironment.CreateSettlement(controllerIds);
+        string locationId = instanceId.Split('|')[1];
+        var characterId = CreateSyncedCharacter();
+        for (int index = 0; index < count; index++) AddCharacterToLocation(locationId, characterId);
+        var host = TestEnvironment.EnterLocation(TestEnvironment.Clients.First(), instanceId);
+        return (host, TestEnvironment.Server.GetRegisteredObject<Location>(locationId));
+    }
+
+    private static LocationCharacterData SpawnLastNpcAndGetRosterData(SettlementClientFixture host)
+    {
+        LocationCharacterData data = null!;
+        host.Instance.Call(() =>
+        {
+            var agent = host.Mission.SpawnAgent(host.Location.GetCharacterList().Last().GetAgentBuildData());
+            Assert.True(host.Instance.Resolve<ILocationPuppetRosterBinder>().TryExtractRosterData(agent, out data));
+        });
+        return data;
+    }
+
+    [Fact]
+    public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
+    {
+        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
+        var data = SpawnLastNpcAndGetRosterData(host);
+        peer.Instance.Call(() =>
+        {
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out var bound));
+            Assert.Same(peer.Location.GetCharacterList().Last(), bound);
+        });
+    }
+
+    [Fact]
+    public void PeerRebuiltNpc_KeepsIdThroughSnapshotAndAdd()
+    {
+        var (host, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
+        var peer = TestEnvironment.EnterLocation(TestEnvironment.Clients.Last(), host.InstanceId);
+        var data = SpawnLastNpcAndGetRosterData(host);
+        peer.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out var rebuilt));
+            var broker = peer.Instance.Resolve<IMessageBroker>();
+            broker.Publish(this, new NetworkLocationRosterSnapshot(peer.InstanceId.Split('|')[0], new[] { data }));
+            Assert.Same(rebuilt, Assert.Single(peer.Location.GetCharacterList()));
+            broker.Publish(this, new NetworkAddLocationCharacter(data));
+            Assert.Same(rebuilt, Assert.Single(peer.Location.GetCharacterList()));
+        });
     }
 
     [Fact]
