@@ -6,6 +6,7 @@ using GameInterface.Services.GameState.Messages;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.MountAndBlade;
 
@@ -83,7 +84,7 @@ internal class CampaignDifficultyHandler : IHandler
         // Positive polarity for the operator: birthAndDeath=true means the world
         // ages (births, natural deaths) — the engine flag is the inverse.
         ApplyToggle("birthAndDeath", config.BirthAndDeath, effective,
-            !CampaignOptions.IsLifeDeathCycleDisabled, v => CampaignOptions.IsLifeDeathCycleDisabled = !v);
+            !CampaignOptions.IsLifeDeathCycleDisabled, SetLifeDeathCycle);
         ApplyToggle("autoAllocateClanMemberPerks", config.AutoAllocateClanMemberPerks, effective,
             CampaignOptions.AutoAllocateClanMemberPerks, v => CampaignOptions.AutoAllocateClanMemberPerks = v);
 
@@ -127,6 +128,23 @@ internal class CampaignDifficultyHandler : IHandler
             current = configured.Value;
         }
         effective.Add(key + "=" + OnOff(current));
+    }
+
+    /// <summary>
+    /// Vanilla only sets the cycle at character creation. Hero.Age stays at _defaultAge while it is off and counts
+    /// from _birthDay while it is on, so carry each living hero's age across the switch instead of letting it jump (#4867).
+    /// </summary>
+    private static void SetLifeDeathCycle(bool enabled)
+    {
+        var ages = Hero.AllAliveHeroes
+            .Concat(Hero.DeadOrDisabledHeroes.Where(hero => hero.IsAlive))
+            .Select(hero => (hero, hero.Age))
+            .ToList();
+
+        CampaignOptions.IsLifeDeathCycleDisabled = !enabled;
+
+        foreach (var (hero, age) in ages)
+            hero.SetBirthDay(CampaignTime.YearsFromNow(-age));
     }
 
     private static string OnOff(bool value) => value ? "on" : "off";
