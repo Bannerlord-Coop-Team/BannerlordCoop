@@ -647,7 +647,7 @@ public class CoopTournamentController : CoopMissionController
             applyingDamage.Remove(message.VictimAgentId);
         }
 
-        // A lethal blow unseats the rider natively, so FadeOutRemoteAgent never sees this horse.
+        // Any blow can unseat the rider natively, and after a lethal one FadeOutRemoteAgent finds no rider to dismount.
         if (victim.IsActive())
             puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
         else

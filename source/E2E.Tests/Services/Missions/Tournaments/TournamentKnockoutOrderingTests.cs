@@ -53,7 +53,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void RiderKnockout_KeepsLivingMountOnOwnerAndHost()
+    public void RiderKnockout_KeepsLivingMountAndRepairsHostPuppetHorse()
     {
         using var fixture = new MissionEngineFixture();
         var clients = Clients.ToArray();
@@ -99,7 +99,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
         {
             Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mount));
             Assert.Equal(AgentControllerType.None, mount.Agent.Controller);
-            Assert.NotNull(mount.Agent.CommonAIComponent);
+            Assert.Single(mount.Agent.Components.OfType<CommonAIComponent>());
         });
     }
 
