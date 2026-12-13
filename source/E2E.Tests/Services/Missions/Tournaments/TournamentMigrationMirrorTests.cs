@@ -14,8 +14,6 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMigrationMirrorTests : MissionTestEnvironment
 {
-    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-
     public TournamentMigrationMirrorTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
@@ -34,8 +32,9 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(rider, out var riderMirror));
             riderMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
 
-            TransferAndAssertMount(controller, registry, mountId);
+            MigrateToNewHost(controller);
 
+            AssertMountRunsUnderNewHostAi(registry, mountId);
             Assert.Same(rider, mount.RiderAgent);
             Assert.True(registry.TryGetAgentInfo(riderId, out var riderInfo));
             Assert.Equal("new-host", riderInfo.CurrentAuthority);
@@ -64,8 +63,9 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             Assert.False(registry.TryGetAgentInfo(riderId, out _));
             Assert.False(rider.IsActive());
 
-            TransferAndAssertMount(controller, registry, mountId);
+            MigrateToNewHost(controller);
 
+            AssertMountRunsUnderNewHostAi(registry, mountId);
             Assert.Null(mount.RiderAgent);
         });
     }
@@ -90,7 +90,7 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             Array.Empty<EquipmentElement>(), Vec3.Zero, new Vec2(0, 1), 100,
             mountId, null, 0, Array.Empty<EquipmentElement>(), 100);
         var manifest = new TournamentSpawnManifestData("session", "match", 1, 1, 1, new[] { spawn });
-        typeof(CoopTournamentController).GetField("latestManifest", Flags).SetValue(controller, manifest);
+        SetField(controller, "latestManifest", manifest);
         return (riderId, rider, mountId, mount);
     }
 
@@ -104,16 +104,17 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             revision, 1, "match", host, Array.Empty<string>(), new[] { npc }, Array.Empty<string>(),
             Array.Empty<TournamentPlayerChoiceData>(), Array.Empty<TournamentRoundData>(),
             0, 0, 0, false, false, null);
-        typeof(CoopTournamentController).GetField("snapshot", Flags).SetValue(controller, snapshot);
+        SetField(controller, "snapshot", snapshot);
     }
 
-    private static void TransferAndAssertMount(
-        CoopTournamentController controller, INetworkAgentRegistry registry, Guid mountId)
+    private static void MigrateToNewHost(CoopTournamentController controller)
     {
         SetHost(controller, "new-host", 2);
-        typeof(CoopTournamentController).GetMethod("TransferPreviousHostAgents", Flags)
-            .Invoke(controller, new object[] { "old-host" });
+        controller.TransferPreviousHostAgents("old-host");
+    }
 
+    private static void AssertMountRunsUnderNewHostAi(INetworkAgentRegistry registry, Guid mountId)
+    {
         Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo));
         Assert.Equal("new-host", mountInfo.CurrentAuthority);
         Assert.True(mountInfo.Agent.IsActive());
@@ -122,5 +123,12 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
         Assert.Equal(-1f, mountMirror.MaximumSpeedLimit);
         Assert.Equal(1, mountMirror.SetMaximumSpeedLimitCalls);
         Assert.Equal(AgentMovementLockedState.None, mountMirror.MovementLockedState);
+    }
+
+    private static void SetField(object target, string name, object value)
+    {
+        FieldInfo field = target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        field.SetValue(target, value);
     }
 }

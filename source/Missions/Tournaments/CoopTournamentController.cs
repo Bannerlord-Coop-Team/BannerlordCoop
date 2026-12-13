@@ -865,6 +865,11 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
+        ApplyRemoteKnockout(message);
+    }
+
+    private void ApplyRemoteKnockout(NetworkTournamentAgentKnockedOut message)
+    {
         var registry = coopMissionComponent.AgentRegistry;
         Agent agent;
         if (registry.TryGetAgentInfo(message.AgentId, out var info))
@@ -1926,7 +1931,7 @@ public class CoopTournamentController : CoopMissionController
             ResumeHostFight();
     }
 
-    private void TransferPreviousHostAgents(string previousHost)
+    internal void TransferPreviousHostAgents(string previousHost)
     {
         var contestants = snapshot.Contestants.ToDictionary(contestant => contestant.SlotId);
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
@@ -1952,8 +1957,8 @@ public class CoopTournamentController : CoopMissionController
     private void TransferHostAgent(Guid agentId)
     {
         var registry = coopMissionComponent.AgentRegistry;
-        if (!registry.TryGetAgentInfo(agentId, out var info) ||
-            !registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
+        if (!registry.TryGetAgentInfo(agentId, out var info)) return;
+        if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
 
         Agent agent = info.Agent;
         if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
