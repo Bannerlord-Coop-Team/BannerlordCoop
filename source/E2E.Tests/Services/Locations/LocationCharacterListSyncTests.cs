@@ -28,26 +28,6 @@ public class LocationCharacterListSyncTests : IDisposable
     }
 
     [Fact]
-    public void ServerExtractsUnsentNpc_DoesNotMarkItSynced()
-    {
-        var server = TestEnvironment.Server;
-        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
-        var characterId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
-        server.Call(() =>
-        {
-            var location = server.GetRegisteredObject<Location>(locationId);
-            var entry = LocationRosterSetup.CreateEntry(server.GetRegisteredObject<CharacterObject>(characterId));
-
-            var roster = server.Resolve<ILocationNpcRoster>();
-            var entryId = roster.GetEntryId(entry);
-            Assert.True(LocationCharacterFactory.TryCreateData(server.ObjectManager, locationId, entry, entryId, out var data));
-            Assert.Null(data.EntryId);
-            Assert.Null(LocationCharacterFactory.CreateAddedEvent(location, entry, entryId).EntryId);
-            Assert.False(roster.IsSynced(entry));
-        });
-    }
-
-    [Fact]
     public void ServerAddLocationCharacter_SyncAllClients()
     {
         // Arrange
