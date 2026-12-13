@@ -33,8 +33,6 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
         try
         {
             var files = new SaveFileNames(SaveName);
-            // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
-            saveInterface.DeleteSaveFile(files.Sidecar);
             var result = saveInterface.SaveCurrentGameToFile(SaveName);
             if (!result.Success || result.Data == null || result.Data.Length == 0)
             {
@@ -42,16 +40,18 @@ public class BugReportServerSaveProvider : IBugReportServerSaveProvider
                 return false;
             }
 
-            if (result.SidecarReadError != null)
-                logger.Warning(result.SidecarReadError, "Reading the co-op session data for the diagnostic bug report failed");
-            else if (!result.HasSidecar)
-                logger.Warning("The co-op session data for the diagnostic bug report could not be read");
+            if (!result.HasSidecar)
+            {
+                if (result.SidecarReadError != null)
+                    logger.Warning(result.SidecarReadError, "Reading the co-op session data for the diagnostic bug report failed");
+                else
+                    logger.Warning("The co-op session data for the diagnostic bug report could not be read");
 
-            save = new CollectedBugReportServerSave(
-                files.Campaign,
-                result.Data,
-                result.HasSidecar ? files.Sidecar : null,
-                result.HasSidecar ? result.SidecarData : null);
+                save = new CollectedBugReportServerSave(files.Campaign, result.Data);
+                return true;
+            }
+
+            save = new CollectedBugReportServerSave(files.Campaign, result.Data, files.Sidecar, result.SidecarData);
             return true;
         }
         catch (Exception exception)

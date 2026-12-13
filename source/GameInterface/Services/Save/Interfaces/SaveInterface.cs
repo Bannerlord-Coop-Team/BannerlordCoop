@@ -19,8 +19,6 @@ public interface ISaveInterface : IGameAbstraction
     SaveResults SaveCurrentGameToFile(string saveName);
 
     bool SaveFileExists(string fileName);
-    byte[] ReadSaveFile(string fileName);
-    void DeleteSaveFile(string fileName);
 
     /// <summary>True when a campaign's SaveHandler can take a queued save.</summary>
     bool CanQueueSave { get; }
@@ -70,15 +68,18 @@ internal class SaveInterface : ISaveInterface
         if (string.IsNullOrWhiteSpace(saveName))
             throw new ArgumentException("Save name cannot be empty.", nameof(saveName));
 
+        var files = new SaveFileNames(saveName);
+        // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
+        DeleteSaveFile(files.Sidecar);
+
         var saveDriver = new FileDriver();
         var result = SaveCurrentGame(saveName, saveDriver);
         if (!result.Success) return result;
 
-        var files = new SaveFileNames(saveName);
         var data = ReadSaveFile(files.Campaign);
         if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
 
-        // GameSaved writes the session during the save. Reports can still use the campaign if that file is unreadable.
+        // The dedicated server file helper can throw on reads. Reports can still attach the campaign.
         try
         {
             return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.Sidecar));
@@ -92,19 +93,11 @@ internal class SaveInterface : ISaveInterface
     public bool SaveFileExists(string fileName) =>
         FileHelper.FileExists(FileDriver.GetSaveFilePath(fileName));
 
-    public byte[] ReadSaveFile(string fileName)
+    private static byte[] ReadSaveFile(string fileName) =>
+        FileHelper.GetFileContent(FileDriver.GetSaveFilePath(fileName));
+
+    private static void DeleteSaveFile(string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName))
-            throw new ArgumentException("File name cannot be empty.", nameof(fileName));
-
-        return FileHelper.GetFileContent(FileDriver.GetSaveFilePath(fileName));
-    }
-
-    public void DeleteSaveFile(string fileName)
-    {
-        if (string.IsNullOrWhiteSpace(fileName))
-            throw new ArgumentException("File name cannot be empty.", nameof(fileName));
-
         var path = FileDriver.GetSaveFilePath(fileName);
         FileHelper.DeleteFile(path);
         // FileHelper discards the platform helper's deletion result.
