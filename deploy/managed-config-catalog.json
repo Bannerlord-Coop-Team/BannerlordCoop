@@ -1,5 +1,5 @@
 {
-  "contentDigest": "337acee1d1b3d9f12a8d073478c601cebe7bbb0c09033a31f22f8dc8b3f0e3e5",
+  "contentDigest": "df9d0c68b7a982590311a13345f8455c5739ee82177192203954159e83556b95",
   "options": [
     {
       "key": "voiceEnabled",
@@ -180,13 +180,13 @@
       "key": "enableHeroExecutions",
       "type": "boolean",
       "availableSince": "0.1.2",
-      "default": false
+      "default": true
     },
     {
       "key": "enablePlayerClanMemberExecutions",
       "type": "boolean",
       "availableSince": "0.1.2",
-      "default": false
+      "default": true
     },
     {
       "key": "enablePlayerExecutions",

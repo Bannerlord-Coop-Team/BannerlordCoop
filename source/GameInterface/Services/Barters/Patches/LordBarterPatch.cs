@@ -452,6 +452,9 @@ internal static class LordBarterPatch
         {
             if (barterable is SafePassageBarterable || barterable is NoAttackBarterable || barterable is JoinKingdomAsClanBarterable)
                 continue;
+            // Vanilla lets a side with no gold offer its gold, capped at 0; it moves nothing.
+            if (barterable is GoldBarterable { CurrentAmount: 0 })
+                continue;
             if (barterable == null || barterable.CurrentAmount <= 0 || !manager.TryGetId(barterable.OriginalOwner, out var ownerId) ||
                 !TryCreateTerm(barterable, ownerId, manager, out var term))
             {

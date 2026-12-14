@@ -9,7 +9,6 @@ using GameInterface.Services.MapEvents;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.TroopRosters.Data;
 using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Messages;
@@ -33,7 +32,6 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.Villages.Interfaces;
 
@@ -57,9 +55,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
     private readonly ConcurrentDictionary<string, PendingForceTransfer> pendingForceTransfers = new ConcurrentDictionary<string, PendingForceTransfer>();
     private long nextForceTransferSeq;
     private readonly ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState> appliedForceActionOutcomes = new ConditionalWeakTable<MapEvent, AppliedForceActionOutcomeState>();
-    private readonly object deferredForceScreenGate = new object();
-    // Client-only deferred loot screen stays here until #4780 moves it into a client tracker.
-    private DeferredForceScreen deferredForceScreen;
 
     public VillageHostileActionInterface(IMessageBroker messageBroker, IObjectManager objectManager)
     {
@@ -67,17 +62,10 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         if (objectManager == null) throw new ArgumentNullException(nameof(objectManager));
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
-
-        messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
     }
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
-        lock (deferredForceScreenGate)
-        {
-            deferredForceScreen = null;
-        }
         pendingForceTransfers.Clear();
     }
 
@@ -901,99 +889,6 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         return IsForceTransferPoolValid(pool.Action, pool.SuppliesItems, pool.TroopId, pool.TroopCount);
     }
 
-    public void OpenForceTransferLootScreen(ForceTransferPoolData pool)
-    {
-        // Opening a loot screen over a live battle mission yanks the game state out
-        // from under the mission and breaks the normal battle-end flow, so park the
-        // pool and open it from CampaignTick once the player has exited the mission.
-        if (IsInMission())
-        {
-            ParkForceTransferScreen(pool);
-            Logger.Information(
-                "ForceTransfer loot screen deferred until mission end (Action={Action}, Settlement={SettlementId}, Request={RequestId})",
-                pool.Action,
-                pool.SettlementId,
-                pool.RequestId);
-            return;
-        }
-
-        OpenForceTransferLootScreenNow(pool);
-    }
-
-    private void Handle_CampaignTick(MessagePayload<CampaignTick> payload)
-    {
-        if (ModInformation.IsServer) return;
-        if (IsInMission()) return;
-
-        // Always open the earned screen and let the server consume decide. A
-        // gone pool is reported at Done time by the commit validation.
-        if (!TryTakeParkedForceTransferScreen(out var pool))
-            return;
-
-        Logger.Information(
-            "ForceTransfer deferred loot screen opened after mission (Action={Action}, Settlement={SettlementId}, Request={RequestId})",
-            pool.Action,
-            pool.SettlementId,
-            pool.RequestId);
-        OpenForceTransferLootScreenNow(pool);
-    }
-
-    internal void ParkForceTransferScreen(ForceTransferPoolData pool)
-    {
-        lock (deferredForceScreenGate)
-        {
-            // Single slot: a second authorization while one is parked orphans
-            // the first client entry. Kept because collisions need two
-            // authorizations with no eligible tick between, and the newest
-            // reward is the one the player just earned.
-            if (deferredForceScreen != null)
-            {
-                Logger.Warning(
-                    "ForceTransfer deferred screen replaced (OldRequest={OldRequestId}, NewRequest={NewRequestId})",
-                    deferredForceScreen.Pool.RequestId,
-                    pool.RequestId);
-            }
-
-            deferredForceScreen = new DeferredForceScreen(pool);
-        }
-    }
-
-    internal bool HasParkedForceTransferScreen()
-    {
-        lock (deferredForceScreenGate)
-        {
-            return deferredForceScreen != null;
-        }
-    }
-
-    internal bool TryTakeParkedForceTransferScreen(out ForceTransferPoolData pool)
-    {
-        lock (deferredForceScreenGate)
-        {
-            pool = default;
-            if (deferredForceScreen == null) return false;
-
-            pool = deferredForceScreen.Pool;
-            deferredForceScreen = null;
-            return true;
-        }
-    }
-
-    private static bool IsInMission()
-    {
-        return MissionState.Current != null || Mission.Current != null;
-    }
-
-    private sealed class DeferredForceScreen
-    {
-        public DeferredForceScreen(ForceTransferPoolData pool)
-        {
-            Pool = pool;
-        }
-
-        public ForceTransferPoolData Pool { get; }
-    }
-
     private sealed class PendingForceTransfer
     {
         public PendingForceTransfer(ForceTransferPoolData pool, long seq)
@@ -1006,7 +901,7 @@ internal class VillageHostileActionInterface : IVillageHostileActionInterface, I
         public long Seq { get; }
     }
 
-    private void OpenForceTransferLootScreenNow(ForceTransferPoolData pool)
+    public void OpenForceTransferLootScreenNow(ForceTransferPoolData pool)
     {
         if (pool.Action == VillageHostileAction.ForceSupplies)
         {
