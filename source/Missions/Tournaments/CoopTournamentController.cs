@@ -477,8 +477,8 @@ public class CoopTournamentController : CoopMissionController
                 agent.SetIsAIPaused(true);
                 paused++;
             }
-            fightController.StartStallDiagnostics(session.CurrentMatchId);
-            Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
+            fightController.StartAiStall(session.CurrentMatchId);
+            Logger.Debug("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
         });
     }
 
@@ -836,7 +836,7 @@ public class CoopTournamentController : CoopMissionController
             return;
         }
 
-        Logger.Information(
+        Logger.Debug(
             "[Tournament] Agent removed in {MatchId}: agent={AgentId}, authority={Authority}, local={LocalController}, host={IsHost}",
             snapshot.CurrentMatchId,
             agentId,

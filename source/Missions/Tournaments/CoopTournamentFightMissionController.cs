@@ -4,7 +4,6 @@ using Common.Logging;
 using Missions.Battles;
 using SandBox.Tournaments.MissionLogics;
 using Serilog;
-using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -32,11 +31,9 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentFightMissionController>();
     private const float ReengageAfterSeconds = 15f;
-    private const float MovementSampleIntervalSeconds = 1f;
     private float secondsWithoutContact;
     private float secondsUntilStallResume;
-    private string stallDiagnosticsMatchId;
-    private float movementSampleElapsed;
+    private string stalledMatchId;
     private Func<bool> shouldProcessAgentRemoval = () => true;
     private Func<bool> leaveAllowedProvider = () => false;
     private TournamentHitProgressionRecorder hitProgressionRecorder;
@@ -57,35 +54,23 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         }
     }
 
-    internal void StartStallDiagnostics(string matchId)
+    internal void StartAiStall(string matchId)
     {
         secondsWithoutContact = 0f;
         secondsUntilStallResume = ReengageAfterSeconds;
-        stallDiagnosticsMatchId = matchId;
-        movementSampleElapsed = 0f;
+        stalledMatchId = matchId;
     }
 
     internal void ResetRecovery()
     {
         secondsWithoutContact = 0f;
         secondsUntilStallResume = 0f;
-        stallDiagnosticsMatchId = null;
-    }
-
-    private void ResetCombatTimer(Agent agent, Agent other, string reason)
-    {
-        if (stallDiagnosticsMatchId != null)
-            Logger.Debug(
-                "[Tournament] Combat clock reset in {MatchId}: agent={AgentIndex}, other={OtherIndex}, reason={Reason}, idleSeconds={IdleSeconds:0.00}",
-                stallDiagnosticsMatchId, agent.Index, other?.Index, reason, secondsWithoutContact);
-        secondsWithoutContact = 0f;
+        stalledMatchId = null;
     }
 
     internal void ReengageIdleContestants(float dt)
     {
         secondsWithoutContact += dt;
-        if (stallDiagnosticsMatchId != null && Logger.IsEnabled(LogEventLevel.Debug))
-            SampleContestantMovement(dt);
 
         // Contestants can still land hits while paused, so resume on a separate timer.
         bool resumingStall = secondsUntilStallResume > 0f;
@@ -111,29 +96,11 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 
             AgentAiWaker.Wake(agent);
             agent.SetTargetAgent(opponent);
-            if (stallDiagnosticsMatchId != null)
+            if (resumingStall)
                 Logger.Debug(
-                    "[Tournament] AI retargeted in {MatchId}: agent={AgentIndex}, target={TargetIndex}, reason={Reason}",
-                    stallDiagnosticsMatchId, agent.Index, opponent?.Index, resumingStall ? "resume" : "idle");
+                    "[Tournament] AI retargeted in {MatchId}: agent={AgentIndex}, target={TargetIndex}, reason=resume",
+                    stalledMatchId, agent.Index, opponent?.Index);
         }
-    }
-
-    private void SampleContestantMovement(float dt)
-    {
-        movementSampleElapsed += dt;
-        if (movementSampleElapsed < MovementSampleIntervalSeconds) return;
-        movementSampleElapsed %= MovementSampleIntervalSeconds;
-
-        var contestants = _currentTournamentAgents
-            .Where(agent => agent.IsActive())
-            .Select(agent =>
-            {
-                float speed = (agent.MountAgent ?? agent).GetRealGlobalVelocity().AsVec2.Length;
-                return FormattableString.Invariant($"{agent.Index}:speed={speed:0.000},paused={agent.IsPaused}");
-            });
-        Logger.Debug(
-            "[Tournament] Contestant movement sample in {MatchId}: idleSeconds={IdleSeconds:0.00}, contestants={Contestants}",
-            stallDiagnosticsMatchId, secondsWithoutContact, string.Join(" | ", contestants));
     }
 
     public void SetAgentRemovalProvider(Func<bool> provider)
@@ -165,7 +132,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     {
         // Spectators fade out during a live match but have no participant for vanilla to score.
         if (!shouldProcessAgentRemoval() || !_currentTournamentAgents.Contains(affectedAgent)) return;
-        ResetCombatTimer(affectedAgent, affectorAgent, "knockout");
+        secondsWithoutContact = 0f;
         base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
     }
 
@@ -188,7 +155,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         Agent target = affectedAgent?.IsMount == true ? affectedAgent.RiderAgent : affectedAgent;
         if (target?.IsActive() == true && affectorAgent?.IsActive() == true && target.Team != affectorAgent.Team &&
             _currentTournamentAgents.Contains(target) && _currentTournamentAgents.Contains(affectorAgent))
-            ResetCombatTimer(target, affectorAgent, isBlocked ? "block" : "hit");
+            secondsWithoutContact = 0f;
 
         guardReactionRecorder?.Invoke(
             affectedAgent,
