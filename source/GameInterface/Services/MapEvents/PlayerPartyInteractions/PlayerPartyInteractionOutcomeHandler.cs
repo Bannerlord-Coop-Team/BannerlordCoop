@@ -858,9 +858,26 @@ internal class PlayerPartyInteractionOutcomeHandler
     {
         foreach (var transfer in transfers)
         {
+            if (!transfer.Character.IsHero)
+            {
+                ApplyRegularPrisoners(sourceParty, destinationParty, transfer);
+                continue;
+            }
+
             for (var i = 0; i < transfer.Amount; i++)
                 TransferPrisonerAction.Apply(transfer.Character, sourceParty, destinationParty);
         }
+    }
+
+    // TransferPrisonerAction mistakes a troop, whose HeroObject is null, for the host's null MainHero and only sets PlayerCaptivity, so stacks move by roster.
+    private static void ApplyRegularPrisoners(PartyBase sourceParty, PartyBase destinationParty, PrisonerTransfer transfer)
+    {
+        var stack = sourceParty.PrisonRoster.GetElementCopyAtIndex(sourceParty.PrisonRoster.FindIndexOfTroop(transfer.Character));
+        // Healthy prisoners go first, so the wounded left behind never outnumber the stack.
+        var wounded = Math.Max(0, transfer.Amount - (stack.Number - stack.WoundedNumber));
+
+        sourceParty.PrisonRoster.AddToCounts(transfer.Character, -transfer.Amount, false, -wounded);
+        destinationParty.PrisonRoster.AddToCounts(transfer.Character, transfer.Amount, false, wounded);
     }
 
     private static void ApplyFiefs(PartyBase destinationParty, List<Settlement> fiefs)

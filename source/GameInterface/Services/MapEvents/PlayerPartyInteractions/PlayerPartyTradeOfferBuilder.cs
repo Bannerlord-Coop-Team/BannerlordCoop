@@ -39,7 +39,7 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             offeredTroops: ResolveTroops(offered.OfType<PlayerPartyTroopBarterable>()),
             offeredGold: offeredGold,
             offeredFiefs: ResolveFiefs(offered.OfType<FiefBarterable>()),
-            offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>()),
+            offeredPrisoners: ResolvePrisoners(offered.OfType<TransferPrisonerBarterable>(), offered.OfType<PlayerPartyPrisonerBarterable>()),
             offeredPeace: offeredPeace,
             offeredMarriages: ResolveMarriages(offered.OfType<PlayerPartyMarriageBarterable>()),
             offeredBloodFeudSettlement: offered.OfType<PlayerPartyBloodFeudBarterable>().Any(),
@@ -111,8 +111,8 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
         return result.ToArray();
     }
 
-    // Resolves offered prisoners, one of each.
-    private TroopRosterElementData[] ResolvePrisoners(IEnumerable<TransferPrisonerBarterable> prisoners)
+    // Resolves offered prisoners, one of each hero and each regular stack capped at what the prison roster holds.
+    private TroopRosterElementData[] ResolvePrisoners(IEnumerable<TransferPrisonerBarterable> prisoners, IEnumerable<PlayerPartyPrisonerBarterable> regularPrisoners)
     {
         var result = new List<TroopRosterElementData>();
 
@@ -121,6 +121,15 @@ internal class PlayerPartyTradeOfferBuilder : IPlayerPartyTradeOfferBuilder
             if (!keyResolver.TryResolvePrisoner(prisoner, out var characterId)) continue;
 
             result.Add(new TroopRosterElementData(characterId, number: 1, woundedNumber: 0, xp: 0));
+        }
+
+        foreach (var stack in regularPrisoners)
+        {
+            var count = Math.Min(stack.CurrentAmount, stack.TroopRosterElement.Number);
+            if (count <= 0) continue;
+            if (!keyResolver.TryResolvePrisoners(stack, out var characterId)) continue;
+
+            result.Add(new TroopRosterElementData(characterId, count, woundedNumber: 0, xp: 0));
         }
 
         return result.ToArray();

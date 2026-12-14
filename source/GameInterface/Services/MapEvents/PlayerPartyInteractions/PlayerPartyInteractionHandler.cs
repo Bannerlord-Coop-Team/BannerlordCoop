@@ -2002,6 +2002,17 @@ internal class PlayerPartyInteractionHandler : IHandler
                 new TransferPrisonerBarterable(prisoner.HeroObject, ownerHero, ownerParty, otherHero, otherParty),
                 false);
         }
+
+        if (ownerParty.PrisonRoster == null) return;
+
+        foreach (var prisoners in ownerParty.PrisonRoster.GetTroopRoster())
+        {
+            if (prisoners.Number <= 0 || prisoners.Character == null || prisoners.Character.IsHero) continue;
+
+            barterData.AddBarterable<PrisonerBarterGroup>(
+                new PlayerPartyPrisonerBarterable(ownerHero, otherHero, ownerParty, otherParty, prisoners),
+                false);
+        }
     }
 
     private static IEnumerable<CharacterObject> GetPrisonerHeroes(PartyBase party)

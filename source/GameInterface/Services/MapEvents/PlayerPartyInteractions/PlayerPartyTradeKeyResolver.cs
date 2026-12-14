@@ -17,6 +17,9 @@ internal interface IPlayerPartyTradeKeyResolver
     // A prisoner by the handle of the prisoner hero's character.
     bool TryResolvePrisoner(TransferPrisonerBarterable prisoner, out uint characterId);
 
+    // A regular prisoner stack by its character's handle, the same key space as hero prisoners.
+    bool TryResolvePrisoners(PlayerPartyPrisonerBarterable prisoners, out uint characterId);
+
     // A fief by its settlement's id.
     bool TryResolveFief(FiefBarterable fief, out string settlementId);
 
@@ -57,6 +60,9 @@ internal class PlayerPartyTradeKeyResolver : IPlayerPartyTradeKeyResolver
 
     public bool TryResolvePrisoner(TransferPrisonerBarterable prisoner, out uint characterId)
         => objectManager.TryGetHandleWithLogging(prisoner._prisonerCharacter?.CharacterObject, out characterId);
+
+    public bool TryResolvePrisoners(PlayerPartyPrisonerBarterable prisoners, out uint characterId)
+        => objectManager.TryGetHandleWithLogging(prisoners.TroopRosterElement.Character, out characterId);
 
     public bool TryResolveFief(FiefBarterable fief, out string settlementId)
         => objectManager.TryGetIdWithLogging(fief.TargetSettlement, out settlementId);
