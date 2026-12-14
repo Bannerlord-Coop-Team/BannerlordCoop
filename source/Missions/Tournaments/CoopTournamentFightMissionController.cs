@@ -1,10 +1,10 @@
 ﻿using System;
 using System.Linq;
 using Common.Logging;
-using Missions.Agents.Packets;
 using Missions.Battles;
 using SandBox.Tournaments.MissionLogics;
 using Serilog;
+using Serilog.Events;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -34,6 +34,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     private const float ReengageAfterSeconds = 15f;
     private const float MovementSampleIntervalSeconds = 1f;
     private float secondsWithoutContact;
+    private float secondsUntilStallResume;
     private string stallDiagnosticsMatchId;
     private float movementSampleElapsed;
     private Func<bool> shouldProcessAgentRemoval = () => true;
@@ -59,6 +60,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     internal void StartStallDiagnostics(string matchId)
     {
         secondsWithoutContact = 0f;
+        secondsUntilStallResume = ReengageAfterSeconds;
         stallDiagnosticsMatchId = matchId;
         movementSampleElapsed = 0f;
     }
@@ -66,6 +68,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     internal void ResetRecovery()
     {
         secondsWithoutContact = 0f;
+        secondsUntilStallResume = 0f;
         stallDiagnosticsMatchId = null;
     }
 
@@ -81,16 +84,22 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
     internal void ReengageIdleContestants(float dt)
     {
         secondsWithoutContact += dt;
-        if (stallDiagnosticsMatchId != null)
+        if (stallDiagnosticsMatchId != null && Logger.IsEnabled(LogEventLevel.Debug))
             SampleContestantMovement(dt);
-        if (secondsWithoutContact < ReengageAfterSeconds) return;
+
+        // Contestants can still land hits while paused, so resume on a separate timer.
+        bool resumingStall = secondsUntilStallResume > 0f;
+        if (resumingStall)
+        {
+            secondsUntilStallResume -= dt;
+            if (secondsUntilStallResume > 0f) return;
+        }
+        else if (secondsWithoutContact < ReengageAfterSeconds) return;
         secondsWithoutContact = 0f;
 
         foreach (Agent agent in _currentTournamentAgents)
         {
             if (!agent.IsActive() || !agent.IsAIControlled) continue;
-            Agent mover = agent.MountAgent ?? agent;
-            if (mover.GetRealGlobalVelocity().AsVec2.Length > AgentMountData.StationarySpeedThreshold) continue;
 
             // Different tournament teams can share the same battle side.
             Vec3 position = agent.Position;
@@ -98,14 +107,14 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
                 .Where(other => other.Team != agent.Team && other.IsActive())
                 .OrderBy(other => other.Position.DistanceSquared(position))
                 .FirstOrDefault();
-            if (opponent == null) continue;
+            if (opponent == null && !resumingStall) continue;
 
             AgentAiWaker.Wake(agent);
             agent.SetTargetAgent(opponent);
             if (stallDiagnosticsMatchId != null)
                 Logger.Debug(
-                    "[Tournament] AI retargeted in {MatchId}: agent={AgentIndex}, target={TargetIndex}, reason=idle",
-                    stallDiagnosticsMatchId, agent.Index, opponent.Index);
+                    "[Tournament] AI retargeted in {MatchId}: agent={AgentIndex}, target={TargetIndex}, reason={Reason}",
+                    stallDiagnosticsMatchId, agent.Index, opponent?.Index, resumingStall ? "resume" : "idle");
         }
     }
 

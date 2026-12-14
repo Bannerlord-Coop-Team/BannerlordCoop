@@ -522,6 +522,12 @@ public class TournamentMissionRulesTests
             Assert.True(npc.IsAiPaused);
             Assert.Null(npc.TargetAgent);
             Assert.False(player.IsAiPaused);
+
+            // Native movement and contact can continue while the AI pause flag is set.
+            npc.RealGlobalVelocity = Vec3.Forward;
+            fight.OnScoreHit(
+                fight._currentTournamentAgents[1], fight._currentTournamentAgents[0], null,
+                false, false, default, default, 5f, 0f, 0f);
             fight.ReengageIdleContestants(1f);
             Assert.False(npc.IsAiPaused);
             Assert.Same(fight._currentTournamentAgents[1], npc.TargetAgent);
@@ -578,7 +584,7 @@ public class TournamentMissionRulesTests
         Assert.Same(second, firstState.TargetAgent);
         Assert.Same(first, secondState.TargetAgent);
         Assert.Null(playerState.TargetAgent);
-        Assert.Null(riderState.TargetAgent);
+        Assert.Same(remotePlayer, riderState.TargetAgent);
     }
 
     [Fact]
