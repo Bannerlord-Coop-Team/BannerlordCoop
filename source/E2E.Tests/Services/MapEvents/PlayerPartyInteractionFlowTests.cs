@@ -4345,6 +4345,132 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>Vanilla offers peace with no prisoner check on the party screen's Talk with a held lord (#4712).</summary>
+    [Fact]
+    public void NpcPeaceBarter_PrisonerHeldByPlayerParty_AppliesPaymentAndPeace()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int initialTargetGold = 40;
+        const int offeredGold = 500_000;
+
+        var fixture = CreatePrisonerPeaceFixture(initialPlayerGold, initialTargetGold);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.PlayerMobilePartyId, out var playerParty));
+
+            TakePrisonerAction.Apply(playerParty.Party, targetHero);
+            Assert.Null(playerParty.CurrentSettlement);
+            Assert.Null(targetHero.PartyBelongedTo);
+        });
+
+        var result = RequestPrisonerPeace(fixture, offeredGold);
+
+        Assert.True(result.Accepted, result.Reason);
+        Assert.Equal(fixture.PlayerPartyId, result.ContextId);
+        Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
+        });
+        foreach (var environmentClient in Clients)
+        {
+            environmentClient.Call(() =>
+            {
+                Assert.True(environmentClient.ObjectManager.TryGetObject<Hero>(fixture.PlayerHeroId, out var playerHero));
+                Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
+            });
+        }
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        AssertPeaceMade(Server, fixture.PlayerClanId, fixture.TargetClanId);
+        foreach (var environmentClient in Clients)
+            AssertPeaceMade(environmentClient, fixture.PlayerClanId, fixture.TargetClanId);
+
+        Server.PumpGameThread();
+    }
+
+    [Fact]
+    public void NpcPeaceBarter_PrisonerHeldByAnotherParty_RejectsWithoutEffects()
+    {
+        const int initialPlayerGold = 1_000_000;
+
+        var fixture = CreatePrisonerPeaceFixture(initialPlayerGold, targetGold: 40);
+        var (_, captorMobilePartyId, _) = CreateAiPartyWithRegisteredLeader();
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(captorMobilePartyId, out var captor));
+            TakePrisonerAction.Apply(captor.Party, targetHero);
+        });
+
+        var result = RequestPrisonerPeace(fixture, offeredGold: 500_000);
+
+        Assert.False(result.Accepted);
+        Assert.Equal("That lord cannot negotiate this peace agreement.", result.Reason);
+        Assert.Equal(initialPlayerGold, result.PlayerGold);
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+
+        Server.PumpGameThread();
+    }
+
+    private sealed record PrisonerPeaceFixture(
+        EnvironmentInstance Client,
+        string PlayerHeroId,
+        string PlayerMobilePartyId,
+        string PlayerPartyId,
+        string TargetHeroId,
+        string PlayerClanId,
+        string TargetClanId);
+
+    private PrisonerPeaceFixture CreatePrisonerPeaceFixture(int playerGold, int targetGold)
+    {
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (targetHeroId, _, targetPartyId) = CreateAiPartyWithRegisteredLeader();
+        var (playerClanId, targetClanId) = MakePartiesHostile(playerPartyId, targetPartyId);
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            playerHero.Gold = playerGold;
+            targetHero.Gold = targetGold;
+            // Detached before capture, as in the settlement test: a leaderless test party cannot be priced for peace.
+            targetHero.PartyBelongedTo = null;
+        });
+        return new PrisonerPeaceFixture(
+            client, playerHeroId, playerMobilePartyId, playerPartyId, targetHeroId, playerClanId, targetClanId);
+    }
+
+    private NetworkPeaceBarterResult RequestPrisonerPeace(PrisonerPeaceFixture fixture, int offeredGold)
+    {
+        TestEnvironment.FlushCoalescer();
+        Server.NetworkSentMessages.Clear();
+        fixture.Client.Call(() => fixture.Client.Resolve<INetwork>().SendAll(new NetworkRequestPeaceBarter(
+            fixture.TargetHeroId,
+            PeaceConversationContext.PlayerPartyPrisoner,
+            fixture.PlayerPartyId,
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    fixture.PlayerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: offeredGold),
+            },
+            requestId: "prisoner-peace")));
+
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

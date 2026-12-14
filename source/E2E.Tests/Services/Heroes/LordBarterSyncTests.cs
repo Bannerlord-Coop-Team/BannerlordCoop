@@ -1174,14 +1174,14 @@ public class LordBarterSyncTests : MapEventTestBase
 
     /// <summary>
     /// Vanilla starts the prisoner barter with no OtherParty, and the party screen talk sets no location,
-    /// so no older branch matches it (#3072). The captor branch goes first, so it also wins while the
+    /// so no older branch matches it (#3072, and #4712 for peace). The captor branch goes first, so it also wins while the
     /// player stands in a settlement or a location mission.
     /// </summary>
     [Theory]
     [InlineData("map")]
     [InlineData("settlement")]
     [InlineData("location")]
-    public void PrisonerHeldByPlayerParty_ClientResolverResolvesACaptorContext(string where)
+    public void PrisonerHeldByPlayerParty_ClientResolversResolveACaptorContext(string where)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -1233,11 +1233,63 @@ public class LordBarterSyncTests : MapEventTestBase
                     barter, client.ObjectManager, out var context, out var contextId));
                 Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
                 Assert.Equal(player.PartyId, contextId);
+
+                Assert.True(PeaceBarterPatch.TryGetConversationContext(
+                    barter, client.ObjectManager, out var peaceContext, out var peaceContextId));
+                Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, peaceContext);
+                Assert.Equal(player.PartyId, peaceContextId);
             });
         }
         finally
         {
             client.CampaignMissionContext = null!;
+        }
+    }
+
+    /// <summary>A party screen talk has no encounter, so the held lord keeps a second Offer pending (#4712).</summary>
+    [Fact]
+    public void PeaceBarter_PrisonerHeldByPlayerParty_SecondOfferWaitsForServer()
+    {
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var target = CreatePartyWithRegisteredLeader();
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+            TakePrisonerAction.Apply(playerParty.Party, targetHero);
+        });
+        PumpClients();
+        client.NetworkSentMessages.Clear();
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+                // PartyBelongedToAsPrisoner replicates here, but this environment drops the ChangeState broadcast.
+                targetHero._heroState = Hero.CharacterStates.Prisoner;
+
+                var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
+                var peace = new PeaceBarterable(targetHero, playerHero.MapFaction, targetHero.MapFaction, CampaignTime.Years(1f));
+                barter.AddBarterable<OtherBarterGroup>(peace, true);
+                peace.SetIsOffered(true);
+
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+            });
+
+            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+            Assert.Equal((int)PeaceConversationContext.PlayerPartyPrisoner, request.Context);
+        }
+        finally
+        {
+            client.Call(PeaceBarterPatch.ClearPendingRequest);
         }
     }
 

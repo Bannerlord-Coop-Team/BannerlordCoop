@@ -209,6 +209,9 @@ internal static class PeaceBarterPatch
                    settlementId == pendingContextId;
         }
 
+        if (pendingContext == PeaceConversationContext.PlayerPartyPrisoner)
+            return pendingBarter.OtherHero.PartyBelongedToAsPrisoner == pendingBarter.OffererParty;
+
         return PlayerEncounter.Current != null &&
                pendingBarter.OtherParty == MobileParty.ConversationParty?.Party;
     }
@@ -219,6 +222,17 @@ internal static class PeaceBarterPatch
         out PeaceConversationContext context,
         out string contextId)
     {
+        // First, as in LordBarterPatch: a party screen talk with a held lord has no location or map party.
+        var captor = barterData.OtherHero?.PartyBelongedToAsPrisoner;
+        if (barterData.OtherHero?.IsPrisoner == true &&
+            captor != null &&
+            captor == barterData.OffererParty &&
+            objectManager.TryGetId(captor, out contextId))
+        {
+            context = PeaceConversationContext.PlayerPartyPrisoner;
+            return true;
+        }
+
         var location = CampaignMission.Current?.Location;
         if (location != null && objectManager.TryGetId(location, out contextId))
         {

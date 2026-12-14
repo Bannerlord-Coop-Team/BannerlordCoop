@@ -259,19 +259,30 @@ internal sealed class PeaceBarterHandler : IHandler
                 return false;
             }
         }
+        else if (context == PeaceConversationContext.PlayerPartyPrisoner)
+        {
+            // A party screen talk has nothing to lock; CanNegotiatePeace checks the requester holds him.
+            if (!objectManager.TryGetObject(request.ContextId, out PartyBase captor) ||
+                captor != playerParty ||
+                !targetHero.IsPrisoner)
+            {
+                reason = "That lord is no longer your prisoner.";
+                return false;
+            }
+        }
         else
         {
             reason = "The peace conversation context is not supported.";
             return false;
         }
 
-        if (!CanNegotiatePeace(playerHero, targetHero, out reason))
+        if (!CanNegotiatePeace(playerHero, playerParty, targetHero, out reason))
             return false;
 
         return true;
     }
 
-    private static bool CanNegotiatePeace(Hero playerHero, Hero targetHero, out string reason)
+    private static bool CanNegotiatePeace(Hero playerHero, PartyBase playerParty, Hero targetHero, out string reason)
     {
         reason = null;
         var playerClan = playerHero?.Clan;
@@ -286,11 +297,15 @@ internal sealed class PeaceBarterHandler : IHandler
             return false;
         }
 
-        if (targetHero.IsPrisoner ||
+        var heldByAnotherParty = targetHero.IsPrisoner && targetHero.PartyBelongedToAsPrisoner != playerParty;
+        var minorFactionAtConstantWar = targetClan.IsMinorFaction &&
+            Campaign.Current.Models.DiplomacyModel.IsAtConstantWar(targetFaction, playerFaction);
+        var bothInKingdoms = targetClan.Kingdom != null && playerClan.Kingdom != null;
+        if (heldByAnotherParty ||
             targetClan.IsRebelClan ||
             targetClan.IsUnderMercenaryService ||
-            (targetClan.IsMinorFaction && Campaign.Current.Models.DiplomacyModel.IsAtConstantWar(targetFaction, playerFaction)) ||
-            (targetClan.Kingdom != null && playerClan.Kingdom != null))
+            minorFactionAtConstantWar ||
+            bothInKingdoms)
         {
             reason = "That lord cannot negotiate this peace agreement.";
             return false;
