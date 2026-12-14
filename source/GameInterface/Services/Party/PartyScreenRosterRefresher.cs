@@ -326,6 +326,15 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
         replacement.UpdateRecruitable();
     }
 
+    internal static void RefreshDoneButton(PartyScreenLogic logic)
+    {
+        var partyVm = GetPartyVm(logic);
+        if (partyVm == null) return;
+
+        partyVm.IsDoneDisabled = !logic.IsDoneActive();
+        partyVm.DoneHint.HintText = new TextObject("{=!}" + logic.DoneReasonString);
+    }
+
     private void RefreshTroop(
         PartyScreenLogic logic,
         TroopRoster baseline,
@@ -361,8 +370,7 @@ internal class PartyScreenRosterRefresher : IPartyScreenRosterRefresher
         if (numberChanged)
         {
             partyVm.RefreshPartyInformation();
-            partyVm.IsDoneDisabled = !logic.IsDoneActive();
-            partyVm.DoneHint.HintText = new TextObject("{=!}" + logic.DoneReasonString);
+            RefreshDoneButton(logic);
             partyVm.IsCancelDisabled = !logic.IsCancelActive();
             RefreshSort(logic, partyVm, identity);
 
