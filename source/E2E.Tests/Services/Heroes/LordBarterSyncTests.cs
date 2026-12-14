@@ -551,12 +551,18 @@ public class LordBarterSyncTests : MapEventTestBase
     [Fact]
     public void SafePassage_WithoutPlayerEncounter_IsAccepted()
     {
-        const int initialPlayerGold = 1_000_000;
+        const int initialPlayerGold = 3_520_000;
         const int offeredGold = 900_000;
+        const int richTargetGold = 100_000_000;
+        const int targetTroopCount = 1_000;
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
+        var targetTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var requestId = Guid.NewGuid().ToString("N");
+
+        // The lord's army would put the price above the offer if its military value were used.
+        SeedPartyTroopOnAll(target.MobilePartyId, targetTroopId, targetTroopCount);
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -567,12 +573,25 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
                 Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+                var playerParty = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
+                var targetTroop = Server.GetRegisteredObject<CharacterObject>(targetTroopId);
+                targetTroop.Level = 35;
+
+                // Lord parties spawn with random troops and grain, which change the price.
+                using (new AllowedThread())
+                {
+                    playerParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
+                    targetParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero && troop.Character != targetTroop);
+                    playerParty.ItemRoster.Clear();
+                }
 
                 new GoldBarterBehavior().RegisterEvents();
                 playerHero.Gold = initialPlayerGold;
-                // Vanilla prices passage off the player's own party and hero, so a rich lord must not raise it.
+                // Vanilla reads clan gold from its leader and values the leader at four times the base amount.
                 Assert.Same(targetHero, targetHero.Clan.Leader);
-                targetHero.Gold = 100_000_000;
+                // Vanilla prices passage off the player's own party and hero, so a rich lord must not raise it.
+                targetHero.Gold = richTargetGold;
+
                 VillageHostileFactionStanceHelper.ApplyWarStance(
                     playerHero.MapFaction,
                     targetHero.MapFaction);
