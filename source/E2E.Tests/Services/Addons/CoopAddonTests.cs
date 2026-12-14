@@ -117,6 +117,7 @@ public class CoopAddonTests : IDisposable
         });
     }
 
+    // The test addon's DuplicateAddonCommand also claims coop.addons.list, so this checks co-op's own command won.
     [Fact]
     public void AddonsListCommand_ListsTheLoadedTestAddon()
     {
@@ -130,6 +131,15 @@ public class CoopAddonTests : IDisposable
             Assert.True(result.Succeeded);
             Assert.Contains($"  {addonName.Name} {addonName.Version}", result.Output);
         }
+    }
+
+    [Fact]
+    public void AddonCommand_RunsThroughTheCommandRegistry()
+    {
+        var result = TestEnvironment.Server.Resolve<ICoopCommandRegistry>()
+            .ProcessCommand("coop.testaddon.echo", new CoopCommandArgsFactory().FromValues(new[] { "hello" }));
+
+        Assert.Equal("hello", result.Output);
     }
 
     [Fact]

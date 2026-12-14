@@ -20,6 +20,9 @@ namespace GameInterface.Services.Addons;
 /// </summary>
 public class AddonTypesModule : Autofac.Module
 {
+    // An addon's commands are keyed with this, so the command registry skips a bad one instead of stopping co-op.
+    internal const string AddonCommandKey = "CoopAddonCommand";
+
     private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
 
     private readonly Assembly assembly;
@@ -116,7 +119,9 @@ public class AddonTypesModule : Autofac.Module
 
         foreach (var type in GetConcreteTypes<ICoopCommand>())
         {
-            builder.RegisterType(type).As<ICoopCommand>().InstancePerDependency();
+            var registration = builder.RegisterType(type).InstancePerDependency();
+            if (skipFailures) registration.Keyed<ICoopCommand>(AddonCommandKey);
+            else registration.As<ICoopCommand>();
         }
 
         if (skipFailures)

@@ -98,6 +98,7 @@ using GameInterface.Utils.Commands;
 using HarmonyLib;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -162,7 +163,10 @@ public class GameInterfaceModule : Module
         builder.RegisterType<CoopCommandArgsFactory>().As<ICoopCommandArgsFactory>().InstancePerDependency();
         builder.RegisterType<CommandObjectResolver>().As<ICommandObjectResolver>().InstancePerDependency();
         builder.RegisterType<RglCommandLineRegistry>().As<IRglCommandLineRegistry>().InstancePerDependency();
-        builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
+        builder.RegisterType<CoopCommandRegistry>()
+            .As<ICoopCommandRegistry>()
+            .WithParameter(ResolvedParameter.ForKeyed<IEnumerable<Lazy<ICoopCommand>>>(AddonTypesModule.AddonCommandKey))
+            .SingleInstance();
         // The command registry resolves coop.addons.list eagerly, so containers without AddonAssemblyModule need this empty list.
         builder.RegisterInstance(new LoadedCoopAddons(Array.Empty<string>(), Array.Empty<(string, string)>()))
             .As<ILoadedCoopAddons>()

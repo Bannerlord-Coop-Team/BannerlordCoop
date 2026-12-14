@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 
 namespace Common.Commands;
 
@@ -21,20 +22,57 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
     private readonly ILogger logger;
 
     public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, ILogger logger)
+        : this(commands, Array.Empty<Lazy<ICoopCommand>>(), logger)
+    {
+    }
+
+    /// <param name="addonCommands">
+    /// Mods' coop addon commands, added after co-op's own. One that fails to create, is invalid or reuses a registered
+    /// name is logged and skipped instead of stopping co-op.
+    /// </param>
+    public CoopCommandRegistry(IEnumerable<ICoopCommand> commands, IEnumerable<Lazy<ICoopCommand>> addonCommands, ILogger logger)
     {
         if (commands == null) throw new ArgumentNullException(nameof(commands));
+        if (addonCommands == null) throw new ArgumentNullException(nameof(addonCommands));
         if (logger == null) throw new ArgumentNullException(nameof(logger));
 
         this.logger = logger;
 
         var commandMap = new Dictionary<string, ICoopCommand>(StringComparer.Ordinal);
         var descriptorMap = new Dictionary<string, CoopCommandDescriptor>(StringComparer.Ordinal);
-        var descriptors = new List<CoopCommandDescriptor>();
         foreach (ICoopCommand command in commands)
         {
             if (command == null)
                 throw new ArgumentException("The command collection cannot contain null values.", nameof(commands));
 
+            AddCommand(command);
+        }
+
+        foreach (Lazy<ICoopCommand> addonCommand in addonCommands)
+        {
+            ICoopCommand command = null;
+            try
+            {
+                command = addonCommand.Value;
+                AddCommand(command);
+            }
+            catch (Exception e)
+            {
+                Type type = command?.GetType();
+                logger.Error(e, "Skipping coop addon command {Type} from {Assembly}", type?.FullName, type?.Assembly.GetName().Name);
+            }
+        }
+
+        var descriptors = descriptorMap.Values.ToList();
+        descriptors.Sort((first, second) =>
+            StringComparer.Ordinal.Compare(first.FullName, second.FullName));
+
+        commandsByName = new ReadOnlyDictionary<string, ICoopCommand>(commandMap);
+        descriptorsByName = new ReadOnlyDictionary<string, CoopCommandDescriptor>(descriptorMap);
+        Commands = descriptors.AsReadOnly();
+
+        void AddCommand(ICoopCommand command)
+        {
             IExpectedArgs[] expectedArgs = command.ExpectedArgs;
             CoopCommandSide side = command.Side;
             ValidateCommand(command, expectedArgs, side);
@@ -50,15 +88,7 @@ public sealed class CoopCommandRegistry : ICoopCommandRegistry
 
             commandMap.Add(descriptor.FullName, command);
             descriptorMap.Add(descriptor.FullName, descriptor);
-            descriptors.Add(descriptor);
         }
-
-        descriptors.Sort((first, second) =>
-            StringComparer.Ordinal.Compare(first.FullName, second.FullName));
-
-        commandsByName = new ReadOnlyDictionary<string, ICoopCommand>(commandMap);
-        descriptorsByName = new ReadOnlyDictionary<string, CoopCommandDescriptor>(descriptorMap);
-        Commands = descriptors.AsReadOnly();
     }
 
     public IReadOnlyList<CoopCommandDescriptor> Commands { get; }
