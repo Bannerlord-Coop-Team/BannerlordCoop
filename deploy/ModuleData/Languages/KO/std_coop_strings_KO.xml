@@ -16,7 +16,7 @@
     <string id="coop_alley_income" text="뒷골목" /> <!-- Alleys -->
     <string id="coop_break_in_pending" text="침입 요청에 대한 서버 응답을 기다리는 중입니다. 다시 요청하려면 &quot;그렇게 하게.&quot;를 선택하십시오." /> <!-- Waiting for the server to answer your break in. Choose "Go ahead with that." to ask again. -->
     <string id="coop_break_out_army_losses" text=" 군대의 다른 부대들이 소대 {COUNT}명을 잃습니다." /> <!--  Other parties in your army lose {COUNT} troops. -->
-    <string id="coop_break_out_debrief" text="관문을 빠져나가 공성군을 돌파했습니다. 탈출하는 동안 {CASUALTIES}을(를) 잃었습니다." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
+    <string id="coop_break_out_debrief" text="성문을 빠져나와 포위망을 돌파했습니다. 탈출 과정에서 {CASUALTIES}을(를) 잃었습니다." /> <!-- You slip out through the gates and break through the besiegers. You lose {CASUALTIES} on the way out. -->
     <string id="coop_hero_name" text="영웅 이름" /> <!-- Hero Name -->
     <string id="coop_hero_unassigned" text="영웅이 지정되지 않음" /> <!-- Hero not assigned -->
     <string id="coop_hideout_started" text="{COOP_HIDEOUT_HERO}이(가) 은신처 공격을 시작했습니다." /> <!-- {COOP_HIDEOUT_HERO} has started the hideout attack. -->
