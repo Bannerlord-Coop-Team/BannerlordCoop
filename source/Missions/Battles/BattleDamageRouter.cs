@@ -814,8 +814,15 @@ public class BattleDamageRouter : IBattleDamageRouter
             RequestSurvivingHeroHealth(hero, healthAfter);
         }
 
-        // Last, so a throw in the diagnostic can't cost the blow or the hero's health sync; TryApplyNetworkDamage still logs it.
-        visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
+        // Last and caught here, so a diagnostic throw neither costs the blow nor reads as a failed apply in a #5218 log.
+        try
+        {
+            visibilityDiagnostics.CheckRoutedAttacker(damage.AttackerAgentId, attacker, victim, wasMissile);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "[PuppetVisibility] Routed attacker check failed after the blow landed");
+        }
     }
 
     // Agent health reaches Hero.HitPoints only at the agent's removal, so the hero's health owner asks the server to mirror

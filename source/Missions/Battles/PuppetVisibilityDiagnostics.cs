@@ -46,7 +46,7 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
     private readonly Dictionary<Guid, float> attackerLoggedAt = new Dictionary<Guid, float>();
     private float elapsed;
     private float nextSweepAt = SweepIntervalSeconds;
-    private float stalledSince = -1f;
+    private float? stalledSince;
     private string lastSummary = "";
 
     // Reads the registry, the session's own controller, the local commit and the spawner's stalled backlog.
@@ -102,18 +102,18 @@ public class PuppetVisibilityDiagnostics : IPuppetVisibilityDiagnostics
 
     /// <summary>
     /// The spawner's stalled records once they have stayed non-empty for StalledSeconds after the local commit, else 0; before the
-    /// commit, crew still waits for hulls that spawn only after this client's deployment. <paramref name="since"/> is -1 when idle.
+    /// commit, records wait on deployment setup and crew on hulls that spawn only after this client's deployment.
     /// </summary>
-    internal static int StalledRecords(int stalled, bool committed, float now, ref float since)
+    internal static int StalledRecords(int stalled, bool committed, float now, ref float? since)
     {
         if (stalled == 0 || !committed)
         {
-            since = -1f;
+            since = null;
             return 0;
         }
 
-        if (since < 0f) since = now;
-        return now - since >= StalledSeconds ? stalled : 0;
+        since ??= now;
+        return now - since.Value >= StalledSeconds ? stalled : 0;
     }
 
     /// <summary>Counts per problem and team, e.g. "Hidden=3 [EnemyTeam:3] stalledSpawnRecords=2"; empty when nothing is wrong.</summary>
