@@ -17,9 +17,11 @@ This page gives an overview of what an addon can do. To build one step by step, 
 2. Add one class deriving from `CoopAddon` and implement `ApiVersion => CurrentApiVersion`. The constant is copied
    in at compile time, so co-op can skip an addon built against an API version it doesn't support instead of
    crashing on it.
-3. Add handlers (`IHandler`), messages (`[ProtoContract]` + `ICommand`/`IEvent`), coop commands (`ICoopCommand`),
-   AutoSync classes (`IAutoSync`) and registries (`CoopObjectRegistry<T>`). Co-op finds and registers them. Register
-   the addon's own services in `CoopAddon.Register`.
+3. Add handlers (`CoopHandler`, or `IHandler` for full control), messages (`[ProtoContract]` + `ICommand`/`IEvent`),
+   coop commands (`ICoopCommand`), AutoSync classes (`IAutoSync`) and registries (`CoopObjectRegistry<T>`). Co-op finds
+   and registers them. Register the addon's own services in `CoopAddon.Register`. A `CoopHandler` subscribes with
+   `OnServer`, `OnClient` or `OnBoth`, runs each handler on the game thread and unsubscribes when the session ends. An
+   `IHandler` subscribes through `IMessageBroker` and checks the side, moves to the game thread and unsubscribes itself.
 4. Take co-op services through constructors: `ICoopNetwork`, `ICoopObjects`, `ICoopPlayers`, `ICoopGameThread`,
    `ICoopRole`, `ICoopPatchPolicy`, `ICoopChat` and `IMessageBroker`. Log through `CoopLogManager.GetLogger<T>()`,
    which writes to co-op's log.
@@ -44,7 +46,7 @@ look up ids inside `RunSafe`) apply to addons too. The analyzers catch some of t
 | Rule | Severity | Catches |
 | --- | --- | --- |
 | COOP001 | Error | a message sent through `ICoopNetwork` that isn't a `[ProtoContract]`, is a class with no parameterless constructor, or has fields but no `[ProtoMember]` |
-| COOP002 | Warning | an `ICoopObjects` lookup or `ICoopPlayers.TryActAsPlayer` call in a `[ProtoContract]` message handler that runs outside `ICoopGameThread.RunSafe` |
+| COOP002 | Warning | an `ICoopObjects` lookup or `ICoopPlayers.TryActAsPlayer` call in a `[ProtoContract]` message handler that runs outside `ICoopGameThread.RunSafe`, unless a `CoopHandler` runs it on the game thread |
 | COOP004 | Warning | `ICoopPatchPolicy.AllowOriginals` outside a `[ProtoContract]` message handler |
 | COOP005 | Warning | a `[ProtoContract]` type in the global namespace or a co-op namespace, where its network id can collide |
 | COOP006 | Warning | an `IMessageBroker.Subscribe` with a lambda that captures a variable, or a static method, which the broker holds weakly and drops |

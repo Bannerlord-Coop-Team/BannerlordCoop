@@ -100,4 +100,49 @@ public class ThingHandler
 
         Assert.Empty(await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), source, allowErrors: true));
     }
+
+    // CoopHandler already runs a subscribed method inside RunSafe, unless the subscription opts out.
+    [Fact]
+    public async Task LookupInCoopHandlerMethod_IsReportedOnlyWhenOptedOutOfTheGameThread()
+    {
+        const string source = @"
+using Common.Messaging;
+using Coop.Api;
+using ProtoBuf;
+
+[ProtoContract]
+public readonly struct NetworkThing : ICommand { public readonly string Id; }
+
+[ProtoContract]
+public readonly struct NetworkOther : ICommand { public readonly string Id; }
+
+public class ThingHandler : CoopHandler
+{
+    private readonly ICoopObjects objects;
+
+    public ThingHandler(IMessageBroker messageBroker, ICoopRole role, ICoopGameThread gameThread, ICoopObjects objects)
+        : base(messageBroker, role, gameThread)
+    {
+        this.objects = objects;
+        OnServer<NetworkThing>(Handle_OnGameThread);
+        OnClient<NetworkOther>(Handle_OnNetworkThread, runOnGameThread: false);
+    }
+
+    private void Handle_OnGameThread(MessagePayload<NetworkThing> obj)
+    {
+        objects.TryGetObject<object>(obj.What.Id, out var thing);
+    }
+
+    private void Handle_OnNetworkThread(MessagePayload<NetworkOther> obj)
+    {
+        objects.TryGetObject<object>(obj.What.Id, out var other);
+    }
+}";
+
+        var diagnostics = await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), source);
+
+        Assert.Equal(
+            new[] { "objects.TryGetObject<object>(obj.What.Id, out var other)" },
+            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
+    }
 }

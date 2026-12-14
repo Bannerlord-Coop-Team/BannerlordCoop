@@ -24,6 +24,13 @@ Common.Commands.IExpectedArgs
 Common.Commands.IExpectedArgs.Description.get -> string
 Common.Commands.IExpectedArgs.IsRequired.get -> bool
 Common.Commands.IExpectedArgs.Name.get -> string
+Common.Messaging.CoopHandler
+Common.Messaging.CoopHandler.CoopHandler(Common.Messaging.IMessageBroker messageBroker, Coop.Api.ICoopRole role, Coop.Api.ICoopGameThread gameThread) -> void
+Common.Messaging.CoopHandler.Dispose() -> void
+Common.Messaging.CoopHandler.OnBoth<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Common.Messaging.CoopHandler.OnClient<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Common.Messaging.CoopHandler.OnServer<T>(System.Action<Common.Messaging.MessagePayload<T>> handler, bool runOnGameThread = true) -> void
+Common.Messaging.CoopHandler.Unsubscribe<T>(System.Action<Common.Messaging.MessagePayload<T>> handler) -> void
 Common.Messaging.ICommand
 Common.Messaging.IEvent
 Common.Messaging.IHandler
@@ -68,6 +75,7 @@ const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
 static Common.Messaging.MessagePayload<T>.explicit operator Common.Messaging.MessagePayload<T>(Common.Messaging.MessagePayload<Common.Messaging.IMessage> payload) -> Common.Messaging.MessagePayload<T>
 static Common.Messaging.MessagePayload<T>.implicit operator Common.Messaging.MessagePayload<Common.Messaging.IMessage>(Common.Messaging.MessagePayload<T> payload) -> Common.Messaging.MessagePayload<Common.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
+virtual Common.Messaging.CoopHandler.OnDispose() -> void
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void
