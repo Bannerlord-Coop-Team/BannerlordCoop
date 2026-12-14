@@ -98,7 +98,7 @@ internal sealed class HideoutRaidHandler : IHandler
             EncounterManager.StartSettlementEncounter(MobileParty.MainParty, settlement);
             return;
         }
-        if (!RequestBlocking(settlement, isDirectAssault, true, Array.Empty<HideoutTroopSelectionEntry>(), out var reply))
+        if (!RequestBlocking(settlement, isDirectAssault, true, Array.Empty<TroopSelectionEntry>(), out var reply))
             return;
 
         var behavior = Campaign.Current.GetCampaignBehavior<HideoutCampaignBehavior>();
@@ -145,7 +145,7 @@ internal sealed class HideoutRaidHandler : IHandler
     }
 
     private bool RequestBlocking(Settlement settlement, bool isDirectAssault, bool queryOnly,
-        HideoutTroopSelectionEntry[] troops, out NetworkHideoutRaidEntryReply reply)
+        TroopSelectionEntry[] troops, out NetworkHideoutRaidEntryReply reply)
     {
         reply = default;
         if (ModInformation.IsServer || settlement?.IsHideout != true ||
