@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.Services.Kingdoms.Data;
 
 namespace GameInterface.Services.Kingdoms.Messages

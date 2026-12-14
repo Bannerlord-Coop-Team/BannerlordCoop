@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using SandBox.BoardGames.Pawns;
 
 namespace Missions.BoardGames.Messages

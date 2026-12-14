@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace Common.Commands;
+namespace Coop.Api.Commands;
 
 /// <summary>What a <see cref="ICoopCommand"/> reports back to the console that ran it.</summary>
 public sealed class CoopCommandResult

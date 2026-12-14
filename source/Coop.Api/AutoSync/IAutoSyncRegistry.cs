@@ -1,7 +1,7 @@
 ﻿﻿using System;
 using System.Reflection;
 
-namespace GameInterface.AutoSync;
+namespace Coop.Api.AutoSync;
 
 /// <summary>
 /// Adds fields and properties for AutoSync to keep the same on every machine. When the server changes one, the new

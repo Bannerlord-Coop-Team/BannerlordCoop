@@ -1,6 +1,6 @@
-﻿using Common.Commands;
+﻿using Coop.Api.Commands;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments.Data;

@@ -1,6 +1,7 @@
 ﻿#if DEBUG
 using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Coop.Core.Common.Commands;
 using GameInterface;
 using System;

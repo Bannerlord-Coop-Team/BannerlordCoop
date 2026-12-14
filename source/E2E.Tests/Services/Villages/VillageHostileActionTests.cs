@@ -1,6 +1,8 @@
 ﻿using Common;
 using Common.Commands;
+using Coop.Api.Commands;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Logging;
 using Common.Network;
 using Coop.Core.Client.Services.MobileParties.Messages;

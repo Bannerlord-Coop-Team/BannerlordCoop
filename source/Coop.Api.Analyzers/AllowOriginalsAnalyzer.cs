@@ -33,7 +33,7 @@ public sealed class AllowOriginalsAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             var patchPolicy = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopPatchPolicy");
-            var payload = start.Compilation.GetTypeByMetadataName("Common.Messaging.MessagePayload`1");
+            var payload = start.Compilation.GetTypeByMetadataName("Coop.Api.Messaging.MessagePayload`1");
             var protoContract = start.Compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
             if (patchPolicy == null || payload == null || protoContract == null) return;
 

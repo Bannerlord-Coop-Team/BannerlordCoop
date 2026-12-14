@@ -1,4 +1,5 @@
 ﻿using GameInterface.AutoSync;
+using Coop.Api.AutoSync;
 using GameInterface.Services.Hideouts.Patches.Disable;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.Settlements;

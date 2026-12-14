@@ -1,5 +1,5 @@
 ﻿#if COOP_NAVAL
-using Common.Messaging;
+using Coop.Api.Messaging;
 using GameInterface.Services.GameDebug.Messages;
 using Missions.Naval;
 using Moq;

@@ -7,6 +7,7 @@ public class MessageNamespaceAnalyzerTests
 {
     private const string Source = @"
 using Common.Messaging;
+using Coop.Api.Messaging;
 using ProtoBuf;
 
 [ProtoContract]

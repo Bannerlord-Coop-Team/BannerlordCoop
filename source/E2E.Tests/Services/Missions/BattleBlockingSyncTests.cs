@@ -2,7 +2,7 @@
 using System.Linq;
 using Autofac;
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.PacketHandlers;
 using Common.Serialization;
 using E2E.Tests.Environment.Instance;

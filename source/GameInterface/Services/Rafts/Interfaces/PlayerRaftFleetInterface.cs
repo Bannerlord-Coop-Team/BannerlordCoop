@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using GameInterface.CoopSessionData;
 using GameInterface.Registry.Auto;
 using GameInterface.Services.MapEvents;

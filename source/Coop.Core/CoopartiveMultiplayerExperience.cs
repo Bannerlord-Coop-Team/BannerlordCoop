@@ -3,6 +3,7 @@ using Common;
 using Common.Logging;
 using Common.LogicStates;
 using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Network.Session;
 using Common.Network.Session.Messages;

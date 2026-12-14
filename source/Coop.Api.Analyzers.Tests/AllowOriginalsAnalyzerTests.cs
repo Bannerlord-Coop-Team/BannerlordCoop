@@ -6,7 +6,7 @@ namespace Coop.Api.Analyzers.Tests;
 public class AllowOriginalsAnalyzerTests
 {
     private const string Source = @"
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Api;
 using ProtoBuf;
 

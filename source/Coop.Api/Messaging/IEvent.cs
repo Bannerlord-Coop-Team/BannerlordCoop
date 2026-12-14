@@ -1,4 +1,4 @@
-﻿namespace Common.Messaging
+﻿namespace Coop.Api.Messaging
 {
     /// <summary>
     /// Event that is managed by <see cref="IMessageBroker"/>

@@ -2,7 +2,7 @@
 using GameInterface.Services.UI.PlayerList;
 using Autofac;
 using Common.Commands;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.Network;
 using Common.Serialization;
 using Common.Tests.Utils;

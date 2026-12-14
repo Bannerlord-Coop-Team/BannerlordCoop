@@ -1,5 +1,5 @@
 using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Common.Services.Connection.Messages;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.UI.Interfaces;

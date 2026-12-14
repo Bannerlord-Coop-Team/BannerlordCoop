@@ -1,4 +1,4 @@
-﻿using GameInterface.AutoSync;
+﻿using Coop.Api.AutoSync;
 using HarmonyLib;
 
 namespace E2E.TestAddon;

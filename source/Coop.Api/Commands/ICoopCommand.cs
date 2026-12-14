@@ -1,4 +1,4 @@
-﻿namespace Common.Commands;
+﻿namespace Coop.Api.Commands;
 
 /// <summary>A console command, run as <c>Prefix.Name</c>. Co-op registers every one an addon defines.</summary>
 public interface ICoopCommand

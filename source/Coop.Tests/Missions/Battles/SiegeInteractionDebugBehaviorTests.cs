@@ -1,5 +1,5 @@
 ﻿#if DEBUG
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Common.LiveTesting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;

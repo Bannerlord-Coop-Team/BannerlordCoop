@@ -23,20 +23,20 @@ public interface ICoopPlayers
 
     /// <summary>
     /// On the server, checks that the client that sent a message controls the hero, so a handler can ignore a request
-    /// made for another player's hero. Pass the message's payload <see cref="Common.Messaging.MessagePayload{T}.Who"/>
+    /// made for another player's hero. Pass the message's payload <see cref="Coop.Api.Messaging.MessagePayload{T}.Who"/>
     /// as <paramref name="sender"/>. Logs a warning when it doesn't.
     /// </summary>
     bool IsSenderControllingHero(object sender, string heroId);
 
     /// <summary>
     /// On the server, checks that the client that sent a message controls the party. Pass the message's payload
-    /// <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>. Logs a warning when it doesn't.
+    /// <see cref="Coop.Api.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>. Logs a warning when it doesn't.
     /// </summary>
     bool IsSenderControllingParty(object sender, string mobilePartyId);
 
     /// <summary>
     /// On the server, gets the network id of the hero controlled by the client that sent a message. Pass the message's
-    /// payload <see cref="Common.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>.
+    /// payload <see cref="Coop.Api.Messaging.MessagePayload{T}.Who"/> as <paramref name="sender"/>.
     /// </summary>
     bool TryGetSenderHeroId(object sender, out string heroId);
 

@@ -1,6 +1,6 @@
 ﻿#if DEBUG
 using System;
-using Common.Commands;
+using Coop.Api.Commands;
 using Common;
 using Coop.Core.Client;
 using Coop.Core.Client.States;

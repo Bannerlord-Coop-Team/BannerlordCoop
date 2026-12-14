@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Coop.Api.Messaging;
 
 namespace Coop.Tests.Stubs
 {

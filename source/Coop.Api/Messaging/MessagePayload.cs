@@ -1,7 +1,7 @@
 ﻿using ProtoBuf;
 using System;
 
-namespace Common.Messaging
+namespace Coop.Api.Messaging
 {
     /// <summary>A published message and where it came from, as a subscriber receives it.</summary>
     [Serializable]

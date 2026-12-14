@@ -1,5 +1,5 @@
 ﻿using Common;
-using Common.Messaging;
+using Coop.Api.Messaging;
 using Coop.Core.Client.Messages;
 #if DEBUG
 using Coop.Core.Common.Commands;

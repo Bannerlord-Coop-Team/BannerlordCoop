@@ -1,4 +1,4 @@
-﻿using Common.Messaging;
+﻿using Coop.Api.Messaging;
 using System.Collections.Generic;
 
 namespace E2E.TestAddon;
