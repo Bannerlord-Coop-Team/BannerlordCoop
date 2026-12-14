@@ -320,7 +320,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         if (ModInformation.IsClient) return;
         if (!(payload.Who is NetPeer responderPeer)) return;
         if (!pendingChallenges.TryRemove(payload.What.ChallengeId, out var challenge)) return;
-        if (!playerManager.TryGetPlayer(responderPeer, out var responder) || responder.ControllerId != challenge.TargetControllerId)
+        if (!ReferenceEquals(responderPeer, challenge.TargetPeer))
         {
             network.Send(challenge.InitiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(payload.What.ChallengeId, challenge.InitiatorControllerId));
             return;
@@ -333,7 +333,13 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         }
 
         var gameId = Guid.NewGuid().ToString("N");
-        if (!serverGames.TryAdd(gameId, new ServerGame(challenge.InitiatorPeer, challenge.InitiatorControllerId, responderPeer, challenge.TargetControllerId))) return;
+        var game = new ServerGame(
+            challenge.InitiatorPeer,
+            challenge.InitiatorControllerId,
+            challenge.TargetPeer,
+            challenge.TargetControllerId);
+
+        if (!serverGames.TryAdd(gameId, game)) return;
 
         network.SendAll(new NetworkPlayerBoardGameStarted(
             gameId,
@@ -461,9 +467,10 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             network.Send(removed.InitiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(pending.Key, removed.InitiatorControllerId));
         }
 
-        foreach (var game in serverGames.Where(pair => pair.Value.TryGetControllerId(peer, out _)).ToArray())
+        foreach (var game in serverGames.ToArray())
         {
-            if (!serverGames.TryRemove(game.Key, out var removed) || !removed.TryGetControllerId(peer, out var leftControllerId)) continue;
+            if (!game.Value.TryGetControllerId(peer, out var leftControllerId)) continue;
+            if (!serverGames.TryRemove(game.Key, out _)) continue;
             network.SendAll(new NetworkPlayerBoardGameCancelled(game.Key, leftControllerId));
         }
     }
