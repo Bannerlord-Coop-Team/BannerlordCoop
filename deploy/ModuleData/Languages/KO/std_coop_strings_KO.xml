@@ -60,7 +60,7 @@
     <string id="coop_temporary_wanderer_backstory_a" text="돈을 벌 수 있는 곳이라면 어디든 찾아가 정찰병, 캐러밴 호위병, 고용 검객으로 일해 왔소." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
     <string id="coop_temporary_wanderer_backstory_b" text="그 일을 하며 흔적을 읽고, 경계를 서고, 계획이 틀어져도 침착함을 유지하는 법을 배웠지." /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
     <string id="coop_temporary_wanderer_backstory_c" text="지난번 일이 틀어진 뒤 내가 있던 무리는 흩어졌소. 장비는 챙겼고, 다음 고용주는 더 신중하게 고르기로 했지." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
-    <string id="coop_temporary_wanderer_backstory_d" text="필요한 게 있으면 말해 보시오. 조건이 공정하다면, 그대의 무리에서 내 몫은 해내겠소." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
+    <string id="coop_temporary_wanderer_backstory_d" text="필요한 게 있으면 말해 보시오. 조건이 합당하다면, 그대의 무리에서 내 몫은 해내겠소." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
     <string id="coop_temporary_wanderer_generic_backstory" text="나는 쓸 만한 무리를 찾고 있는 노련한 여행자이자 고용 검객이오." /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
     <string id="coop_temporary_wanderer_prebackstory" text="험한 길을 견딜 사람을 찾고 있소? 그렇다면 얘기 좀 해 봅시다." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
     <string id="coop_temporary_wanderer_response_1" text="길 위에서 쌓은 경험은 쓸모가 있지." /> <!-- Experience on the road is useful. -->
