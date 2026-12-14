@@ -70,6 +70,15 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
         public bool Contains(string controllerId)
             => controllerId == InitiatorControllerId || controllerId == ResponderControllerId;
+
+        public bool TryGetControllerId(NetPeer peer, out string controllerId)
+        {
+            if (ReferenceEquals(peer, InitiatorPeer)) controllerId = InitiatorControllerId;
+            else if (ReferenceEquals(peer, ResponderPeer)) controllerId = ResponderControllerId;
+            else controllerId = null;
+
+            return controllerId != null;
+        }
     }
 
     private sealed class ClientGame
@@ -452,10 +461,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             network.Send(removed.InitiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(pending.Key, removed.InitiatorControllerId));
         }
 
-        foreach (var game in serverGames.Where(pair => ReferenceEquals(pair.Value.InitiatorPeer, peer) || ReferenceEquals(pair.Value.ResponderPeer, peer)).ToArray())
+        foreach (var game in serverGames.Where(pair => pair.Value.TryGetControllerId(peer, out _)).ToArray())
         {
-            if (!serverGames.TryRemove(game.Key, out var removed)) continue;
-            var leftControllerId = ReferenceEquals(removed.InitiatorPeer, peer) ? removed.InitiatorControllerId : removed.ResponderControllerId;
+            if (!serverGames.TryRemove(game.Key, out var removed) || !removed.TryGetControllerId(peer, out var leftControllerId)) continue;
             network.SendAll(new NetworkPlayerBoardGameCancelled(game.Key, leftControllerId));
         }
     }
@@ -688,9 +696,10 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     private bool TryGetServerGame(object sender, string gameId, string senderControllerId, out ServerGame game)
     {
         game = null;
-        if (!(sender is NetPeer peer) || !playerManager.TryGetPlayer(peer, out var player)) return false;
-        if (player.ControllerId != senderControllerId) return false;
-        return serverGames.TryGetValue(gameId, out game) && game.Contains(senderControllerId);
+        if (!(sender is NetPeer peer)) return false;
+        return serverGames.TryGetValue(gameId, out game) &&
+               game.TryGetControllerId(peer, out var controllerId) &&
+               controllerId == senderControllerId;
     }
 
     private bool TryFindAgent(string controllerId, out Agent agent)
