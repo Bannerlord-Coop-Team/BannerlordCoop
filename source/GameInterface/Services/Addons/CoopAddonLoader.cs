@@ -151,7 +151,10 @@ public class CoopAddonLoader : ICoopAddonLoader
     private static IEnumerable<CoopAddon> CreateAddons(Assembly assembly, string file)
     {
         var addonTypes = assembly.GetTypes()
-            .Where(type => typeof(CoopAddon).IsAssignableFrom(type) && !type.IsAbstract);
+            .Where(type => typeof(CoopAddon).IsAssignableFrom(type) && !type.IsAbstract)
+            .ToList();
+        if (addonTypes.Count == 0)
+            Logger.Warning("Skipping coop addon {File}: it has no class deriving from {CoopAddon}", file, nameof(CoopAddon));
 
         foreach (var addonType in addonTypes)
         {
