@@ -3,11 +3,11 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Common;
-using Coop.Core.Common.Session;
 #if DEBUG
 using Coop.Core.Common.Commands;
 #endif
 using Coop.Core.Server.Connections.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.CharacterCreation.Messages;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Messages;
@@ -261,7 +261,7 @@ public class ValidateModuleState : ClientStateBase
         // Finalize tears down coop (EndCoopMode -> DestroyContainer), which disposes the container the
         // state machine resolves from — so do NOT SetState afterwards (it would resolve from a disposed
         // container and throw). This matches the teardown in the other states (e.g. CampaignState).
-        coopFinalizer.Finalize(disconnectReason ?? JoinAttemptPresentation.ClientStoppedReason);
+        coopFinalizer.Finalize(disconnectReason ?? SharedTexts.ClientStoppedReason);
     }
 
     public override void EnterCampaignState()

@@ -5,8 +5,8 @@ using Common.Messaging;
 using Common.Network;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
-using Coop.Core.Common.Session;
 using Coop.Core.Server.Connections.Messages;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.GameState.Messages;
 using GameInterface.Services.Time.Interfaces;
@@ -86,7 +86,7 @@ public class CampaignState : ClientStateBase
         }
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
+            SharedTexts.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_creating_remote_heroes}Creating remote player heroes...").ToString());
 
         if (waitingForJoinCatchUp)
@@ -238,7 +238,7 @@ public class CampaignState : ClientStateBase
             _ => new TextObject("{=str_coop_connection_catching_up}Catching up to the host...").ToString(),
         };
 
-        loadingInterface.SetLoadingMessage(JoinAttemptPresentation.LoadingHostCampaignTitle, description);
+        loadingInterface.SetLoadingMessage(SharedTexts.LoadingHostCampaignTitle, description);
     }
 
     internal void Handle_CampaignTimeSampleReceived(MessagePayload<CampaignTimeSampleReceived> obj)
@@ -311,7 +311,7 @@ public class CampaignState : ClientStateBase
 
     internal void Handle_MainMenuEntered(MessagePayload<MainMenuEntered> obj)
     {
-        coopFinalizer.Finalize(JoinAttemptPresentation.ClientStoppedReason);
+        coopFinalizer.Finalize(SharedTexts.ClientStoppedReason);
     }
 
     public override void EnterMissionState()

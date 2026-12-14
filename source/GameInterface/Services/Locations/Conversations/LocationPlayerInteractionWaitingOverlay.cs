@@ -55,9 +55,7 @@ internal sealed class LocationPlayerInteractionWaitingOverlayVM : ViewModel
         var name = string.IsNullOrEmpty(otherPlayerName)
             ? SharedTexts.AnotherPlayer
             : otherPlayerName;
-        WaitingText = new TextObject("{=str_coop_location_awaiting_proposal}Awaiting proposal from {NAME}...")
-            .SetTextVariable("NAME", name)
-            .ToString();
+        WaitingText = SharedTexts.AwaitingProposalFrom(name);
     }
 
     [DataSourceProperty]

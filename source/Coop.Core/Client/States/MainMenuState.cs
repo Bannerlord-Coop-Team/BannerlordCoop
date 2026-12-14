@@ -6,6 +6,7 @@ using Common.Network.Session.Messages;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
 using Coop.Core.Common.Session;
+using GameInterface.Localization;
 using GameInterface;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
@@ -101,7 +102,7 @@ public class MainMenuState : ClientStateBase
         {
             loadingInterface.ShowLoadingScreen(
                 joinAttempt.Title,
-                JoinAttemptPresentation.ApplyingPatchesText);
+                SharedTexts.ApplyingPatches);
             gameInterface.PatchAll();
         }
         catch (Exception e)

@@ -266,9 +266,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="作業場を購入できるのはクランリーダーのみです。" /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="クランなし" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="許可" /> <!-- Allow -->
-    <string id="str_coop_common_close" text="閉じる" /> <!-- Close -->
-    <string id="str_coop_common_continue" text="続ける" /> <!-- Continue -->
-    <string id="str_coop_common_credits" text="クレジット" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="寄付" /> <!-- Donate -->
     <string id="str_coop_common_join_community" text="コミュニティに参加" /> <!-- Join the Community -->
@@ -291,7 +288,6 @@ Enrolled competitors:
     <string id="str_coop_connect_lobbies_header" text="ホストされているSteamサーバー（{SERVER_COUNT}サーバー、{PLAYER_COUNT}プレイヤー）" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT}ページ" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="最小プレイヤー数" /> <!-- Minimum Players -->
-    <string id="str_coop_connect_next_page" text="次へ" /> <!-- Next -->
     <string id="str_coop_connect_no_ipv4" text="エラー：ホストのIPv4アドレスが見つかりません" /> <!-- ERROR: No IPv4 address found for host -->
     <string id="str_coop_connect_no_lobbies" text="ホストされているSteamロビーが見つかりませんでした。" /> <!-- No hosted Steam lobbies were found. -->
     <string id="str_coop_connect_no_matching_lobbies" text="現在のフィルターに一致するホストされたSteamロビーはありません。" /> <!-- No hosted Steam lobbies match the current filters. -->
@@ -301,11 +297,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="パスワード：" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="パスワードが必要です" /> <!-- Password required -->
     <string id="str_coop_connect_password_too_long" text="エラー：パスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
-    <string id="str_coop_connect_previous_page" text="前へ" /> <!-- Previous -->
     <string id="str_coop_connect_protocol_mismatch" text="ホストのプロトコルバージョンは{HOST_VERSION}ですが、あなたのプロトコルバージョンは{LOCAL_VERSION}です。" /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="更新" /> <!-- Refresh -->
     <string id="str_coop_connect_resolve_failed" text="エラー：接続先アドレスを解決できませんでした：{ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search" text="検索" /> <!-- Search -->
     <string id="str_coop_connect_search_failed" text="Steamロビーを検索できませんでした：{ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="ホストされているSteamロビーを検索しています..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="サーバーアドレス：" /> <!-- Server Address: -->
@@ -407,7 +401,8 @@ The server may be running an incompatible version of the mod. -->
 Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
 
 If you enjoy the project and would like to support its development, consider donating. -->
-    <string id="str_coop_education_stage_rejected" text="この段階はもう有効ではないため、{CHILD}の教育の選択は適用されませんでした。" /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_education_not_educator" text="この教育はもうあなたが選ぶものではないため、{CHILD}の教育の選択は適用されませんでした。" /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
+    <string id="str_coop_education_stage_changed" text="親の能力値が上がったため{CHILD}の教育の選択肢が変わり、あなたの選択は保存されませんでした。明日もう一度選べます。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="サーバーがバトルを準備するのを待っています。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="すでにバトルが進行中です。" /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_no_longer_available" text="このバトルの遭遇はもう利用できません。" /> <!-- The battle encounter is no longer available. -->
@@ -479,17 +474,18 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_alliance_already_offered" text="この王国にはすでに同盟を申し出ています。" /> <!-- You have already offered an alliance to this kingdom. -->
     <string id="str_coop_kingdom_created_for_clan" text="クラン{CLAN_ID}のために王国{KINGDOM_NAME}が創設されました" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
     <string id="str_coop_kingdom_decision_type_not_synced" text="この王国の決定は種類が同期されていないため、Coopでは提案できません。" /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
-    <string id="str_coop_kingdom_disconnected" text="切断" /> <!-- disconnected -->
     <string id="str_coop_kingdom_gift_fief_failed" text="{CLAN_NAME}に領地を贈与できませんでした。" /> <!-- Failed to gift fief to {CLAN_NAME}. -->
     <string id="str_coop_kingdom_peace_already_offered" text="この王国にはすでに和平を申し出ています。" /> <!-- You have already offered peace to this kingdom. -->
-    <string id="str_coop_kingdom_vote_submitted" text="投票しました。" /> <!-- Vote submitted. -->
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="投票が完了しました。この画面を閉じてください。結果は投票終了時に発表されます。" /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_vote_submitted_status" text="投票しました。{STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="投票終了まで{SECONDS}秒" /> <!-- Voting ends in {SECONDS}s -->
     <string id="str_coop_kingdom_voting_ends_in_suffix" text="（投票終了まで{SECONDS}秒）" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS}（{CLAN}）" /> <!-- {PLAYERS} ({CLAN}) -->
+    <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS}（{CLAN}、切断）" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
+    <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS}（切断）" /> <!-- {PLAYERS} (disconnected) -->
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="残りのプレイヤーを待っています：" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="反乱は別の部隊によって鎮圧されました。あなたとの合意は取り消されました。" /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_awaiting_proposal" text="{NAME}からの提案を待っています..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="別のプレイヤーが話している間は、このキャラクターと話すことはできません" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="さらばだ。" /> <!-- Farewell. -->
     <string id="str_coop_location_interaction_title" text="やり取り" /> <!-- INTERACTION -->
@@ -549,7 +545,6 @@ Continue at your own risk. -->
     <string id="str_coop_naval_setup_failed" text="海戦を開始できません。" /> <!-- Unable to start the naval battle. -->
     <string id="str_coop_notice_ok" text="OK" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="お知らせ" /> <!-- Notice -->
-    <string id="str_coop_options_apply" text="適用" /> <!-- Apply -->
     <string id="str_coop_options_apply_failed" text="Coopのオプションを更新できませんでした。" /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Coopのオプションを更新しました。" /> <!-- Coop options successfully updated. -->
     <string id="str_coop_options_bug_report_description" text="ESCメニューの協力プレイのバグレポート項目を設定します。" /> <!-- Configure the co-op bug-report escape-menu option. -->
@@ -622,6 +617,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_interaction_waiting_cancel" text="{NAME}からの応答を待っています...（Escでキャンセル）" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="リクエストは取り下げられました。" /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="血の復讐を終わらせる" /> <!-- End blood feud -->
+    <string id="str_coop_player_trade_last_ship_other" text="{NAME}は海上にいる間、最後の船を取引に出せません。" /> <!-- {NAME} cannot trade away their last ship while at sea. -->
+    <string id="str_coop_player_trade_last_ship_self" text="海上にいる間は最後の船を取引に出せません。" /> <!-- You cannot trade away your last ship while at sea. -->
+    <string id="str_coop_player_trade_refused_blood_feud_ended" text="取引中止：この取引で解決するはずの血の復讐はすでに終わっています。" /> <!-- Trade cancelled: the blood feud it settles has already ended. -->
+    <string id="str_coop_player_trade_refused_blood_feud_leader_changed" text="取引中止：部隊のリーダーがもう氏族を率いていないため、血の復讐を解決できません。" /> <!-- Trade cancelled: a party leader no longer leads their clan, so the blood feud can't be settled. -->
+    <string id="str_coop_player_trade_refused_error" text="サーバーが取引を適用できなかったため、一部が成立している可能性があります。" /> <!-- The server failed to apply the trade, so part of it may have gone through. -->
+    <string id="str_coop_player_trade_refused_last_ship_at_sea" text="取引中止：海上の部隊は最後の船を取引に出せません。" /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
+    <string id="str_coop_player_trade_refused_marriage_unavailable" text="取引中止：提示された結婚はもう成立しません。" /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
+    <string id="str_coop_player_trade_refused_party_missing" text="取引中止：部隊の1つがもうマップ上にいません。" /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_prison_break_in_progress" text="別のプレイヤーがこの地下牢から囚人を脱獄させています。" /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="看守に支払うゴールドが足りなくなりました。" /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="プレイヤーを監獄から脱獄させることはできません。" /> <!-- Players can't be broken out of prison. -->

@@ -1,5 +1,5 @@
-﻿using GameInterface.Services.BugReporting.Messages;
-using GameInterface.Services.UI.Patches;
+﻿using GameInterface.Localization;
+using GameInterface.Services.BugReporting.Messages;
 using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
@@ -29,7 +29,7 @@ internal sealed class BugReportVM : ViewModel
     public event Action Submitted;
 
     [DataSourceProperty]
-    public string ButtonText => EscapeMenuCoopOptionsPatch.ReportBugText.ToString();
+    public string ButtonText => SharedTexts.ReportBug.ToString();
 
     [DataSourceProperty]
     public string TitleText => ButtonText;

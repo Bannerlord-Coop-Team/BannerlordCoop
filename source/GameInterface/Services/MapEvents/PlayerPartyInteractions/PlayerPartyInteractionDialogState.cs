@@ -1,6 +1,7 @@
 ﻿using Common.Logging;
 using Common.Messaging;
 using GameInterface.Configuration;
+using GameInterface.Localization;
 using GameInterface.Services.Clans;
 using GameInterface.Services.Clans.Data;
 using GameInterface.Services.Kingdoms;
@@ -259,7 +260,7 @@ public static class PlayerPartyInteractionDialogState
         switch (Phase)
         {
             case PlayerPartyInteractionPhase.WaitingForProposal:
-                return new TextObject("{=str_coop_interaction_awaiting_proposal}Awaiting proposal from {PLAYER_NAME}...").SetTextVariable("PLAYER_NAME", OtherPlayerName).ToString();
+                return SharedTexts.AwaitingProposalFrom(OtherPlayerName);
             case PlayerPartyInteractionPhase.WaitingForResponse:
                 return CanCancelWaiting
                     ? GameTexts.FindText("str_coop_player_interaction_waiting_cancel").SetTextVariable("NAME", OtherPlayerName).ToString()

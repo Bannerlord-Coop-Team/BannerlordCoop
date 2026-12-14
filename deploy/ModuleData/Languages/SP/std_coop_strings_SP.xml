@@ -266,9 +266,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="Solo el líder del clan puede comprar talleres." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="Sin clan" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="Permitir" /> <!-- Allow -->
-    <string id="str_coop_common_close" text="Cerrar" /> <!-- Close -->
-    <string id="str_coop_common_continue" text="Continuar" /> <!-- Continue -->
-    <string id="str_coop_common_credits" text="Créditos" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="Donar" /> <!-- Donate -->
     <string id="str_coop_common_join_community" text="Únete a la comunidad" /> <!-- Join the Community -->
@@ -291,7 +288,6 @@ Enrolled competitors:
     <string id="str_coop_connect_lobbies_header" text="Servidores de Steam alojados ({SERVER_COUNT} servidores; {PLAYER_COUNT} jugadores)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="Página {CURRENT_PAGE} de {PAGE_COUNT}" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="Mínimo de jugadores" /> <!-- Minimum Players -->
-    <string id="str_coop_connect_next_page" text="Siguiente" /> <!-- Next -->
     <string id="str_coop_connect_no_ipv4" text="ERROR: No se encontró una dirección IPv4 para el anfitrión" /> <!-- ERROR: No IPv4 address found for host -->
     <string id="str_coop_connect_no_lobbies" text="No se encontraron salas de Steam alojadas." /> <!-- No hosted Steam lobbies were found. -->
     <string id="str_coop_connect_no_matching_lobbies" text="Ninguna sala de Steam alojada coincide con los filtros actuales." /> <!-- No hosted Steam lobbies match the current filters. -->
@@ -301,11 +297,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="Contraseña:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="Se necesita contraseña" /> <!-- Password required -->
     <string id="str_coop_connect_password_too_long" text="ERROR: La contraseña no puede superar los {MAX_LENGTH} caracteres" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
-    <string id="str_coop_connect_previous_page" text="Anterior" /> <!-- Previous -->
     <string id="str_coop_connect_protocol_mismatch" text="La versión de protocolo del anfitrión es {HOST_VERSION}, mientras que la tuya es {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="Actualizar" /> <!-- Refresh -->
     <string id="str_coop_connect_resolve_failed" text="ERROR: No se pudo resolver la dirección de conexión: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search" text="Buscar" /> <!-- Search -->
     <string id="str_coop_connect_search_failed" text="No se pudieron buscar salas de Steam: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="Buscando salas de Steam alojadas..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Dirección del servidor:" /> <!-- Server Address: -->
@@ -407,7 +401,8 @@ The server may be running an incompatible version of the mod. -->
 Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
 
 If you enjoy the project and would like to support its development, consider donating. -->
-    <string id="str_coop_education_stage_rejected" text="No se aplicaron las decisiones de educación de {CHILD} porque esta etapa ya no es válida." /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_education_not_educator" text="No se aplicaron las decisiones de educación de {CHILD} porque esta educación ya no te corresponde." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
+    <string id="str_coop_education_stage_changed" text="Las opciones de educación de {CHILD} cambiaron porque aumentaron los atributos de uno de los padres, así que tus decisiones no se guardaron. Puedes volver a elegir mañana." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="Esperando a que el servidor prepare la batalla." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="Ya hay una batalla en curso." /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_no_longer_available" text="El encuentro de batalla ya no está disponible." /> <!-- The battle encounter is no longer available. -->
@@ -479,17 +474,18 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_alliance_already_offered" text="Ya le ofreciste una alianza a este reino." /> <!-- You have already offered an alliance to this kingdom. -->
     <string id="str_coop_kingdom_created_for_clan" text="Reino {KINGDOM_NAME} creado para el clan {CLAN_ID}" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
     <string id="str_coop_kingdom_decision_type_not_synced" text="Esta decisión del reino no se puede proponer en Coop porque su tipo no está sincronizado." /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
-    <string id="str_coop_kingdom_disconnected" text="desconectado" /> <!-- disconnected -->
     <string id="str_coop_kingdom_gift_fief_failed" text="No se pudo regalar el feudo a {CLAN_NAME}." /> <!-- Failed to gift fief to {CLAN_NAME}. -->
     <string id="str_coop_kingdom_peace_already_offered" text="Ya le ofreciste la paz a este reino." /> <!-- You have already offered peace to this kingdom. -->
-    <string id="str_coop_kingdom_vote_submitted" text="Voto enviado." /> <!-- Vote submitted. -->
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="Tu voto se envió. Cierra esta pantalla; el resultado se anunciará cuando termine la votación." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_vote_submitted_status" text="Voto enviado. {STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="La votación termina en {SECONDS} s" /> <!-- Voting ends in {SECONDS}s -->
     <string id="str_coop_kingdom_voting_ends_in_suffix" text="(La votación termina en {SECONDS} s)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS} ({CLAN})" /> <!-- {PLAYERS} ({CLAN}) -->
+    <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS} ({CLAN}, desconectado)" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
+    <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS} (desconectado)" /> <!-- {PLAYERS} (disconnected) -->
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="Esperando a los jugadores restantes:" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="Otro grupo derrotó la revuelta. Tu acuerdo se canceló." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_awaiting_proposal" text="Esperando la propuesta de {NAME}..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="No puedes hablar con este personaje mientras otro jugador habla con él" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="Adiós." /> <!-- Farewell. -->
     <string id="str_coop_location_interaction_title" text="INTERACCIÓN" /> <!-- INTERACTION -->
@@ -549,7 +545,6 @@ Continue at your own risk. -->
     <string id="str_coop_naval_setup_failed" text="No se pudo iniciar la batalla naval." /> <!-- Unable to start the naval battle. -->
     <string id="str_coop_notice_ok" text="Aceptar" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="Aviso" /> <!-- Notice -->
-    <string id="str_coop_options_apply" text="Aplicar" /> <!-- Apply -->
     <string id="str_coop_options_apply_failed" text="No se pudieron actualizar las opciones de Coop." /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Opciones de Coop actualizadas correctamente." /> <!-- Coop options successfully updated. -->
     <string id="str_coop_options_bug_report_description" text="Configura la opción de informe de errores del menú de escape de co-op." /> <!-- Configure the co-op bug-report escape-menu option. -->
@@ -622,6 +617,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_interaction_waiting_cancel" text="Esperando la respuesta de {NAME}... (Esc para cancelar)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="Se retiró la solicitud." /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="Terminar pleito de sangre" /> <!-- End blood feud -->
+    <string id="str_coop_player_trade_last_ship_other" text="{NAME} no puede intercambiar su último barco mientras está en el mar." /> <!-- {NAME} cannot trade away their last ship while at sea. -->
+    <string id="str_coop_player_trade_last_ship_self" text="No puedes intercambiar tu último barco mientras estás en el mar." /> <!-- You cannot trade away your last ship while at sea. -->
+    <string id="str_coop_player_trade_refused_blood_feud_ended" text="Intercambio cancelado: el pleito de sangre que resolvía ya ha terminado." /> <!-- Trade cancelled: the blood feud it settles has already ended. -->
+    <string id="str_coop_player_trade_refused_blood_feud_leader_changed" text="Intercambio cancelado: un líder de grupo ya no dirige su clan, así que el pleito de sangre no se puede resolver." /> <!-- Trade cancelled: a party leader no longer leads their clan, so the blood feud can't be settled. -->
+    <string id="str_coop_player_trade_refused_error" text="El servidor no pudo aplicar el intercambio, así que parte de él puede haberse realizado." /> <!-- The server failed to apply the trade, so part of it may have gone through. -->
+    <string id="str_coop_player_trade_refused_last_ship_at_sea" text="Intercambio cancelado: un grupo en el mar no puede intercambiar su último barco." /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
+    <string id="str_coop_player_trade_refused_marriage_unavailable" text="Intercambio cancelado: un matrimonio ofrecido ya no es posible." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
+    <string id="str_coop_player_trade_refused_party_missing" text="Intercambio cancelado: uno de los grupos ya no está en el mapa." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_prison_break_in_progress" text="Otro jugador está liberando a un prisionero de este calabozo." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="Ya no tienes suficiente oro para pagarle al guardia." /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="No se puede liberar a jugadores de la prisión." /> <!-- Players can't be broken out of prison. -->

@@ -515,13 +515,13 @@ namespace Coop.Core
             }
 
             loadingInterface.ShowLoadingScreen(
-                JoinAttemptPresentation.HostingTitle,
-                JoinAttemptPresentation.ApplyingPatchesText);
+                SharedTexts.HostingTitle,
+                SharedTexts.ApplyingPatches);
 
             PatchAllOffGameThread(gameInterface, loadingInterface, () =>
             {
                 loadingInterface.SetLoadingMessage(
-                    JoinAttemptPresentation.HostingTitle,
+                    SharedTexts.HostingTitle,
                     new TextObject("{=str_coop_connection_loading_campaign_save}Loading campaign save...").ToString());
                 StartServerLogic(saveName);
             });
@@ -703,7 +703,7 @@ namespace Coop.Core
                 // Marshalled: Steam callbacks arrive off the game thread.
                 GameThread.RunSafe(
                     () => loadingInterface.ShowLoadingScreen(presentation.Title,
-                        JoinAttemptPresentation.ApplyingPatchesText),
+                        SharedTexts.ApplyingPatches),
                     context: "PrimeJoinAttemptLoadingScreen");
 
                 PatchAllOffGameThread(gameInterface, loadingInterface, () =>

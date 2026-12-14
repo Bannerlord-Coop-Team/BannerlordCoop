@@ -2,7 +2,7 @@
 using Common.Messaging;
 using Coop.Core.Client.Messages;
 using Coop.Core.Common;
-using Coop.Core.Common.Session;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Serilog;
@@ -35,7 +35,7 @@ internal class DisconnectHandler : IHandler
 
     private void Handle(MessagePayload<NetworkDisconnected> obj)
     {
-        string message = GetDisconnectMessage(obj.What.DisconnectInfo.Reason, obj.What.ServerReason);
+        string message = GetDisconnectText(obj.What.DisconnectInfo.Reason, obj.What.ServerReason).ToString();
 
         // The state's MainMenuEntered handler can finalize first (in character creation, on the next tick),
         // so every finalize in this session shows this message.
@@ -55,11 +55,6 @@ internal class DisconnectHandler : IHandler
         }
     }
 
-    private static string GetDisconnectMessage(DisconnectReason reason, string serverReason)
-    {
-        return GetDisconnectText(reason, serverReason).ToString();
-    }
-
     private static TextObject GetDisconnectText(DisconnectReason reason, string serverReason)
     {
         switch (serverReason)
@@ -73,7 +68,7 @@ internal class DisconnectHandler : IHandler
             case DisconnectReasons.JoinCampaignEntryTimeout:
                 return new TextObject("{=str_coop_connection_join_entry_timeout}Joining the campaign timed out while loading the transferred save.\nThe server stopped this join to keep the campaign responsive. Please try again.");
             case DisconnectReasons.ServerRestarting:
-                return new TextObject(JoinAttemptPresentation.ServerRestartingText);
+                return SharedTexts.ServerRestarting;
             case DisconnectReasons.BattleHostUnresponsive:
                 return new TextObject("{=str_coop_connection_battle_host_unresponsive}The server lost contact with you while you were hosting a battle, so another player took it over.\nRejoin the campaign to continue.");
         }

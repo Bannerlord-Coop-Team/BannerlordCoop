@@ -1,6 +1,6 @@
 ﻿using Common.Messaging;
 using Coop.Core.Client.Messages;
-using Coop.Core.Common.Session;
+using GameInterface.Localization;
 using GameInterface.Services.GameState.Interfaces;
 using GameInterface.Services.UI.Interfaces;
 using System.Globalization;
@@ -30,7 +30,7 @@ public class ReceivingSavedDataState : ClientStateBase
         messageBroker.Subscribe<NetworkGameSaveDataProgress>(Handle_NetworkGameSaveDataProgress);
 
         loadingInterface.ShowLoadingScreen(
-            JoinAttemptPresentation.JoiningCampaignTitle,
+            SharedTexts.JoiningCampaignTitle,
             new TextObject("{=str_coop_connection_waiting_for_save_data}Waiting for host save data...").ToString());
     }
 
@@ -51,14 +51,14 @@ public class ReceivingSavedDataState : ClientStateBase
             .ToString();
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.JoiningCampaignTitle,
+            SharedTexts.JoiningCampaignTitle,
             description);
     }
 
     internal void Handle_NetworkGameSaveDataReceived(MessagePayload<NetworkGameSaveDataReceived> obj)
     {
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.JoiningCampaignTitle,
+            SharedTexts.JoiningCampaignTitle,
             new TextObject("{=str_coop_connection_preparing_save_data}Preparing host save data...").ToString());
 
         gameStateInterface.GoToMainMenu();
@@ -69,7 +69,7 @@ public class ReceivingSavedDataState : ClientStateBase
         if (saveData.Length == 0) return;
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
+            SharedTexts.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_loading_save_data}Loading host save data...").ToString());
 
         gameStateInterface.LoadSaveData(saveData);

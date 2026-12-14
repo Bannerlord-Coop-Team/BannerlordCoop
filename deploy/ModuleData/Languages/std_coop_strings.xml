@@ -259,9 +259,6 @@
     <string id="str_coop_clan_workshops_leader_only" text="Only the clan leader can buy workshops." />
     <string id="str_coop_clanless" text="Clanless" />
     <string id="str_coop_common_allow" text="Allow" />
-    <string id="str_coop_common_close" text="Close" />
-    <string id="str_coop_common_continue" text="Continue" />
-    <string id="str_coop_common_credits" text="Credits" />
     <string id="str_coop_common_discord" text="Discord" />
     <string id="str_coop_common_donate" text="Donate" />
     <string id="str_coop_common_join_community" text="Join the Community" />
@@ -284,7 +281,6 @@
     <string id="str_coop_connect_lobbies_header" text="Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players)" />
     <string id="str_coop_connect_lobby_page" text="Page {CURRENT_PAGE} of {PAGE_COUNT}" />
     <string id="str_coop_connect_minimum_players" text="Minimum Players" />
-    <string id="str_coop_connect_next_page" text="Next" />
     <string id="str_coop_connect_no_ipv4" text="ERROR: No IPv4 address found for host" />
     <string id="str_coop_connect_no_lobbies" text="No hosted Steam lobbies were found." />
     <string id="str_coop_connect_no_matching_lobbies" text="No hosted Steam lobbies match the current filters." />
@@ -294,11 +290,9 @@
     <string id="str_coop_connect_password_label" text="Password:" />
     <string id="str_coop_connect_password_required" text="Password required" />
     <string id="str_coop_connect_password_too_long" text="ERROR: The password cannot exceed {MAX_LENGTH} characters" />
-    <string id="str_coop_connect_previous_page" text="Previous" />
     <string id="str_coop_connect_protocol_mismatch" text="The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}." />
     <string id="str_coop_connect_refresh" text="Refresh" />
     <string id="str_coop_connect_resolve_failed" text="ERROR: The connection address could not be resolved: {ERROR}" />
-    <string id="str_coop_connect_search" text="Search" />
     <string id="str_coop_connect_search_failed" text="Could not search Steam lobbies: {ERROR}" />
     <string id="str_coop_connect_searching_lobbies" text="Searching for hosted Steam lobbies..." />
     <string id="str_coop_connect_server_address" text="Server Address:" />
@@ -388,7 +382,8 @@
     <string id="str_coop_divorce_stay_in_clan" text="I will remain in the clan." />
     <string id="str_coop_donate_buy_coffee" text="Buy a Coffee" />
     <string id="str_coop_donate_prompt" text="Bannerlord Coop is free and developed by volunteers.&#xA;&#xA;Donations help cover servers, development tools, and other project costs so we can keep improving the mod.&#xA;&#xA;If you enjoy the project and would like to support its development, consider donating." />
-    <string id="str_coop_education_stage_rejected" text="{CHILD}'s education choices were not applied because this stage is no longer valid." />
+    <string id="str_coop_education_not_educator" text="{CHILD}'s education choices were not applied because this education is no longer yours to choose." />
+    <string id="str_coop_education_stage_changed" text="{CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow." />
     <string id="str_coop_encounter_battle_not_ready" text="Waiting for the server to set up the battle." />
     <string id="str_coop_encounter_battle_underway" text="A battle is already underway." />
     <string id="str_coop_encounter_no_longer_available" text="The battle encounter is no longer available." />
@@ -460,17 +455,18 @@
     <string id="str_coop_kingdom_alliance_already_offered" text="You have already offered an alliance to this kingdom." />
     <string id="str_coop_kingdom_created_for_clan" text="Kingdom {KINGDOM_NAME} created for clan {CLAN_ID}" />
     <string id="str_coop_kingdom_decision_type_not_synced" text="This kingdom decision can't be proposed in Coop because its type isn't synced." />
-    <string id="str_coop_kingdom_disconnected" text="disconnected" />
     <string id="str_coop_kingdom_gift_fief_failed" text="Failed to gift fief to {CLAN_NAME}." />
     <string id="str_coop_kingdom_peace_already_offered" text="You have already offered peace to this kingdom." />
-    <string id="str_coop_kingdom_vote_submitted" text="Vote submitted." />
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="Your vote is submitted. Close this screen; the result is announced when voting ends." />
+    <string id="str_coop_kingdom_vote_submitted_status" text="Vote submitted. {STATUS}" />
     <string id="str_coop_kingdom_voting_ends_in" text="Voting ends in {SECONDS}s" />
     <string id="str_coop_kingdom_voting_ends_in_suffix" text="(Voting ends in {SECONDS}s)" />
+    <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS} ({CLAN})" />
+    <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS} ({CLAN}, disconnected)" />
+    <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS} (disconnected)" />
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="Waiting for remaining players:" />
     <string id="str_coop_lesser_noble_revolt_canceled" text="The revolt was defeated by another party. Your agreement has been canceled." />
     <string id="str_coop_loading_game_mode" text="Coop" />
-    <string id="str_coop_location_awaiting_proposal" text="Awaiting proposal from {NAME}..." />
     <string id="str_coop_location_character_busy" text="You cannot talk to this character while another player is talking to them" />
     <string id="str_coop_location_fixed_npc_farewell" text="Farewell." />
     <string id="str_coop_location_interaction_title" text="INTERACTION" />
@@ -526,7 +522,6 @@
     <string id="str_coop_naval_setup_failed" text="Unable to start the naval battle." />
     <string id="str_coop_notice_ok" text="Ok" />
     <string id="str_coop_notice_title" text="Notice" />
-    <string id="str_coop_options_apply" text="Apply" />
     <string id="str_coop_options_apply_failed" text="Coop options unsuccessfully updated." />
     <string id="str_coop_options_apply_succeeded" text="Coop options successfully updated." />
     <string id="str_coop_options_bug_report_description" text="Configure the co-op bug-report escape-menu option." />
@@ -599,6 +594,14 @@
     <string id="str_coop_player_interaction_waiting_cancel" text="Awaiting response from {NAME}... (Esc to cancel)" />
     <string id="str_coop_player_interaction_withdrawn" text="The request was withdrawn." />
     <string id="str_coop_player_party_blood_feud_barterable" text="End blood feud" />
+    <string id="str_coop_player_trade_last_ship_other" text="{NAME} cannot trade away their last ship while at sea." />
+    <string id="str_coop_player_trade_last_ship_self" text="You cannot trade away your last ship while at sea." />
+    <string id="str_coop_player_trade_refused_blood_feud_ended" text="Trade cancelled: the blood feud it settles has already ended." />
+    <string id="str_coop_player_trade_refused_blood_feud_leader_changed" text="Trade cancelled: a party leader no longer leads their clan, so the blood feud can't be settled." />
+    <string id="str_coop_player_trade_refused_error" text="The server failed to apply the trade, so part of it may have gone through." />
+    <string id="str_coop_player_trade_refused_last_ship_at_sea" text="Trade cancelled: a party at sea cannot trade away its last ship." />
+    <string id="str_coop_player_trade_refused_marriage_unavailable" text="Trade cancelled: an offered marriage is no longer possible." />
+    <string id="str_coop_player_trade_refused_party_missing" text="Trade cancelled: one of the parties is no longer on the map." />
     <string id="str_coop_prison_break_in_progress" text="Another player is breaking a prisoner out of this dungeon." />
     <string id="str_coop_prison_break_not_enough_gold" text="You no longer have enough gold to pay the guard." />
     <string id="str_coop_prison_break_player_prisoner" text="Players can't be broken out of prison." />

@@ -266,9 +266,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="클랜 지도자만 작업장을 구매할 수 있습니다." /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="클랜 없음" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="허용" /> <!-- Allow -->
-    <string id="str_coop_common_close" text="닫기" /> <!-- Close -->
-    <string id="str_coop_common_continue" text="계속" /> <!-- Continue -->
-    <string id="str_coop_common_credits" text="크레딧" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="후원하기" /> <!-- Donate -->
     <string id="str_coop_common_join_community" text="커뮤니티 참여" /> <!-- Join the Community -->
@@ -291,7 +288,6 @@ Enrolled competitors:
     <string id="str_coop_connect_lobbies_header" text="호스팅 중인 Steam 서버 (서버 {SERVER_COUNT}개, 플레이어 {PLAYER_COUNT}명)" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="{CURRENT_PAGE}/{PAGE_COUNT} 페이지" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="최소 플레이어 수" /> <!-- Minimum Players -->
-    <string id="str_coop_connect_next_page" text="다음" /> <!-- Next -->
     <string id="str_coop_connect_no_ipv4" text="오류: 호스트의 IPv4 주소를 찾을 수 없습니다" /> <!-- ERROR: No IPv4 address found for host -->
     <string id="str_coop_connect_no_lobbies" text="호스팅 중인 Steam 로비를 찾지 못했습니다." /> <!-- No hosted Steam lobbies were found. -->
     <string id="str_coop_connect_no_matching_lobbies" text="현재 필터와 일치하는 호스팅 중인 Steam 로비가 없습니다." /> <!-- No hosted Steam lobbies match the current filters. -->
@@ -301,11 +297,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="비밀번호:" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="비밀번호 필요" /> <!-- Password required -->
     <string id="str_coop_connect_password_too_long" text="오류: 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
-    <string id="str_coop_connect_previous_page" text="이전" /> <!-- Previous -->
     <string id="str_coop_connect_protocol_mismatch" text="호스트의 프로토콜 버전은 {HOST_VERSION}이고, 당신의 프로토콜 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="새로고침" /> <!-- Refresh -->
     <string id="str_coop_connect_resolve_failed" text="오류: 연결 주소를 확인할 수 없습니다: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search" text="검색" /> <!-- Search -->
     <string id="str_coop_connect_search_failed" text="Steam 로비를 검색할 수 없습니다: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="호스팅 중인 Steam 로비를 검색하는 중..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="서버 주소:" /> <!-- Server Address: -->
@@ -407,7 +401,8 @@ The server may be running an incompatible version of the mod. -->
 Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
 
 If you enjoy the project and would like to support its development, consider donating. -->
-    <string id="str_coop_education_stage_rejected" text="이 단계가 더 이상 유효하지 않아 {CHILD}의 교육 선택이 적용되지 않았습니다." /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_education_not_educator" text="이 교육은 더 이상 당신이 선택할 수 없어 {CHILD}의 교육 선택이 적용되지 않았습니다." /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
+    <string id="str_coop_education_stage_changed" text="부모의 능력치가 올라 {CHILD}의 교육 선택지가 바뀌었기 때문에 선택이 저장되지 않았습니다. 내일 다시 선택할 수 있습니다." /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="서버가 전투를 준비하기를 기다리는 중입니다." /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="이미 전투가 진행 중입니다." /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_no_longer_available" text="전투 조우를 더 이상 사용할 수 없습니다." /> <!-- The battle encounter is no longer available. -->
@@ -479,17 +474,18 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_alliance_already_offered" text="이미 이 왕국에 동맹을 제안했습니다." /> <!-- You have already offered an alliance to this kingdom. -->
     <string id="str_coop_kingdom_created_for_clan" text="{CLAN_ID} 클랜을 위해 {KINGDOM_NAME} 왕국이 생성되었습니다" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
     <string id="str_coop_kingdom_decision_type_not_synced" text="이 왕국 결정은 유형이 동기화되지 않아 Coop에서 제안할 수 없습니다." /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
-    <string id="str_coop_kingdom_disconnected" text="연결 끊김" /> <!-- disconnected -->
     <string id="str_coop_kingdom_gift_fief_failed" text="{CLAN_NAME}에 봉지를 하사하지 못했습니다." /> <!-- Failed to gift fief to {CLAN_NAME}. -->
     <string id="str_coop_kingdom_peace_already_offered" text="이미 이 왕국에 평화를 제안했습니다." /> <!-- You have already offered peace to this kingdom. -->
-    <string id="str_coop_kingdom_vote_submitted" text="투표가 제출되었습니다." /> <!-- Vote submitted. -->
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="투표가 제출되었습니다. 이 화면을 닫으십시오. 결과는 투표가 끝나면 발표됩니다." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_vote_submitted_status" text="투표가 제출되었습니다. {STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="투표 종료까지 {SECONDS}초" /> <!-- Voting ends in {SECONDS}s -->
     <string id="str_coop_kingdom_voting_ends_in_suffix" text="(투표 종료까지 {SECONDS}초)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS} ({CLAN})" /> <!-- {PLAYERS} ({CLAN}) -->
+    <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS} ({CLAN}, 연결 끊김)" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
+    <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS} (연결 끊김)" /> <!-- {PLAYERS} (disconnected) -->
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="남은 플레이어를 기다리는 중:" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="다른 부대가 반란을 진압했습니다. 당신의 협약은 취소되었습니다." /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_awaiting_proposal" text="{NAME}의 제안을 기다리는 중..." /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="다른 플레이어가 대화 중인 인물과는 대화할 수 없습니다" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="잘 가게." /> <!-- Farewell. -->
     <string id="str_coop_location_interaction_title" text="상호작용" /> <!-- INTERACTION -->
@@ -549,7 +545,6 @@ Continue at your own risk. -->
     <string id="str_coop_naval_setup_failed" text="해상 전투를 시작할 수 없습니다." /> <!-- Unable to start the naval battle. -->
     <string id="str_coop_notice_ok" text="확인" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="공지" /> <!-- Notice -->
-    <string id="str_coop_options_apply" text="적용" /> <!-- Apply -->
     <string id="str_coop_options_apply_failed" text="Coop 설정을 업데이트하지 못했습니다." /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Coop 설정이 업데이트되었습니다." /> <!-- Coop options successfully updated. -->
     <string id="str_coop_options_bug_report_description" text="협동 버그 신고 ESC 메뉴 항목을 설정합니다." /> <!-- Configure the co-op bug-report escape-menu option. -->
@@ -622,6 +617,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_interaction_waiting_cancel" text="{NAME}의 응답을 기다리는 중... (Esc로 취소)" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="요청이 철회되었습니다." /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="피의 분쟁 종식" /> <!-- End blood feud -->
+    <string id="str_coop_player_trade_last_ship_other" text="{NAME}은(는) 바다에 있는 동안 마지막 배를 거래할 수 없습니다." /> <!-- {NAME} cannot trade away their last ship while at sea. -->
+    <string id="str_coop_player_trade_last_ship_self" text="바다에 있는 동안에는 마지막 배를 거래할 수 없습니다." /> <!-- You cannot trade away your last ship while at sea. -->
+    <string id="str_coop_player_trade_refused_blood_feud_ended" text="거래 취소: 이 거래로 해결하려던 피의 분쟁가 이미 끝났습니다." /> <!-- Trade cancelled: the blood feud it settles has already ended. -->
+    <string id="str_coop_player_trade_refused_blood_feud_leader_changed" text="거래 취소: 부대 지휘관이 더 이상 클랜을 이끌지 않아 피의 분쟁를 해결할 수 없습니다." /> <!-- Trade cancelled: a party leader no longer leads their clan, so the blood feud can't be settled. -->
+    <string id="str_coop_player_trade_refused_error" text="서버가 거래를 적용하지 못해 일부만 처리되었을 수 있습니다." /> <!-- The server failed to apply the trade, so part of it may have gone through. -->
+    <string id="str_coop_player_trade_refused_last_ship_at_sea" text="거래 취소: 바다에 있는 부대는 마지막 배를 거래할 수 없습니다." /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
+    <string id="str_coop_player_trade_refused_marriage_unavailable" text="거래 취소: 제안된 혼인이 더 이상 불가능합니다." /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
+    <string id="str_coop_player_trade_refused_party_missing" text="거래 취소: 부대 중 하나가 더 이상 지도에 없습니다." /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_prison_break_in_progress" text="다른 플레이어가 이 지하감옥에서 포로를 탈출시키고 있습니다." /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="경비병에게 줄 골드가 더 이상 부족합니다." /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="플레이어는 감옥에서 탈출시킬 수 없습니다." /> <!-- Players can't be broken out of prison. -->

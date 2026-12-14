@@ -266,9 +266,6 @@ Enrolled competitors:
     <string id="str_coop_clan_workshops_leader_only" text="只有家族领袖才能购买工坊。" /> <!-- Only the clan leader can buy workshops. -->
     <string id="str_coop_clanless" text="无家族" /> <!-- Clanless -->
     <string id="str_coop_common_allow" text="允许" /> <!-- Allow -->
-    <string id="str_coop_common_close" text="关闭" /> <!-- Close -->
-    <string id="str_coop_common_continue" text="继续" /> <!-- Continue -->
-    <string id="str_coop_common_credits" text="制作人员表" /> <!-- Credits -->
     <string id="str_coop_common_discord" text="Discord" /> <!-- Discord -->
     <string id="str_coop_common_donate" text="捐助" /> <!-- Donate -->
     <string id="str_coop_common_join_community" text="加入社区" /> <!-- Join the Community -->
@@ -291,7 +288,6 @@ Enrolled competitors:
     <string id="str_coop_connect_lobbies_header" text="Steam 托管服务器（{SERVER_COUNT}个服务器；{PLAYER_COUNT}名玩家）" /> <!-- Hosted Steam Servers ({SERVER_COUNT} servers; {PLAYER_COUNT} players) -->
     <string id="str_coop_connect_lobby_page" text="第{CURRENT_PAGE}页，共{PAGE_COUNT}页" /> <!-- Page {CURRENT_PAGE} of {PAGE_COUNT} -->
     <string id="str_coop_connect_minimum_players" text="最少玩家数" /> <!-- Minimum Players -->
-    <string id="str_coop_connect_next_page" text="下一页" /> <!-- Next -->
     <string id="str_coop_connect_no_ipv4" text="错误：未找到该主机的 IPv4 地址" /> <!-- ERROR: No IPv4 address found for host -->
     <string id="str_coop_connect_no_lobbies" text="未找到托管的 Steam 大厅。" /> <!-- No hosted Steam lobbies were found. -->
     <string id="str_coop_connect_no_matching_lobbies" text="没有符合当前筛选条件的托管 Steam 大厅。" /> <!-- No hosted Steam lobbies match the current filters. -->
@@ -301,11 +297,9 @@ Enrolled competitors:
     <string id="str_coop_connect_password_label" text="密码：" /> <!-- Password: -->
     <string id="str_coop_connect_password_required" text="需要密码" /> <!-- Password required -->
     <string id="str_coop_connect_password_too_long" text="错误：密码不能超过{MAX_LENGTH}个字符" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
-    <string id="str_coop_connect_previous_page" text="上一页" /> <!-- Previous -->
     <string id="str_coop_connect_protocol_mismatch" text="主机的协议版本为{HOST_VERSION}，而你的协议版本为{LOCAL_VERSION}。" /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="刷新" /> <!-- Refresh -->
     <string id="str_coop_connect_resolve_failed" text="错误：无法解析连接地址：{ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search" text="搜索" /> <!-- Search -->
     <string id="str_coop_connect_search_failed" text="无法搜索 Steam 大厅：{ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
     <string id="str_coop_connect_searching_lobbies" text="正在搜索托管的 Steam 大厅……" /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="服务器地址：" /> <!-- Server Address: -->
@@ -407,7 +401,8 @@ The server may be running an incompatible version of the mod. -->
 Donations help cover servers, development tools, and other project costs so we can keep improving the mod.
 
 If you enjoy the project and would like to support its development, consider donating. -->
-    <string id="str_coop_education_stage_rejected" text="{CHILD}的教育选择未被应用，因为该阶段已失效。" /> <!-- {CHILD}'s education choices were not applied because this stage is no longer valid. -->
+    <string id="str_coop_education_not_educator" text="{CHILD}的教育选择未被应用，因为你已不再负责这项教育。" /> <!-- {CHILD}'s education choices were not applied because this education is no longer yours to choose. -->
+    <string id="str_coop_education_stage_changed" text="由于一位父母的属性提升，{CHILD}的教育选项已改变，因此你的选择未被保存。你可以明天重新选择。" /> <!-- {CHILD}'s education options changed because a parent's attributes increased, so your choices were not saved. You can choose again tomorrow. -->
     <string id="str_coop_encounter_battle_not_ready" text="正在等待服务器布置战斗。" /> <!-- Waiting for the server to set up the battle. -->
     <string id="str_coop_encounter_battle_underway" text="一场战斗已在进行中。" /> <!-- A battle is already underway. -->
     <string id="str_coop_encounter_no_longer_available" text="该战斗遭遇已不再可用。" /> <!-- The battle encounter is no longer available. -->
@@ -479,17 +474,18 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_alliance_already_offered" text="你已经向该王国提出过结盟。" /> <!-- You have already offered an alliance to this kingdom. -->
     <string id="str_coop_kingdom_created_for_clan" text="已为家族{CLAN_ID}建立王国{KINGDOM_NAME}" /> <!-- Kingdom {KINGDOM_NAME} created for clan {CLAN_ID} -->
     <string id="str_coop_kingdom_decision_type_not_synced" text="该王国决议的类型尚未同步，因此无法在 Coop 中提出。" /> <!-- This kingdom decision can't be proposed in Coop because its type isn't synced. -->
-    <string id="str_coop_kingdom_disconnected" text="已断开连接" /> <!-- disconnected -->
     <string id="str_coop_kingdom_gift_fief_failed" text="未能将封地赠予{CLAN_NAME}。" /> <!-- Failed to gift fief to {CLAN_NAME}. -->
     <string id="str_coop_kingdom_peace_already_offered" text="你已经向该王国提出过和谈。" /> <!-- You have already offered peace to this kingdom. -->
-    <string id="str_coop_kingdom_vote_submitted" text="投票已提交。" /> <!-- Vote submitted. -->
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="你的投票已提交。请关闭此界面；投票结束时将公布结果。" /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
+    <string id="str_coop_kingdom_vote_submitted_status" text="投票已提交。{STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="投票将在{SECONDS}秒后结束" /> <!-- Voting ends in {SECONDS}s -->
     <string id="str_coop_kingdom_voting_ends_in_suffix" text="（投票将在{SECONDS}秒后结束）" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS}（{CLAN}）" /> <!-- {PLAYERS} ({CLAN}) -->
+    <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS}（{CLAN}，已断开连接）" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
+    <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS}（已断开连接）" /> <!-- {PLAYERS} (disconnected) -->
     <string id="str_coop_kingdom_waiting_for_remaining_players" text="正在等待其余玩家：" /> <!-- Waiting for remaining players: -->
     <string id="str_coop_lesser_noble_revolt_canceled" text="叛乱已被另一支部队平定。你的协议已被取消。" /> <!-- The revolt was defeated by another party. Your agreement has been canceled. -->
     <string id="str_coop_loading_game_mode" text="Coop" /> <!-- Coop -->
-    <string id="str_coop_location_awaiting_proposal" text="正在等待{NAME}的提议……" /> <!-- Awaiting proposal from {NAME}... -->
     <string id="str_coop_location_character_busy" text="另一名玩家正在与该角色交谈，你无法与其交谈" /> <!-- You cannot talk to this character while another player is talking to them -->
     <string id="str_coop_location_fixed_npc_farewell" text="再会。" /> <!-- Farewell. -->
     <string id="str_coop_location_interaction_title" text="互动" /> <!-- INTERACTION -->
@@ -549,7 +545,6 @@ Continue at your own risk. -->
     <string id="str_coop_naval_setup_failed" text="无法开始海战。" /> <!-- Unable to start the naval battle. -->
     <string id="str_coop_notice_ok" text="好" /> <!-- Ok -->
     <string id="str_coop_notice_title" text="注意" /> <!-- Notice -->
-    <string id="str_coop_options_apply" text="应用" /> <!-- Apply -->
     <string id="str_coop_options_apply_failed" text="Coop 选项更新失败。" /> <!-- Coop options unsuccessfully updated. -->
     <string id="str_coop_options_apply_succeeded" text="Coop 选项更新成功。" /> <!-- Coop options successfully updated. -->
     <string id="str_coop_options_bug_report_description" text="配置合作模式 Esc 菜单中的错误报告选项。" /> <!-- Configure the co-op bug-report escape-menu option. -->
@@ -622,6 +617,14 @@ Continue at your own risk. -->
     <string id="str_coop_player_interaction_waiting_cancel" text="正在等待{NAME}的回应……（按 Esc 取消）" /> <!-- Awaiting response from {NAME}... (Esc to cancel) -->
     <string id="str_coop_player_interaction_withdrawn" text="该请求已被撤回。" /> <!-- The request was withdrawn. -->
     <string id="str_coop_player_party_blood_feud_barterable" text="了结血仇" /> <!-- End blood feud -->
+    <string id="str_coop_player_trade_last_ship_other" text="{NAME}在海上时无法交易掉最后一艘船。" /> <!-- {NAME} cannot trade away their last ship while at sea. -->
+    <string id="str_coop_player_trade_last_ship_self" text="你在海上时无法交易掉最后一艘船。" /> <!-- You cannot trade away your last ship while at sea. -->
+    <string id="str_coop_player_trade_refused_blood_feud_ended" text="交易已取消：此交易要化解的血仇已经结束。" /> <!-- Trade cancelled: the blood feud it settles has already ended. -->
+    <string id="str_coop_player_trade_refused_blood_feud_leader_changed" text="交易已取消：一名部队首领已不再领导其家族，因此无法化解血仇。" /> <!-- Trade cancelled: a party leader no longer leads their clan, so the blood feud can't be settled. -->
+    <string id="str_coop_player_trade_refused_error" text="服务器未能执行此交易，其中一部分可能已经生效。" /> <!-- The server failed to apply the trade, so part of it may have gone through. -->
+    <string id="str_coop_player_trade_refused_last_ship_at_sea" text="交易已取消：海上的部队无法交易掉最后一艘船。" /> <!-- Trade cancelled: a party at sea cannot trade away its last ship. -->
+    <string id="str_coop_player_trade_refused_marriage_unavailable" text="交易已取消：所提议的婚姻已无法实现。" /> <!-- Trade cancelled: an offered marriage is no longer possible. -->
+    <string id="str_coop_player_trade_refused_party_missing" text="交易已取消：其中一支部队已不在地图上。" /> <!-- Trade cancelled: one of the parties is no longer on the map. -->
     <string id="str_coop_prison_break_in_progress" text="另一名玩家正在从这座地牢中营救一名俘虏。" /> <!-- Another player is breaking a prisoner out of this dungeon. -->
     <string id="str_coop_prison_break_not_enough_gold" text="你已没有足够的金币贿赂守卫。" /> <!-- You no longer have enough gold to pay the guard. -->
     <string id="str_coop_prison_break_player_prisoner" text="无法将玩家从监狱中救出。" /> <!-- Players can't be broken out of prison. -->

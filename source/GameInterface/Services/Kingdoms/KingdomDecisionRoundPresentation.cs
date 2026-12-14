@@ -55,13 +55,10 @@ namespace GameInterface.Services.Kingdoms
             bool hasSubmitted,
             IReadOnlyList<KingdomDecisionRoundClanStatusData> waitingClans)
         {
-            string prefix = hasSubmitted
-                ? new TextObject("{=str_coop_kingdom_vote_submitted}Vote submitted.").ToString() + " "
-                : string.Empty;
             if (waitingClans == null || waitingClans.Count == 0)
             {
                 return new KingdomDecisionWaitingFeedback(
-                    prefix + new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. Resolving...").ToString(),
+                    FormatHeader(hasSubmitted, new TextObject("{=str_coop_kingdom_all_votes_received}All votes received. Resolving...")),
                     CreateEmptyColumns());
             }
 
@@ -73,22 +70,34 @@ namespace GameInterface.Services.Kingdoms
             }
 
             return new KingdomDecisionWaitingFeedback(
-                prefix + new TextObject("{=str_coop_kingdom_waiting_for_remaining_players}Waiting for remaining players:").ToString(),
+                FormatHeader(hasSubmitted, new TextObject("{=str_coop_kingdom_waiting_for_remaining_players}Waiting for remaining players:")),
                 SplitIntoColumns(names));
+        }
+
+        private static string FormatHeader(bool hasSubmitted, TextObject status)
+        {
+            if (!hasSubmitted) return status.ToString();
+
+            return new TextObject("{=str_coop_kingdom_vote_submitted_status}Vote submitted. {STATUS}")
+                .SetTextVariable("STATUS", status)
+                .ToString();
         }
 
         internal static string FormatWaitingClan(KingdomDecisionRoundClanStatusData clan)
         {
-            string label = clan.PlayerNames;
-            string disconnected = new TextObject("{=str_coop_kingdom_disconnected}disconnected").ToString();
-            if (!string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase))
-            {
-                label += $" ({clan.ClanName}";
-                if (!clan.IsConnected) label += ", " + disconnected;
-                return label + ")";
-            }
+            bool showClan = !string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase);
+            if (!showClan && clan.IsConnected) return clan.PlayerNames;
 
-            return clan.IsConnected ? label : label + " (" + disconnected + ")";
+            TextObject label = showClan
+                ? clan.IsConnected
+                    ? new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})")
+                    : new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)")
+                : new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)");
+
+            return label
+                .SetTextVariable("PLAYERS", clan.PlayerNames)
+                .SetTextVariable("CLAN", clan.ClanName)
+                .ToString();
         }
 
         internal static IReadOnlyList<string> SplitIntoColumns(IReadOnlyList<string> names)

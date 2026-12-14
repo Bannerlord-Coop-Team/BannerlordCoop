@@ -7,7 +7,6 @@ using GameInterface.Services.UI.CoopOptions.Providers;
 using GameInterface.Services.UI.CoopOptions.Providers.NetworkTab;
 using GameInterface.Services.UI.CoopOptions.Providers.VoiceTab;
 using GameInterface.Services.UI.Donate;
-using GameInterface.Services.UI.Patches;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,8 +26,8 @@ public class CoopOptionsVM : ViewModel
     private CoopOptionsTabVM selectedTab;
     private bool finalized;
 
-    public string MovieTextHeader => EscapeMenuCoopOptionsPatch.CoopOptionsText.ToString();
-    public string ApplyButtonText => new TextObject("{=str_coop_options_apply}Apply").ToString();
+    public string MovieTextHeader => SharedTexts.CoopOptionsHeader.ToString();
+    public string ApplyButtonText => new TextObject("{=BAaS5Dkc}Apply").ToString();
     public string CommunityText => SharedTexts.JoinCommunity;
     public string CreditsButtonText => SharedTexts.Credits;
     public string DonateButtonText => SharedTexts.Donate;

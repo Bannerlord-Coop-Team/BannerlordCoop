@@ -67,9 +67,9 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
 
     public string JoinButtonText => new TextObject("{=es0Y3Bxc}Join").ToString();
     public string RefreshButtonText => new TextObject("{=str_coop_connect_refresh}Refresh").ToString();
-    public string SearchButtonText => new TextObject("{=str_coop_connect_search}Search").ToString();
-    public string PreviousPageButtonText => new TextObject("{=str_coop_connect_previous_page}Previous").ToString();
-    public string NextPageButtonText => new TextObject("{=str_coop_connect_next_page}Next").ToString();
+    public string SearchButtonText => new TextObject("{=NLKmdNbt}Search").ToString();
+    public string PreviousPageButtonText => new TextObject("{=WXAaWZVf}Previous").ToString();
+    public string NextPageButtonText => new TextObject("{=Rvr1bcu8}Next").ToString();
     public string DiscordButtonText => SharedTexts.Discord;
     public string RentServerButtonText => SharedTexts.RentServer;
     public string DonateButtonText => SharedTexts.Donate;

@@ -1,5 +1,5 @@
 ﻿using Common.Messaging;
-using Coop.Core.Common.Session;
+using GameInterface.Localization;
 using GameInterface.Registry;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameState.Interfaces;
@@ -58,27 +58,27 @@ public class LoadingState : ClientStateBase
     internal void Handle_CampaignLoaded(MessagePayload<CampaignReady> obj)
     {
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
-            JoinAttemptPresentation.RegisteringCampaignObjectsText);
+            SharedTexts.LoadingHostCampaignTitle,
+            SharedTexts.RegisteringCampaignObjects);
         registryManager.RegisterAllGameObjects();
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
-            JoinAttemptPresentation.ApplyingObjectLifetimesText);
+            SharedTexts.LoadingHostCampaignTitle,
+            SharedTexts.ApplyingObjectLifetimes);
         registryManager.PatchLifetimes();
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
+            SharedTexts.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_registering_player_control}Registering player control...").ToString());
         RegisterPlayerAsControlled();
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
+            SharedTexts.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_switching_to_hero}Switching to your hero...").ToString());
         heroInterface.SwitchToPlayer(Logic.Player);
 
         loadingInterface.SetLoadingMessage(
-            JoinAttemptPresentation.LoadingHostCampaignTitle,
+            SharedTexts.LoadingHostCampaignTitle,
             new TextObject("{=str_coop_connection_entering_campaign}Entering campaign...").ToString());
         Logic.EnterCampaignState();
     }
