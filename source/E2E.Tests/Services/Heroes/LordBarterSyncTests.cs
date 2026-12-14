@@ -551,6 +551,8 @@ public class LordBarterSyncTests : MapEventTestBase
     [Fact]
     public void SafePassage_WithoutPlayerEncounter_IsAccepted()
     {
+        // The offer must sit between the fixed price (898,538) and the price with the lord's military value
+        // (901,863), so recompute both if any of these change.
         const int initialPlayerGold = 3_520_000;
         const int offeredGold = 900_000;
         const int richTargetGold = 100_000_000;
