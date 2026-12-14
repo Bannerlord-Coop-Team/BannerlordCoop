@@ -57,7 +57,7 @@
     <string id="coop_player_party_mercenary_proposal" text="{OTHER_NAME}이(가) 용병으로 복무하겠다고 제안합니다. 계약이 이행될 때마다 왕국은 획득한 영향력 1점당 {MERCENARY_AWARD}{GOLD_ICON} 골드를 지불합니다. 수락하겠습니까?" /> <!-- {OTHER_NAME} offers to serve as a mercenary. The kingdom will pay {MERCENARY_AWARD}{GOLD_ICON} gold per influence point earned, whenever the contract is honored. Do you accept? -->
     <string id="coop_player_party_peace_barterable" text="평화" /> <!-- Peace -->
     <string id="coop_player_status" text="상태" /> <!-- Status -->
-    <string id="coop_temporary_wanderer_backstory_a" text="동전과 앞으로 이어진 길이 있는 곳이라면 어디서든 정찰병, 캐러밴 호위병, 고용 검객으로 일해 왔소." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
+    <string id="coop_temporary_wanderer_backstory_a" text="돈을 벌 수 있는 곳이라면 어디든 찾아가 정찰병, 캐러밴 호위병, 고용 검객으로 일해 왔소." /> <!-- I have worked as a scout, caravan guard, and hired blade wherever there was coin and a road leading onward. -->
     <string id="coop_temporary_wanderer_backstory_b" text="그 일을 하며 흔적을 읽고, 경계를 서고, 계획이 틀어져도 침착함을 유지하는 법을 배웠지." /> <!-- The work taught me to read tracks, keep watch, and stay calm when plans fall apart. -->
     <string id="coop_temporary_wanderer_backstory_c" text="지난번 일이 틀어진 뒤 내가 있던 무리는 흩어졌소. 장비는 챙겼고, 다음 고용주는 더 신중하게 고르기로 했지." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
     <string id="coop_temporary_wanderer_backstory_d" text="필요한 게 있으면 말해 보시오. 조건이 공정하다면, 그대의 무리에서 내 몫은 해내겠소." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
