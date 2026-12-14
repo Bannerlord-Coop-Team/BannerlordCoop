@@ -32,6 +32,7 @@ using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.Hideouts;
 using GameInterface.Services.Inventory;
 using GameInterface.Services.Issues;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.Kingdoms;
 using GameInterface.Services.Kingdoms.Patches;
 using GameInterface.Services.LiveTesting;
@@ -195,6 +196,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<HideoutPreparation>().As<IHideoutPreparation>().InstancePerDependency();
         builder.RegisterType<TradeSettlement>().As<ITradeSettlement>().InstancePerDependency();
         builder.RegisterType<TournamentMatchResultBuilder>().As<ITournamentMatchResultBuilder>().InstancePerDependency();
+        builder.RegisterType<WeaponUsageResolver>().As<IWeaponUsageResolver>().InstancePerDependency();
         builder.RegisterType<TroopSelectionRules>().As<ITroopSelectionRules>().InstancePerDependency();
         builder.RegisterType<TroopSelectionEntries>().As<ITroopSelectionEntries>().InstancePerDependency();
         // The battle path only reads the keep roster; its writes go through ISiegeKeepStage.
