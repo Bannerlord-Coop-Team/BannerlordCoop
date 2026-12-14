@@ -70,7 +70,6 @@ internal sealed partial class LordBarterHandler : IHandler
         IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
-        this.prisonerCustody = prisonerCustody;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
@@ -83,6 +82,7 @@ internal sealed partial class LordBarterHandler : IHandler
         this.siegeEventInterface = siegeEventInterface;
         this.statisticsInterface = statisticsInterface;
         this.kingdomClanLimit = kingdomClanLimit;
+        this.prisonerCustody = prisonerCustody;
         this.sendCoalescer = sendCoalescer;
         messageBroker.Subscribe<NetworkAuthorizeLordBarter>(HandleAuthorization);
         messageBroker.Subscribe<NetworkCancelLordBarterAuthorization>(HandleAuthorizationCanceled);
@@ -638,8 +638,14 @@ internal sealed partial class LordBarterHandler : IHandler
                 return IsLocationConversationLive(peer, request, targetHero, ref reason);
 
             case PeaceConversationContext.PlayerPartyPrisoner:
-                reason = PrisonerNotHeldReason;
-                return IsHeldByRequesterParty(request, mobileParty, targetHero, ref reason);
+                if (!prisonerCustody.IsHeldByRequester(request.ContextId, mobileParty.Party, targetHero))
+                {
+                    reason = PrisonerNotHeldReason;
+                    return false;
+                }
+
+                reason = null;
+                return true;
 
             default:
                 // Refused rather than validated as a settlement conversation - accepting a context we

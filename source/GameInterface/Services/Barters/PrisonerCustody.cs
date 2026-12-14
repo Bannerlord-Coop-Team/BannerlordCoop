@@ -6,10 +6,11 @@ namespace GameInterface.Services.Barters;
 
 internal interface IPrisonerCustody
 {
-    /// <summary>A talk with a prisoner the requester's party holds has nothing to lock; custody is the authority.</summary>
+    /// <summary>True when <paramref name="captorId"/> is <paramref name="requesterParty"/> and that party still holds <paramref name="targetHero"/>.</summary>
     bool IsHeldByRequester(string captorId, PartyBase requesterParty, Hero targetHero);
 }
 
+/// <summary>A talk with a prisoner the requester's party holds has nothing to lock, so custody is the authority.</summary>
 internal sealed class PrisonerCustody : IPrisonerCustody
 {
     private readonly IObjectManager objectManager;

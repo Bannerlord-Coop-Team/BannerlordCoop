@@ -52,7 +52,6 @@ internal sealed class PeaceBarterHandler : IHandler
         IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
-        this.prisonerCustody = prisonerCustody;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
@@ -60,6 +59,7 @@ internal sealed class PeaceBarterHandler : IHandler
         this.conversationPartyTracker = conversationPartyTracker;
         this.locationConversationTracker = locationConversationTracker;
         this.barterClientPresentation = barterClientPresentation;
+        this.prisonerCustody = prisonerCustody;
         this.sendCoalescer = sendCoalescer;
 
         messageBroker.Subscribe<NetworkRequestPeaceBarter>(HandleRequest);
