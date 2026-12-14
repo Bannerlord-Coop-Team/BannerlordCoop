@@ -1,4 +1,4 @@
-using GameInterface.Services.ObjectManager;
+﻿using GameInterface.Services.ObjectManager;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 

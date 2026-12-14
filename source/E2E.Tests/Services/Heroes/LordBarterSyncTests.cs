@@ -1,5 +1,6 @@
 ﻿using Common.Network;
 using Common.Util;
+using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Services.MapEvents;
 using E2E.Tests.Util;
@@ -1228,10 +1229,8 @@ public class LordBarterSyncTests : MapEventTestBase
     [Fact]
     public void PeaceBarter_PrisonerReleasedBeforeServerAnswers_SecondOfferWaitsAndAnswerCompletes()
     {
-        const string requestId = "peace-prisoner-released";
-        static void SetPeacePending(string field, object? value) =>
-            AccessTools.Field(typeof(PeaceBarterPatch), field).SetValue(null, value);
         var client = Clients.First();
+        var router = Server.Resolve<TestNetworkRouter>();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
 
@@ -1245,6 +1244,8 @@ public class LordBarterSyncTests : MapEventTestBase
         });
         PumpClients();
         client.NetworkSentMessages.Clear();
+        // Held so this fixture's server answer cannot clear the offer before the lord is released.
+        router.PauseLink(client.NetPeer, Server.NetPeer);
 
         try
         {
@@ -1261,15 +1262,10 @@ public class LordBarterSyncTests : MapEventTestBase
                 barter.AddBarterable<OtherBarterGroup>(peace, true);
                 peace.SetIsOffered(true);
 
-                // The first Offer's request, set directly so this fixture's server answer cannot race it.
-                Assert.True(LordBarterPatch.TryGetConversationContext(
-                    barter, client.ObjectManager, out var context, out var contextId));
-                Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
-                SetPeacePending("pendingBarter", barter);
-                SetPeacePending("pendingUiActive", true);
-                SetPeacePending("pendingRequestId", requestId);
-                SetPeacePending("pendingContext", context);
-                SetPeacePending("pendingContextId", contextId);
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+                var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+                Assert.Equal((int)PeaceConversationContext.PlayerPartyPrisoner, request.Context);
+                Assert.Equal(player.PartyId, request.ContextId);
 
                 using (new AllowedThread())
                 {
@@ -1279,11 +1275,11 @@ public class LordBarterSyncTests : MapEventTestBase
 
                 BarterManager.Instance.LastBarterIsAccepted = false;
                 BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
-                Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+                Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
                 Assert.False(BarterManager.Instance.LastBarterIsAccepted);
 
                 PeaceBarterPatch.CompleteRequest(
-                    new NetworkPeaceBarterResult(contextId, accepted: true, playerGold: 500, requestId: requestId),
+                    new NetworkPeaceBarterResult(request.ContextId, accepted: true, playerGold: 500, requestId: request.RequestId),
                     client.Resolve<IBarterClientPresentation>());
                 Assert.True(BarterManager.Instance.LastBarterIsAccepted);
             });
