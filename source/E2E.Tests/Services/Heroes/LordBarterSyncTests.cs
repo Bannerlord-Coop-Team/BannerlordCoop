@@ -1839,14 +1839,14 @@ public class LordBarterSyncTests : MapEventTestBase
 
     /// <summary>
     /// Vanilla's army menu talks to an attached member while the Coop conversation hold stays on the
-    /// army leader's party. That hold covers a barter with the member, but not with a member still on
-    /// its way to the army.
+    /// army leader's party. That hold covers a barter with the member, but not once the member has
+    /// left the leader.
     /// </summary>
     [Theory]
     [InlineData(true, true, null)]
     [InlineData(false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
     public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
-        bool memberAttached, bool expectedAccepted, string? expectedReason)
+        bool memberStaysAttached, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -1862,9 +1862,10 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(leader.MobilePartyId, out var leaderParty));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
-            memberParty.AttachedTo = memberAttached ? leaderParty : null;
+            memberParty.AttachedTo = leaderParty;
             Assert.True(ConversationPartyHold.TryEngage(
-                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
+                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
+            if (!memberStaysAttached) memberParty.AttachedTo = null;
         });
 
         try
@@ -1926,7 +1927,7 @@ public class LordBarterSyncTests : MapEventTestBase
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
             memberParty.AttachedTo = leaderParty;
             Assert.True(ConversationPartyHold.TryEngage(
-                tracker, clientOne.NetPeer, playerOne.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
+                tracker, clientOne.NetPeer, playerOne.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
         });
 
         try
@@ -1951,7 +1952,7 @@ public class LordBarterSyncTests : MapEventTestBase
             {
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
                 Assert.True(ConversationPartyHold.TryEngage(
-                    tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: true));
+                    tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: false));
             });
 
             clientTwo.Call(() => clientTwo.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(

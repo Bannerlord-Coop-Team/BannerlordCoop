@@ -828,13 +828,13 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
 
     /// <summary>
     /// A marriage offer to an army member made from vanilla's army menu runs under the Coop conversation
-    /// hold on the army leader's party, which covers the member only while it is attached.
+    /// hold on the army leader's party, which no longer covers the member once it has left the leader.
     /// </summary>
     [Theory]
     [InlineData(true, true, null)]
     [InlineData(false, false, "The marriage barter is no longer authorized.")]
     public void MarriageBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
-        bool memberAttached, bool expectedAccepted, string? expectedReason)
+        bool memberStaysAttached, bool expectedAccepted, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -862,9 +862,10 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             spouse.Clan = memberHero.Clan;
             playerHero.Gold = 1_000_000;
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
-            memberParty.AttachedTo = memberAttached ? leaderParty : null;
+            memberParty.AttachedTo = leaderParty;
             Assert.True(ConversationPartyHold.TryEngage(
-                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: true));
+                tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
+            if (!memberStaysAttached) memberParty.AttachedTo = null;
         });
         Server.Call(() =>
         {
