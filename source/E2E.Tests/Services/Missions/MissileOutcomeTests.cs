@@ -503,6 +503,17 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ReplicatedDeathDrop_OwnerDropBeforeDeathBroadcast_RemovesLateNativeCopy()
+    {
+        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        {
+            client.Receive(drop);
+            client.Instance.Call(() => ReplayDeath(client, whileBuffered: () => { }));
+            PickUpAfterLateNativeDrop(client, native, drop, 0);
+        }, bufferVictim: true);
+    }
+
+    [Fact]
     public void ReplicatedDeathDrop_PartialPickupThenOwnerDrop_LateNativeDropLeavesOnlyRemainder()
     {
         RunDeathDrop(WeaponClass.Arrow, (client, _, native, drop) =>
