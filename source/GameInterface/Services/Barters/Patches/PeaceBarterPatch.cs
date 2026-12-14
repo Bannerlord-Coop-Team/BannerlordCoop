@@ -261,6 +261,8 @@ internal static class PeaceBarterPatch
         foreach (var barterable in barterables)
         {
             if (barterable is PeaceBarterable) continue;
+            // Vanilla lets a side with no gold offer its gold, capped at 0; it moves nothing.
+            if (barterable is GoldBarterable { CurrentAmount: 0 }) continue;
             if (!TryCreateTerm(barterable, objectManager, out var term)) return false;
 
             terms.Add(term);

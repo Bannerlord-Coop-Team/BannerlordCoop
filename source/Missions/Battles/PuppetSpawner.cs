@@ -670,7 +670,7 @@ public class PuppetSpawner : IPuppetSpawner
                 adoptMount ? data.MountAgentId : Guid.Empty);
         }
 
-        Logger.Information("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
+        Logger.Debug("[BattleSync] Spawned puppet {Char} (agent {AgentId}, ownAgent={Own})", data.CharacterId, data.AgentId, isOwnAgent);
         slotsAvailable -= slotsNeeded;
         return true;
     }
