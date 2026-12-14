@@ -124,99 +124,92 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(Agent.UsageDirection.DefendRight, 1, 0)]
-    [InlineData(Agent.UsageDirection.DefendLeft, 1, 1)]
-    [InlineData(Agent.UsageDirection.None, -1, 1)]
-    public void PollActions_MountedGuardDirectionChange_SendsInputAndAnyLatePoseOnce(
-        Agent.UsageDirection poseWhenInputChanges, int expectedInputChannel, int expectedLatePackets)
+    [InlineData(Agent.UsageDirection.DefendLeft, 202, Agent.ActionCodeType.DefendLeft1h, 1)]
+    [InlineData(Agent.UsageDirection.None, -1, Agent.ActionCodeType.Idle, -1)]
+    public void PollActions_MountedGuardDirectionChange_SendsTheRealizedPoseOnceWhenItLagsTheInput(
+        Agent.UsageDirection poseWhenInputChanges, int poseIndex, Agent.ActionCodeType poseType, int expectedInputChannel)
     {
         RunScenario("owner", context =>
         {
-            var agentId = Guid.NewGuid();
+            MirrorAgent mirror = SendMountedRightGuardInput(
+                context, poseWhenInputChanges, poseIndex, poseType, expectedInputChannel);
+            var handler = context.Component.AgentActionHandler;
+            var sent = context.Network.NetworkSentPackets;
+            handler.PollActions();
+            Assert.Empty(sent.GetPackets<AgentActionPacket>());
 
-            Agent agent = SpawnRegisteredAgent(
-                context, "owner", agentId, AgentControllerType.Player,
-                out MirrorAgent mirror);
-            context.Mock.SpawnMount(agent);
-
-            mirror.GuardMode = Agent.GuardMode.Left;
-            mirror.MovementFlags =
-                Agent.MovementControlFlag.DefendBlock
-                | Agent.MovementControlFlag.DefendLeft;
+            // The realized guard can reuse the previous index before a native action transition.
             mirror.Action1Index = 202;
-            mirror.Action1CodeType = Agent.ActionCodeType.DefendLeft1h;
-            mirror.Action1Direction = Agent.UsageDirection.DefendLeft;
-            mirror.Action1Stage = Agent.ActionStage.Defend;
-            context.Component.AgentActionHandler.PollActions();
-
-            AgentActionData leftGuard = Assert.Single(
-                Assert.Single(
-                    context.Network.NetworkSentPackets
-                        .GetPackets<AgentActionPacket>())
-                    .Actions);
-            Assert.Equal(Agent.GuardMode.Left, leftGuard.GuardMode);
-            context.Network.NetworkSentPackets.Packets.Clear();
-
-            mirror.MovementFlags =
-                Agent.MovementControlFlag.DefendBlock
-                | Agent.MovementControlFlag.DefendRight;
-            mirror.Action1Direction = poseWhenInputChanges;
-            if (poseWhenInputChanges == Agent.UsageDirection.None)
-            {
-                mirror.Action1Index = ActionIndexCache.act_none.Index;
-                mirror.Action1CodeType = Agent.ActionCodeType.Idle;
-            }
-            else if (poseWhenInputChanges == Agent.UsageDirection.DefendRight)
-            {
-                mirror.Action1CodeType = Agent.ActionCodeType.DefendRight1h;
-            }
-            context.Component.AgentActionHandler.PollActions();
-
-            AgentActionPacket packet = Assert.Single(
-                context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
-            AgentActionData rightGuard = Assert.Single(packet.Actions);
-            Assert.Equal(
-                Agent.MovementControlFlag.DefendBlock
-                    | Agent.MovementControlFlag.DefendRight,
-                rightGuard.DefendFlags);
-            Assert.Equal(Agent.GuardMode.Right, rightGuard.GuardMode);
-            Assert.Equal(expectedInputChannel, rightGuard.GuardActionChannel);
-            Assert.Equal(2L, Assert.Single(packet.Sequences));
-
-            context.Network.NetworkSentPackets.Packets.Clear();
-            context.Component.AgentActionHandler.PollActions();
-            Assert.Empty(
-                context.Network.NetworkSentPackets
-                    .GetPackets<AgentActionPacket>());
-
             mirror.Action1Direction = Agent.UsageDirection.DefendRight;
-            // The realized guard can reuse the previous index, even without a native action transition.
-            mirror.Action1Index = 202;
             mirror.Action1CodeType = Agent.ActionCodeType.DefendRight1h;
-            context.Component.AgentActionHandler.PollActions();
-            var realizedPackets = context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>().ToArray();
-            Assert.Equal(expectedLatePackets, realizedPackets.Length);
-            Assert.All(realizedPackets, realized => Assert.Equal(202, Assert.Single(realized.Actions).Action1Index));
-            context.Network.NetworkSentPackets.Packets.Clear();
-            context.Component.AgentActionHandler.PollActions();
-            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+            handler.PollActions();
 
-            mirror.MovementFlags =
-                Agent.MovementControlFlag.DefendBlock
-                | Agent.MovementControlFlag.DefendLeft;
-            context.Component.AgentActionHandler.PollActions();
+            AgentActionPacket realized = Assert.Single(sent.GetPackets<AgentActionPacket>());
+            Assert.Equal(202, Assert.Single(realized.Actions).GetActionSnapshot(1)?.Index);
+            Assert.Equal(3L, Assert.Single(realized.Sequences));
+            sent.Packets.Clear();
+            handler.PollActions();
+            Assert.Empty(sent.GetPackets<AgentActionPacket>());
 
-            AgentActionData backToLeft = Assert.Single(
-                Assert.Single(
-                    context.Network.NetworkSentPackets
-                        .GetPackets<AgentActionPacket>())
-                    .Actions);
-            Assert.Equal(
-                Agent.MovementControlFlag.DefendBlock
-                    | Agent.MovementControlFlag.DefendLeft,
-                backToLeft.DefendFlags);
+            var leftBlock = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
+            mirror.MovementFlags = leftBlock;
+            handler.PollActions();
+
+            AgentActionData backToLeft = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
+            Assert.Equal(leftBlock, backToLeft.DefendFlags);
             Assert.Equal(Agent.GuardMode.Left, backToLeft.GuardMode);
         });
+    }
+
+    [Fact]
+    public void PollActions_MountedGuardDirectionChange_AlreadyMatchingPoseNeedsNoFollowUp()
+    {
+        RunScenario("owner", context =>
+        {
+            SendMountedRightGuardInput(context, Agent.UsageDirection.DefendRight, poseIndex: 202,
+                poseType: Agent.ActionCodeType.DefendRight1h, expectedInputChannel: 1);
+
+            context.Component.AgentActionHandler.PollActions();
+
+            Assert.Empty(context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+        });
+    }
+
+    private static MirrorAgent SendMountedRightGuardInput(
+        BlockingSyncContext context, Agent.UsageDirection poseWhenInputChanges,
+        int poseIndex, Agent.ActionCodeType poseType, int expectedInputChannel)
+    {
+        Agent agent = SpawnRegisteredAgent(context, "owner", Guid.NewGuid(), AgentControllerType.Player, out MirrorAgent mirror);
+        context.Mock.SpawnMount(agent);
+        var handler = context.Component.AgentActionHandler;
+        var sent = context.Network.NetworkSentPackets;
+
+        mirror.GuardMode = Agent.GuardMode.Left;
+        mirror.MovementFlags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
+        mirror.Action1Index = 202;
+        mirror.Action1CodeType = Agent.ActionCodeType.DefendLeft1h;
+        mirror.Action1Direction = Agent.UsageDirection.DefendLeft;
+        mirror.Action1Stage = Agent.ActionStage.Defend;
+        handler.PollActions();
+
+        Assert.Equal(Agent.GuardMode.Left, Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions).GuardMode);
+        sent.Packets.Clear();
+
+        var rightBlock = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendRight;
+        mirror.MovementFlags = rightBlock;
+        mirror.Action1Direction = poseWhenInputChanges;
+        mirror.Action1Index = poseIndex;
+        mirror.Action1CodeType = poseType;
+        handler.PollActions();
+
+        AgentActionPacket changed = Assert.Single(sent.GetPackets<AgentActionPacket>());
+        AgentActionData rightGuard = Assert.Single(changed.Actions);
+        Assert.Equal(rightBlock, rightGuard.DefendFlags);
+        Assert.Equal(Agent.GuardMode.Right, rightGuard.GuardMode);
+        Assert.Equal(expectedInputChannel, rightGuard.GuardActionChannel);
+        Assert.Equal(2L, Assert.Single(changed.Sequences));
+        sent.Packets.Clear();
+        return mirror;
     }
 
     [Fact]
@@ -281,7 +274,7 @@ public class RapidGuardTransitionSyncTests : MissionTestEnvironment
                     .GetPackets<AgentActionPacket>());
             AgentActionData realizedRight =
                 Assert.Single(realizedRightPacket.Actions);
-            Assert.Equal(3070, realizedRight.Action1Index);
+            Assert.Equal(3070, realizedRight.GetActionSnapshot(1)?.Index);
             Assert.Equal(Agent.GuardMode.Right, realizedRight.GuardMode);
             Assert.Equal(3L, Assert.Single(realizedRightPacket.Sequences));
             context.Network.NetworkSentPackets.Packets.Clear();

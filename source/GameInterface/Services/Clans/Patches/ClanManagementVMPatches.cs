@@ -48,9 +48,12 @@ internal static class ClanManagementVMPatches
         if (!ContainerProvider.TryResolve<IClanFinance>(out var finance)) return;
 
         // Choose at hover time so an existing map tooltip follows clan joins and departures.
-        ExplainedNumber GetGoldChange(bool details) => finance.IsNonLeaderMember(Hero.MainHero)
-            ? finance.CalculateMemberGoldChange(Hero.MainHero)
-            : Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, true, false, details);
+        ExplainedNumber GetGoldChange(bool details)
+        {
+            if (finance.IsNonLeaderMember(Hero.MainHero)) return finance.CalculateMemberGoldChange(Hero.MainHero);
+
+            return Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, true, false, details);
+        }
 
         tooltipTrigger = new TooltipTriggerVM(typeof(ExplainedNumber),
             (Func<ExplainedNumber>)(() => GetGoldChange(false)), (Func<ExplainedNumber>)(() => GetGoldChange(true)),

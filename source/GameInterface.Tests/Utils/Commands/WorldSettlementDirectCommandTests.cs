@@ -35,6 +35,7 @@ public class WorldSettlementDirectCommandTests
         "SettlementCommands",
         "SiegeDebugCommand",
         "SiegeDefenseArmyFixtureCommands",
+        "SiegeEngineFixtureCommands",
         "TournamentDebugCommand",
         "TownAuditorDebugCommand",
         "TownDebugCommand",
