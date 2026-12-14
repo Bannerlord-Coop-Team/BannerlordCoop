@@ -200,14 +200,6 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.Equal(PeaceConversationContext.Settlement, lordContext);
             Assert.Equal(settlementId, lordContextId);
 
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter,
-                client.ObjectManager,
-                out var peaceContext,
-                out var peaceContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, peaceContext);
-            Assert.Equal(settlementId, peaceContextId);
-
             Assert.True(MarriageBarterPatch.TryGetConversationContext(
                 barter,
                 client.ObjectManager,
@@ -266,11 +258,6 @@ public class LordBarterSyncTests : MapEventTestBase
                 barter, client.ObjectManager, out var lordContext, out var lordContextId));
             Assert.Equal(PeaceConversationContext.Settlement, lordContext);
             Assert.Equal(settlementId, lordContextId);
-
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var peaceContext, out var peaceContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, peaceContext);
-            Assert.Equal(settlementId, peaceContextId);
         });
     }
 
@@ -302,10 +289,6 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.True(LordBarterPatch.TryGetConversationContext(
                 barter, client.ObjectManager, out var lordContext, out _));
             Assert.Equal(PeaceConversationContext.MapParty, lordContext);
-
-            Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                barter, client.ObjectManager, out var peaceContext, out _));
-            Assert.Equal(PeaceConversationContext.MapParty, peaceContext);
         });
     }
 
@@ -1174,14 +1157,14 @@ public class LordBarterSyncTests : MapEventTestBase
 
     /// <summary>
     /// Vanilla starts the prisoner barter with no OtherParty, and the party screen talk sets no location,
-    /// so no older branch matches it (#3072, and #4712 for peace). The captor branch goes first, so it also wins while the
+    /// so no older branch matches it (#3072). The captor branch goes first, so it also wins while the
     /// player stands in a settlement or a location mission.
     /// </summary>
     [Theory]
     [InlineData("map")]
     [InlineData("settlement")]
     [InlineData("location")]
-    public void PrisonerHeldByPlayerParty_ClientResolversResolveACaptorContext(string where)
+    public void PrisonerHeldByPlayerParty_ClientResolverResolvesACaptorContext(string where)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -1233,11 +1216,6 @@ public class LordBarterSyncTests : MapEventTestBase
                     barter, client.ObjectManager, out var context, out var contextId));
                 Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
                 Assert.Equal(player.PartyId, contextId);
-
-                Assert.True(PeaceBarterPatch.TryGetConversationContext(
-                    barter, client.ObjectManager, out var peaceContext, out var peaceContextId));
-                Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, peaceContext);
-                Assert.Equal(player.PartyId, peaceContextId);
             });
         }
         finally
@@ -1284,7 +1262,7 @@ public class LordBarterSyncTests : MapEventTestBase
                 peace.SetIsOffered(true);
 
                 // The first Offer's request, set directly so this fixture's server answer cannot race it.
-                Assert.True(PeaceBarterPatch.TryGetConversationContext(
+                Assert.True(LordBarterPatch.TryGetConversationContext(
                     barter, client.ObjectManager, out var context, out var contextId));
                 Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
                 SetPeacePending("pendingBarter", barter);

@@ -4391,8 +4391,11 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
-    [Fact]
-    public void NpcPeaceBarter_PrisonerHeldByAnotherParty_RejectsWithoutEffects()
+    /// <summary>The lord can escape or change hands while the request is on its way (#4712).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NpcPeaceBarter_PrisonerNoLongerHeldByPlayerParty_RejectsWithoutEffects(bool heldByAnotherParty)
     {
         const int initialPlayerGold = 1_000_000;
 
@@ -4401,14 +4404,24 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<Hero>(fixture.TargetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(fixture.PlayerMobilePartyId, out var playerParty));
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(captorMobilePartyId, out var captor));
-            TakePrisonerAction.Apply(captor.Party, targetHero);
+            if (heldByAnotherParty)
+            {
+                TakePrisonerAction.Apply(captor.Party, targetHero);
+            }
+            else
+            {
+                TakePrisonerAction.Apply(playerParty.Party, targetHero);
+                EndCaptivityAction.ApplyByEscape(targetHero);
+                Assert.False(targetHero.IsPrisoner);
+            }
         });
 
         var result = RequestPrisonerPeace(fixture, offeredGold: 500_000);
 
         Assert.False(result.Accepted);
-        Assert.Equal("That lord cannot negotiate this peace agreement.", result.Reason);
+        Assert.Equal("That lord is no longer your prisoner.", result.Reason);
         Assert.Equal(initialPlayerGold, result.PlayerGold);
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
 

@@ -261,10 +261,10 @@ internal sealed class PeaceBarterHandler : IHandler
         }
         else if (context == PeaceConversationContext.PlayerPartyPrisoner)
         {
-            // A party screen talk has nothing to lock; CanNegotiatePeace checks the requester holds him.
             if (!objectManager.TryGetObject(request.ContextId, out PartyBase captor) ||
                 captor != playerParty ||
-                !targetHero.IsPrisoner)
+                !targetHero.IsPrisoner ||
+                targetHero.PartyBelongedToAsPrisoner != captor)
             {
                 reason = "That lord is no longer your prisoner.";
                 return false;

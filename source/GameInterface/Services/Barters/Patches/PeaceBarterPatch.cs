@@ -64,7 +64,7 @@ internal static class PeaceBarterPatch
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
-            !TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+            !LordBarterPatch.TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
         {
             ShowMessage("Unable to send the peace barter to the server.");
             return false;
@@ -216,13 +216,6 @@ internal static class PeaceBarterPatch
         return PlayerEncounter.Current != null &&
                pendingBarter.OtherParty == MobileParty.ConversationParty?.Party;
     }
-
-    internal static bool TryGetConversationContext(
-        BarterData barterData,
-        IObjectManager objectManager,
-        out PeaceConversationContext context,
-        out string contextId)
-        => LordBarterPatch.TryGetConversationContext(barterData, objectManager, out context, out contextId);
 
     private static bool TryCreateTerms(
         IEnumerable<Barterable> barterables,
