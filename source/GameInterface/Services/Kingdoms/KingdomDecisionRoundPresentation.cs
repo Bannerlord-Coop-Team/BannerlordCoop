@@ -41,12 +41,8 @@ namespace GameInterface.Services.Kingdoms
                     .ToString();
             }
 
-            if (!title.EndsWith("."))
-            {
-                title += ".";
-            }
-
-            return title + " " + new TextObject("{=str_coop_kingdom_voting_ends_in_suffix}(Voting ends in {SECONDS}s)")
+            return new TextObject("{=str_coop_kingdom_voting_title}{TITLE}. (Voting ends in {SECONDS}s)")
+                .SetTextVariable("TITLE", title.TrimEnd('.'))
                 .SetTextVariable("SECONDS", remainingSeconds.Value)
                 .ToString();
         }
@@ -88,11 +84,12 @@ namespace GameInterface.Services.Kingdoms
             bool showClan = !string.Equals(clan.PlayerNames, clan.ClanName, StringComparison.OrdinalIgnoreCase);
             if (!showClan && clan.IsConnected) return clan.PlayerNames;
 
-            TextObject label = showClan
-                ? clan.IsConnected
-                    ? new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})")
-                    : new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)")
-                : new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)");
+            TextObject label = (showClan, clan.IsConnected) switch
+            {
+                (true, true) => new TextObject("{=str_coop_kingdom_waiting_clan}{PLAYERS} ({CLAN})"),
+                (true, false) => new TextObject("{=str_coop_kingdom_waiting_clan_disconnected}{PLAYERS} ({CLAN}, disconnected)"),
+                _ => new TextObject("{=str_coop_kingdom_waiting_disconnected}{PLAYERS} (disconnected)"),
+            };
 
             return label
                 .SetTextVariable("PLAYERS", clan.PlayerNames)

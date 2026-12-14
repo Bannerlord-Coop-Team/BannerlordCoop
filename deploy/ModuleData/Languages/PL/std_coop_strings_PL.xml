@@ -416,6 +416,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_unstuck" text="Nie mogę się ruszyć" /> <!-- I'm stuck -->
     <string id="str_coop_escmenu_unstuck_confirm" text="Wymusić uwolnienie twojej grupy z niewoli, bitwy, obozu oblężniczego, osiedla lub śledzonej armii?" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="Zarządzanie opcjami kampanii jest wyłączone na klientach; zajmuje się tym gospodarz." /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_gold_change_disabled_in_settlements" text="Dzienna zmiana złota w osiedlach wyłączona (ustawienia moda)" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="Bitwa w kryjówce nie została jeszcze zsynchronizowana. Spróbuj dołączyć ponownie." /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
     <string id="str_coop_hideout_join_attack" text="Dołącz do ataku na kryjówkę" /> <!-- Join hideout attack -->
     <string id="str_coop_hideout_join_failed" text="Nie można dołączyć do tego ataku na kryjówkę." /> <!-- Unable to join this hideout attack. -->
@@ -479,7 +480,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="Twój głos został oddany. Zamknij ten ekran; wynik zostanie ogłoszony po zakończeniu głosowania." /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
     <string id="str_coop_kingdom_vote_submitted_status" text="Oddano głos. {STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="Głosowanie kończy się za {SECONDS} s" /> <!-- Voting ends in {SECONDS}s -->
-    <string id="str_coop_kingdom_voting_ends_in_suffix" text="(Głosowanie kończy się za {SECONDS} s)" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_voting_title" text="{TITLE}. (Głosowanie kończy się za {SECONDS} s)" /> <!-- {TITLE}. (Voting ends in {SECONDS}s) -->
     <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS} ({CLAN})" /> <!-- {PLAYERS} ({CLAN}) -->
     <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS} ({CLAN}, rozłączony)" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
     <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS} (rozłączony)" /> <!-- {PLAYERS} (disconnected) -->

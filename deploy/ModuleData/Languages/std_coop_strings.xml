@@ -397,6 +397,7 @@
     <string id="str_coop_escmenu_unstuck" text="I'm stuck" />
     <string id="str_coop_escmenu_unstuck_confirm" text="Force your party out of any captivity, battle, siege camp, settlement or followed army?" />
     <string id="str_coop_gamemenu_campaign_options_disabled" text="Managing campaign options is disabled on clients; the host does this." />
+    <string id="str_coop_gold_change_disabled_in_settlements" text="Daily gold change disabled in settlements (mod config)" />
     <string id="str_coop_hideout_battle_not_synchronized" text="The hideout battle has not finished synchronizing. Try joining again." />
     <string id="str_coop_hideout_join_attack" text="Join hideout attack" />
     <string id="str_coop_hideout_join_failed" text="Unable to join this hideout attack." />
@@ -460,7 +461,7 @@
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="Your vote is submitted. Close this screen; the result is announced when voting ends." />
     <string id="str_coop_kingdom_vote_submitted_status" text="Vote submitted. {STATUS}" />
     <string id="str_coop_kingdom_voting_ends_in" text="Voting ends in {SECONDS}s" />
-    <string id="str_coop_kingdom_voting_ends_in_suffix" text="(Voting ends in {SECONDS}s)" />
+    <string id="str_coop_kingdom_voting_title" text="{TITLE}. (Voting ends in {SECONDS}s)" />
     <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS} ({CLAN})" />
     <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS} ({CLAN}, disconnected)" />
     <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS} (disconnected)" />

@@ -262,9 +262,16 @@ public static class PlayerPartyInteractionDialogState
             case PlayerPartyInteractionPhase.WaitingForProposal:
                 return SharedTexts.AwaitingProposalFrom(OtherPlayerName);
             case PlayerPartyInteractionPhase.WaitingForResponse:
-                return CanCancelWaiting
-                    ? GameTexts.FindText("str_coop_player_interaction_waiting_cancel").SetTextVariable("NAME", OtherPlayerName).ToString()
-                    : new TextObject("{=str_coop_interaction_awaiting_response}Awaiting response from {PLAYER_NAME}...").SetTextVariable("PLAYER_NAME", OtherPlayerName).ToString();
+                if (CanCancelWaiting)
+                {
+                    return GameTexts.FindText("str_coop_player_interaction_waiting_cancel")
+                        .SetTextVariable("NAME", OtherPlayerName)
+                        .ToString();
+                }
+
+                return new TextObject("{=str_coop_interaction_awaiting_response}Awaiting response from {PLAYER_NAME}...")
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerName)
+                    .ToString();
             case PlayerPartyInteractionPhase.ProposalPending:
                 return GetProposalText();
             case PlayerPartyInteractionPhase.HostileDemandConfirm:

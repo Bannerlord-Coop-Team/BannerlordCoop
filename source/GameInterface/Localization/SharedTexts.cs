@@ -1,4 +1,4 @@
-using TaleWorlds.Localization;
+﻿using TaleWorlds.Localization;
 
 namespace GameInterface.Localization;
 

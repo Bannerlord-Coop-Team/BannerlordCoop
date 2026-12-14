@@ -95,7 +95,7 @@ public class PatchFailureReportTests
     {
         var report = new PatchFailureReport(() => throw new InvalidOperationException("unavailable"));
 
-        Assert.Equal(PatchFailureReport.Fallback, report.Describe(ImmutableTypeLoad));
+        Assert.Equal(PatchFailureReport.EnglishFallback, report.Describe(ImmutableTypeLoad));
     }
 
     [Fact]

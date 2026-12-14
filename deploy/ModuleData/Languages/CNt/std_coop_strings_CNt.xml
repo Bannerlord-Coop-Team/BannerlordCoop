@@ -416,6 +416,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_escmenu_unstuck" text="我卡住了" /> <!-- I'm stuck -->
     <string id="str_coop_escmenu_unstuck_confirm" text="強制讓您的部隊脫離任何俘虜狀態、戰鬥、圍城營地、定居點或所跟隨的軍團？" /> <!-- Force your party out of any captivity, battle, siege camp, settlement or followed army? -->
     <string id="str_coop_gamemenu_campaign_options_disabled" text="用戶端無法管理戰役選項；由主機負責管理。" /> <!-- Managing campaign options is disabled on clients; the host does this. -->
+    <string id="str_coop_gold_change_disabled_in_settlements" text="定居點內的每日金幣變化已停用（模組設定）" /> <!-- Daily gold change disabled in settlements (mod config) -->
     <string id="str_coop_hideout_battle_not_synchronized" text="藏身處戰鬥尚未完成同步。請再次嘗試加入。" /> <!-- The hideout battle has not finished synchronizing. Try joining again. -->
     <string id="str_coop_hideout_join_attack" text="加入藏身處進攻" /> <!-- Join hideout attack -->
     <string id="str_coop_hideout_join_failed" text="無法加入此藏身處進攻。" /> <!-- Unable to join this hideout attack. -->
@@ -479,7 +480,7 @@ If you enjoy the project and would like to support its development, consider don
     <string id="str_coop_kingdom_vote_submitted_close_hint" text="您的投票已提交。請關閉此畫面；投票結束時將公布結果。" /> <!-- Your vote is submitted. Close this screen; the result is announced when voting ends. -->
     <string id="str_coop_kingdom_vote_submitted_status" text="已提交投票。{STATUS}" /> <!-- Vote submitted. {STATUS} -->
     <string id="str_coop_kingdom_voting_ends_in" text="投票將於{SECONDS}秒後結束" /> <!-- Voting ends in {SECONDS}s -->
-    <string id="str_coop_kingdom_voting_ends_in_suffix" text="（投票將於{SECONDS}秒後結束）" /> <!-- (Voting ends in {SECONDS}s) -->
+    <string id="str_coop_kingdom_voting_title" text="{TITLE}（投票將於{SECONDS}秒後結束）" /> <!-- {TITLE}. (Voting ends in {SECONDS}s) -->
     <string id="str_coop_kingdom_waiting_clan" text="{PLAYERS}（{CLAN}）" /> <!-- {PLAYERS} ({CLAN}) -->
     <string id="str_coop_kingdom_waiting_clan_disconnected" text="{PLAYERS}（{CLAN}，已中斷連線）" /> <!-- {PLAYERS} ({CLAN}, disconnected) -->
     <string id="str_coop_kingdom_waiting_disconnected" text="{PLAYERS}（已中斷連線）" /> <!-- {PLAYERS} (disconnected) -->

@@ -13,6 +13,12 @@ public class CoopStringsTranslationTests
     // Variables like {NAME}, plus conditional markers like {?PLAYER.GENDER}, {?} and {\?}.
     private static readonly Regex Placeholder = new(@"\{\\?\??[A-Z0-9_.]*\}");
 
+    // Mirrors Sync-Translations.ps1: a plain C# literal starting with {=id}, plus literals "+"-joined onto it.
+    private const string Literal = @"""((?:[^""\\\r\n]|\\.)*)""";
+    private static readonly Regex SourceString = new(
+        @"(?<![@$])""\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}((?:[^""\\\r\n]|\\.)*)""((?:\s*\+\s*" + Literal + ")*)");
+    private static readonly Regex XmlString = new(@"^\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(.*)$", RegexOptions.Singleline);
+
     public static IEnumerable<object[]> Languages()
     {
         return Directory.GetDirectories(FindLanguagesDirectory())
@@ -30,12 +36,69 @@ public class CoopStringsTranslationTests
             Path.Combine(languagesDirectory, language, $"std_coop_strings_{language}.xml"));
 
         Assert.Equal(reference.Keys.OrderBy(id => id), translation.Keys.OrderBy(id => id));
-        foreach (KeyValuePair<string, string> entry in reference)
+        List<string> mismatches = reference
+            .Where(entry => !Placeholders(entry.Value).SetEquals(Placeholders(translation[entry.Key])))
+            .Select(entry => $"{language}/{entry.Key}: English \"{entry.Value}\"")
+            .ToList();
+
+        Assert.Empty(mismatches);
+    }
+
+    [Fact]
+    public void Reference_MatchesSourceStrings()
+    {
+        Dictionary<string, string> reference = LoadStrings(Path.Combine(FindLanguagesDirectory(), "std_coop_strings.xml"));
+        Dictionary<string, string> source = LoadSourceStrings();
+
+        var problems = new List<string>();
+        problems.AddRange(source.Keys.Except(reference.Keys).Select(id => $"{id} is missing from std_coop_strings.xml"));
+        problems.AddRange(reference.Keys.Except(source.Keys).Select(id => $"{id} is no longer in the source"));
+        problems.AddRange(source
+            .Where(entry => reference.TryGetValue(entry.Key, out string? english) && english != entry.Value)
+            .Select(entry => $"{entry.Key} has different English in the source"));
+
+        Assert.True(problems.Count == 0,
+            "Run tools/localization/Sync-Translations.ps1 and translate the new entries:\n" + string.Join("\n", problems));
+    }
+
+    private static Dictionary<string, string> LoadSourceStrings()
+    {
+        string repoRoot = Path.GetFullPath(Path.Combine(FindLanguagesDirectory(), "..", "..", ".."));
+        var strings = new Dictionary<string, string>();
+
+        IEnumerable<string> csFiles = Directory
+            .EnumerateFiles(Path.Combine(repoRoot, "source"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !Regex.IsMatch(file, @"[\\/](bin|obj)[\\/]|[\\/][^\\/]*Tests[^\\/]*[\\/]"));
+        foreach (string file in csFiles)
         {
-            Assert.True(
-                Placeholders(entry.Value).SetEquals(Placeholders(translation[entry.Key])),
-                $"{language}/{entry.Key} has placeholders that differ from the English \"{entry.Value}\".");
+            foreach (Match match in SourceString.Matches(File.ReadAllText(file)))
+            {
+                string text = match.Groups[2].Value + string.Concat(
+                    Regex.Matches(match.Groups[3].Value, Literal).Select(part => part.Groups[1].Value));
+                strings.TryAdd(match.Groups[1].Value, Unescape(text));
+            }
         }
+
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "deploy", "ModuleData"), "*.xml"))
+        {
+            foreach (XAttribute attribute in XDocument.Load(file).Descendants().Attributes())
+            {
+                Match match = XmlString.Match(attribute.Value);
+                if (match.Success) strings.TryAdd(match.Groups[1].Value, match.Groups[2].Value);
+            }
+        }
+
+        return strings;
+    }
+
+    private static string Unescape(string literal)
+    {
+        return Regex.Replace(literal, @"\\([""\\nt])", match => match.Groups[1].Value switch
+        {
+            "n" => "\n",
+            "t" => "\t",
+            string other => other,
+        });
     }
 
     private static Dictionary<string, string> LoadStrings(string path)

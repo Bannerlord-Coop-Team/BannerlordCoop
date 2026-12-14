@@ -32,6 +32,9 @@ public class PatchFailureReport : IPatchFailureReport
     private static string SeeLogText => new TextObject("{=str_coop_connection_patch_see_log}See the coop log for details.").ToString();
     internal static string Fallback => $"{Headline} {SeeLogText}";
 
+    // Not localized: the catch below must show readable text even if the text system is what failed.
+    internal const string EnglishFallback = "Coop could not apply its patches. See the coop log for details.";
+
     // Load messages are localized, but the assembly display name inside them is not.
     private static readonly Regex DisplayName = new Regex(@"(?<name>[\w.\-]+), Version=(?<version>\d+(?:\.\d+){1,3})");
 
@@ -63,7 +66,7 @@ public class PatchFailureReport : IPatchFailureReport
         }
         catch (Exception)
         {
-            return Fallback;
+            return EnglishFallback;
         }
     }
 
