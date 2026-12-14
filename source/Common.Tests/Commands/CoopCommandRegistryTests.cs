@@ -2,6 +2,7 @@
 using Coop.Api.Commands;
 using Moq;
 using Serilog;
+using System.Linq;
 
 namespace Common.Tests.Commands;
 
@@ -340,6 +341,24 @@ public class CoopCommandRegistryTests : IDisposable
     private static string ExpectedUsage(params string[] lines)
     {
         return string.Join(Environment.NewLine, lines);
+    }
+
+    [Fact]
+    public void Constructor_AddonCommandsThatFailToCreateOrAreInvalid_AreSkipped()
+    {
+        var registry = new CoopCommandRegistry(
+            new ICoopCommand[] { new TestCommand("coop.debug.test", "capture", "Captures values.") },
+            new[]
+            {
+                new Lazy<ICoopCommand>(() => throw new InvalidOperationException("constructor failed")),
+                new Lazy<ICoopCommand>(() => new TestCommand("mymod", "ping", "Has no coop prefix.")),
+                new Lazy<ICoopCommand>(() => new TestCommand("coop.mymod", "ping", "Pings.")),
+            },
+            Mock.Of<ILogger>());
+
+        Assert.Equal(
+            new[] { "coop.debug.test.capture", "coop.mymod.ping" },
+            registry.Commands.Select(command => command.FullName));
     }
 
     private static CoopCommandRegistry CreateRegistry(params ICoopCommand[] commands)

@@ -5,6 +5,7 @@ using GameInterface.Services.Addons.Api;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace GameInterface.Services.Addons;
 
@@ -44,8 +45,10 @@ public class AddonAssemblyModule : Module
         CoopLogManager.SetFactory(type => new CoopLogger(type));
 
         var registered = new List<string>();
-        foreach (var addon in addonLoader.LoadAddons())
+        var skipped = new List<(string File, string Reason)>();
+        foreach (var addon in addonLoader.LoadAddons(skipped))
         {
+            var assembly = addon.GetType().Assembly;
             var registrar = new AutofacAddonRegistrar();
             try
             {
@@ -54,15 +57,15 @@ public class AddonAssemblyModule : Module
             catch (Exception e)
             {
                 Logger.Error(e, "Skipping coop addon {Addon}, its Register threw", addon.GetType().FullName);
+                skipped.Add((Path.GetFileName(assembly.Location), $"{addon.GetType().FullName}.Register threw {e.Message}"));
                 continue;
             }
 
-            var assembly = addon.GetType().Assembly;
-            builder.RegisterModule(new AddonTypesModule(assembly, addon.PatchCategory, skipFailures: true));
+            builder.RegisterModule(AddonTypesModule.ForAddon(assembly));
             registrar.ApplyTo(builder);
             registered.Add($"{assembly.GetName().Name} {assembly.GetName().Version}");
         }
 
-        builder.RegisterInstance(new LoadedCoopAddons(registered)).As<ILoadedCoopAddons>();
+        builder.RegisterInstance(new LoadedCoopAddons(registered, skipped)).As<ILoadedCoopAddons>();
     }
 }

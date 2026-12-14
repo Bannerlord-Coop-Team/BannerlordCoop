@@ -1,8 +1,10 @@
-﻿using Coop.Api;
+﻿using Common.Commands;
+using Coop.Api;
 using E2E.TestAddon;
 using E2E.Tests.Environment;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -113,5 +115,40 @@ public class CoopAddonTests : IDisposable
             Assert.NotSame(hero, Hero.MainHero);
             Assert.False(players.TryActAsPlayer("UnknownHero", out _));
         });
+    }
+
+    // The test addon's DuplicateAddonCommand also claims coop.addons.list, so this checks co-op's own command won.
+    [Fact]
+    public void AddonsListCommand_ListsTheLoadedTestAddon()
+    {
+        var addonName = typeof(AddonPatchTarget).Assembly.GetName();
+
+        foreach (var instance in TestEnvironment.Clients.Append(TestEnvironment.Server))
+        {
+            var result = instance.Resolve<ICoopCommandRegistry>()
+                .ProcessCommand("coop.addons.list", new CoopCommandArgsFactory().FromValues(Array.Empty<string>()));
+
+            Assert.True(result.Succeeded);
+            Assert.Contains($"  {addonName.Name} {addonName.Version}", result.Output);
+        }
+    }
+
+    [Fact]
+    public void AddonCommand_RunsThroughTheCommandRegistry()
+    {
+        var result = TestEnvironment.Server.Resolve<ICoopCommandRegistry>()
+            .ProcessCommand("coop.testaddon.echo", new CoopCommandArgsFactory().FromValues(new[] { "hello" }));
+
+        Assert.Equal("hello", result.Output);
+    }
+
+    [Fact]
+    public void AddonPatchWithoutCategory_AppliesUnderTheAddonsOwnHarmonyId()
+    {
+        var describe = AccessTools.Method(typeof(AddonPatchTarget), nameof(AddonPatchTarget.Describe));
+        var patch = Assert.Single(Harmony.GetPatchInfo(describe).Postfixes);
+
+        Assert.Equal("Bannerlord.Coop.Addon.E2E.TestAddon", patch.owner);
+        Assert.Equal("patched", AddonPatchTarget.Describe());
     }
 }

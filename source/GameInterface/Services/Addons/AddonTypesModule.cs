@@ -17,25 +17,37 @@ namespace GameInterface.Services.Addons;
 
 /// <summary>
 /// Registers one optional assembly's handlers, game abstractions, auto registries, auto syncs and coop commands, and
-/// applies its patch category. Used for each coop addon and for Coop.Naval.
+/// applies its patches. Used for each coop addon and for Coop.Naval.
 /// </summary>
 public class AddonTypesModule : Autofac.Module
 {
+    // An addon's commands are keyed with this, so the command registry skips a bad one instead of stopping co-op.
+    internal const string AddonCommandKey = "CoopAddonCommand";
+
     private static readonly ILogger Logger = LogManager.GetLogger<AddonTypesModule>();
 
     private readonly Assembly assembly;
     private readonly string patchCategory;
     private readonly bool skipFailures;
 
-    /// <param name="skipFailures">
-    /// True for a mod's coop addon: a type or patch that fails is logged and skipped instead of stopping co-op.
-    /// </param>
-    public AddonTypesModule(Assembly assembly, string patchCategory, bool skipFailures = false)
+    /// <param name="patchCategory">Co-op's category for the assembly's patches.</param>
+    public AddonTypesModule(Assembly assembly, string patchCategory)
+        : this(assembly, patchCategory, skipFailures: false)
+    {
+    }
+
+    private AddonTypesModule(Assembly assembly, string patchCategory, bool skipFailures)
     {
         this.assembly = assembly;
         this.patchCategory = patchCategory;
         this.skipFailures = skipFailures;
     }
+
+    /// <summary>
+    /// A mod's coop addon: a type or patch that fails is logged and skipped instead of stopping co-op, and its
+    /// uncategorized patches apply under its own Harmony id.
+    /// </summary>
+    public static AddonTypesModule ForAddon(Assembly assembly) => new AddonTypesModule(assembly, null, skipFailures: true);
 
     protected override void Load(ContainerBuilder builder)
     {
@@ -59,7 +71,9 @@ public class AddonTypesModule : Autofac.Module
             gameAbstractions.Add(type, interfaceToRegister);
         }
 
-        builder.RegisterInstance(new HarmonyPatchCategoryRegistration(assembly, patchCategory, skipFailures));
+        builder.RegisterInstance(skipFailures
+            ? HarmonyPatchCategoryRegistration.ForAddon(assembly)
+            : new HarmonyPatchCategoryRegistration(assembly, patchCategory));
 
         // Handlers subscribe, registries join the factory and auto syncs add their members when they're created, so
         // these are created as the container is built, before AutoSyncPatcher builds
@@ -106,7 +120,9 @@ public class AddonTypesModule : Autofac.Module
 
         foreach (var type in GetConcreteTypes<ICoopCommand>())
         {
-            builder.RegisterType(type).As<ICoopCommand>().InstancePerDependency();
+            var registration = builder.RegisterType(type).InstancePerDependency();
+            if (skipFailures) registration.Keyed<ICoopCommand>(AddonCommandKey);
+            else registration.As<ICoopCommand>();
         }
 
         if (skipFailures)

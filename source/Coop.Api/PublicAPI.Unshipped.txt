@@ -65,11 +65,9 @@ Coop.Api.ICoopRole.IsClient.get -> bool
 Coop.Api.ICoopRole.IsServer.get -> bool
 abstract Coop.Api.CoopAddon.ApiVersion.get -> int
 const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
-const Coop.Api.CoopAddon.HarmonyPatchCategory = "CoopAddonPatches" -> string
 static Coop.Api.Messaging.MessagePayload<T>.explicit operator Coop.Api.Messaging.MessagePayload<T>(Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage> payload) -> Coop.Api.Messaging.MessagePayload<T>
 static Coop.Api.Messaging.MessagePayload<T>.implicit operator Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>(Coop.Api.Messaging.MessagePayload<T> payload) -> Coop.Api.Messaging.MessagePayload<Coop.Api.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
-virtual Coop.Api.CoopAddon.PatchCategory.get -> string
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void
@@ -77,7 +75,11 @@ Coop.Api.CoopObjectRegistry<T>.RegisterExistingObject(string id, T obj) -> void
 Coop.Api.AutoSync.IAutoSync
 Coop.Api.AutoSync.IAutoSyncRegistry
 Coop.Api.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddField<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> field, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddField<T>(string name, bool debug = false, bool coalesce = false) -> void
 Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty(System.Reflection.PropertyInfo property, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> property, bool debug = false, bool coalesce = false) -> void
+Coop.Api.AutoSync.IAutoSyncRegistry.AddProperty<T>(string name, bool debug = false, bool coalesce = false) -> void
 Coop.Api.AutoSync.IAutoSyncRegistry.AddTargetMethod(System.Type type, System.Reflection.MethodInfo method) -> bool
 virtual Coop.Api.CoopObjectRegistry<T>.DestroyMethods.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void

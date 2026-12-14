@@ -17,6 +17,6 @@ internal static class NetworkMessages
             SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, payload) &&
             HasAttribute(type.TypeArguments[0], protoContract));
 
-    public static bool HasAttribute(ITypeSymbol type, INamedTypeSymbol attribute) =>
-        type.GetAttributes().Any(data => SymbolEqualityComparer.Default.Equals(data.AttributeClass, attribute));
+    public static bool HasAttribute(ISymbol symbol, INamedTypeSymbol attribute) =>
+        symbol.GetAttributes().Any(data => SymbolEqualityComparer.Default.Equals(data.AttributeClass, attribute));
 }

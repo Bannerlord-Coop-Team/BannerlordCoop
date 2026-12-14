@@ -2,6 +2,7 @@
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using Coop.Api.AutoSync;
 
@@ -39,6 +40,45 @@ public class AutoSyncRegistry : IAutoSyncRegistry
         if (property.CanWrite == false) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} does not have a set method");
 
         if (!AddMember(property.DeclaringType, property, debug, coalesce, false)) throw new ArgumentException($"{nameof(AutoSyncBuilder)} Property: {property.Name} has already been registered as a synced property");
+    }
+
+    public void AddField<T>(string name, bool debug = false, bool coalesce = false)
+    {
+        var field = AccessTools.Field(typeof(T), name);
+        if (field == null) throw new MissingFieldException(typeof(T).FullName, name);
+
+        AddField(field, debug, coalesce);
+    }
+
+    public void AddField<T, TValue>(Expression<Func<T, TValue>> field, bool debug = false, bool coalesce = false)
+    {
+        AddField(GetMember<FieldInfo>(field, nameof(field)), debug, coalesce);
+    }
+
+    public void AddProperty<T>(string name, bool debug = false, bool coalesce = false)
+    {
+        var property = AccessTools.Property(typeof(T), name);
+        if (property == null) throw new MissingMemberException(typeof(T).FullName, name);
+
+        AddProperty(property, debug, coalesce);
+    }
+
+    public void AddProperty<T, TValue>(Expression<Func<T, TValue>> property, bool debug = false, bool coalesce = false)
+    {
+        AddProperty(GetMember<PropertyInfo>(property, nameof(property)), debug, coalesce);
+    }
+
+    // The parameter name doubles as the member kind in the message, because the callers' parameters are field and property.
+    private static TMember GetMember<TMember>(LambdaExpression expression, string parameterName) where TMember : MemberInfo
+    {
+        var parameter = expression.Parameters[0];
+        if (expression.Body is MemberExpression { Member: TMember member } body
+            && body.Expression == parameter)
+            return member;
+
+        throw new ArgumentException(
+            $"{expression} doesn't read a {parameterName} of {parameter.Type.FullName}. Write it like ({parameter.Type.Name} x) => x.Member.",
+            parameterName);
     }
 
     void IAutoSyncRegistry.AddField(FieldInfo field, bool debug, bool coalesce) => AddField(field, debug, coalesce);
