@@ -165,13 +165,16 @@ internal class RomanceHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = string.IsNullOrWhiteSpace(payload.What.Reason)
-            ? new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.").ToString()
-            : payload.What.Reason;
+        string serverReason = payload.What.Reason;
 
-        GameThread.RunSafe(
-            () => InformationManager.DisplayMessage(new InformationMessage(reason)),
-            context: nameof(Handle_NetworkRomanceRequestRejected));
+        // Rendered on the game thread, which owns the game's text engine.
+        GameThread.RunSafe(() =>
+        {
+            string reason = string.IsNullOrWhiteSpace(serverReason)
+                ? new TextObject("{=str_coop_romance_server_rejected}The server rejected the romance request.").ToString()
+                : serverReason;
+            InformationManager.DisplayMessage(new InformationMessage(reason));
+        }, context: nameof(Handle_NetworkRomanceRequestRejected));
     }
 
     private bool TryResolveRequester(object sender, out NetPeer peer, out Player player, out Hero playerHero)

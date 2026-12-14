@@ -78,7 +78,7 @@ public class CoopFinalizerTests
         using var messageBroker = new TestMessageBroker();
         var finalizer = new CoopFinalizer(messageBroker, Mock.Of<ILoadingInterface>());
 
-        finalizer.Finalize(closeText: null);
+        finalizer.Finalize((string)null);
 
         Assert.Empty(messageBroker.GetMessagesFromType<SendPopupMessage>());
         Assert.Single(messageBroker.GetMessagesFromType<EndCoopMode>());

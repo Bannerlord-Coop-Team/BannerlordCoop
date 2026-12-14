@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="接受" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}想和你玩{GAME_NAME}。" /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="拒绝" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="棋盘游戏挑战已被拒绝。" /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="已发送棋类游戏挑战。" /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="棋类游戏挑战" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="只有当此地还有其他玩家时，才能进行玩家间的棋类游戏。" /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="错误：密码不能超过{MAX_LENGTH}个字符" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="主机的协议版本为{HOST_VERSION}，而你的协议版本为{LOCAL_VERSION}。" /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="刷新" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="错误：无法解析连接地址：{ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="无法搜索 Steam 大厅：{ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="错误：无法解析连接地址：" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="无法搜索 Steam 大厅：" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="正在搜索托管的 Steam 大厅……" /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="服务器地址：" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="合作服务器的 IP 地址或主机名。可在冒号后添加自定义端口，例如 localhost:4300。省略时使用端口4200。" /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->

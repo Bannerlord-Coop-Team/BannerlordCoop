@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="Annehmen" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} möchte {GAME_NAME} spielen." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="Ablehnen" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="Brettspiel-Herausforderung abgelehnt." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="Brettspiel-Herausforderung gesendet." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="Brettspiel-Herausforderung" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="Brettspiele gegen Spieler sind nur verfügbar, wenn sich ein anderer Spieler an diesem Ort befindet." /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="FEHLER: Das Passwort darf höchstens {MAX_LENGTH} Zeichen lang sein" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="Die Protokollversion des Hosts ist {HOST_VERSION}, Eure Protokollversion ist {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="Aktualisieren" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="FEHLER: Die Verbindungsadresse konnte nicht aufgelöst werden: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="Steam-Lobbys konnten nicht durchsucht werden: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="FEHLER: Die Verbindungsadresse konnte nicht aufgelöst werden:" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="Steam-Lobbys konnten nicht durchsucht werden:" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="Suche nach gehosteten Steam-Lobbys..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Serveradresse:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="IP-Adresse oder Hostname des Koop-Servers. Einen eigenen Port nach einem Doppelpunkt anfügen, z. B. localhost:4300. Ohne Angabe wird Port 4200 verwendet." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->

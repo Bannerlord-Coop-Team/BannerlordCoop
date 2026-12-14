@@ -1,6 +1,5 @@
 ﻿using GameInterface.Localization;
 using System;
-﻿using System;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 

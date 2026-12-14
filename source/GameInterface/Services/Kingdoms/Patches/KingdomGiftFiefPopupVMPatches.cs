@@ -26,7 +26,10 @@ internal class KingdomGiftFiefPopupVMPatches
             MessageBroker.Instance.Publish(__instance, new GiftSettlementOwnership(__instance._settlementToGive, __instance.CurrentSelectedClan.Clan));
             if (!GameThread.WaitWhilePumping(() => __instance._settlementToGive.OwnerClan == __instance.CurrentSelectedClan.Clan, DateTime.UtcNow.AddSeconds(5)))
             {
-                InformationManager.DisplayMessage(new InformationMessage(new TextObject("{=str_coop_kingdom_gift_fief_failed}Failed to gift fief to {CLAN_NAME}.").SetTextVariable("CLAN_NAME", __instance.CurrentSelectedClan.Clan.Name).ToString()));
+                string failed = new TextObject("{=str_coop_kingdom_gift_fief_failed}Failed to gift fief to {CLAN_NAME}.")
+                    .SetTextVariable("CLAN_NAME", __instance.CurrentSelectedClan.Clan.Name)
+                    .ToString();
+                InformationManager.DisplayMessage(new InformationMessage(failed));
                 return false;
             }
 

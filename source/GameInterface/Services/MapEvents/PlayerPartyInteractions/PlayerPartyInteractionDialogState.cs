@@ -623,7 +623,9 @@ public static class PlayerPartyInteractionDialogState
             case PlayerPartyInteractionProposal.MapTracking:
                 return GameTexts.FindText("str_coop_map_tracking_request").ToString();
             default:
-                return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.").SetTextVariable("PLAYER_NAME", OtherPlayerName).ToString();
+                return new TextObject("{=str_coop_interaction_proposal_made}{PLAYER_NAME} has made a proposal.")
+                    .SetTextVariable("PLAYER_NAME", OtherPlayerName)
+                    .ToString();
         }
     }
 

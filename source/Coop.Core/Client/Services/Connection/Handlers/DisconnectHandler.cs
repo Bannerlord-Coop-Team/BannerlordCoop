@@ -35,7 +35,8 @@ internal class DisconnectHandler : IHandler
 
     private void Handle(MessagePayload<NetworkDisconnected> obj)
     {
-        string message = GetDisconnectText(obj.What.DisconnectInfo.Reason, obj.What.ServerReason).ToString();
+        // Not rendered here: this runs on the poller, and the popup renders it on the game thread.
+        TextObject message = GetDisconnectText(obj.What.DisconnectInfo.Reason, obj.What.ServerReason);
 
         // The state's MainMenuEntered handler can finalize first (in character creation, on the next tick),
         // so every finalize in this session shows this message.

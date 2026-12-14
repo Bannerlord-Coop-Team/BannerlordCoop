@@ -121,7 +121,11 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         {
             isConnected = true;
 
-            messageBroker.Publish(this, new SendInformationMessage(new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! Please wait for transfer").ToString()));
+            // Rendered on the game thread, which owns the game's text engine.
+            GameThread.RunSafe(
+                () => messageBroker.Publish(this, new SendInformationMessage(
+                    new TextObject("{=str_coop_connection_connected_wait_transfer}Connected! Please wait for transfer").ToString())),
+                context: nameof(OnPeerConnected));
             messageBroker.Publish(this, new NetworkConnected());
         }
     }
@@ -133,12 +137,10 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             var rejectCode = ReadRejectCode(disconnectInfo);
             reconnectPending = false;
 
-            string message = GetRejectMessage(rejectCode);
-
             Logger.Warning("Connection rejected by server: {Reason}", rejectCode);
             GameThread.RunSafe(() =>
             {
-                messageBroker.Publish(this, new SendPopupMessage(message));
+                messageBroker.Publish(this, new SendPopupMessage(GetRejectMessage(rejectCode)));
                 messageBroker.Publish(this, new EndCoopMode());
             }, context: "ConnectionRejected");
             return;

@@ -11,6 +11,7 @@ using LiteNetLib;
 using Moq;
 using System;
 using System.Threading;
+using TaleWorlds.Localization;
 using Xunit;
 
 namespace Coop.Tests.Client.Services.Connection.Handlers;
@@ -153,9 +154,9 @@ public class DisconnectHandlerTests
         // cancels the network session, which would drop GoToMainMenu's still-queued blocking
         // EndGame marshal and strand the player in a campaign with no coop container.
         var sequence = new MockSequence();
-        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
-        finalizer.InSequence(sequence).Setup(value => value.Finalize(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.Finalize(Rendered(expectedMessage)));
         using var handler = new DisconnectHandler(
             messageBroker,
             finalizer.Object,
@@ -165,8 +166,11 @@ public class DisconnectHandlerTests
             handler,
             new NetworkDisconnected(new DisconnectInfo { Reason = reason }, serverReason));
 
-        finalizer.Verify(value => value.SetCloseText(expectedMessage), Times.Once);
+        finalizer.Verify(value => value.SetCloseText(Rendered(expectedMessage)), Times.Once);
         gameState.Verify(value => value.GoToMainMenu(), Times.Once);
-        finalizer.Verify(value => value.Finalize(expectedMessage), Times.Once);
+        finalizer.Verify(value => value.Finalize(Rendered(expectedMessage)), Times.Once);
     }
+
+    private static TextObject Rendered(string expected) =>
+        It.Is<TextObject>(text => text.ToString() == expected);
 }

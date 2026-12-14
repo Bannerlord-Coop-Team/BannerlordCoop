@@ -414,11 +414,12 @@ internal class PlayerDeletionHandler : IHandler
     {
         if (ModInformation.IsServer) return;
 
-        var reason = payload.What.Reason ?? new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.").ToString();
+        string serverReason = payload.What.Reason;
 
-        // Network handlers run on the poller thread; the display is UI work.
+        // Network handlers run on the poller thread; the display and its text are game-thread work.
         GameThread.RunSafe(() =>
         {
+            string reason = serverReason ?? new TextObject("{=str_coop_player_delete_denied}The server denied the delete request.").ToString();
             messageBroker.Publish(this, new PlayerDeleteDenied(reason));
             ShowMessage($"[DeletePlayer] {reason}");
         }, context: nameof(PlayerDeletionHandler));

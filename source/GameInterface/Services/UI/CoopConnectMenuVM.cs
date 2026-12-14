@@ -65,7 +65,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
     private int steamLobbyPageIndex;
     private bool isIpHidden = true;
 
-    public string JoinButtonText => new TextObject("{=es0Y3Bxc}Join").ToString();
+    public string JoinButtonText => SharedTexts.Join;
     public string RefreshButtonText => new TextObject("{=str_coop_connect_refresh}Refresh").ToString();
     public string SearchButtonText => new TextObject("{=NLKmdNbt}Search").ToString();
     public string PreviousPageButtonText => new TextObject("{=WXAaWZVf}Previous").ToString();
@@ -364,8 +364,8 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         catch (Exception ex)
         {
             CompleteLobbyRefresh(generation, Array.Empty<SteamLobbySummary>(),
-                new TextObject("{=str_coop_connect_search_failed}Could not search Steam lobbies: {ERROR}")
-                    .SetTextVariable("ERROR", ex.Message).ToString());
+                // The message stays out of the template, whose parser would cut it at a brace.
+                new TextObject("{=str_coop_connect_search_failed}Could not search Steam lobbies:").ToString() + " " + ex.Message);
         }
     }
 
@@ -438,8 +438,7 @@ public class CoopConnectMenuVM : ViewModel, IDisposable
         catch (Exception ex)
         {
             InformationManager.DisplayMessage(new InformationMessage(
-                new TextObject("{=str_coop_connect_resolve_failed}ERROR: The connection address could not be resolved: {ERROR}")
-                    .SetTextVariable("ERROR", ex.Message).ToString()));
+                new TextObject("{=str_coop_connect_resolve_failed}ERROR: The connection address could not be resolved:").ToString() + " " + ex.Message));
         }
     }
 

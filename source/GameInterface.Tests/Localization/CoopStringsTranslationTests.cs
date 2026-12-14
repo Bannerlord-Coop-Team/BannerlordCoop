@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -14,10 +15,12 @@ public class CoopStringsTranslationTests
     private static readonly Regex Placeholder = new(@"\{\\?\??[A-Z0-9_.]*\}");
 
     // Mirrors Sync-Translations.ps1: a plain C# literal starting with {=id}, plus literals "+"-joined onto it.
-    private const string Literal = @"""((?:[^""\\\r\n]|\\.)*)""";
+    private const string Literal = @"""(?<part>(?:[^""\\\r\n]|\\.)*)""";
     private static readonly Regex SourceString = new(
-        @"(?<![@$])""\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}((?:[^""\\\r\n]|\\.)*)""((?:\s*\+\s*" + Literal + ")*)");
-    private static readonly Regex XmlString = new(@"^\{=((?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(.*)$", RegexOptions.Singleline);
+        @"(?<![@$])""\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(?<text>(?:[^""\\\r\n]|\\.)*)""(?<joined>(?:\s*\+\s*" + Literal + ")*)");
+    private static readonly Regex JoinedToMore = new(@"\G\s*\+");
+    private static readonly Regex ModToken = new(@"\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}");
+    private static readonly Regex XmlString = new(@"^\{=(?<id>(?:str_coop_|coop_)[A-Za-z0-9_.\-]*)\}(?<text>.*)$", RegexOptions.Singleline);
 
     public static IEnumerable<object[]> Languages()
     {
@@ -48,9 +51,9 @@ public class CoopStringsTranslationTests
     public void Reference_MatchesSourceStrings()
     {
         Dictionary<string, string> reference = LoadStrings(Path.Combine(FindLanguagesDirectory(), "std_coop_strings.xml"));
-        Dictionary<string, string> source = LoadSourceStrings();
-
         var problems = new List<string>();
+        Dictionary<string, string> source = LoadSourceStrings(problems);
+
         problems.AddRange(source.Keys.Except(reference.Keys).Select(id => $"{id} is missing from std_coop_strings.xml"));
         problems.AddRange(reference.Keys.Except(source.Keys).Select(id => $"{id} is no longer in the source"));
         problems.AddRange(source
@@ -58,33 +61,66 @@ public class CoopStringsTranslationTests
             .Select(entry => $"{entry.Key} has different English in the source"));
 
         Assert.True(problems.Count == 0,
-            "Run tools/localization/Sync-Translations.ps1 and translate the new entries:\n" + string.Join("\n", problems));
+            "Fix these, then run tools/localization/Sync-Translations.ps1 and translate the new entries:\n" +
+            string.Join("\n", problems));
     }
 
-    private static Dictionary<string, string> LoadSourceStrings()
+    // Records the same problems the script stops on: an id it can't read whole, and one id with two texts.
+    private static Dictionary<string, string> LoadSourceStrings(List<string> problems)
     {
         string repoRoot = Path.GetFullPath(Path.Combine(FindLanguagesDirectory(), "..", "..", ".."));
         var strings = new Dictionary<string, string>();
+        var sources = new Dictionary<string, string>();
 
-        IEnumerable<string> csFiles = Directory
-            .EnumerateFiles(Path.Combine(repoRoot, "source"), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !Regex.IsMatch(file, @"[\\/](bin|obj)[\\/]|[\\/][^\\/]*Tests[^\\/]*[\\/]"));
-        foreach (string file in csFiles)
+        void Add(string id, string text, string where)
         {
-            foreach (Match match in SourceString.Matches(File.ReadAllText(file)))
+            if (!strings.TryGetValue(id, out string? existing))
             {
-                string text = match.Groups[2].Value + string.Concat(
-                    Regex.Matches(match.Groups[3].Value, Literal).Select(part => part.Groups[1].Value));
-                strings.TryAdd(match.Groups[1].Value, Unescape(text));
+                strings[id] = text;
+                sources[id] = where;
+            }
+            else if (existing != text)
+            {
+                problems.Add($"{id} has different text in {sources[id]} and {where}");
             }
         }
 
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "deploy", "ModuleData"), "*.xml"))
+        IEnumerable<string> csFiles = Directory
+            .EnumerateFiles(Path.Combine(repoRoot, "source"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !Regex.IsMatch(file, @"[\\/](bin|obj)[\\/]|[\\/][^\\/]*Tests[^\\/]*[\\/]"))
+            .OrderBy(file => file, StringComparer.Ordinal);
+        foreach (string file in csFiles)
+        {
+            string content = File.ReadAllText(file);
+            string name = Path.GetFileName(file);
+            var readTokens = new HashSet<int>();
+            foreach (Match match in SourceString.Matches(content))
+            {
+                // The "{=" right after the opening quote.
+                readTokens.Add(match.Index + 1);
+                string id = match.Groups["id"].Value;
+                if (JoinedToMore.IsMatch(content, match.Index + match.Length))
+                {
+                    problems.Add($"{id} in {name} is joined to a non-literal, so only part of its text is read");
+                }
+
+                string text = match.Groups["text"].Value + string.Concat(
+                    Regex.Matches(match.Groups["joined"].Value, Literal).Select(part => part.Groups["part"].Value));
+                Add(id, Unescape(text), name);
+            }
+
+            problems.AddRange(ModToken.Matches(content)
+                .Where(token => !readTokens.Contains(token.Index))
+                .Select(token => $"{token.Groups["id"].Value} in {name} is not in a plain string literal"));
+        }
+
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "deploy", "ModuleData"), "*.xml")
+            .OrderBy(file => file, StringComparer.Ordinal))
         {
             foreach (XAttribute attribute in XDocument.Load(file).Descendants().Attributes())
             {
                 Match match = XmlString.Match(attribute.Value);
-                if (match.Success) strings.TryAdd(match.Groups[1].Value, match.Groups[2].Value);
+                if (match.Success) Add(match.Groups["id"].Value, match.Groups["text"].Value, Path.GetFileName(file));
             }
         }
 
@@ -93,7 +129,7 @@ public class CoopStringsTranslationTests
 
     private static string Unescape(string literal)
     {
-        return Regex.Replace(literal, @"\\([""\\nt])", match => match.Groups[1].Value switch
+        return Regex.Replace(literal, @"\\(?<escaped>[""\\nt])", match => match.Groups["escaped"].Value switch
         {
             "n" => "\n",
             "t" => "\t",

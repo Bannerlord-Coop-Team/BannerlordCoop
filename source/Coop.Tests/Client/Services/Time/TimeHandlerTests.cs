@@ -1,4 +1,5 @@
 ﻿using Common.Messaging;
+using Common;
 using Common.Tests.Utils;
 using Coop.Core.Client.Services.Time.Handlers;
 using Coop.Core.Server.Services.Time.Messages;
@@ -88,6 +89,7 @@ namespace Coop.Tests.Client.Services.Time
             // Act
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
+            DrainGameThread();
 
             // Assert
             var message = Assert.Single(broker.GetMessagesFromType<SendInformationMessage>());
@@ -105,10 +107,12 @@ namespace Coop.Tests.Client.Services.Time
 
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
+            DrainGameThread();
 
             // Act
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(0)));
+            DrainGameThread();
 
             // Assert
             Assert.Contains(
@@ -128,8 +132,10 @@ namespace Coop.Tests.Client.Services.Time
             // Act
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
+            DrainGameThread();
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(2)));
+            DrainGameThread();
 
             // Assert
             Assert.Single(
@@ -149,6 +155,7 @@ namespace Coop.Tests.Client.Services.Time
 
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(3)));
+            DrainGameThread();
 
             // Act
             handler.Handle_TimeSpeedChanged(
@@ -173,6 +180,7 @@ namespace Coop.Tests.Client.Services.Time
 
             handler.Handle_NetworkMapEventLockChanged(
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
+            DrainGameThread();
 
             // Act
             handler.Handle_TimeSpeedChanged(
@@ -184,5 +192,8 @@ namespace Coop.Tests.Client.Services.Time
             Assert.IsType<NetworkRequestTimeSpeedChange>(sent.First());
             Assert.Equal(TimeControlEnum.Play_1x, ((NetworkRequestTimeSpeedChange)sent.First()).NewControlMode);
         }
+
+        // The handler shows its message from the game thread, which owns the game's text engine.
+        private static void DrainGameThread() => GameThread.Run(() => { }, blocking: true);
     }
 }

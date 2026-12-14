@@ -261,7 +261,10 @@ internal class PlayerUnstuckHandler : IHandler
         {
             foreach (var action in actions)
             {
-                InformationManager.DisplayMessage(new InformationMessage(new TextObject("{=str_coop_unstuck_report_line}[Unstuck] {ACTION}").SetTextVariable("ACTION", action).ToString()));
+                string line = new TextObject("{=str_coop_unstuck_report_line}[Unstuck] {ACTION}")
+                    .SetTextVariable("ACTION", action)
+                    .ToString();
+                InformationManager.DisplayMessage(new InformationMessage(line));
             }
         }
         catch (Exception e)

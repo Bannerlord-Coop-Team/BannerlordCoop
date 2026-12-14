@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="Kabul Et" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}, {GAME_NAME} oynamak istiyor." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="Reddet" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="Masa oyunu daveti reddedildi." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="Masa oyunu daveti gönderildi." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="Masa Oyunu Daveti" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="Oyuncularla masa oyunu yalnızca bu konumda başka bir oyuncu varken oynanabilir." /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="HATA: Parola {MAX_LENGTH} karakteri aşamaz" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="Sunucunun protokol sürümü {HOST_VERSION}, senin protokol sürümün ise {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="Yenile" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="HATA: Bağlantı adresi çözümlenemedi: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="Steam lobileri aranamadı: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="HATA: Bağlantı adresi çözümlenemedi:" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="Steam lobileri aranamadı:" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="Steam lobileri aranıyor..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Sunucu Adresi:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="Co-op sunucusunun IP adresi veya ana bilgisayar adı. Özel bir port için iki nokta üst üsteden sonra ekle, örneğin localhost:4300. Belirtilmezse port 4200 kullanılır." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->

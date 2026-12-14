@@ -92,11 +92,10 @@ internal class DebugMessageHandler : IHandler
 
     private void Handle(MessagePayload<SendPopupMessage> payload)
     {
-        var text = payload.What.Text;
-        EnqueuePopup(text, utcNow().Add(PopupHostReadyTimeout));
+        EnqueuePopup(payload.What, utcNow().Add(PopupHostReadyTimeout));
     }
 
-    private void EnqueuePopup(string text, DateTime deadlineUtc)
+    private void EnqueuePopup(SendPopupMessage popup, DateTime deadlineUtc)
     {
         // InitialState.OnActivate precedes completion of GauntletInitialScreen.OnInitialize, so
         // wait for the real screen to avoid later transition work dismissing the popup. Use
@@ -106,11 +105,11 @@ internal class DebugMessageHandler : IHandler
         {
             if (utcNow() < deadlineUtc && !isPopupHostReady())
             {
-                EnqueuePopup(text, deadlineUtc);
+                EnqueuePopup(popup, deadlineUtc);
                 return;
             }
 
-            showPopup(text);
+            showPopup(popup.Text);
         });
     }
 

@@ -371,7 +371,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (ModInformation.IsServer || payload.What.InitiatorControllerId != controllerIdProvider.ControllerId) return;
 
-        GameThread.RunSafe(() => ShowMessage("Board game challenge declined."), context: nameof(Handle_NetworkPlayerBoardGameChallengeDeclined));
+        GameThread.RunSafe(() => ShowMessage(new TextObject("{=str_coop_boardgame_challenge_declined}Board game challenge declined.").ToString()), context: nameof(Handle_NetworkPlayerBoardGameChallengeDeclined));
     }
 
     private void Handle_NetworkPlayerBoardGameMove(MessagePayload<NetworkPlayerBoardGameMove> payload)

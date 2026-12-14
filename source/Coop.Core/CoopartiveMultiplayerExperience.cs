@@ -323,8 +323,8 @@ namespace Coop.Core
                 new TextObject("{=str_coop_session_password_required}This server requires a password.").ToString(),
                 true,
                 true,
-                new TextObject("{=es0Y3Bxc}Join").ToString(),
-                new TextObject("{=3CpNUnVl}Cancel").ToString(),
+                SharedTexts.Join,
+                SharedTexts.Cancel,
                 password =>
                 {
                     passwordInquiryPending = false;

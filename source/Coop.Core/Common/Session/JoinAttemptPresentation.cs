@@ -11,7 +11,6 @@ namespace Coop.Core.Common.Session;
 public sealed class JoinAttemptPresentation
 {
     private static string JoiningTitle => new TextObject("{=str_coop_connection_connecting_title}Connecting to Coop Server").ToString();
-    private static string PlayerCancelLabel => new TextObject("{=3CpNUnVl}Cancel").ToString();
     private static string PlayerCancelledNotice => new TextObject("{=str_coop_connection_attempt_cancelled}Connection attempt cancelled").ToString();
 
     private JoinAttemptPresentation(
@@ -33,11 +32,11 @@ public sealed class JoinAttemptPresentation
     public static JoinAttemptPresentation For(JoinIntent intent) => intent switch
     {
         JoinIntent.PlayerDirect => new JoinAttemptPresentation(intent, JoiningTitle,
-            new TextObject("{=str_coop_connection_contacting_server}Contacting the server...").ToString(), PlayerCancelLabel, PlayerCancelledNotice),
+            new TextObject("{=str_coop_connection_contacting_server}Contacting the server...").ToString(), SharedTexts.Cancel, PlayerCancelledNotice),
 
         // A tunnelled Steam join dials a local pump, so the host is named by route not by address.
         JoinIntent.PlayerSteam => new JoinAttemptPresentation(intent, JoiningTitle,
-            new TextObject("{=str_coop_connection_contacting_host_steam}Contacting the host through Steam...").ToString(), PlayerCancelLabel, PlayerCancelledNotice),
+            new TextObject("{=str_coop_connection_contacting_host_steam}Contacting the host through Steam...").ToString(), SharedTexts.Cancel, PlayerCancelledNotice),
 
         // Cancelling abandons the wait, not the server, which this instance never owns.
         JoinIntent.HostLoopback => new JoinAttemptPresentation(intent, SharedTexts.HostingTitle,

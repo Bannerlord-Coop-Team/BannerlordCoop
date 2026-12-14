@@ -142,6 +142,7 @@
     <string id="str_coop_boardgame_challenge_accept" text="Accept" />
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} wants to play {GAME_NAME}." />
     <string id="str_coop_boardgame_challenge_decline" text="Decline" />
+    <string id="str_coop_boardgame_challenge_declined" text="Board game challenge declined." />
     <string id="str_coop_boardgame_challenge_sent" text="Board game challenge sent." />
     <string id="str_coop_boardgame_challenge_title" text="Board Game Challenge" />
     <string id="str_coop_boardgame_needs_player_in_location" text="Player board games are only available with another player in this location." />
@@ -292,8 +293,8 @@
     <string id="str_coop_connect_password_too_long" text="ERROR: The password cannot exceed {MAX_LENGTH} characters" />
     <string id="str_coop_connect_protocol_mismatch" text="The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}." />
     <string id="str_coop_connect_refresh" text="Refresh" />
-    <string id="str_coop_connect_resolve_failed" text="ERROR: The connection address could not be resolved: {ERROR}" />
-    <string id="str_coop_connect_search_failed" text="Could not search Steam lobbies: {ERROR}" />
+    <string id="str_coop_connect_resolve_failed" text="ERROR: The connection address could not be resolved:" />
+    <string id="str_coop_connect_search_failed" text="Could not search Steam lobbies:" />
     <string id="str_coop_connect_searching_lobbies" text="Searching for hosted Steam lobbies..." />
     <string id="str_coop_connect_server_address" text="Server Address:" />
     <string id="str_coop_connect_server_address_hint" text="The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted." />

@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="承認" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}が{GAME_NAME}で遊びたがっています。" /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="拒否する" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="ボードゲームの挑戦は断られました。" /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="ボードゲームの挑戦を送信しました。" /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="ボードゲームの挑戦" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="プレイヤー同士のボードゲームは、この場所に別のプレイヤーがいる場合のみ利用できます。" /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="エラー：パスワードは{MAX_LENGTH}文字以内にしてください" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="ホストのプロトコルバージョンは{HOST_VERSION}ですが、あなたのプロトコルバージョンは{LOCAL_VERSION}です。" /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="更新" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="エラー：接続先アドレスを解決できませんでした：{ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="Steamロビーを検索できませんでした：{ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="エラー：接続先アドレスを解決できませんでした：" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="Steamロビーを検索できませんでした：" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="ホストされているSteamロビーを検索しています..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="サーバーアドレス：" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="協力プレイサーバーのIPアドレスまたはホスト名です。独自のポートを使う場合は、localhost:4300のようにコロンの後に追加してください。省略した場合はポート4200が使用されます。" /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->

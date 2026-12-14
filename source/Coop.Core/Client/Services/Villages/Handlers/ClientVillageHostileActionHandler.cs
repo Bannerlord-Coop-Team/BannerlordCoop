@@ -138,10 +138,12 @@ internal class ClientVillageHostileActionHandler : IHandler
 
     private void Handle_NetworkVillageHostileActionDenied(MessagePayload<NetworkVillageHostileActionDenied> payload)
     {
-        GameThread.RunSafe(
-            () => clientVillageHostileActionTracker.CompleteDenied(),
-            context: nameof(Handle_NetworkVillageHostileActionDenied));
-        messageBroker.Publish(this, new SendInformationMessage(GetDeniedMessage(payload.What.Reason)));
+        var reason = payload.What.Reason;
+        GameThread.RunSafe(() =>
+        {
+            clientVillageHostileActionTracker.CompleteDenied();
+            messageBroker.Publish(this, new SendInformationMessage(GetDeniedMessage(reason)));
+        }, context: nameof(Handle_NetworkVillageHostileActionDenied));
     }
 
     private void Handle_NetworkVillageHostileActionCooldowns(MessagePayload<NetworkVillageHostileActionCooldowns> payload)
@@ -161,7 +163,9 @@ internal class ClientVillageHostileActionHandler : IHandler
 
     private void Handle_NetworkDenyForceTransfer(MessagePayload<NetworkDenyForceTransfer> payload)
     {
-        messageBroker.Publish(this, new SendInformationMessage(SharedTexts.VillageNothingLeftToGive));
+        GameThread.RunSafe(
+            () => messageBroker.Publish(this, new SendInformationMessage(SharedTexts.VillageNothingLeftToGive)),
+            context: nameof(Handle_NetworkDenyForceTransfer));
     }
 
     private static string GetDeniedMessage(VillageHostileActionDeniedReason reason)

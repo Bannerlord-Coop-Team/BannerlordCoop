@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="수락" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME}이(가) {GAME_NAME}을(를) 하고 싶어 합니다." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="거절" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="보드 게임 도전이 거절되었습니다." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="보드게임 도전을 보냈습니다." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="보드게임 도전" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="플레이어 간 보드게임은 이 장소에 다른 플레이어가 있을 때만 할 수 있습니다." /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="오류: 비밀번호는 {MAX_LENGTH}자를 초과할 수 없습니다" /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="호스트의 프로토콜 버전은 {HOST_VERSION}이고, 당신의 프로토콜 버전은 {LOCAL_VERSION}입니다." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="새로고침" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="오류: 연결 주소를 확인할 수 없습니다: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="Steam 로비를 검색할 수 없습니다: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="오류: 연결 주소를 확인할 수 없습니다:" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="Steam 로비를 검색할 수 없습니다:" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="호스팅 중인 Steam 로비를 검색하는 중..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="서버 주소:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="협동 서버의 IP 주소 또는 호스트 이름입니다. 사용자 지정 포트는 localhost:4300처럼 콜론 뒤에 추가하십시오. 생략하면 포트 4200을 사용합니다." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->

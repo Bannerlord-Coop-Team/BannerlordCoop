@@ -1,4 +1,5 @@
-﻿using Common.Logging;
+﻿using Common;
+using Common.Logging;
 using Common.Messaging;
 using Common.Network;
 using Coop.Core.Server.Services.Time.Messages;
@@ -73,14 +74,15 @@ namespace Coop.Core.Client.Services.Time.Handlers
             var wasBlocked = mapEventState.IsBlocked;
             mapEventState = MapEventFastForwardState.FromNetworkMessage(obj.What);
 
-            if (mapEventState.IsBlocked && !wasBlocked)
-            {
-                messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardDisabled));
-            }
-            else if (!mapEventState.IsBlocked && wasBlocked)
-            {
-                messageBroker.Publish(this, new SendInformationMessage(MapEventTimeControlMessages.FastForwardEnabled));
-            }
+            if (mapEventState.IsBlocked == wasBlocked) return;
+
+            bool blocked = mapEventState.IsBlocked;
+            // Rendered on the game thread, which owns the game's text engine.
+            GameThread.RunSafe(
+                () => messageBroker.Publish(this, new SendInformationMessage(blocked
+                    ? MapEventTimeControlMessages.FastForwardDisabled
+                    : MapEventTimeControlMessages.FastForwardEnabled)),
+                context: nameof(Handle_NetworkMapEventLockChanged));
         }
 
         internal void Handle_NetworkTimeSpeedChanged(MessagePayload<NetworkChangeTimeControlMode> obj)

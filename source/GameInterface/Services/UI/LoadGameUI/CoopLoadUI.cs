@@ -79,7 +79,7 @@ namespace Coop.UI.LoadGameUI
                 minSelectableOptionCount: 1,
                 maxSelectableOptionCount: 1,
                 SharedTexts.Continue,
-                new TextObject("{=3CpNUnVl}Cancel").ToString(),
+                SharedTexts.Cancel,
                 selected => ShowPasswordInquiry((ServerVisibility)selected.Single().Identifier),
                 _ => { }),
                 pauseGameActiveState: true);
@@ -93,7 +93,7 @@ namespace Coop.UI.LoadGameUI
                 true,
                 true,
                 new TextObject("{=str_coop_host_host}Host").ToString(),
-                new TextObject("{=3CpNUnVl}Cancel").ToString(),
+                SharedTexts.Cancel,
                 password => StartHosting(password, visibility),
                 () => { },
                 shouldInputBeObfuscated: true,

@@ -49,7 +49,7 @@ internal sealed class BugReportVM : ViewModel
     public string SubmitButtonText => new TextObject("{=str_coop_common_submit}Submit").ToString();
 
     [DataSourceProperty]
-    public string CancelButtonText => new TextObject("{=3CpNUnVl}Cancel").ToString();
+    public string CancelButtonText => SharedTexts.Cancel;
 
     [DataSourceProperty]
     public int MaximumSummaryLength => NetworkRequestBugReport.MaximumSummaryLength;

@@ -7,6 +7,8 @@ namespace GameInterface.Localization;
 /// </summary>
 public static class SharedTexts
 {
+    public static string Cancel => new TextObject("{=3CpNUnVl}Cancel").ToString();
+    public static string Join => new TextObject("{=es0Y3Bxc}Join").ToString();
     public static string Allow => new TextObject("{=str_coop_common_allow}Allow").ToString();
     public static string Close => new TextObject("{=yQtzabbe}Close").ToString();
     public static string Continue => new TextObject("{=DM6luo3c}Continue").ToString();

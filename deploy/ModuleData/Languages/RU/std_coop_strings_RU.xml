@@ -149,6 +149,7 @@ Enrolled competitors:
     <string id="str_coop_boardgame_challenge_accept" text="Принять" /> <!-- Accept -->
     <string id="str_coop_boardgame_challenge_body" text="{PLAYER_NAME} предлагает сыграть: {GAME_NAME}." /> <!-- {PLAYER_NAME} wants to play {GAME_NAME}. -->
     <string id="str_coop_boardgame_challenge_decline" text="Отклонить" /> <!-- Decline -->
+    <string id="str_coop_boardgame_challenge_declined" text="Вызов на настольную игру отклонён." /> <!-- Board game challenge declined. -->
     <string id="str_coop_boardgame_challenge_sent" text="Вызов на настольную игру отправлен." /> <!-- Board game challenge sent. -->
     <string id="str_coop_boardgame_challenge_title" text="Вызов на настольную игру" /> <!-- Board Game Challenge -->
     <string id="str_coop_boardgame_needs_player_in_location" text="Настольные игры между игроками доступны, только если в этой локации есть другой игрок." /> <!-- Player board games are only available with another player in this location. -->
@@ -299,8 +300,8 @@ Enrolled competitors:
     <string id="str_coop_connect_password_too_long" text="ОШИБКА: пароль не может быть длиннее {MAX_LENGTH} симв." /> <!-- ERROR: The password cannot exceed {MAX_LENGTH} characters -->
     <string id="str_coop_connect_protocol_mismatch" text="Версия протокола хоста — {HOST_VERSION}, а ваша — {LOCAL_VERSION}." /> <!-- The host's protocol version is {HOST_VERSION} while your protocol version is {LOCAL_VERSION}. -->
     <string id="str_coop_connect_refresh" text="Обновить" /> <!-- Refresh -->
-    <string id="str_coop_connect_resolve_failed" text="ОШИБКА: не удалось определить адрес подключения: {ERROR}" /> <!-- ERROR: The connection address could not be resolved: {ERROR} -->
-    <string id="str_coop_connect_search_failed" text="Не удалось выполнить поиск лобби Steam: {ERROR}" /> <!-- Could not search Steam lobbies: {ERROR} -->
+    <string id="str_coop_connect_resolve_failed" text="ОШИБКА: не удалось определить адрес подключения:" /> <!-- ERROR: The connection address could not be resolved: -->
+    <string id="str_coop_connect_search_failed" text="Не удалось выполнить поиск лобби Steam:" /> <!-- Could not search Steam lobbies: -->
     <string id="str_coop_connect_searching_lobbies" text="Поиск лобби Steam..." /> <!-- Searching for hosted Steam lobbies... -->
     <string id="str_coop_connect_server_address" text="Адрес сервера:" /> <!-- Server Address: -->
     <string id="str_coop_connect_server_address_hint" text="IP-адрес или имя хоста кооперативного сервера. Нестандартный порт указывается после двоеточия, например localhost:4300. Если порт не указан, используется 4200." /> <!-- The co-op server's IP address or host name. Add a custom port after a colon, such as localhost:4300. Port 4200 is used when omitted. -->
