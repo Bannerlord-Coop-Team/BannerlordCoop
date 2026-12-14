@@ -75,7 +75,11 @@ Coop.Api.CoopObjectRegistry<T>.RegisterExistingObject(string id, T obj) -> void
 GameInterface.AutoSync.IAutoSync
 GameInterface.AutoSync.IAutoSyncRegistry
 GameInterface.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
+GameInterface.AutoSync.IAutoSyncRegistry.AddField<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> field, bool debug = false, bool coalesce = false) -> void
+GameInterface.AutoSync.IAutoSyncRegistry.AddField<T>(string name, bool debug = false, bool coalesce = false) -> void
 GameInterface.AutoSync.IAutoSyncRegistry.AddProperty(System.Reflection.PropertyInfo property, bool debug = false, bool coalesce = false) -> void
+GameInterface.AutoSync.IAutoSyncRegistry.AddProperty<T, TValue>(System.Linq.Expressions.Expression<System.Func<T, TValue>> property, bool debug = false, bool coalesce = false) -> void
+GameInterface.AutoSync.IAutoSyncRegistry.AddProperty<T>(string name, bool debug = false, bool coalesce = false) -> void
 GameInterface.AutoSync.IAutoSyncRegistry.AddTargetMethod(System.Type type, System.Reflection.MethodInfo method) -> bool
 virtual Coop.Api.CoopObjectRegistry<T>.DestroyMethods.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void
