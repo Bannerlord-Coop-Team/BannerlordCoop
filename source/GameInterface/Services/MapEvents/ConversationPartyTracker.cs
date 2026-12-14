@@ -68,13 +68,12 @@ internal sealed class ConversationPartyTracker : IHandler
 
     public void Dispose()
     {
-        Dictionary<string, bool> leftovers;
+        Engagement[] leftovers;
         lock (stateLock)
         {
             if (disposed) return;
             disposed = true;
-            leftovers = engagements.Values.GroupBy(x => x.PartyId)
-                .ToDictionary(x => x.Key, x => x.First().WasAiDisabled);
+            leftovers = engagements.Values.ToArray();
             engagements.Clear();
             pvpPartnersByPartyId.Clear();
             pvpPeerByPartyId.Clear();
@@ -84,7 +83,7 @@ internal sealed class ConversationPartyTracker : IHandler
             pvpIsEmpty = true;
         }
 
-        if (leftovers.Count > 0)
+        if (leftovers.Length > 0)
         {
             // The campaign can outlive this co-op session (the container is disposed on leaving the mode while the
             // game stays loaded), and MobilePartyAi._isDisabled is a saveable field that vanilla never re-enables on
@@ -92,7 +91,7 @@ internal sealed class ConversationPartyTracker : IHandler
             GameThread.RunSafe(() =>
             {
                 foreach (var leftover in leftovers)
-                    ConversationPartyHold.ReleaseParty(ObjectManager, leftover.Key, leftover.Value);
+                    ConversationPartyHold.ReleaseParty(ObjectManager, leftover);
             },
                 blocking: true,
                 context: nameof(ConversationPartyTracker));
@@ -118,6 +117,9 @@ internal sealed class ConversationPartyTracker : IHandler
         /// <summary>Whether the party's AI was already disabled before the hold, so release preserves that state.</summary>
         public readonly bool WasAiDisabled;
 
+        /// <summary>Whether the party had a scripted settlement route when the engagement began.</summary>
+        public readonly bool PreserveSettlementRoute;
+
         /// <summary>Conversation request that currently owns this engagement.</summary>
         public readonly string RequestId;
 
@@ -127,13 +129,15 @@ internal sealed class ConversationPartyTracker : IHandler
             string partyId,
             bool engagerIsDefender,
             bool wasAiDisabled,
-            string requestId)
+            string requestId,
+            bool preserveSettlementRoute)
         {
             EngagerKey = engagerKey;
             EngagerPartyId = engagerPartyId;
             PartyId = partyId;
             EngagerIsDefender = engagerIsDefender;
             WasAiDisabled = wasAiDisabled;
+            PreserveSettlementRoute = preserveSettlementRoute;
             RequestId = requestId;
         }
     }
@@ -149,7 +153,8 @@ internal sealed class ConversationPartyTracker : IHandler
         string partyId,
         bool wasAiDisabled,
         bool engagerIsDefender = false,
-        string requestId = null)
+        string requestId = null,
+        bool preserveSettlementRoute = false)
     {
         if (engagerKey == null || partyId == null) return false;
 
@@ -166,7 +171,8 @@ internal sealed class ConversationPartyTracker : IHandler
                     partyId,
                     current.EngagerIsDefender || engagerIsDefender,
                     current.WasAiDisabled,
-                    requestId);
+                    requestId,
+                    current.PreserveSettlementRoute);
                 return true;
             }
 
@@ -180,7 +186,8 @@ internal sealed class ConversationPartyTracker : IHandler
                 partyId,
                 engagerIsDefender,
                 wasAiDisabled,
-                requestId));
+                requestId,
+                preserveSettlementRoute));
             isEmpty = false;
             return true;
         }

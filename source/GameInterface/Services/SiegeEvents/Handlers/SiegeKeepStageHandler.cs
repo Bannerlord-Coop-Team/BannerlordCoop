@@ -2,10 +2,10 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
-using GameInterface.Services.Hideouts;
 using GameInterface.Services.MapEvents.Extensions;
 using GameInterface.Services.MapEvents.Messages;
 using GameInterface.Services.MapEvents.Messages.Leave;
+using GameInterface.Services.MapEvents.TroopSupply;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.PlayerCaptivityService.Messages;
 using GameInterface.Services.Players;
@@ -124,7 +124,7 @@ internal sealed class SiegeKeepStageHandler : IHandler
         if (request.QueryOnly)
             return Accept(request, seat, seconds, isLocked: false);
 
-        if (!stage.TrySelect(mapEvent, party, request.Troops ?? Array.Empty<HideoutTroopSelectionEntry>()))
+        if (!stage.TrySelect(mapEvent, party, request.Troops ?? Array.Empty<TroopSelectionEntry>()))
             return Reject(request, "That troop selection is no longer available.");
 
         return Accept(request, seat, seconds, roster.IsLocked(mapEvent));

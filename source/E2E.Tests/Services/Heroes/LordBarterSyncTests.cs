@@ -2008,7 +2008,6 @@ public class LordBarterSyncTests : MapEventTestBase
         UnresolvedContext,
         LordWithoutId,
         KingdomWithoutId,
-        GoldAtZero,
         ItemWithoutId,
         FiefWithoutId,
         ReleasedPrisonerWithoutId,
@@ -2024,7 +2023,6 @@ public class LordBarterSyncTests : MapEventTestBase
     [InlineData(UnsendableLordBarter.UnresolvedContext, "The conversation with this lord could not be identified.")]
     [InlineData(UnsendableLordBarter.LordWithoutId, "This lord could not be identified.")]
     [InlineData(UnsendableLordBarter.KingdomWithoutId, "The kingdom this lord would join could not be identified.")]
-    [InlineData(UnsendableLordBarter.GoldAtZero, "The offered gold is set to 0.")]
     [InlineData(UnsendableLordBarter.ItemWithoutId, "The offered item cannot be sent.")]
     [InlineData(UnsendableLordBarter.FiefWithoutId, "The offered fief cannot be sent.")]
     [InlineData(UnsendableLordBarter.ReleasedPrisonerWithoutId, "The offered prisoner cannot be sent.")]
@@ -2070,6 +2068,90 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
+    /// <summary>
+    /// Vanilla lists a side's gold even when that side has none, and its amount is capped at the
+    /// owner's gold, so clicking it offers 0 gold. That term changes nothing, so the offer is still
+    /// sent without it, and the server accepts it.
+    /// </summary>
+    [Fact]
+    public void LordBarter_GoldOfferedAtZero_IsSentWithoutItAndAccepted()
+    {
+        const int initialPlayerGold = 1000;
+        const int offeredGold = 500;
+        var client = Clients.First();
+        var player = CreatePartyWithRegisteredLeader();
+        var target = CreatePartyWithRegisteredLeader();
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+        var harmony = new Harmony($"e2e.lord-barter-zero-gold.{Guid.NewGuid():N}");
+
+        RegisterPlayer(client, player.HeroId, player.MobilePartyId);
+        SetMainHero(player.HeroId);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = 0;
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, player.PartyId, targetParty, target.PartyId, engagerIsDefender: true));
+        });
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        shownMessages.Clear();
+        harmony.Patch(
+            AccessTools.Method(typeof(InformationManager), nameof(InformationManager.DisplayMessage)),
+            prefix: new HarmonyMethod(typeof(LordBarterSyncTests), nameof(CaptureShownMessage)));
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(player.MobilePartyId, out var playerParty));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(target.HeroId, out var targetHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
+
+                var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
+                barter.AddBarterGroup(new GoldBarterGroup());
+                // CurrentAmount = 1 is what BarterItemVM sets on every listed barterable.
+                var playerGold = new GoldBarterable(playerHero, targetHero, playerParty.Party, targetParty.Party, initialPlayerGold) { CurrentAmount = offeredGold };
+                var lordGold = new GoldBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party, 0) { CurrentAmount = 1 };
+                Assert.Equal(0, lordGold.CurrentAmount);
+                foreach (var gold in new[] { playerGold, lordGold })
+                {
+                    gold.SetIsOffered(true);
+                    barter.AddBarterable<GoldBarterGroup>(gold);
+                }
+
+                LordBarterPatch.BeginPlayerBarterPostfix(barter);
+                Assert.False(LordBarterPatch.ApplyAndFinalizePlayerBarterPrefix(playerHero, barter));
+            });
+
+            TestEnvironment.FlushCoalescer();
+
+            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestLordBarter>());
+            var term = Assert.Single(request.Terms);
+            Assert.Equal((int)PeaceBarterTermType.Gold, term.Type);
+            Assert.Equal(player.HeroId, term.OwnerHeroId);
+            Assert.Equal(offeredGold, term.Amount);
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+            Assert.Empty(shownMessages);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            client.Call(LordBarterPatch.ClearPendingRequest);
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+            shownMessages.Clear();
+        }
+
+        Server.PumpGameThread();
+    }
+
     private static bool CaptureShownMessage(InformationMessage message)
     {
         shownMessages.Add(message.Information);
@@ -2092,8 +2174,6 @@ public class LordBarterSyncTests : MapEventTestBase
         {
             UnsendableLordBarter.KingdomWithoutId =>
                 new JoinKingdomAsClanBarterable(targetHero, ObjectHelper.SkipConstructor<Kingdom>(), isDefecting: true),
-            UnsendableLordBarter.GoldAtZero =>
-                new GoldBarterable(playerHero, targetHero, playerParty, targetParty, 1000),
             UnsendableLordBarter.ItemWithoutId =>
                 new ItemBarterable(
                     playerHero, targetHero, playerParty, targetParty, new ItemRosterElement(ObjectHelper.SkipConstructor<ItemObject>(), 1), 1),
@@ -2110,7 +2190,7 @@ public class LordBarterSyncTests : MapEventTestBase
 
         var barter = new BarterData(playerHero, targetHero, playerParty, targetParty, null);
         barter.AddBarterGroup(new DefaultsBarterGroup());
-        term.CurrentAmount = failure == UnsendableLordBarter.GoldAtZero ? 0 : 1;
+        term.CurrentAmount = 1;
         term.SetIsOffered(true);
         barter.AddBarterable<DefaultsBarterGroup>(term, false);
         return barter;

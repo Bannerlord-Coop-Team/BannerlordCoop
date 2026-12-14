@@ -112,7 +112,8 @@ public class BattleDamageRouter : IBattleDamageRouter
         public BattlePuppetHit Hit { get; }
         public Guid AttackerId { get; }
         public long ShotSequence { get; }
-        public WeaponComponentData AttackerWeapon { get; }
+        public string MissileItemId { get; }
+        public int MissileUsageIndex { get; }
         public long ReadyEpoch { get; }
         public long GuardCandidateId { get; }
 
@@ -120,14 +121,16 @@ public class BattleDamageRouter : IBattleDamageRouter
             BattlePuppetHit hit,
             Guid attackerId,
             long shotSequence,
-            WeaponComponentData attackerWeapon,
+            string missileItemId,
+            int missileUsageIndex,
             long readyEpoch,
             long guardCandidateId)
         {
             Hit = hit;
             AttackerId = attackerId;
             ShotSequence = shotSequence;
-            AttackerWeapon = attackerWeapon;
+            MissileItemId = missileItemId;
+            MissileUsageIndex = missileUsageIndex;
             ReadyEpoch = readyEpoch;
             GuardCandidateId = guardCandidateId;
         }
@@ -261,12 +264,13 @@ public class BattleDamageRouter : IBattleDamageRouter
         }
 
         long shotSequence = 0;
-        WeaponComponentData attackerWeapon = null;
+        string missileItemId = null;
+        int missileUsageIndex = 0;
         if (payload.What.Blow.IsMissile)
         {
             int missileIndex = payload.What.Blow.WeaponRecord.AffectorWeaponSlotOrMissileIndex;
             if (Mission.Current?._missilesDictionary.TryGetValue(missileIndex, out var missile) == true)
-                attackerWeapon = missile.Weapon.CurrentUsageItem;
+                battleDamageDataMapper.PackMissileWeapon(missile.Weapon, out missileItemId, out missileUsageIndex);
             else
                 Logger.Error("Failed to resolve routed missile weapon at source index {MissileIndex}", missileIndex);
 
@@ -299,7 +303,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             payload.What,
             attackerId,
             shotSequence,
-            attackerWeapon,
+            missileItemId,
+            missileUsageIndex,
             guardedHitWindow.Epoch + 1,
             guardCandidateId);
 
@@ -422,7 +427,8 @@ public class BattleDamageRouter : IBattleDamageRouter
             blow.IsMissile,
             isMount,
             pending.ShotSequence,
-            pending.AttackerWeapon,
+            pending.MissileItemId,
+            pending.MissileUsageIndex,
             session.OwnControllerId);
     }
 
@@ -733,9 +739,11 @@ public class BattleDamageRouter : IBattleDamageRouter
         bool disableDying = mission.DisableDying;
         MissionMode missionMode = mission.Mode;
         Agent mountBeforeBlow = victim.IsMount ? null : victim.MountAgent;
+        WeaponComponentData routedWeapon =
+            battleDamageDataMapper.ResolveMissileWeapon(damage.MissileItemId, damage.MissileUsageIndex);
         try
         {
-            BattleSpawnGate.RunWithRoutedBlow(damage.AttackerWeapon, damage.SourceControllerId,
+            BattleSpawnGate.RunWithRoutedBlow(routedWeapon, damage.SourceControllerId,
                 () => victim.RegisterBlow(blow, in collisionData));
         }
         finally
