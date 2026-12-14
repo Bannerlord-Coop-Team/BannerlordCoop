@@ -62,7 +62,7 @@
     <string id="coop_temporary_wanderer_backstory_c" text="지난번 일이 틀어진 뒤 내가 있던 무리는 흩어졌소. 장비는 챙겼고, 다음 고용주는 더 신중하게 고르기로 했지." /> <!-- My last company broke apart after a job went wrong. I kept my gear and decided to choose my next employer more carefully. -->
     <string id="coop_temporary_wanderer_backstory_d" text="필요한 게 있으면 말해 보시오. 조건이 합당하다면, 그대의 무리에서 내 몫은 해내겠소." /> <!-- Ask what you need of me. If the terms are fair, I will earn my place in your company. -->
     <string id="coop_temporary_wanderer_generic_backstory" text="나는 쓸 만한 무리를 찾고 있는 노련한 여행자이자 고용 검객이오." /> <!-- I am a seasoned traveller and hired blade looking for a capable company. -->
-    <string id="coop_temporary_wanderer_prebackstory" text="험한 길을 견딜 사람을 찾고 있소? 그렇다면 얘기 좀 해 봅시다." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
+    <string id="coop_temporary_wanderer_prebackstory" text="험난한 길을 견딜 사람을 찾고 있소? 그렇다면 얘기 좀 해 봅시다." /> <!-- You are looking for someone who can handle a hard road? Then we should talk. -->
     <string id="coop_temporary_wanderer_response_1" text="길 위에서 쌓은 경험은 쓸모가 있지." /> <!-- Experience on the road is useful. -->
     <string id="coop_temporary_wanderer_response_2" text="그 이야기에는 빠진 게 많은 것 같군." /> <!-- That story leaves out a great deal. -->
     <string id="coop_tournament_active_description" text="현재 마상 시합이 진행 중입니다." /> <!-- The tournament is currently in progress. -->
@@ -101,7 +101,7 @@ Enrolled competitors:
     <string id="coop_vassalage_rejected" text="신하 계약을 완료할 수 없습니다." /> <!-- The vassalage agreement could not be completed. -->
     <string id="str_coop_arena_coming_soon" text="출시 예정" /> <!-- COMING SOON -->
     <string id="str_coop_army_cannot_invite_player" text="플레이어를 군대에 초대할 수 없습니다." /> <!-- You cannot invite a player to your army. -->
-    <string id="str_coop_art_of_trade_purchase_refused" text="물품을 살 골드가 더 이상 없어 거래가 취소되었습니다." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
+    <string id="str_coop_art_of_trade_purchase_refused" text="물품을 살 골드가 부족해 거래가 취소되었습니다." /> <!-- You no longer had the gold to buy the goods, so the deal was called off. -->
     <string id="str_coop_barter_bandit_invalid_terms" text="협동 모드에서 안전 통행 제안으로는 골드, 아이템, 포로만 도적에게 넘길 수 있습니다." /> <!-- Safe-passage offers in co-op can only transfer gold, items, or prisoners to the bandits. -->
     <string id="str_coop_barter_bandit_server_rejected" text="서버가 도적 흥정을 거부했습니다." /> <!-- The server rejected the bandit barter. -->
     <string id="str_coop_barter_bandit_unsendable" text="도적 흥정을 서버로 보낼 수 없습니다." /> <!-- Unable to send the bandit barter to the server. -->
@@ -127,7 +127,7 @@ Enrolled competitors:
     <string id="str_coop_barter_troop" text="소대" /> <!-- Troop -->
     <string id="str_coop_battle_ended_returning_to_map" text="전투가 끝났습니다. 지도로 돌아갑니다." /> <!-- This battle has ended. Returning to the map. -->
     <string id="str_coop_battle_fast_forward_disabled" text="협동 전투 중에는 빨리 감기를 사용할 수 없습니다." /> <!-- Fast forwarding is disabled during cooperative battles. -->
-    <string id="str_coop_battle_reserve_not_received" text="부대의 소대 예비 병력을 받지 못해 전투를 시작할 수 없습니다. 캠페인 지도로 돌아갑니다." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
+    <string id="str_coop_battle_reserve_not_received" text="부대의 예비 병력 정보를 수신하지 못해 전투를 시작할 수 없습니다. 캠페인 지도로 돌아갑니다." /> <!-- Unable to start the battle because your party's troop reserve was not received. Returning to the campaign map. -->
     <string id="str_coop_battle_ship_capture_already_captured" text="다른 사람이 먼저 나포했습니다" /> <!-- someone captured it first -->
     <string id="str_coop_battle_ship_capture_busy" text="소유권이 바뀌는 중입니다. 다시 시도하십시오" /> <!-- it is changing hands, try again -->
     <string id="str_coop_battle_ship_capture_cannot_be_taken" text="나포할 수 없는 선박입니다" /> <!-- it can't be taken over -->
@@ -143,7 +143,7 @@ Enrolled competitors:
     <string id="str_coop_blood_feud_blood_money_changed" text="{CLAN}와(과)의 피의 분쟁을 끝내기 위한 피의 대가가 이제 {BLOOD_MONEY} 골드이므로, 분쟁이 끝나지 않았습니다." /> <!-- The blood money to end your blood feud with the {CLAN} is now {BLOOD_MONEY} gold, so the feud hasn't ended. -->
     <string id="str_coop_blood_feud_ended_by_agreement" text="{CLAN}와(과)의 피의 분쟁이 합의로 끝났습니다." /> <!-- Your blood feud with the {CLAN} has ended by agreement. -->
     <string id="str_coop_blood_feud_execution_risk_ended" text="당신의 {RELATION} {CLAN_MEMBER.NAME}은(는) 이제 {FEUDED_CLAN}와(과)의 피의 분쟁으로 처형당할 위험이 없습니다." /> <!-- Your {RELATION} {CLAN_MEMBER.NAME} is no longer at risk of being executed as part of your blood feud with {FEUDED_CLAN}. -->
-    <string id="str_coop_blood_feud_not_enough_gold" text="피의 대가를 지불할 골드가 더 이상 부족하여 {CLAN}와(과)의 피의 분쟁이 끝나지 않았습니다." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
+    <string id="str_coop_blood_feud_not_enough_gold" text="피의 대가를 지불할 골드가 부족하여 {CLAN}와(과)의 피의 분쟁이 끝나지 않았습니다." /> <!-- You no longer have enough gold to pay the blood money, so your blood feud with the {CLAN} hasn't ended. -->
     <string id="str_coop_blood_feud_player_clan_agreement_only" text="다른 플레이어의 클랜과의 피의 분쟁은 그 클랜을 이끄는 플레이어와의 거래에서 합의해야만 끝낼 수 있습니다." /> <!-- A blood feud with another player's clan can only be ended by agreeing to it in a trade with the player who leads that clan. -->
     <string id="str_coop_boardgame_already_playing" text="이미 보드게임을 하고 있습니다." /> <!-- You are already playing a board game. -->
     <string id="str_coop_boardgame_challenge_accept" text="수락" /> <!-- Accept -->
