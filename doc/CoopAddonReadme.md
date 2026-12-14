@@ -6,6 +6,9 @@ loads it. When co-op starts a server or client session, it scans every active mo
 for these files and registers each `CoopAddon` it finds into the session. Without co-op installed the file is never
 touched.
 
+This page gives an overview of what an addon can do. To build one step by step, follow the
+[Coop Addon Quickstart](CoopAddonQuickstart.md).
+
 ## Writing an addon
 
 1. Reference `Coop.Api` with `Private="false"`, so co-op's own copy is the only one loaded, and reference
@@ -41,18 +44,22 @@ look up ids inside `RunSafe`) apply to addons too. The analyzers catch some of t
 
 | Rule | Severity | Catches |
 | --- | --- | --- |
-| COOP001 | Error | a message sent through `ICoopNetwork` that isn't a `[ProtoContract]` |
-| COOP002 | Warning | an `ICoopObjects` lookup in a `[ProtoContract]` message handler that runs outside `ICoopGameThread.RunSafe` |
+| COOP001 | Error | a message sent through `ICoopNetwork` that isn't a `[ProtoContract]`, is a class with no parameterless constructor, or has fields but no `[ProtoMember]` |
+| COOP002 | Warning | an `ICoopObjects` lookup or `ICoopPlayers.TryActAsPlayer` call in a `[ProtoContract]` message handler that runs outside `ICoopGameThread.RunSafe` |
 | COOP004 | Warning | `ICoopPatchPolicy.AllowOriginals` outside a `[ProtoContract]` message handler |
 | COOP005 | Warning | a `[ProtoContract]` type in the global namespace or a co-op namespace, where its network id can collide |
+| COOP006 | Warning | an `IMessageBroker.Subscribe` with a lambda that captures a variable, or a static method, which the broker holds weakly and drops |
+| COOP007 | Error | a `CoopAddon` with no public parameterless constructor, which co-op can't create |
+| COOP008 | Warning | a `CoopAddon` in an assembly whose name doesn't end in `.CoopAddon`, which co-op never loads |
 
 ## Syncing state with AutoSync
 
 AutoSync sends a field or property to every client whenever the server changes it, with no messages or handlers to
 write:
 
-- An `IAutoSync` class adds the field or property through the `IAutoSyncRegistry` its constructor takes. A field
-  syncs when a method of its own class sets it, and a property whenever its setter runs.
+- An `IAutoSync` class adds the field or property through the `IAutoSyncRegistry` its constructor takes, by an
+  expression like `(PingBoard board) => board.TotalPings` or, for a private member, by name. A field syncs when a
+  method of its own class sets it, and a property whenever its setter runs.
 - AutoSync names the changed object by its co-op id. Game objects already have one. A mod's own class needs a
   `CoopObjectRegistry<T>`, which registers the instances that exist when a session starts. If the server creates new
   instances during play, list their constructors in `Constructors` so clients create their copies too.
@@ -82,7 +89,8 @@ A broken addon is skipped rather than stopping co-op:
 
 - **Whole addon:** one that won't load, whose constructor throws, or whose `Register` throws is skipped.
 - **Patches:** when one of an addon's patches fails to apply, all of that addon's patches are removed.
-- **Single classes:** a handler, registry or AutoSync class whose constructor throws is skipped on its own.
+- **Single classes:** a handler, registry, AutoSync class or coop command whose constructor throws is skipped on its
+  own, and so is a coop command whose name is already taken.
 
 The logs name the addon each time, and crash reports list the loaded addons.
 
@@ -91,5 +99,7 @@ The logs name the addon each time, and crash reports list the loaded addons.
 1. Copy the built `*.CoopAddon.dll` into its module's `bin\Win64_Shipping_Client` folder, or a subfolder of it.
 2. Load the module on the server and on each client. From Visual Studio, `setx CoopDebugModules "*YourModule"` adds it
    to the coop launch profiles.
-3. Check `Coop_server.log` and `Coop_client.log` for `Loaded coop addon`, followed by the addon's type, version and
-   file. Otherwise a `Skipping coop addon` or `Could not create coop addon` line gives the reason.
+3. In a session, run `coop.addons.list` in the console on the server and on a client. It lists the addons that side
+   loaded, and each one it skipped with the reason.
+4. For more detail, check `Coop_server.log` and `Coop_client.log` for `Loaded coop addon`, followed by the addon's type,
+   version and file. Otherwise a `Skipping coop addon` or `Could not create coop addon` line gives the reason.
