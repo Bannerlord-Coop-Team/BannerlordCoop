@@ -47,7 +47,7 @@ public sealed class MovementDistanceBands : IMovementDistanceBands
         // Worst case: both head straight at each other.
         float closingSpeed = agentSpeed + focusSpeed;
         float effective = distance.Value - (closingSpeed * ApproachLookaheadSeconds);
-        // Moving closer happens at the band edge; moving away needs Hysteresis past it, so edges don't flap.
+        // Leaving the previous band needs Hysteresis past its edge, so edges don't flap.
         float nearEdge = previous == MovementDistanceBand.Near ? NearDistance + Hysteresis : NearDistance;
         if (effective < nearEdge) return MovementDistanceBand.Near;
 

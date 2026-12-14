@@ -1083,6 +1083,7 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         mountMovement.Clear();
 
         Agent recipientFocus = null;
+        float focusSpeed = 0f;
         if (movementRateController.TryGetReceiverFocusAgentId(
                 controllerId,
                 out Guid focusAgentId) &&
@@ -1092,8 +1093,8 @@ public partial class AgentMovementHandler : IAgentMovementHandler
             focusInfo.Agent.IsActive())
         {
             recipientFocus = focusInfo.Agent;
+            focusSpeed = recipientFocus.GetRealGlobalVelocity().AsVec2.Length;
         }
-        float focusSpeed = recipientFocus == null ? 0f : recipientFocus.GetRealGlobalVelocity().AsVec2.Length;
 
         if (captureKeys.Length < capturedMovements.Count)
             captureKeys = new MovementPriorityKey[capturedMovements.Count];
