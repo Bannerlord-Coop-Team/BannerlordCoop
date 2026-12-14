@@ -241,7 +241,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (ModInformation.IsClient) return;
         if (!(payload.Who is NetPeer initiatorPeer)) return;
-        if (!playerManager.TryGetPlayer(initiatorPeer, out var initiator)) return;
+        if (!playerManager.TryGetCurrentPlayer(initiatorPeer, out var initiator)) return;
         if (!playerManager.TryGetPlayer(payload.What.TargetControllerId, out var target) ||
             target.ControllerId == initiator.ControllerId ||
             !playerManager.TryGetCurrentConnectedPeer(target.ControllerId, out var targetPeer) ||
