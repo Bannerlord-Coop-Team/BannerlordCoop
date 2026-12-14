@@ -25,6 +25,7 @@ public interface IClanFinance : IGameAbstraction
 {
     bool IsNonLeaderMember(Hero hero);
     bool CanChangeGold(Hero hero);
+    bool IsGoldChangeDisabledInSettlement(Hero hero);
     void UpdateDisconnectedHeroes(string[] heroIds);
     ClanFinanceSettings GetSettings(Hero member);
     void Initialize(Dictionary<string, ClanFinanceSettings> settings);
@@ -94,9 +95,7 @@ public class ClanFinance : IClanFinance
             if (disconnected) return false;
         }
 
-        // Don't tick gold change when the hero is in a settlement based on config
-        if (hero.CurrentSettlement != null
-            && !ModConfigProvider.ModOptions.GoldFoodInfluenceChangeInSettlements) return false;
+        if (IsGoldChangeDisabledInSettlement(hero)) return false;
 
         var mapEvent = hero.PartyBelongedTo?.MapEvent;
 
@@ -113,6 +112,10 @@ public class ClanFinance : IClanFinance
 
         return true;
     }
+
+    // Don't tick gold change when the hero is in a settlement based on config
+    public bool IsGoldChangeDisabledInSettlement(Hero hero) =>
+        hero.CurrentSettlement != null && !ModConfigProvider.ModOptions.GoldFoodInfluenceChangeInSettlements;
 
     public ClanFinanceSettings GetSettings(Hero member)
     {
