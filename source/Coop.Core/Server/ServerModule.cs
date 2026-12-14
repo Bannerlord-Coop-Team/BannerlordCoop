@@ -133,6 +133,7 @@ public class ServerModule : CommonModule
             .InstancePerLifetimeScope()
             .AutoActivate();
         builder.RegisterType<ServerShutdownCommand.ShutdownCoopCommand>().As<ICoopCommand>().InstancePerDependency();
+        // Only the dedicated host supplies the saved exit capability.
         if (savedServerStop != null)
         {
             builder.RegisterInstance(savedServerStop).As<ISavedServerStop>().ExternallyOwned();

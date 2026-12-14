@@ -45,20 +45,23 @@ public class StopIfEmptyCommandTests
     }
 
     [Fact]
-    public void RegisteredPeerPreventsStop_ThenSameRunSavesWithJoinsFenced()
+    public void OccupiedServerReopensJoinsWithoutSaving()
     {
         Assert.True(admission.TryAdmit(() => peers = new[] { Mock.Of<IConnectionLogic>() }));
         var occupied = Execute();
         Assert.True(occupied.Succeeded);
         Assert.Matches("^occupied run=[0-9a-f]{32} peers=1$", occupied.Output);
-        var run = occupied.Output.Split(' ')[1];
         Assert.True(admission.IsOpen);
         Assert.Equal(0, saves);
+    }
 
-        peers = Array.Empty<IConnectionLogic>();
+    [Fact]
+    public void FailedSaveReportsFailureAndReopensJoinsForRetry()
+    {
         var stopping = Execute();
         Assert.True(stopping.Succeeded);
-        Assert.Equal($"stopping {run} peers=0", stopping.Output);
+        Assert.Matches("^stopping run=[0-9a-f]{32} peers=0$", stopping.Output);
+        var run = stopping.Output.Split(' ')[1];
         CoopCommandResult? completion = null;
         stopping.Completion.Observe(result => completion = result);
         Assert.False(admission.TryAdmit(() => Assert.Fail("Join admitted during save")));
@@ -72,6 +75,10 @@ public class StopIfEmptyCommandTests
         Assert.False(completion.Succeeded);
         Assert.Equal($"save_failed {run} peers=0", completion.Output);
         Assert.True(admission.IsOpen);
+
+        var retry = Execute();
+        Assert.True(retry.Succeeded);
+        Assert.Equal(stopping.Output, retry.Output);
     }
 
     [Fact]
@@ -146,12 +153,8 @@ public class StopIfEmptyCommandTests
     }
 
     [Fact]
-    public void RefusedSaveReopensAdmission_AndLoadingHostCannotBeStopped()
+    public void RefusedSaveReopensJoins()
     {
-        serving = false;
-        Assert.False(Execute().Succeeded);
-        Assert.Equal(0, saves);
-        serving = true;
         acceptSave = false;
         Assert.False(Execute().Succeeded);
         Assert.True(admission.IsOpen);

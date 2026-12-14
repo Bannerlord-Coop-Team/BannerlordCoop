@@ -69,7 +69,7 @@ namespace Coop.Core
             bool standaloneServerProcess = false,
             Action<string> setCrashPhase = null,
             string coopLogFilePath = null)
-            : this(null, standaloneServerProcess, setCrashPhase, coopLogFilePath)
+            : this(savedServerStop: null, standaloneServerProcess, setCrashPhase, coopLogFilePath)
         {
         }
 
