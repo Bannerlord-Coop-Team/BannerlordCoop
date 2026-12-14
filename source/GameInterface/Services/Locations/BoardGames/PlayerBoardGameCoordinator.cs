@@ -378,7 +378,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
         GameThread.RunSafe(() => ApplyRemoteMove(payload.What), context: nameof(Handle_NetworkPlayerBoardGameMove));
     }
 
@@ -390,7 +389,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
         GameThread.RunSafe(() => ApplyRemoteCapture(payload.What), context: nameof(Handle_NetworkPlayerBoardGamePawnCaptured));
     }
 
@@ -404,7 +402,6 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
         GameThread.RunSafe(() => ApplyRemoteResult(payload.What), context: nameof(Handle_NetworkPlayerBoardGameFinished));
     }
 
@@ -418,13 +415,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
-        GameThread.RunSafe(() =>
-        {
-            if (activeGame == null) return;
-            CompleteLocalGame(activeGame.Logic, GameOverEnum.PlayerCanceledTheGame);
-            ShowMessage("The other player left the board game.");
-        }, context: nameof(Handle_NetworkPlayerBoardGameCancelled));
+        GameThread.RunSafe(() => ApplyRemoteCancel(payload.What), context: nameof(Handle_NetworkPlayerBoardGameCancelled));
     }
 
     private void Handle_PlayerDisconnected(MessagePayload<PlayerDisconnected> payload)
@@ -502,7 +493,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
     private void ApplyRemoteMove(NetworkPlayerBoardGameMove message)
     {
-        var board = activeGame?.Logic?.Board;
+        if (!TryGetRemoteGame(message.GameId, message.SenderControllerId, out var game)) return;
+
+        var board = game.Logic?.Board;
         if (board == null || message.FromIndex < 0 || message.FromIndex >= board.PlayerTwoUnits.Count ||
             message.ToIndex < 0 || message.ToIndex >= board.Tiles.Length)
         {
@@ -524,7 +517,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
     private void ApplyRemoteCapture(NetworkPlayerBoardGamePawnCaptured message)
     {
-        var board = activeGame?.Logic?.Board;
+        if (!TryGetRemoteGame(message.GameId, message.SenderControllerId, out var game)) return;
+
+        var board = game.Logic?.Board;
         if (board == null || message.Index < 0 || message.Index >= board.PlayerOneUnits.Count) return;
 
         board.SetPawnCaptured(board.PlayerOneUnits[message.Index]);
@@ -532,7 +527,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
 
     private void ApplyRemoteResult(NetworkPlayerBoardGameFinished message)
     {
-        var logic = activeGame?.Logic;
+        if (!TryGetRemoteGame(message.GameId, message.SenderControllerId, out var game)) return;
+
+        var logic = game.Logic;
         if (logic == null) return;
 
         applyingRemoteResult = true;
@@ -558,6 +555,14 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         {
             applyingRemoteResult = false;
         }
+    }
+
+    private void ApplyRemoteCancel(NetworkPlayerBoardGameCancelled message)
+    {
+        if (!TryGetRemoteGame(message.GameId, message.SenderControllerId, out var game)) return;
+
+        CompleteLocalGame(game.Logic, GameOverEnum.PlayerCanceledTheGame);
+        ShowMessage("The other player left the board game.");
     }
 
     private void CompleteLocalGame(MissionBoardGameLogic logic, GameOverEnum gameOver)
@@ -664,10 +669,14 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     private static bool IsSupportedPlayerBoardGame(int boardGameType)
         => boardGameType == (int)CultureObject.BoardGameType.Tablut;
 
-    private bool IsRemoteGameMessage(string gameId, string senderControllerId)
-        => activeGame != null &&
-           activeGame.GameId == gameId &&
-           activeGame.OtherControllerId == senderControllerId;
+    private bool TryGetRemoteGame(string gameId, string senderControllerId, out ClientGame game)
+    {
+        game = activeGame;
+        if (game != null && game.GameId == gameId && game.OtherControllerId == senderControllerId) return true;
+
+        game = null;
+        return false;
+    }
 
     private void RelayToPlayers<T>(object sender, string gameId, string senderControllerId, T message)
         where T : ICommand
