@@ -12,6 +12,7 @@ using Missions.Services.Network;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using Xunit;
+using AgentData = Missions.Agents.Packets.AgentData;
 
 namespace E2E.Tests.Services.Missions;
 
@@ -110,9 +111,8 @@ public partial class MovementTrafficTests
             mirror.MountAgent = null;
             handler.PollMovement(0.025f);
 
-            Assert.Contains(
-                MovementPacketsTo(network, "placed").SelectMany(packet => packet.Agents),
-                agent => agent.MountData == null);
+            AgentData sent = Assert.Single(MovementPacketsTo(network, "placed").SelectMany(packet => packet.Agents));
+            Assert.Null(sent.MountData);
         });
     }
 

@@ -1325,7 +1325,10 @@ public partial class AgentMovementHandler : IAgentMovementHandler
         if (captured.IsPriority) return false;
         if (!captured.IsMount && captured.AgentData.HasDeckPose) return false;
         if (last == null || last.IsMount != captured.IsMount) return false;
-        return captured.IsMount || (last.AgentData.MountData == null) == (captured.AgentData.MountData == null);
+        if (captured.IsMount) return true;
+        bool wasMounted = last.AgentData.MountData != null;
+        bool isMounted = captured.AgentData.MountData != null;
+        return wasMounted == isMounted;
     }
 
     private bool IsHeartbeatDue(LastSentMovementState state)
