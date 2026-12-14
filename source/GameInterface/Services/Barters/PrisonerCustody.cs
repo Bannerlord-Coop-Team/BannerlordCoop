@@ -4,10 +4,22 @@ using TaleWorlds.CampaignSystem.Party;
 
 namespace GameInterface.Services.Barters;
 
-internal static class PrisonerCustody
+internal interface IPrisonerCustody
 {
     /// <summary>A talk with a prisoner the requester's party holds has nothing to lock; custody is the authority.</summary>
-    public static bool IsHeldByRequester(IObjectManager objectManager, string captorId, PartyBase requesterParty, Hero targetHero) =>
+    bool IsHeldByRequester(string captorId, PartyBase requesterParty, Hero targetHero);
+}
+
+internal sealed class PrisonerCustody : IPrisonerCustody
+{
+    private readonly IObjectManager objectManager;
+
+    public PrisonerCustody(IObjectManager objectManager)
+    {
+        this.objectManager = objectManager;
+    }
+
+    public bool IsHeldByRequester(string captorId, PartyBase requesterParty, Hero targetHero) =>
         objectManager.TryGetObject(captorId, out PartyBase captor) &&
         captor == requesterParty &&
         targetHero.IsPrisoner &&

@@ -38,6 +38,7 @@ internal sealed class PeaceBarterHandler : IHandler
     private readonly ConversationPartyTracker conversationPartyTracker;
     private readonly ILocationConversationTracker locationConversationTracker;
     private readonly IBarterClientPresentation barterClientPresentation;
+    private readonly IPrisonerCustody prisonerCustody;
     private readonly ISendCoalescer sendCoalescer;
 
     public PeaceBarterHandler(
@@ -48,8 +49,10 @@ internal sealed class PeaceBarterHandler : IHandler
         ConversationPartyTracker conversationPartyTracker,
         ILocationConversationTracker locationConversationTracker,
         IBarterClientPresentation barterClientPresentation,
+        IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
+        this.prisonerCustody = prisonerCustody;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
@@ -261,7 +264,7 @@ internal sealed class PeaceBarterHandler : IHandler
         }
         else if (context == PeaceConversationContext.PlayerPartyPrisoner)
         {
-            if (!PrisonerCustody.IsHeldByRequester(objectManager, request.ContextId, playerParty, targetHero))
+            if (!prisonerCustody.IsHeldByRequester(request.ContextId, playerParty, targetHero))
             {
                 reason = "That lord is no longer your prisoner.";
                 return false;

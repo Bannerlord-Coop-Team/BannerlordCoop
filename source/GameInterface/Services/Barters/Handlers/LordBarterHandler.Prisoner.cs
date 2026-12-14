@@ -12,7 +12,7 @@ internal sealed partial class LordBarterHandler
     private bool IsHeldByRequesterParty(
         NetworkRequestLordBarter request, MobileParty mobileParty, Hero targetHero, ref string reason)
     {
-        if (!PrisonerCustody.IsHeldByRequester(objectManager, request.ContextId, mobileParty.Party, targetHero))
+        if (!prisonerCustody.IsHeldByRequester(request.ContextId, mobileParty.Party, targetHero))
             return false;
 
         reason = null;

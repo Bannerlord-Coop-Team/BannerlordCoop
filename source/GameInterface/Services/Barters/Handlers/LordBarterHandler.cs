@@ -47,6 +47,7 @@ internal sealed partial class LordBarterHandler : IHandler
     private readonly ISiegeEventInterface siegeEventInterface;
     private readonly IStatisticsCampaignBehaviorInterface statisticsInterface;
     private readonly IKingdomClanLimit kingdomClanLimit;
+    private readonly IPrisonerCustody prisonerCustody;
     private readonly ISendCoalescer sendCoalescer;
     private readonly Dictionary<NetPeer, LordBarterAuthorization> authorizations =
         new Dictionary<NetPeer, LordBarterAuthorization>();
@@ -66,8 +67,10 @@ internal sealed partial class LordBarterHandler : IHandler
         ISiegeEventInterface siegeEventInterface,
         IStatisticsCampaignBehaviorInterface statisticsInterface,
         IKingdomClanLimit kingdomClanLimit,
+        IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
+        this.prisonerCustody = prisonerCustody;
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
         this.network = network;
