@@ -1,4 +1,5 @@
 ﻿using Autofac;
+using GameInterface.Services.UI;
 using System;
 using Xunit;
 
@@ -90,6 +91,33 @@ public class ContainerProviderTests
         });
 
         Assert.False(resolvedAfterClear);
+    }
+
+    [Fact]
+    public void MenuLinkOpener_IsUsedBeforeDuringAndAfterSession()
+    {
+        var menuOpener = new LinkOpener();
+        using var sessionScope = new ContainerBuilder().Build();
+
+        ContainerProvider.SetMenuLinkOpener(menuOpener);
+        try
+        {
+            Assert.True(ContainerProvider.TryResolveLinkOpener(out var beforeSession));
+            Assert.Same(menuOpener, beforeSession);
+
+            UseScope(sessionScope, () =>
+            {
+                Assert.True(ContainerProvider.TryResolveLinkOpener(out var duringSession));
+                Assert.Same(menuOpener, duringSession);
+                ContainerProvider.Clear();
+                Assert.True(ContainerProvider.TryResolveLinkOpener(out var afterSession));
+                Assert.Same(menuOpener, afterSession);
+            });
+        }
+        finally
+        {
+            ContainerProvider.SetMenuLinkOpener(null);
+        }
     }
 
     /// <summary>

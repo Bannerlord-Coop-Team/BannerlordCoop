@@ -9,7 +9,7 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.UI;
 
-[Collection(nameof(CoopOptionsViewModelCollection))]
+[Collection(nameof(ViewModelCacheCollection))]
 public class NetworkOptionsTests
 {
     [Fact]
