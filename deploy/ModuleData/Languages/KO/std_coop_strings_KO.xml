@@ -38,7 +38,7 @@
     <string id="coop_player_party_hostile_prompt" text="응? 원하는 게 뭐지?" /> <!-- Eh? What do you want? -->
     <string id="coop_player_party_hostile_yield" text="항복하겠소! 부하들을 물려주시오." /> <!-- I yield! Call your men off. -->
     <string id="coop_player_party_interaction_disabled" text="이 선택지는 사용할 수 없습니다." /> <!-- This option is not available. -->
-    <string id="coop_player_party_interaction_hostile_disabled" text="적대 상태에서는 사용할 수 없음" /> <!-- Not available while hostile -->
+    <string id="coop_player_party_interaction_hostile_disabled" text="적대 상태에서는 사용할 수 없습니다." /> <!-- Not available while hostile -->
     <string id="coop_player_party_interaction_mercenary_already_mercenary" text="당신의 클랜은 이미 이 왕국의 용병입니다" /> <!-- Your clan is already a mercenary for this kingdom -->
     <string id="coop_player_party_interaction_mercenary_clan_is_in_kingdom" text="용병으로 지원하려면 현재 왕국을 떠나야 합니다." /> <!-- You must leave your current kingdom to apply as a mercenary. -->
     <string id="coop_player_party_interaction_mercenary_incompatible_wars" text="상대 플레이어의 왕국이 전쟁 중이지 않은 세력과 당신이 전쟁 중입니다." /> <!-- You are at war with a faction the other player's kingdom is not at war with. -->
