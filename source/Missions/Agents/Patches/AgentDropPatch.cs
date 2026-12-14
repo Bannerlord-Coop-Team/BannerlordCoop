@@ -57,6 +57,7 @@ namespace Missions.Agents.Patches
             if (__state.IsCaptured) WeaponDropItemTracker.End();
         }
 
+        // Captures registered agents outside AllowedThread, a deregistered battle casualty, and a puppet in its replayed death.
         internal static DropState Capture(Agent agent, EquipmentIndex itemIndex)
         {
             if (agent == null || !ContainerProvider.TryResolve<INetworkAgentRegistry>(out var registry)) return default;

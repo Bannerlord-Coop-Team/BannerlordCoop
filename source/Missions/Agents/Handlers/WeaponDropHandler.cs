@@ -304,7 +304,7 @@ public class WeaponDropHandler : IWeaponDropHandler
     private void HandleWeaponDropped(MessagePayload<WeaponDropped> payload)
     {
         WeaponDropped dropped = payload.What;
-        if (!networkAgentRegistry.TryGetLastAgentInfo(dropped.Agent, out var agentInfo, out bool locallyControlled))
+        if (!networkAgentRegistry.TryGetCosmeticAgentInfo(dropped.Agent, out var agentInfo, out bool locallyControlled))
         {
             Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
             return;

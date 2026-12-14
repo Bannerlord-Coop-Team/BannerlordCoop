@@ -49,8 +49,8 @@ public interface INetworkAgentRegistry : IDisposable
     // Routed damage relies on this to resolve dead attackers and victims.
     bool TryGetCosmeticAgent(Guid agentId, out Agent agent);
     bool TryGetCosmeticAgentId(Agent agent, out Guid agentId);
-    // A native drop may need the last authority after the agent has left the live registry.
-    bool TryGetLastAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled);
+    // Also gives the authority it last had, which a native drop after deregistration needs.
+    bool TryGetCosmeticAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled);
     void ForgetCosmeticAgent(Agent agent);
     bool TryGetAgentInfo(string movementScopeId, ushort movementId, out CoopAgentInfo agentInfo);
     bool TryGetHeroAgentInfo(Hero hero, out CoopAgentInfo agentInfo);
@@ -364,7 +364,7 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         }
     }
 
-    public bool TryGetLastAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled)
+    public bool TryGetCosmeticAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled)
     {
         lock (gate)
         {

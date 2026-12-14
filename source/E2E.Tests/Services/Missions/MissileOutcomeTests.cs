@@ -557,7 +557,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void ReplicatedDeathDrop_ConsumedPickupThenOwnerDrop_RemovesLateNativeCopy()
+    public void ReplicatedDeathDrop_NativeCopyAfterConsumedPickup_IsRemoved()
     {
         RunWinningPickup((client, native, drop, pickup) =>
         {
@@ -568,7 +568,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void ReplicatedDeathDrop_ConsumedPickupBeforeOwnerDrop_RemovesObservedCopy()
+    public void ReplicatedDeathDrop_NativeCopyBeforeConsumedPickup_IsRemoved()
     {
         RunWinningPickup((client, native, drop, pickup) =>
         {
