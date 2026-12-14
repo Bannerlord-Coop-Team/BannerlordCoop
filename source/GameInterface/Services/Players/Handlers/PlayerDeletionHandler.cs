@@ -157,9 +157,9 @@ internal class PlayerDeletionHandler : IHandler
 
     private void RetirePlayer(NetPeer peer)
     {
-        if (!playerManager.TryGetPlayer(peer, out var player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
-            Logger.Warning("Retirement request from peer {PeerId} with no registered player", peer.Id);
+            Logger.Warning("Retirement request from peer {PeerId} with no current registered player", peer.Id);
             return;
         }
 
@@ -203,11 +203,11 @@ internal class PlayerDeletionHandler : IHandler
 
     private void DeletePlayer(NetPeer peer, string requestedHeroId, bool keepConnected)
     {
-        if (!playerManager.TryGetPlayer(peer, out var player))
+        if (!playerManager.TryGetCurrentPlayer(peer, out var player))
         {
-            // Never kick here: a peer without a player may be mid-join, and its request is at
+            // Never kick here: a peer without a current player may be mid-join or superseded, and its request is at
             // worst a no-op.
-            Logger.Warning("Delete request from peer {PeerId} with no registered player", peer.Id);
+            Logger.Warning("Delete request from peer {PeerId} with no current registered player", peer.Id);
             network.Send(peer, new NetworkDeletePlayerDenied("No registered player found for this connection."));
             return;
         }

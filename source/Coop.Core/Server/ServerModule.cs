@@ -19,6 +19,7 @@ using Coop.Core.Server.Connections;
 using Coop.Core.Server.Policies;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Instances.Handlers;
+using Coop.Core.Server.Services.Instances.Relay;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Save;
@@ -85,7 +86,11 @@ public class ServerModule : CommonModule
         builder.RegisterType<CoopServer>().As<ICoopServer>().As<INetwork>().As<INetEventListener>().InstancePerLifetimeScope();
         builder.RegisterType<UdpBindDiagnostics>().As<IUdpBindDiagnostics>().InstancePerDependency();
         builder.RegisterType<SendCoalescer>().As<ISendCoalescer>().InstancePerLifetimeScope();
+        builder.RegisterType<PartyBehaviorSendTracker>().As<IPartyBehaviorSendTracker>().InstancePerLifetimeScope();
         builder.RegisterType<CoopSaveManager>().As<ICoopSaveManager>().InstancePerLifetimeScope();
+        builder.RegisterType<LoadedSaveRepairer>().As<ILoadedSaveRepairer>().InstancePerDependency();
+        builder.RegisterType<SavedPlayerRegistrationSelector>().As<ISavedPlayerRegistrationSelector>().InstancePerDependency();
+        builder.RegisterType<JoinSaveTransfer>().As<IJoinSaveTransfer>().InstancePerDependency();
         builder.RegisterType<JoinCampaignBaselineSender>()
             .As<IJoinCampaignBaselineSender>()
             .InstancePerDependency();
@@ -111,6 +116,7 @@ public class ServerModule : CommonModule
             .As<IMissionManager>()
             .As<IMissionMembershipRegistry>()
             .InstancePerLifetimeScope();
+        builder.RegisterType<RelayDropLog>().As<IRelayDropLog>().InstancePerLifetimeScope();
         builder.RegisterType<BattleCompletionTracker>().As<IBattleCompletionTracker>().InstancePerDependency();
         builder.RegisterType<NavalBattleMemberResolver>().As<INavalBattleMemberResolver>().InstancePerDependency();
         builder.RegisterType<SettlementEncounterDistanceValidator>()

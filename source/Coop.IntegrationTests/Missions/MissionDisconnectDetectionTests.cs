@@ -192,9 +192,9 @@ public class MissionDisconnectDetectionTests
             TestEnvironment.Server.Call(() =>
             {
                 var playerManager = TestEnvironment.Server.Resolve<IPlayerManager>();
-                Assert.True(playerManager.AddPlayer(
-                    new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty)));
-                playerManager.SetPeer(controllerId, client.NetPeer);
+                var player = new Player(controllerId, string.Empty, string.Empty, string.Empty, string.Empty);
+                Assert.True(playerManager.AddPlayer(player));
+                Assert.True(playerManager.TrySetPeer(player, client.NetPeer));
             });
             members.Add(new Member(client, controllerId));
         }
@@ -206,7 +206,7 @@ public class MissionDisconnectDetectionTests
         GameThreadTestRunner.Run(() =>
             TestEnvironment.Server.SimulateMessage(
                 member.Instance.NetPeer,
-                new NetworkMissionEntered(member.ControllerId, InstanceId)));
+                new NetworkMissionEntered(member.ControllerId, InstanceId, 0)));
 
     /// <summary>
     /// Simulates the campaign server observing the member's connection drop ungracefully. Handle_PlayerDisconnected

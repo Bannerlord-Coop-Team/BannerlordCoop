@@ -1,11 +1,13 @@
 ﻿using Common;
 using Common.Logging;
 using Common.Messaging;
+using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.Clans.Extensions;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Heroes.HeirSelection.Messages;
 using GameInterface.Services.Heroes.Patches;
 using GameInterface.Services.MobileParties.Extensions;
+using GameInterface.Services.Rafts.Interfaces;
 using HarmonyLib;
 using Serilog;
 using System.Collections.Generic;
@@ -41,6 +43,7 @@ internal class KillCharacterActionPatches
         if (!victim.IsAlive) return false;
 
         MobileParty partyBelongedTo = victim.PartyBelongedTo;
+        bool victimLedParty = partyBelongedTo?.LeaderHero == victim;
         bool skipDeathMarkCheck = false;
         if ((partyBelongedTo?.MapEvent) == null)
         {
@@ -115,6 +118,13 @@ internal class KillCharacterActionPatches
         }
 
         KillCharacterAction.MakeDead(victim, !isPlayerHero);
+        // The hold above clears a raft's move to shore, and its disabled AI won't give it another.
+        if (victimLedParty && partyBelongedTo is { IsActive: true, IsInRaftState: true } &&
+            ContainerProvider.TryResolve<IPlayerRaftFleetInterface>(out var raftFleet))
+        {
+            raftFleet.ResumeRaft(partyBelongedTo);
+        }
+
         if (victim.GovernorOf != null)
         {
             ChangeGovernorAction.RemoveGovernorOf(victim);
@@ -166,13 +176,15 @@ internal class KillCharacterActionPatches
         return false;
     }
 
-    // DisableExecutionCampaignBehavior turns vanilla's charge off until #3851 tracks feuds per player, so every
-    // player execution is charged here, and no feud is started.
+    // Vanilla charges this in OnPlayerExecutedHero for Hero.MainHero, so a player's execution is charged here, once per blood feud.
+    // It runs before DestroyClanAction, which unregisters the victim's clan and so would hide an existing feud with it from OnHeroKilled.
     private static void ApplyExecutionTraitPenalty(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail actionDetail)
     {
         if (actionDetail != KillCharacterAction.KillCharacterActionDetail.Executed) return;
         if (victim.Clan == null || killer?.Clan == null) return;
         if (!killer.IsPlayerHero()) return;
+        if (!ContainerProvider.TryResolve<IBloodFeudPlayerClanInterface>(out var playerClanInterface)) return;
+        if (playerClanInterface.HasBloodFeud(killer.Clan, victim.Clan)) return;
 
         using (new MainHeroSubstitutionScope(killer, killer.PartyBelongedTo))
         {

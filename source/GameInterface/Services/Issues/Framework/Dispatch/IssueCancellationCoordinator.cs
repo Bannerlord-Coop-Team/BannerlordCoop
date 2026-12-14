@@ -20,16 +20,23 @@ namespace GameInterface.Services.Issues.Framework.Dispatch;
 internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 {
     private static readonly ILogger Logger = LogManager.GetLogger<IssueCancellationCoordinator>();
+    private static readonly TextObject HeirCancelLog = new TextObject(
+        "{=bYdhYidf}The quest was canceled because your clan leader, who made the original agreement, is no longer head of the clan.");
     private readonly IQuestTypeRegistry registry;
+    private readonly IIssueResolver issues;
     private readonly IIssueOwnerResolver ownerResolver;
-    private readonly IActiveIssueDismisser dismisser;
+    private readonly IIssueEndingCoordinator endings;
+    private readonly IOutcomeDispatcher outcomes;
     private readonly Dictionary<IssueBase, TextObject> pending = new Dictionary<IssueBase, TextObject>();
 
-    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver, IActiveIssueDismisser dismisser)
+    public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
+        IIssueEndingCoordinator endings, IOutcomeDispatcher outcomes)
     {
         this.registry = registry;
+        this.issues = issues;
         this.ownerResolver = ownerResolver;
-        this.dismisser = dismisser;
+        this.endings = endings;
+        this.outcomes = outcomes;
     }
 
     public bool IsPending(IssueBase issue) => issue != null && pending.ContainsKey(issue);
@@ -66,11 +73,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             return false;
         }
 
-        using (owner)
-        {
-            CancelQuestAndIssue(issue, BuildGiverDeathLog(issue));
-        }
-
+        endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, BuildGiverDeathLog(issue)), owner);
         return false;
     }
 
@@ -78,17 +81,16 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     {
         if (ModInformation.IsClient) return;
 
-        using (new MainHeroSubstitutionScope(oldHero, originalParty))
+        foreach (var issue in issues.RegisteredIssues())
         {
-            foreach (var issue in Campaign.Current.IssueManager.Issues.Values.ToList())
-            {
-                var quest = issue.IssueQuest;
-                if (!registry.IsRegistered(issue.GetType()) || quest == null || !quest.IsOngoing || quest.IsSpecialQuest ||
-                    !ownerResolver.TryGetOwnerControllerId(issue, out var owner) || owner != controllerId) continue;
+            var quest = issue.IssueQuest;
+            if (quest == null || !quest.IsOngoing || quest.IsSpecialQuest ||
+                !ownerResolver.TryGetOwnerControllerId(issue, out var owner) || owner != controllerId) continue;
 
-                try { CancelQuestAndIssue(issue, new TextObject("{=bYdhYidf}The quest was canceled because your clan leader, who made the original agreement, is no longer head of the clan.")); }
-                catch (Exception e) { Logger.Error(e, "Cancelling quest {questId} during heir selection failed", quest.StringId); }
-            }
+            // The controller is still here, so the quest's journal row ends as a cancel instead of being dropped.
+            // EndAsOwner disposes the scope once the ending is done.
+            var ownerScope = new MainHeroSubstitutionScope(oldHero, originalParty);
+            endings.EndAsOwner(issue, IssueOutcome.QuestCancel, () => CancelQuestAndIssue(issue, HeirCancelLog), ownerScope);
         }
     }
 
@@ -104,6 +106,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         {
             // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
             CancelQuestAndIssue(issue, log);
+            outcomes.After(issue, IssueOutcome.QuestCancel);
             return false;
         }
 
@@ -141,7 +144,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         if (!ownerResolver.TryResolveOwnerHero(issue, out var ownerHero))
         {
             pending.Remove(issue);
-            dismisser.Dismiss(issue, IssueOutcome.QuestCancel);
+            endings.EndWithoutOwner(issue, IssueOutcome.QuestCancel);
             return false;
         }
 
@@ -199,31 +202,28 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         }
     }
 
-    private static TextObject BuildGiverDeathLog(IssueBase issue)
+    public TextObject BuildGiverDeathLog(IssueBase issue)
     {
         var text = new TextObject("{=rTvWdMXF}{DIED_HERO.LINK} died and your agreement with {?DIED_HERO.GENDER}her{?}him{\\?} canceled.");
         try
         {
             StringHelpers.SetCharacterProperties("DIED_HERO", issue.IssueOwner.CharacterObject, text);
         }
-        catch (NullReferenceException)
+        catch (NullReferenceException e)
         {
-            // Synthetic issue fixtures can omit the encyclopedia link used by vanilla text expansion.
+            // Keep the cancellation moving if the giver's encyclopedia link cannot be built.
+            Logger.Warning(e, "Could not link the dead giver of {issue}", issue.StringId);
         }
         return text;
     }
 
-    private void CancelQuestAndIssue(IssueBase issue, TextObject log)
+    private static void CancelQuestAndIssue(IssueBase issue, TextObject log)
     {
         var quest = issue.IssueQuest;
         if (quest != null && quest.IsOngoing)
             quest.CompleteQuestWithCancel(log);
 
         if (issue.IssueOwner?.Issue == issue)
-        {
             issue.IssueFinalized();
-            if (ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher))
-                dispatcher.After(issue, IssueOutcome.QuestCancel);
-        }
     }
 }

@@ -1,5 +1,9 @@
-﻿using Common;
+﻿using Autofac;
+using Common;
 using Common.Logging;
+#if DEBUG
+using Common.LiveTesting;
+#endif
 using Coop.Core.Common.Configuration;
 using Common.Serialization;
 using Coop.Core;
@@ -23,6 +27,7 @@ using GameInterface.Services.UI;
 using GameInterface.Services.UI.BugReporting;
 using GameInterface.Services.UI.CoopOptions;
 using GameInterface.Services.UI.CrashReporting;
+using GameInterface.Services.UI.MainMenuNotices;
 using GameInterface.Utils;
 using HarmonyLib;
 using Serilog;
@@ -74,6 +79,8 @@ namespace Coop
         private CrashReportingConsentCoordinator crashReportingConsent;
         private BugReportConsentCoordinator bugReportConsent;
         private IBugReportOverlay bugReportOverlay;
+        private IContainer mainMenuContainer;
+        private IMainMenuNoticesOverlay mainMenuNoticesOverlay;
         private UnsupportedModuleWarningHandler unsupportedModuleWarning;
         private bool startupModuleWarningReady;
         private bool automaticCrashReportsRequested;
@@ -81,8 +88,10 @@ namespace Coop
 
 #if DEBUG
         private LiveTestControlServer liveTestControlServer;
-        private bool isDeferredClientJoin;
         private bool isLiveTestRun;
+        private bool isDeferredClientJoin;
+#else
+        private const bool isLiveTestRun = false;
 #endif
 
         public CoopMod()
@@ -168,10 +177,9 @@ namespace Coop
             Updateables.Add(new FpsLogger());
 
 #if DEBUG
-            isDeferredClientJoin = args.Any(a =>
-                                       a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase)) &&
-                                   LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
-            isLiveTestRun = LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs());
+            isLiveTestRun = LiveTestProtocol.GetRunToken(args) != null;
+            isDeferredClientJoin = isLiveTestRun && args.Any(a =>
+                a.Equals("/cooptestmanualjoin", StringComparison.OrdinalIgnoreCase));
 #endif
 
             // Creates the handler during launch
@@ -525,7 +533,7 @@ namespace Coop
             Updateables.Add(GameThread.Instance);
 
 #if DEBUG
-            if (isAutoConnect && LiveTestControlServer.IsEnabled(Environment.GetCommandLineArgs()))
+            if (isAutoConnect && isLiveTestRun)
             {
                 liveTestControlServer = new LiveTestControlServer(
                     isServer,
@@ -631,6 +639,31 @@ namespace Coop
             CrashDiagnostics.SetPhase("main-menu");
             startupModuleWarningReady = true;
             InformationManager.DisplayMessage(new InformationMessage(ClientServerModeMessage));
+            StartMainMenuServices();
+        }
+
+        private void StartMainMenuServices()
+        {
+            if (mainMenuContainer != null) return;
+
+            try
+            {
+                var builder = new ContainerBuilder();
+                builder.RegisterModule(new LinkOpenerModule(isLiveTestRun));
+                if (!isServer)
+                {
+                    builder.RegisterModule(new MainMenuNoticesModule(Environment.GetCommandLineArgs()));
+                }
+
+                mainMenuContainer = builder.Build();
+                ContainerProvider.SetMenuLinkOpener(mainMenuContainer.Resolve<ILinkOpener>());
+                mainMenuNoticesOverlay = mainMenuContainer.ResolveOptional<IMainMenuNoticesOverlay>();
+            }
+            catch (Exception exception)
+            {
+                // A menu service failure must not stop the main menu from opening.
+                Logger.Error(exception, "Co-op main menu services could not be started");
+            }
         }
 
         public override void OnGameEnd(Game game)
@@ -652,6 +685,8 @@ namespace Coop
             liveTestControlServer?.Dispose();
             liveTestControlServer = null;
 #endif
+            ContainerProvider.SetMenuLinkOpener(null);
+            mainMenuContainer?.Dispose();
             base.OnSubModuleUnloaded();
         }
 
@@ -677,6 +712,7 @@ namespace Coop
             TryShowCrashReportingConsent(isAtMainMenu);
             TryShowBugReportConsent(isAtMainMenu);
             TryInitializeBugReportOverlay();
+            mainMenuNoticesOverlay?.Tick(dt);
 
             // Boot Steam services once the main menu is up, so a +connect_lobby launch resolves while joining is possible.
             if (!steamBootAttempted && isAtMainMenu)

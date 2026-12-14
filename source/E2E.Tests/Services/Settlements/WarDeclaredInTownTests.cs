@@ -120,7 +120,7 @@ public class WarDeclaredInTownTests : SyncTestBase
         }
 
         // The rejoining client loads the server's save, so it gets the server's hold
-        Server.Call(() => Server.Resolve<IPlayerManager>().SetPeer("player", playerClient.NetPeer));
+        Server.Call(() => Server.Resolve<IPlayerManager>().BindRegisteredPeer("player", playerClient.NetPeer));
         Server.SimulateMessage(this, new PlayerCampaignSynchronized(playerClient.NetPeer));
         TestEnvironment.PumpAndFlush();
 

@@ -11,6 +11,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Issues;
 using TaleWorlds.Localization;
@@ -24,6 +25,9 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
     private readonly IMessageBroker messageBroker;
     private readonly IQuestTypeRegistry registry;
     private readonly IIssueOwnerResolver ownerResolver;
+    private readonly IIssueResolver issues;
+    // Retained for the issue's lifetime so re-entrant endings publish only once.
+    private readonly ConditionalWeakTable<IssueBase, object> announcedIssues = new();
     private readonly Dictionary<QuestBase, QuestOutcomeObservation> questOutcomes =
         new Dictionary<QuestBase, QuestOutcomeObservation>(ReferenceComparer<QuestBase>.Instance);
 
@@ -34,11 +38,16 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         public IssueOutcome? Outcome;
     }
 
-    public OutcomeDispatcher(IMessageBroker messageBroker, IQuestTypeRegistry registry, IIssueOwnerResolver ownerResolver)
+    public OutcomeDispatcher(
+        IMessageBroker messageBroker,
+        IQuestTypeRegistry registry,
+        IIssueOwnerResolver ownerResolver,
+        IIssueResolver issues)
     {
         this.messageBroker = messageBroker;
         this.registry = registry;
         this.ownerResolver = ownerResolver;
+        this.issues = issues;
     }
 
     public bool BeforeQuestOutcome(QuestBase quest, IssueOutcome outcome, out IssueBase observed, TextObject log = null)
@@ -155,7 +164,6 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
         if (ownerHero.PartyBelongedTo == null) return false;
 
         var scope = new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo);
-
         // Vanilla tries again on the next daily tick, so the troops are not lost while the owner is busy
         if (!Campaign.Current.Models.IssueModel.CanTroopsReturnFromAlternativeSolution())
         {
@@ -202,12 +210,7 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        if (observed.IssueOwner.Issue == observed)
-        {
-            return;
-        }
-
-        messageBroker.Publish(observed, new IssueOutcomeObserved(observed, outcome));
+        AnnounceIfEnded(observed, outcome);
     }
 
     public void AfterAlternativeSolutionCompletion(IssueBase issue, IDisposable owner)
@@ -217,7 +220,16 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, IssueOutcome.AlternativeSolution));
+        AnnounceIfEnded(issue, IssueOutcome.AlternativeSolution);
+    }
+
+    public void AnnounceIfEnded(IssueBase issue, IssueOutcome outcome, string issueOwnerId = null)
+    {
+        if (issues.IsInManager(issue)) return;
+        if (announcedIssues.TryGetValue(issue, out _)) return;
+
+        announcedIssues.Add(issue, new object());
+        messageBroker.Publish(issue, new IssueOutcomeObserved(issue, outcome, issueOwnerId));
     }
 
     // A vanilla listener replayed on a client, like a war or a settlement entry, can end a quest or issue there, only the server's ending may
@@ -243,11 +255,11 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
             return;
         }
 
-        var issues = Campaign.Current.IssueManager.Issues.Values
+        var runningIssues = Campaign.Current.IssueManager.Issues.Values
             .Where(issue => issue.IssueQuest is TQuest quest && quest.IsOngoing)
             .ToList();
 
-        foreach (var issue in issues)
+        foreach (var issue in runningIssues)
         {
             try
             {
@@ -259,7 +271,9 @@ internal class OutcomeDispatcher : IOutcomeDispatcher
 
                 if (!isOwnerIncluded(ownerHero)) continue;
 
-                using (new MainHeroSubstitutionScope(ownerHero, ownerHero.PartyBelongedTo))
+                // Native capture takes the hero out of their party before it raises its event, so use the registered party
+                if (!ownerResolver.TryResolveOwnerParty(issue, out var ownerParty)) ownerParty = ownerHero.PartyBelongedTo;
+                using (new MainHeroSubstitutionScope(ownerHero, ownerParty))
                 {
                     listener((TQuest)issue.IssueQuest);
                 }

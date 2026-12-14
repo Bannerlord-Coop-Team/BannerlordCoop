@@ -84,8 +84,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                     Assert.Equal(agentId, Assert.Single(packet.AgentIds));
                     Assert.Equal(++sequence, Assert.Single(packet.Sequences));
                     AgentActionData data = Assert.Single(packet.Actions);
-                    Assert.Equal(action, channel == 0 ? data.Action0Index : data.Action1Index);
-                    Assert.Equal(-1, channel == 0 ? data.Action1Index : data.Action0Index);
+                    Assert.Equal(action, data.GetActionSnapshot(channel)?.Index);
+                    Assert.Equal(-1, data.GetActionSnapshot(1 - channel)?.Index);
 
                     context.Network.NetworkSentPackets.Packets.Clear();
                     context.Component.AgentActionHandler.PollActionsAfterNativeTick();
@@ -153,8 +153,8 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                 context.Network.NetworkSentPackets.GetPackets<AgentActionPacket>());
             Assert.Equal(agentId, Assert.Single(packet.AgentIds));
             AgentActionData data = Assert.Single(packet.Actions);
-            Assert.Equal(action0, data.Action0Index);
-            Assert.Equal(action1, data.Action1Index);
+            Assert.Equal(action0, data.GetActionSnapshot(0)?.Index);
+            Assert.Equal(action1, data.GetActionSnapshot(1)?.Index);
             Assert.Equal(
                 Agent.MovementControlFlag.DefendBlock
                     | Agent.MovementControlFlag.DefendLeft,
@@ -338,7 +338,7 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
                     .GetPackets<AgentActionPacket>());
             Assert.Equal(aiId, Assert.Single(packet.AgentIds));
             AgentActionData action = Assert.Single(packet.Actions);
-            Assert.Equal(1001, channel == 0 ? action.Action0Index : action.Action1Index);
+            Assert.Equal(1001, action.GetActionSnapshot(channel)?.Index);
             Assert.Equal(1L, Assert.Single(packet.Sequences));
 
             context.Network.NetworkSentPackets.Packets.Clear();
@@ -1128,6 +1128,249 @@ public class BattleBlockingSyncTests : MissionTestEnvironment
             Assert.Equal(2L, Assert.Single(packet.Sequences));
             Assert.True(formerHostContext.Registry.IsLocallyControlled(formerHostAgentId));
         }));
+    }
+
+    [Theory]
+    [InlineData(false, Agent.ActionCodeType.StrikeMedium)]
+    [InlineData(true, Agent.ActionCodeType.MountQuickStop)]
+    public void SettledPlayerGuard_PoseAndSpeedChurnSendsNoPacket(bool mounted, Agent.ActionCodeType otherAction)
+    {
+        RunScenario("owner", context =>
+        {
+            Agent owner = SpawnRegisteredAgent(context, "owner", Guid.NewGuid(), AgentControllerType.Player, out MirrorAgent mirror);
+            if (mounted) context.Mock.SpawnMount(owner);
+            SetLeftGuardPose(mirror, 201);
+            var handler = context.Component.AgentActionHandler;
+            var sent = context.Network.NetworkSentPackets;
+
+            handler.PollActions();
+            Assert.Equal(mirror.MovementFlags, Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions).DefendFlags);
+            sent.Packets.Clear();
+
+            mirror.Action1Index = 202;
+            mirror.Action1Flags = AnimFlags.amf_priority_defend | AnimFlags.anf_cyclic;
+            mirror.Action1Progress = 0.4f;
+            handler.PollActionsAfterNativeTick();
+            Assert.Empty(sent.GetPackets<AgentActionPacket>());
+
+            mirror.Action1Speed = 1.015f;
+            handler.PollActionsAfterNativeTick();
+            Assert.Empty(sent.GetPackets<AgentActionPacket>());
+
+            mirror.Action0Index = 208;
+            mirror.Action0CodeType = otherAction;
+            handler.PollActionsAfterNativeTick();
+            AgentActionData broadcast = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
+            Assert.Equal(208, broadcast.GetActionSnapshot(0)?.Index);
+            Assert.Null(broadcast.GetActionSnapshot(1));
+            Assert.Equal(mirror.MovementFlags, broadcast.DefendFlags);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettledPlayerGuard_CatchUpSendsInputWithoutThePose(bool mounted)
+    {
+        RunScenario("owner", context =>
+        {
+            Agent owner = SpawnRegisteredAgent(context, "owner", Guid.NewGuid(), AgentControllerType.Player, out MirrorAgent mirror);
+            if (mounted) context.Mock.SpawnMount(owner);
+            SetLeftGuardPose(mirror, 202);
+
+            context.Component.AgentActionHandler.CatchUpJoiner("joiner");
+
+            var packet = Assert.IsType<AgentActionPacket>(Assert.Single(context.Network.DirectPacketSends).Packet);
+            AgentActionData guard = Assert.Single(packet.Actions);
+            Assert.Equal(mirror.MovementFlags, guard.DefendFlags);
+            Assert.Equal(Agent.GuardMode.Left, guard.GuardMode);
+            Assert.Equal(1, guard.GuardActionChannel);
+            Assert.Null(guard.GetActionSnapshot(1));
+            Assert.Equal(0f, guard.Action1Progress);
+            Assert.Equal(0UL, guard.Action1Flag);
+            Assert.Null(guard.Action1Speed);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettledPlayerGuard_AfterAnAttackOrParry_SendsThePose(bool parry)
+    {
+        RunScenario("owner", context =>
+        {
+            Agent owner = SpawnRegisteredAgent(context, "owner", Guid.NewGuid(), AgentControllerType.Player, out MirrorAgent mirror);
+            context.Mock.SpawnMount(owner);
+            SetLeftGuardPose(mirror, 201);
+            var handler = context.Component.AgentActionHandler;
+            var sent = context.Network.NetworkSentPackets;
+            handler.PollActions();
+            sent.Packets.Clear();
+
+            mirror.Action1Index = parry ? 203 : 303;
+            if (parry)
+            {
+                mirror.Action1Stage = Agent.ActionStage.DefendParry;
+            }
+            else
+            {
+                mirror.Action1CodeType = Agent.ActionCodeType.ReleaseMelee;
+                mirror.Action1Stage = Agent.ActionStage.None;
+                mirror.Action1Direction = Agent.UsageDirection.AttackLeft;
+            }
+            handler.PollActionsAfterNativeTick();
+            AgentActionData previous = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
+            Assert.Equal(mirror.Action1Index, previous.GetActionSnapshot(1)?.Index);
+            Assert.Equal(parry, previous.GuardActionIsReaction);
+            sent.Packets.Clear();
+
+            SetLeftGuardPose(mirror, 202);
+            handler.PollActionsAfterNativeTick();
+
+            AgentActionData recovered = Assert.Single(Assert.Single(sent.GetPackets<AgentActionPacket>()).Actions);
+            Assert.Equal(202, recovered.GetActionSnapshot(1)?.Index);
+            Assert.False(recovered.UsesNativeGuardPose);
+        });
+    }
+
+    [Fact]
+    public void NativeGuardRefresh_KeepsThePoseSnapshotForParryDetection()
+    {
+        RunScenario("joiner", context =>
+        {
+            var agentId = Guid.NewGuid();
+            Agent receiver = SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent puppet);
+            Agent owner = SpawnAgent(context, AgentControllerType.Player, out MirrorAgent mirror);
+            context.Mock.SpawnMount(receiver);
+            context.Mock.SpawnMount(owner);
+            const int leftGuardIndex = 202;
+            SetLeftGuardPose(mirror, leftGuardIndex);
+            var handler = context.Component.AgentActionHandler;
+
+            ApplyOwnerAction(context.Component, "owner", 1L, agentId, owner);
+            DrainGameThread();
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(leftGuardIndex, puppet.Action1Index);
+            Assert.Equal(Agent.GuardMode.Left, puppet.GuardMode);
+
+            SetLeftGuardPose(puppet, leftGuardIndex);
+            var refresh = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), mirror.MovementFlags,
+                Agent.GuardMode.Left, guardReactionChannel: -1, action0Speed: null, action1Speed: null,
+                capturedEquipment: null, omittedGuardChannel: 1);
+            handler.HandlePacket(null, new AgentActionPacket("owner", new[] { agentId }, new[] { refresh }, new[] { 2L }));
+            DrainGameThread();
+            int guardWrites = puppet.SetWeaponGuardCalls;
+            int guardResets = puppet.ResetGuardCalls;
+
+            puppet.Action1Stage = Agent.ActionStage.DefendParry;
+            handler.ReplayRemoteGuardReactions();
+            handler.ApplyRemoteGuardStates();
+
+            // A lost snapshot would mark the command stale and reissue it after the parry stage ends.
+            puppet.Action1Stage = Agent.ActionStage.Defend;
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(guardWrites, puppet.SetWeaponGuardCalls);
+            Assert.Equal(guardResets, puppet.ResetGuardCalls);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, -1, 1)]
+    [InlineData(true, 202, 0)]
+    public void RemoteSettledGuard_RecoveryAndReleaseFollowNativePose(
+        bool nativeRecovery, int expectedIndexAfterRelease, int expectedChannelWrites)
+    {
+        RunScenario("joiner", context =>
+        {
+            var agentId = Guid.NewGuid();
+            Agent receiver = SpawnRegisteredAgent(context, "owner", agentId, AgentControllerType.None, out MirrorAgent puppet);
+            context.Mock.SpawnMount(receiver);
+            Agent owner = SpawnAgent(context, AgentControllerType.Player, out MirrorAgent mirror);
+            context.Mock.SpawnMount(owner);
+            SetLeftGuardPose(mirror, 202);
+            var heldLeft = mirror.MovementFlags;
+            var handler = context.Component.AgentActionHandler;
+
+            var nativeGuard = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,
+                Agent.GuardMode.Left, guardReactionChannel: -1, action0Speed: null, action1Speed: null,
+                capturedEquipment: null, omittedGuardChannel: 1);
+            var recovery = new AgentActionData(owner);
+            mirror.Action1Index = 203;
+            var parry = new AgentActionData(owner, new AgentActionData.ActionChannels(owner), heldLeft,
+                Agent.GuardMode.Left, guardReactionChannel: 1);
+            SetLeftGuardPose(mirror, 202);
+            var release = new AgentActionData(owner, new AgentActionData.ActionChannels(owner),
+                Agent.MovementControlFlag.None, Agent.GuardMode.None);
+            long sequence = 0;
+
+            void Receive(AgentActionData data)
+            {
+                var packet = new AgentActionPacket("owner", new[] { agentId }, new[] { data }, new[] { ++sequence });
+                handler.HandlePacket(null, packet);
+                DrainGameThread();
+            }
+
+            puppet.Action1Index = 501;
+            Receive(nativeGuard);
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(heldLeft, puppet.MovementFlags);
+            Assert.Equal(Agent.GuardMode.Left, puppet.GuardMode);
+            Assert.Equal(501, puppet.Action1Index);
+            Assert.Equal(0, puppet.SetActionChannelCalls);
+
+            Receive(parry);
+            Assert.Equal(203, puppet.Action1Index);
+            puppet.Action1CodeType = Agent.ActionCodeType.DefendLeft1h;
+            puppet.Action1Stage = Agent.ActionStage.DefendParry;
+            puppet.Action1Direction = Agent.UsageDirection.DefendLeft;
+            puppet.GuardMode = Agent.GuardMode.None;
+            handler.ReplayRemoteGuardReactions();
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(Agent.GuardMode.None, puppet.GuardMode);
+
+            // The native tick ends the parry before the recovery snapshot arrives.
+            if (nativeRecovery)
+            {
+                SetLeftGuardPose(puppet, 202);
+            }
+            else
+            {
+                puppet.Action1Index = ActionIndexCache.act_none.Index;
+                puppet.Action1CodeType = Agent.ActionCodeType.Idle;
+                puppet.Action1Stage = Agent.ActionStage.None;
+                puppet.Action1Direction = Agent.UsageDirection.None;
+            }
+
+            int actionWritesBeforeRecovery = puppet.SetActionChannelCalls;
+            Receive(recovery);
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(202, puppet.Action1Index);
+            Assert.Equal(heldLeft, puppet.MovementFlags);
+            Assert.Equal(Agent.GuardMode.Left, puppet.GuardMode);
+            Assert.Equal(actionWritesBeforeRecovery + expectedChannelWrites, puppet.SetActionChannelCalls);
+
+            SetLeftGuardPose(puppet, 202);
+            Receive(nativeGuard);
+            handler.ApplyRemoteGuardStates();
+            int actionWritesBeforeRelease = puppet.SetActionChannelCalls;
+
+            Receive(release);
+            handler.ApplyRemoteGuardStates();
+            Assert.Equal(Agent.MovementControlFlag.None, puppet.MovementFlags);
+            Assert.Equal(Agent.GuardMode.None, puppet.GuardMode);
+            Assert.Equal(1, puppet.ResetGuardCalls);
+            Assert.Equal(expectedIndexAfterRelease, puppet.Action1Index);
+            Assert.Equal(actionWritesBeforeRelease + expectedChannelWrites, puppet.SetActionChannelCalls);
+        });
+    }
+
+    private static void SetLeftGuardPose(MirrorAgent mirror, int actionIndex)
+    {
+        mirror.MovementFlags = Agent.MovementControlFlag.DefendBlock | Agent.MovementControlFlag.DefendLeft;
+        mirror.Action1Index = actionIndex;
+        mirror.Action1CodeType = Agent.ActionCodeType.DefendLeft1h;
+        mirror.Action1Stage = Agent.ActionStage.Defend;
+        mirror.Action1Direction = Agent.UsageDirection.DefendLeft;
     }
 
     [Fact]

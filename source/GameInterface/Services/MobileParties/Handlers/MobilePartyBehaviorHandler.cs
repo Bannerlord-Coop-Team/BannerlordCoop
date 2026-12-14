@@ -3,6 +3,7 @@ using Common.Logging;
 using Common.Messaging;
 using Common.Util;
 using GameInterface.Services.Entity;
+using GameInterface.Services.GameMenus;
 using GameInterface.Services.MobileParties.Data;
 using GameInterface.Services.MobileParties.Extensions;
 using GameInterface.Services.MobileParties.Interfaces;
@@ -39,6 +40,8 @@ internal class MobilePartyBehaviorHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot;
     private readonly IPartyNavigationRepair partyNavigationRepair;
+    private readonly IMenuOptionsRefresher menuOptionsRefresher;
+    private readonly IPartyPositionAuthority positionAuthority;
 
     public MobilePartyBehaviorHandler(
         IMessageBroker messageBroker,
@@ -46,7 +49,9 @@ internal class MobilePartyBehaviorHandler : IHandler
         IMobilePartyInterface mobilePartyInterface,
         IObjectManager objectManager,
         IMobilePartyBehaviorSnapshot mobilePartyBehaviorSnapshot,
-        IPartyNavigationRepair partyNavigationRepair)
+        IPartyNavigationRepair partyNavigationRepair,
+        IMenuOptionsRefresher menuOptionsRefresher,
+        IPartyPositionAuthority positionAuthority)
     {
         this.partyNavigationRepair = partyNavigationRepair;
         this.messageBroker = messageBroker;
@@ -54,6 +59,8 @@ internal class MobilePartyBehaviorHandler : IHandler
         this.mobilePartyInterface = mobilePartyInterface;
         this.objectManager = objectManager;
         this.mobilePartyBehaviorSnapshot = mobilePartyBehaviorSnapshot;
+        this.menuOptionsRefresher = menuOptionsRefresher;
+        this.positionAuthority = positionAuthority;
 
         messageBroker.Subscribe<PartyBehaviorChangeAttempted>(Handle_PartyBehaviorChanged);
         messageBroker.Subscribe<UpdatePartyBehavior>(Handle_UpdatePartyBehavior);
@@ -170,14 +177,16 @@ internal class MobilePartyBehaviorHandler : IHandler
                 if (ModInformation.IsClient)
                 {
                     // Moving parties already simulate the replicated target, so an in-flight snapshot is stale.
-                    if (!data.ForcePosition && ShouldApplyAuthoritativePosition(
-                            isSelfEcho,
-                            data.ForcePosition,
+                    if (!data.ForcePosition && !isSelfEcho && positionAuthority.TakesServerPosition(
                             party.PartyMoveMode == MoveModeType.Hold,
                             party.Position,
                             data.PartyPosition))
                         party.Position = data.PartyPosition;
                 }
+
+                // Menu options read the sea state and the anchor, so refresh after every forced position, not only a sea state flip
+                if (ModInformation.IsClient && data.ForcePosition && party == MobileParty.MainParty)
+                    menuOptionsRefresher.RefreshMenuOptions(Campaign.Current.CurrentMenuContext);
             }
 
             if (ModInformation.IsServer)
@@ -235,16 +244,5 @@ internal class MobilePartyBehaviorHandler : IHandler
 
         var partyId = Compact(data.MobilePartyId, typeof(MobileParty));
         return latestPredictions.TryGetValue(partyId, out data);
-    }
-
-    internal static bool ShouldApplyAuthoritativePosition(
-        bool isSelfEcho,
-        bool forcePosition,
-        bool isHolding,
-        CampaignVec2 currentPosition,
-        CampaignVec2 authoritativePosition)
-    {
-        return !isSelfEcho &&
-            (forcePosition || isHolding || currentPosition.IsOnLand != authoritativePosition.IsOnLand);
     }
 }

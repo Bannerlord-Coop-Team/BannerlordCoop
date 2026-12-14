@@ -35,6 +35,7 @@ public sealed class MockMission
     public Agent NearbyAgent { get; set; }
     public int AgentFleeingCalls { get; set; }
     public Agent LastFleeingAgent { get; set; }
+    public Formation LastFleeingFormation { get; set; }
     private bool deploymentInProgress;
     public bool DeploymentInProgress
     {

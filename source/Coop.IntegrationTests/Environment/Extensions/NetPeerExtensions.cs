@@ -1,3 +1,4 @@
+using Common.Tests.Utils;
 using LiteNetLib;
 using System.Net;
 using System.Reflection;
@@ -30,6 +31,7 @@ internal static class NetPeerExtensions
         var endPoint = (IPEndPoint)peer;
         endPoint.Address = IPAddress.Loopback;
         endPoint.Port = 1 + Interlocked.Increment(ref _portCounter) % 60000;
+        TestNetPeer.MarkConnected(peer);
 
         return peer;
     }

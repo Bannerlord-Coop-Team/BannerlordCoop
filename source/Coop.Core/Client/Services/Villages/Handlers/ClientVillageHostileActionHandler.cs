@@ -9,6 +9,7 @@ using GameInterface.Services.Villages.Data;
 using GameInterface.Services.Villages.Interfaces;
 using GameInterface.Services.Villages;
 using GameInterface.Services.Villages.Messages;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Settlements;
 using Serilog;
 
@@ -22,7 +23,9 @@ internal class ClientVillageHostileActionHandler : IHandler
     private readonly IObjectManager objectManager;
     private readonly IControllerIdProvider controllerIdProvider;
     private readonly IVillageHostileActionInterface villageHostileActionInterface;
+    private readonly IClientDeferredForceTransferScreenTracker deferredForceTransferScreenTracker;
     private readonly IClientVillageHostileActionTracker clientVillageHostileActionTracker;
+    private readonly IClientForceActionDenialTracker forceActionDenialTracker;
 
     public ClientVillageHostileActionHandler(
         IMessageBroker messageBroker,
@@ -30,16 +33,22 @@ internal class ClientVillageHostileActionHandler : IHandler
         IObjectManager objectManager,
         IControllerIdProvider controllerIdProvider,
         IVillageHostileActionInterface villageHostileActionInterface,
-        IClientVillageHostileActionTracker clientVillageHostileActionTracker)
+        IClientDeferredForceTransferScreenTracker deferredForceTransferScreenTracker,
+        IClientVillageHostileActionTracker clientVillageHostileActionTracker,
+        IClientForceActionDenialTracker forceActionDenialTracker)
     {
         this.messageBroker = messageBroker;
         this.network = network;
         this.objectManager = objectManager;
         this.controllerIdProvider = controllerIdProvider;
         this.villageHostileActionInterface = villageHostileActionInterface;
+        this.deferredForceTransferScreenTracker = deferredForceTransferScreenTracker;
         this.clientVillageHostileActionTracker = clientVillageHostileActionTracker;
+        this.forceActionDenialTracker = forceActionDenialTracker;
 
         messageBroker.Subscribe<VillageHostileActionAttempted>(Handle_VillageHostileActionAttempted);
+        messageBroker.Subscribe<ForceActionConclusionAttempted>(Handle_ForceActionConclusionAttempted);
+        messageBroker.Subscribe<NetworkConcludeForceActionDenied>(Handle_NetworkConcludeForceActionDenied);
         messageBroker.Subscribe<NetworkVillageHostileActionStarted>(Handle_NetworkVillageHostileActionStarted);
         messageBroker.Subscribe<NetworkPromptRaidContinuation>(Handle_NetworkPromptRaidContinuation);
         messageBroker.Subscribe<NetworkVillageHostileActionDenied>(Handle_NetworkVillageHostileActionDenied);
@@ -51,6 +60,8 @@ internal class ClientVillageHostileActionHandler : IHandler
     public void Dispose()
     {
         messageBroker.Unsubscribe<VillageHostileActionAttempted>(Handle_VillageHostileActionAttempted);
+        messageBroker.Unsubscribe<ForceActionConclusionAttempted>(Handle_ForceActionConclusionAttempted);
+        messageBroker.Unsubscribe<NetworkConcludeForceActionDenied>(Handle_NetworkConcludeForceActionDenied);
         messageBroker.Unsubscribe<NetworkVillageHostileActionStarted>(Handle_NetworkVillageHostileActionStarted);
         messageBroker.Unsubscribe<NetworkPromptRaidContinuation>(Handle_NetworkPromptRaidContinuation);
         messageBroker.Unsubscribe<NetworkVillageHostileActionDenied>(Handle_NetworkVillageHostileActionDenied);
@@ -73,6 +84,31 @@ internal class ClientVillageHostileActionHandler : IHandler
         }
 
         network.SendAll(new NetworkRequestVillageHostileAction(message.Action, mobilePartyId, settlementId, controllerIdProvider.ControllerId));
+    }
+
+    private void Handle_ForceActionConclusionAttempted(MessagePayload<ForceActionConclusionAttempted> payload)
+    {
+        if (!objectManager.TryGetIdWithLogging(payload.What.MapEvent, out var mapEventId))
+            return;
+
+        network.SendAll(new NetworkRequestConcludeForceAction(mapEventId));
+    }
+
+    private void Handle_NetworkConcludeForceActionDenied(MessagePayload<NetworkConcludeForceActionDenied> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        GameThread.RunSafe(
+            () =>
+            {
+                if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var deniedMapEvent))
+                {
+                    Logger.Debug("Ignoring force-action denial for missing battle {MapEventId}", mapEventId);
+                    return;
+                }
+
+                forceActionDenialTracker.ReturnFromDeniedForceAction(deniedMapEvent);
+            },
+            context: nameof(Handle_NetworkConcludeForceActionDenied));
     }
 
     private void Handle_NetworkVillageHostileActionStarted(MessagePayload<NetworkVillageHostileActionStarted> payload)
@@ -117,7 +153,7 @@ internal class ClientVillageHostileActionHandler : IHandler
     {
         var pool = payload.What.Pool;
         GameThread.RunSafe(
-            () => villageHostileActionInterface.OpenForceTransferLootScreen(pool),
+            () => deferredForceTransferScreenTracker.OpenForceTransferLootScreen(pool),
             context: nameof(Handle_NetworkAuthorizeForceTransfer));
     }
 

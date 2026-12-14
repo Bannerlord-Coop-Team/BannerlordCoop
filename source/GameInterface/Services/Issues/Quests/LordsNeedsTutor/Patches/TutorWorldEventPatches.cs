@@ -1,0 +1,82 @@
+﻿using Common;
+using GameInterface.Services.Issues.Framework.Interface;
+using HarmonyLib;
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using Quest = TaleWorlds.CampaignSystem.Issues.LordsNeedsTutorIssueBehavior.LordsNeedsTutorIssueQuest;
+
+namespace GameInterface.Services.Issues.Quests.LordsNeedsTutor.Patches;
+
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch]
+internal class TutorWorldEventPatches
+{
+    // The shared relay looks for OnHeroPrisonerTaken, but Tutor registers OnPrisonerTaken.
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroPrisonerTaken))]
+    [HarmonyPostfix]
+    private static void OnHeroPrisonerTakenPostfix(PartyBase capturer, Hero prisoner) =>
+        Run(quest => quest.OnPrisonerTaken(capturer, prisoner));
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnHeroGainedSkill))]
+    [HarmonyPostfix]
+    private static void OnHeroGainedSkillPostfix(Hero hero, SkillObject skill, int change, bool shouldNotify) =>
+        Run(quest => quest.OnHeroGainedSkill(hero, skill, change, shouldNotify));
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnClanLeaderChanged))]
+    [HarmonyPostfix]
+    private static void OnClanLeaderChangedPostfix(Hero oldLeader, Hero newLeader) =>
+        Run(quest => quest.OnClanLeaderChanged(oldLeader, newLeader));
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnCompanionRemoved))]
+    [HarmonyPostfix]
+    private static void OnCompanionRemovedPostfix(Hero companion, RemoveCompanionAction.RemoveCompanionDetail detail) =>
+        Run(quest => quest.OnCompanionRemoved(companion, detail));
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnPerkReset))]
+    [HarmonyPostfix]
+    private static void OnPerkResetPostfix(Hero hero, PerkObject perk) =>
+        Run(quest => quest.OnPerkReset(hero, perk));
+
+    [HarmonyPatch(typeof(CampaignEventDispatcher), nameof(CampaignEventDispatcher.OnNewCompanionAdded))]
+    [HarmonyPostfix]
+    private static void OnNewCompanionAddedPostfix(Hero newCompanion) =>
+        Run(quest => quest.OnNewCompanionAdded(newCompanion));
+
+    private static void Run(Action<Quest> listener)
+    {
+        if (ModInformation.IsClient || !ContainerProvider.TryResolve<IOutcomeDispatcher>(out var dispatcher) ||
+            !ContainerProvider.TryResolve<ILordsNeedsTutorProgress>(out var progress)) return;
+        dispatcher.RunAsOwners<Quest>(quest => progress.RunAndSendJournalIfChanged(quest, listener));
+    }
+}
+
+[HarmonyPatchCategory(GameInterface.HARMONY_QUESTS_CATEGORY)]
+[HarmonyPatch]
+internal class TutorWorldListenerPatches
+{
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        // QuestWorldEventRelayPatches relays these listeners.
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroKilled));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnWarDeclared));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanChangedKingdom));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnMapEventStarted));
+
+        // TutorWorldEventPatches relays these listeners.
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnPrisonerTaken));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnHeroGainedSkill));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnClanLeaderChanged));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnCompanionRemoved));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnPerkReset));
+        yield return AccessTools.Method(typeof(Quest), nameof(Quest.OnNewCompanionAdded));
+    }
+
+    // The server runs both groups as the owner so clients apply the resulting effects only once.
+    private static bool Prefix() => ModInformation.IsServer;
+}

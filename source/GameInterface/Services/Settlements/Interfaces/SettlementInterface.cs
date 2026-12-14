@@ -96,7 +96,7 @@ internal class SettlementInterface : ISettlementInterface
         bool wasAtSea = party.IsCurrentlyAtSea;
         EnterSettlementAction.ApplyForParty(party, settlement);
 
-        // Sailing into a town puts the party ashore, which the entering player's client doesn't run itself
+        // Publish the forced position after EnterSettlementAction, so it reaches clients after the docked anchor
         if (ModInformation.IsServer && party.IsCurrentlyAtSea != wasAtSea)
         {
             messageBroker.Publish(this, new PartyBehaviorChangeAttempted(party, forcePosition: true, isCurrentlyAtSea: party.IsCurrentlyAtSea));

@@ -19,6 +19,7 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool WillVillageResist(MobileParty mobileParty, Settlement settlement);
     void ApplyUnresistedForceAction(MobileParty mobileParty, Settlement settlement, VillageHostileAction action);
     void ReturnToVillageMenu();
+    ForceActionConclusionDecision EvaluateUndefendedForceActionConclusion(MapEvent mapEvent, PartyBase requesterParty);
     void ResolveRaidDefenders(MapEvent mapEvent);
     void ApplyForceActionOutcome(MapEvent mapEvent, VillageHostileAction action);
     void ApproveMapEventStart(PartyBase attacker, Settlement settlement, VillageHostileAction action);
@@ -39,5 +40,9 @@ public interface IVillageHostileActionInterface : IGameAbstraction
     bool HasPendingForceTransferForParty(string partyId);
     void GrantForceTransferPool(MobileParty attacker, ForceTransferPoolData pool);
     bool IsForceTransferPoolValid(ForceTransferPoolData pool);
-    void OpenForceTransferLootScreen(ForceTransferPoolData pool);
+    /// <summary>
+    /// [Client, game thread] Opens immediately. Use <see cref="IClientDeferredForceTransferScreenTracker"/>
+    /// to wait for the current mission to end.
+    /// </summary>
+    void OpenForceTransferLootScreenNow(ForceTransferPoolData pool);
 }

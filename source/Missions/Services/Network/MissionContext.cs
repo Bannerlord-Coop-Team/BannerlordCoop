@@ -15,6 +15,10 @@ namespace Missions.Services.Network;
 public interface IMissionContext : IDisposable
 {
     IReadOnlyCollection<string> ControllersInMission { get; }
+
+    /// <summary>Counts local mission exits, so state captured during one visit can tell it is from an earlier one.</summary>
+    int Generation { get; }
+
     void MapPeer(string controllerId, NetPeer peer);
     void RemovePeer(NetPeer peer);
     bool TryGetPeer(string controllerId, out NetPeer netPeer);
@@ -46,6 +50,7 @@ public class MissionContext : IMissionContext, IHandler
     private readonly Dictionary<NetPeer, string> peerToId = new();
 
     private readonly object gate = new();
+    private int generation;
 
     public IReadOnlyCollection<string> ControllersInMission
     {
@@ -56,6 +61,18 @@ public class MissionContext : IMissionContext, IHandler
                 return controllersInMission
                     .Where(controllerId => controllerId != controllerIdProvider.ControllerId)
                     .ToArray();
+            }
+        }
+    }
+
+    // Incremented by Clear, under the lock, each time the local client's membership mirror is wiped.
+    public int Generation
+    {
+        get
+        {
+            lock (gate)
+            {
+                return generation;
             }
         }
     }
@@ -87,6 +104,7 @@ public class MissionContext : IMissionContext, IHandler
         Clear();
     }
 
+    // Wipes the membership mirror and peer mappings, starting a new generation.
     private void Clear()
     {
         lock (gate)
@@ -94,6 +112,7 @@ public class MissionContext : IMissionContext, IHandler
             controllersInMission.Clear();
             idToPeer.Clear();
             peerToId.Clear();
+            generation++;
         }
     }
 

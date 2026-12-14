@@ -191,7 +191,7 @@ internal sealed class ServerVoiceHandler : IPacketHandler
             {
                 int separator = position.Context.IndexOf(':');
                 if (separator < 0 || !players.TryGetPlayer(target, out var recipient) ||
-                    !missions.TryGetRelayTarget(peer, position.Context.Substring(separator + 1), recipient.ControllerId, out var member) ||
+                    !missions.TryGetRelayTarget(peer, position.Context.Substring(separator + 1), recipient.ControllerId, out var member, out _) ||
                     member != target) continue;
             }
             float gain = policy.Gain(position, listener, ranges);

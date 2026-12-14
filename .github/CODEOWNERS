@@ -20,7 +20,9 @@
 /source/GameInterface/Services/Barbers/ @jordanbrymora
 /source/GameInterface/Services/BasicCharacterObjects/ @garrettluskey
 /source/GameInterface/Services/BasicCultureObjects/ @garrettluskey
+/source/GameInterface/Services/BattleWreckages/ @jordanbrymora
 /source/GameInterface/Services/BesiegerCamps/ @ShoT-UPfps
+/source/GameInterface/Services/BloodFeuds/ @jordanbrymora
 /source/GameInterface/Services/BugReporting/ @garrettluskey
 /source/GameInterface/Services/Buildings/ @jordanbrymora @garrettluskey
 /source/GameInterface/Services/CharacterAttributes/ @garrettluskey
@@ -94,7 +96,6 @@
 /source/GameInterface/Services/Stances/ @garrettluskey
 /source/GameInterface/Services/Template/ @garrettluskey
 /source/GameInterface/Services/Time/ @garrettluskey
-/source/GameInterface/Services/Tournaments/ @zzzzzzzzott
 /source/GameInterface/Services/TownMarketDatas/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/Towns/ @garrettluskey @jordanbrymora
 /source/GameInterface/Services/TraitObjects/ @garrettluskey @jordanbrymora

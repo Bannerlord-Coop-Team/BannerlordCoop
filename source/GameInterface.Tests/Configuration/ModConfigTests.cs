@@ -234,7 +234,8 @@ public class ModConfigTests : IDisposable
         Assert.Equal(LordDefectionRetryMode.Vanilla, options.LordDefectionRetries);
         Assert.True(options.ShowPlayerNameplates);
         Assert.True(options.CoopClansEnabled);
-        Assert.False(options.EnableHeroExecutions);
+        Assert.True(options.EnableHeroExecutions);
+        Assert.True(options.EnablePlayerClanMemberExecutions);
         Assert.False(options.BlockAiWarDeclarationsOnOfflinePlayers);
         Assert.Equal(ClansAfterKingdomDestructionMode.Vanilla, options.ClansAfterKingdomDestruction);
         Assert.Empty(options.PreferredBattleHosts);
@@ -448,7 +449,7 @@ public class ModConfigTests : IDisposable
         }
     }
 
-    // War Sails isn't officially supported, so the shipped template and an absent key both leave it off.
+    // War Sails is opt-in, so the shipped template and an absent key both leave it off.
     [Fact]
     public void ShippedTemplate_ShipsWarSailsOff()
     {

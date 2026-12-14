@@ -281,27 +281,13 @@ public class HeroCreationTests : IDisposable
         TestEnvironment.Server.Call(() => serverHero = new Hero());
         Assert.True(TestEnvironment.Server.ObjectManager.TryGetId(serverHero!, out var heroId));
 
-        // The test bootstrap turns ChangeState into a field store, native ChangeState is what lists the hero
-        var changeState = AccessTools.Method(typeof(Hero), nameof(Hero.ChangeState));
-        var bootstrap = Assert.Single(Harmony.GetPatchInfo(changeState).Prefixes, patch => patch.owner == "Coop.Testing");
-        var harmony = new Harmony(bootstrap.owner);
         foreach (var client in TestEnvironment.Clients)
         {
             client.PumpGameThread();
-            harmony.Unpatch(changeState, bootstrap.PatchMethod);
-            try
+            using (new NativeHeroStateScope())
             {
                 client.SimulateMessage(this, new NetworkHeroStateChanged((int)Hero.CharacterStates.Dead, heroId));
                 client.PumpGameThread();
-            }
-            finally
-            {
-                harmony.Patch(changeState, prefix: new HarmonyMethod(bootstrap.PatchMethod)
-                {
-                    priority = bootstrap.priority,
-                    before = bootstrap.before,
-                    after = bootstrap.after,
-                });
             }
             client.Call(() =>
             {

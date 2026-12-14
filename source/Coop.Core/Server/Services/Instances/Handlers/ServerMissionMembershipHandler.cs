@@ -86,6 +86,7 @@ public class ServerMissionMembershipHandler : IHandler
         }, context: nameof(Handle_RequestMissionIntroduction));
     }
 
+    // Admits the entrant to the instance and introduces it and the existing members to each other.
     private void Handle_MissionEntered(MessagePayload<NetworkMissionEntered> payload)
     {
         if (payload.Who is not NetPeer peer)
@@ -98,6 +99,10 @@ public class ServerMissionMembershipHandler : IHandler
                 message.InstanceId, peer);
             return;
         }
+
+        // Sent before admission so it reaches the relay channel ahead of any relay forwarded to this peer, since forwarding
+        // runs on this Poller thread. SendImmediate, because Send routes through the join queue.
+        network.SendImmediate(peer, RelayPacket.EntryBarrier(message.InstanceId, message.Generation));
 
         GameThread.RunSafe(() =>
         {

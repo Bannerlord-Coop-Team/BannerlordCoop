@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
 
 namespace GameInterface.Services.MapEvents.Patches;
 
@@ -21,19 +22,19 @@ internal class SettlementBattleFinishEncounterPatch
         __state = null;
         if (ModInformation.IsServer || !forcePlayerOutFromSettlement) return;
 
-        var mapEvent = PlayerEncounter.Current?._mapEvent;
+        var encounter = PlayerEncounter.Current;
+        var mapEvent = encounter?._mapEvent;
         // v1.5 reads the battle type from the component, which a client's map event can lack
         if (mapEvent?.Component == null) return;
 
         // Finish only calls LeaveSettlement for a party that isn't attached to an army
-        var mainParty = MobileParty.MainParty;
-        if (mainParty.AttachedTo != null) return;
+        if (MobileParty.MainParty.AttachedTo != null) return;
 
         bool isSallyOut = mapEvent.IsSallyOut || mapEvent.IsBlockadeSallyOut;
-        // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619), a Leave
-        // before the fight asks for the village again itself
+        // Like vanilla's DoEnd, only a decided force action sends its leader back into the village (#2619); joiners
+        // set IsJoinedBattle and never re-enter, even if teardown already promoted them to AttackerSide.LeaderParty.
         bool ledForceAction = mapEvent.IsForceHostileAction() && mapEvent.HasWinner &&
-            mapEvent.AttackerSide?.LeaderParty == mainParty.Party;
+            encounter.PlayerSide == BattleSideEnum.Attacker && !encounter.IsJoinedBattle;
         if (!isSallyOut && !ledForceAction) return;
 
         __state = mapEvent.MapEventSettlement;

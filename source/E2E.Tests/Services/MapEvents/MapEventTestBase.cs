@@ -401,6 +401,22 @@ public abstract class MapEventTestBase : IDisposable
     }
 
     /// <summary>
+    /// Adds a server <see cref="ExecutionCampaignBehavior"/> and registers its listeners, which the E2E campaign doesn't do,
+    /// so vanilla actions reach the blood feud patches.
+    /// </summary>
+    protected ExecutionCampaignBehavior AddServerExecutionCampaignBehavior()
+    {
+        ExecutionCampaignBehavior behavior = null!;
+        Server.Call(() =>
+        {
+            behavior = new ExecutionCampaignBehavior();
+            Campaign.Current.AddCampaignBehaviorManager(new CampaignBehaviorManager(new CampaignBehaviorBase[] { behavior }));
+            behavior.RegisterEvents();
+        });
+        return behavior;
+    }
+
+    /// <summary>
     /// Requests a simulation of the context's battle for the client's party (the attacker unless <paramref name="partyId"/>
     /// is given) and asserts the server accepts it.
     /// </summary>
