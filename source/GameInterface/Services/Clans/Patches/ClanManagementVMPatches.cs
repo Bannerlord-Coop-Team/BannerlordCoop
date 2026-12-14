@@ -50,15 +50,6 @@ internal static class ClanManagementVMPatches
         // Choose at hover time so an existing map tooltip follows clan joins and departures.
         ExplainedNumber GetGoldChange(bool details)
         {
-            if (finance.IsGoldChangeDisabledInSettlement(Hero.MainHero))
-            {
-                // ExplainedNumber.Add drops zero values, so write the reason line straight to the explainer.
-                var paused = new ExplainedNumber(0f, includeDescriptions: true);
-                paused._explainer.AddLine(GameTexts.FindText("str_coop_gold_change_disabled_in_settlements").ToString(), 0f,
-                    ExplainedNumber.StatExplainer.OperationType.Add);
-                return paused;
-            }
-
             if (finance.IsNonLeaderMember(Hero.MainHero)) return finance.CalculateMemberGoldChange(Hero.MainHero);
 
             return Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, true, false, details);

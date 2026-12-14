@@ -25,7 +25,7 @@ public interface IClanFinance : IGameAbstraction
 {
     bool IsNonLeaderMember(Hero hero);
     bool CanChangeGold(Hero hero);
-    bool IsGoldChangeDisabledInSettlement(Hero hero);
+    ExplainedNumber CalculateStoppedGoldChange(Hero hero, bool includeDescriptions);
     void UpdateDisconnectedHeroes(string[] heroIds);
     ClanFinanceSettings GetSettings(Hero member);
     void Initialize(Dictionary<string, ClanFinanceSettings> settings);
@@ -113,9 +113,23 @@ public class ClanFinance : IClanFinance
         return true;
     }
 
-    // Don't tick gold change when the hero is in a settlement based on config
-    public bool IsGoldChangeDisabledInSettlement(Hero hero) =>
-        hero.CurrentSettlement != null && !ModConfigProvider.ModOptions.GoldFoodInfluenceChangeInSettlements;
+    // True when the host config stops a player hero's gold change inside a settlement.
+    private bool IsGoldChangeDisabledInSettlement(Hero hero) =>
+        hero != null && hero.IsPlayerHero() && hero.CurrentSettlement != null
+        && !ModConfigProvider.ModOptions.GoldFoodInfluenceChangeInSettlements;
+
+    public ExplainedNumber CalculateStoppedGoldChange(Hero hero, bool includeDescriptions)
+    {
+        var change = new ExplainedNumber(0f, includeDescriptions);
+        if (includeDescriptions && IsGoldChangeDisabledInSettlement(hero))
+        {
+            // ExplainedNumber.Add drops zero values, so write the reason line straight to the explainer.
+            change._explainer.AddLine(GameTexts.FindText("str_coop_gold_change_disabled_in_settlements").ToString(), 0f,
+                ExplainedNumber.StatExplainer.OperationType.Add);
+        }
+
+        return change;
+    }
 
     public ClanFinanceSettings GetSettings(Hero member)
     {
@@ -199,7 +213,8 @@ public class ClanFinance : IClanFinance
     {
         // Don't calculate gold change if member is a clan leader or if occupied
         var change = new ExplainedNumber(0, includeDescriptions);
-        if (!IsNonLeaderMember(member) || !CanChangeGold(member)) return change;
+        if (!IsNonLeaderMember(member)) return change;
+        if (!CanChangeGold(member)) return CalculateStoppedGoldChange(member, includeDescriptions);
 
         // Only add payment from clan leader if clan leader's gold change is available
         if (CanChangeGold(member.Clan.Leader))
