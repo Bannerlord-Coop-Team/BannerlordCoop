@@ -1,8 +1,10 @@
 ﻿using Coop.Api;
 using GameInterface.Services.Addons;
+using GameInterface.Tests.Services.Modules;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -21,6 +23,7 @@ public class CoopAddonLoaderTests : IDisposable
     private const string PlatformFolder = "Win64_Shipping_Client";
 
     private readonly string modulesDirectory = Path.Combine(Path.GetTempPath(), $"addon-loader-{Guid.NewGuid():N}");
+    private readonly List<(string File, string Reason)> skipped = new List<(string File, string Reason)>();
 
     public CoopAddonLoaderTests()
     {
@@ -41,7 +44,7 @@ public class CoopAddonLoaderTests : IDisposable
         string module = CreateModule("SomeMod");
         string typeName = WriteAddon(module, "SomeMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
 
-        var addon = Assert.Single(CreateLoader(module).LoadAddons());
+        var addon = Assert.Single(CreateLoader(module).LoadAddons(skipped));
 
         Assert.Equal(typeName, addon.GetType().FullName);
     }
@@ -54,7 +57,7 @@ public class CoopAddonLoaderTests : IDisposable
         Directory.CreateDirectory(Path.Combine(BinFolder(module), subfolder));
         string typeName = WriteAddon(module, Path.Combine(subfolder, "SomeMod.CoopAddon.dll"), CoopAddon.CurrentApiVersion);
 
-        var addon = Assert.Single(CreateLoader(module).LoadAddons());
+        var addon = Assert.Single(CreateLoader(module).LoadAddons(skipped));
 
         Assert.Equal(typeName, addon.GetType().FullName);
     }
@@ -66,7 +69,10 @@ public class CoopAddonLoaderTests : IDisposable
         string module = CreateModule("NewerMod");
         WriteAddon(module, "NewerMod.CoopAddon.dll", CoopAddon.CurrentApiVersion + 1);
 
-        Assert.Empty(CreateLoader(module).LoadAddons());
+        Assert.Empty(CreateLoader(module).LoadAddons(skipped));
+        var skip = Assert.Single(skipped);
+        Assert.Equal("NewerMod.CoopAddon.dll", skip.File);
+        Assert.Contains($"built for addon API {CoopAddon.CurrentApiVersion + 1}", skip.Reason);
     }
 
     [Fact]
@@ -75,7 +81,7 @@ public class CoopAddonLoaderTests : IDisposable
         string module = CreateModule("OldMod");
         WriteAddon(module, "OldMod.CoopAddon.dll", CoopAddon.MinimumApiVersion - 1);
 
-        Assert.Empty(CreateLoader(module).LoadAddons());
+        Assert.Empty(CreateLoader(module).LoadAddons(skipped));
     }
 
     // Two mods shipping the same addon file would otherwise register its handlers twice.
@@ -87,7 +93,8 @@ public class CoopAddonLoaderTests : IDisposable
         WriteAddon(first, "Shared.CoopAddon.dll", CoopAddon.CurrentApiVersion);
         File.Copy(Path.Combine(BinFolder(first), "Shared.CoopAddon.dll"), Path.Combine(BinFolder(second), "Shared.CoopAddon.dll"));
 
-        Assert.Single(CreateLoader(first, second).LoadAddons());
+        Assert.Single(CreateLoader(first, second).LoadAddons(skipped));
+        Assert.Equal(("Shared.CoopAddon.dll", "another module's copy of it already loaded"), Assert.Single(skipped));
     }
 
     // A broken addon must not stop the other mods' addons from loading.
@@ -99,9 +106,12 @@ public class CoopAddonLoaderTests : IDisposable
         WriteAddon(broken, "BrokenMod.CoopAddon.dll", CoopAddon.CurrentApiVersion, throwInConstructor: true);
         string typeName = WriteAddon(working, "WorkingMod.CoopAddon.dll", CoopAddon.CurrentApiVersion);
 
-        var addon = Assert.Single(CreateLoader(broken, working).LoadAddons());
+        var addon = Assert.Single(CreateLoader(broken, working).LoadAddons(skipped));
 
         Assert.Equal(typeName, addon.GetType().FullName);
+        var skip = Assert.Single(skipped);
+        Assert.Equal("BrokenMod.CoopAddon.dll", skip.File);
+        Assert.StartsWith("creating ", skip.Reason);
     }
 
     [Fact]
@@ -110,7 +120,8 @@ public class CoopAddonLoaderTests : IDisposable
         string community = CreateModule("DiplomacyCoop");
         WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
-        Assert.Empty(CreateLoader(community).LoadAddons());
+        Assert.Empty(CreateLoader(community).LoadAddons(skipped));
+        Assert.Equal(("DiplomacyCoop.CoopAddon.dll", "it's for Diplomacy, which isn't active"), Assert.Single(skipped));
     }
 
     // The other addon comes later in load order, so only priority can pick the mod's own.
@@ -122,9 +133,10 @@ public class CoopAddonLoaderTests : IDisposable
         string ownTypeName = WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion);
         WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
-        var addon = Assert.Single(CreateLoader(mod, community).LoadAddons());
+        var addon = Assert.Single(CreateLoader(mod, community).LoadAddons(skipped));
 
         Assert.Equal(ownTypeName, addon.GetType().FullName);
+        Assert.Equal(("DiplomacyCoop.CoopAddon.dll", "Diplomacy uses the addon from Diplomacy instead"), Assert.Single(skipped));
     }
 
     // An outdated or broken addon of the mod's own must not leave the mod without co-op support.
@@ -136,9 +148,23 @@ public class CoopAddonLoaderTests : IDisposable
         string communityTypeName = WriteAddon(community, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
         WriteAddon(mod, "Diplomacy.CoopAddon.dll", CoopAddon.CurrentApiVersion + 1);
 
-        var addon = Assert.Single(CreateLoader(community, mod).LoadAddons());
+        var addon = Assert.Single(CreateLoader(community, mod).LoadAddons(skipped));
 
         Assert.Equal(communityTypeName, addon.GetType().FullName);
+    }
+
+    // The reason comes from the assembly loader, so the list says which dependency is missing instead of only that it failed.
+    [Fact]
+    public void LoadAddons_AddonMissingADependency_ListsTheMissingAssembly()
+    {
+        string module = CreateModule("PartialMod");
+        OptionalAssemblyLoaderTests.WriteAssembly(Path.Combine(BinFolder(module), "PartialMod.CoopAddon.dll"), withMissingDependency: true);
+
+        Assert.Empty(CreateLoader(module).LoadAddons(skipped));
+
+        var skip = Assert.Single(skipped);
+        Assert.Equal("PartialMod.CoopAddon.dll", skip.File);
+        Assert.Contains("MissingOptionalDependency", skip.Reason);
     }
 
     // A later module overrides an earlier one's addon, as later modules override earlier ones elsewhere in the game.
@@ -151,7 +177,7 @@ public class CoopAddonLoaderTests : IDisposable
         WriteAddon(first, "DiplomacyCoop.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
         string lastTypeName = WriteAddon(last, "DiplomacyCoopFork.CoopAddon.dll", CoopAddon.CurrentApiVersion, addonFor: "Diplomacy");
 
-        var addon = Assert.Single(CreateLoader(mod, first, last).LoadAddons());
+        var addon = Assert.Single(CreateLoader(mod, first, last).LoadAddons(skipped));
 
         Assert.Equal(lastTypeName, addon.GetType().FullName);
     }

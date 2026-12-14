@@ -16,6 +16,7 @@ using GameInterface.Configuration;
 using GameInterface.Registry;
 using GameInterface.Serialization;
 using GameInterface.Services;
+using GameInterface.Services.Addons;
 using GameInterface.Services.Villages;
 using GameInterface.Services.Armies;
 using GameInterface.Services.Alleys;
@@ -162,6 +163,10 @@ public class GameInterfaceModule : Module
         builder.RegisterType<CommandObjectResolver>().As<ICommandObjectResolver>().InstancePerDependency();
         builder.RegisterType<RglCommandLineRegistry>().As<IRglCommandLineRegistry>().InstancePerDependency();
         builder.RegisterType<CoopCommandRegistry>().As<ICoopCommandRegistry>().SingleInstance();
+        // The command registry resolves coop.addons.list eagerly, so containers without AddonAssemblyModule need this empty list.
+        builder.RegisterInstance(new LoadedCoopAddons(Array.Empty<string>(), Array.Empty<(string, string)>()))
+            .As<ILoadedCoopAddons>()
+            .PreserveExistingDefaults();
         builder.RegisterType<PeerTerminator>().As<IPeerTerminator>().InstancePerDependency();
         builder.RegisterAssemblyTypes(typeof(GameInterfaceModule).Assembly)
             .Where(type => type.IsClass &&

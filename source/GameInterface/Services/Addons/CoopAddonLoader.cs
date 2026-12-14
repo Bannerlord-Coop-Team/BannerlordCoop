@@ -19,8 +19,11 @@ namespace GameInterface.Services.Addons;
 /// </summary>
 public interface ICoopAddonLoader
 {
-    /// <summary>Loads every addon assembly of the active modules, skipping any that fail to load or target another API version.</summary>
-    IReadOnlyList<CoopAddon> LoadAddons();
+    /// <summary>
+    /// Loads every addon assembly of the active modules, skipping any that fail to load or target another API version.
+    /// Each skipped addon file, or bin folder that can't be searched, is added to <paramref name="skipped"/> with the reason.
+    /// </summary>
+    IReadOnlyList<CoopAddon> LoadAddons(ICollection<(string File, string Reason)> skipped);
 }
 
 /// <inheritdoc cref="ICoopAddonLoader"/>
@@ -48,7 +51,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<CoopAddon> LoadAddons()
+    public IReadOnlyList<CoopAddon> LoadAddons(ICollection<(string File, string Reason)> skipped)
     {
         var modules = getActiveModules().ToList();
         var activeModuleIds = new HashSet<string>(modules.Select(module => module.Id));
@@ -56,16 +59,20 @@ public class CoopAddonLoader : ICoopAddonLoader
         // Two modules shipping the same addon would otherwise register its handlers twice.
         var loadedAssemblies = new HashSet<Assembly>();
 
-        foreach (var forModule in FindAddonFiles(modules).GroupBy(addonFile => addonFile.ForModuleId))
+        foreach (var forModule in FindAddonFiles(modules, skipped).GroupBy(addonFile => addonFile.ForModuleId))
         {
             if (!activeModuleIds.Contains(forModule.Key))
             {
+                string reason = $"it's for {forModule.Key}, which isn't active";
                 foreach (var addonFile in forModule)
-                    Logger.Information("Skipping coop addon {File}: it's for {Module}, which isn't active", addonFile.File, forModule.Key);
+                {
+                    Logger.Information("Skipping coop addon {File}: {Reason}", addonFile.File, reason);
+                    skipped.Add((addonFile.FileName, reason));
+                }
                 continue;
             }
 
-            loaded.AddRange(LoadAddonsFor(forModule, loadedAssemblies));
+            loaded.AddRange(LoadAddonsFor(forModule, loadedAssemblies, skipped));
         }
 
         // Addons register in module load order, whichever module they're for.
@@ -75,7 +82,8 @@ public class CoopAddonLoader : ICoopAddonLoader
     // Tries the modules shipping addons for one module in turn: that module itself, then the latest in load order, so an
     // addon loaded later overrides an earlier one as other modules do. The first whose addons load wins, so an outdated or
     // broken addon falls back to another one for the same module.
-    private static List<(int LoadOrder, CoopAddon Addon)> LoadAddonsFor(IGrouping<string, AddonFile> forModule, HashSet<Assembly> loadedAssemblies)
+    private static List<(int LoadOrder, CoopAddon Addon)> LoadAddonsFor(
+        IGrouping<string, AddonFile> forModule, HashSet<Assembly> loadedAssemblies, ICollection<(string File, string Reason)> skipped)
     {
         var candidateModules = forModule
             .OrderBy(addonFile => addonFile.ModuleId != forModule.Key)
@@ -91,15 +99,25 @@ public class CoopAddonLoader : ICoopAddonLoader
             {
                 if (winningModuleId != null)
                 {
-                    Logger.Information("Skipping coop addon {File}: {Module} uses the addon from {WinningModule} instead",
-                        addonFile.File, forModule.Key, winningModuleId);
+                    string reason = $"{forModule.Key} uses the addon from {winningModuleId} instead";
+                    Logger.Information("Skipping coop addon {File}: {Reason}", addonFile.File, reason);
+                    skipped.Add((addonFile.FileName, reason));
                     continue;
                 }
 
-                if (!OptionalAssemblyLoader.TryResolveTypes(addonFile.Assembly)) continue;
-                if (!loadedAssemblies.Add(addonFile.Assembly)) continue;
+                if (!OptionalAssemblyLoader.TryResolveTypes(addonFile.Assembly, out string failure))
+                {
+                    skipped.Add((addonFile.FileName, failure));
+                    continue;
+                }
 
-                loaded.AddRange(CreateAddons(addonFile.Assembly, addonFile.File).Select(addon => (addonFile.LoadOrder, addon)));
+                if (!loadedAssemblies.Add(addonFile.Assembly))
+                {
+                    skipped.Add((addonFile.FileName, "another module's copy of it already loaded"));
+                    continue;
+                }
+
+                loaded.AddRange(CreateAddons(addonFile.Assembly, addonFile.File, skipped).Select(addon => (addonFile.LoadOrder, addon)));
             }
 
             if (winningModuleId == null && loaded.Count > 0) winningModuleId = candidateModule.Key;
@@ -109,7 +127,7 @@ public class CoopAddonLoader : ICoopAddonLoader
     }
 
     // Opens every addon file without resolving its types, so an addon for a mod that isn't installed is skipped quietly.
-    private List<AddonFile> FindAddonFiles(List<(string Id, string Folder)> modules)
+    private List<AddonFile> FindAddonFiles(List<(string Id, string Folder)> modules, ICollection<(string File, string Reason)> skipped)
     {
         var addonFiles = new List<AddonFile>();
 
@@ -128,14 +146,19 @@ public class CoopAddonLoader : ICoopAddonLoader
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 Logger.Warning("Could not search {Folder} for coop addons: {Reason}", binFolder, e.Message);
+                skipped.Add((binFolder, $"could not search it for coop addons, {e.Message}"));
                 continue;
             }
 
             foreach (string file in files)
             {
                 var assemblyLoader = new OptionalAssemblyLoader(Path.GetDirectoryName(file));
-                if (!assemblyLoader.TryOpen(Path.GetFileName(file), out var assembly)) continue;
-                if (!OptionalAssemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor)) continue;
+                if (!assemblyLoader.TryOpen(Path.GetFileName(file), out var assembly, out string failure)
+                    || !OptionalAssemblyLoader.TryGetAttribute<CoopAddonForAttribute>(assembly, out var addonFor, out failure))
+                {
+                    skipped.Add((Path.GetFileName(file), failure));
+                    continue;
+                }
 
                 // An assembly name loads once, so a second file with the same name runs as the first one's build.
                 if (!string.Equals(Path.GetFullPath(assembly.Location), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
@@ -148,13 +171,19 @@ public class CoopAddonLoader : ICoopAddonLoader
         return addonFiles;
     }
 
-    private static IEnumerable<CoopAddon> CreateAddons(Assembly assembly, string file)
+    private static List<CoopAddon> CreateAddons(Assembly assembly, string file, ICollection<(string File, string Reason)> skipped)
     {
+        string fileName = Path.GetFileName(file);
+        var addons = new List<CoopAddon>();
         var addonTypes = assembly.GetTypes()
             .Where(type => typeof(CoopAddon).IsAssignableFrom(type) && !type.IsAbstract)
             .ToList();
         if (addonTypes.Count == 0)
-            Logger.Warning("Skipping coop addon {File}: it has no class deriving from {CoopAddon}", file, nameof(CoopAddon));
+        {
+            string reason = $"it has no class deriving from {nameof(CoopAddon)}";
+            Logger.Warning("Skipping coop addon {File}: {Reason}", file, reason);
+            skipped.Add((fileName, reason));
+        }
 
         foreach (var addonType in addonTypes)
         {
@@ -165,22 +194,28 @@ public class CoopAddonLoader : ICoopAddonLoader
             }
             catch (Exception e) when (e is TargetInvocationException || e is MissingMethodException || e is MemberAccessException)
             {
-                Logger.Warning(e, "Could not create coop addon {Addon} from {File}", addonType.FullName, file);
+                string reason = $"creating {addonType.FullName} threw {(e.InnerException ?? e).Message}";
+                Logger.Warning(e, "Skipping coop addon {File}: {Reason}", file, reason);
+                skipped.Add((fileName, reason));
                 continue;
             }
 
             // Newer than co-op means it may use API this co-op doesn't have, older than the minimum means a change broke it
             if (addon.ApiVersion < CoopAddon.MinimumApiVersion || addon.ApiVersion > CoopAddon.CurrentApiVersion)
             {
-                Logger.Warning("Skipping coop addon {Addon} from {File}: built for addon API {AddonApi}, co-op loads {MinimumApi} to {CoopApi}",
-                    addonType.FullName, file, addon.ApiVersion, CoopAddon.MinimumApiVersion, CoopAddon.CurrentApiVersion);
+                string reason = $"{addonType.FullName} is built for addon API {addon.ApiVersion}, " +
+                    $"co-op loads {CoopAddon.MinimumApiVersion} to {CoopAddon.CurrentApiVersion}";
+                Logger.Warning("Skipping coop addon {File}: {Reason}", file, reason);
+                skipped.Add((fileName, reason));
                 continue;
             }
 
             Logger.Information("Loaded coop addon {Addon} {Version} from {File}",
                 addonType.FullName, assembly.GetName().Version, file);
-            yield return addon;
+            addons.Add(addon);
         }
+
+        return addons;
     }
 
     private sealed class AddonFile
@@ -195,6 +230,7 @@ public class CoopAddonLoader : ICoopAddonLoader
         }
 
         public string File { get; }
+        public string FileName => Path.GetFileName(File);
         public Assembly Assembly { get; }
         public string ModuleId { get; }
         // The module whose mod the addon gives co-op support, from CoopAddonForAttribute or else its own module.

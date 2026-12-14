@@ -1,4 +1,5 @@
-﻿using Coop.Api;
+﻿using Common.Commands;
+using Coop.Api;
 using E2E.TestAddon;
 using E2E.Tests.Environment;
 using GameInterface.Services.Players;
@@ -114,6 +115,21 @@ public class CoopAddonTests : IDisposable
             Assert.NotSame(hero, Hero.MainHero);
             Assert.False(players.TryActAsPlayer("UnknownHero", out _));
         });
+    }
+
+    [Fact]
+    public void AddonsListCommand_ListsTheLoadedTestAddon()
+    {
+        var addonName = typeof(AddonPatchTarget).Assembly.GetName();
+
+        foreach (var instance in TestEnvironment.Clients.Append(TestEnvironment.Server))
+        {
+            var result = instance.Resolve<ICoopCommandRegistry>()
+                .ProcessCommand("coop.addons.list", new CoopCommandArgsFactory().FromValues(Array.Empty<string>()));
+
+            Assert.True(result.Succeeded);
+            Assert.Contains($"  {addonName.Name} {addonName.Version}", result.Output);
+        }
     }
 
     [Fact]
