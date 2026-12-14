@@ -54,9 +54,9 @@ public readonly struct ModOptions
     [ProtoMember(16)]
     public readonly LordDefectionRetryMode LordDefectionRetries { get; } = LordDefectionRetryMode.Vanilla;
     [ProtoMember(17)]  
-    public readonly bool EnableHeroExecutions { get; } = false;
+    public readonly bool EnableHeroExecutions { get; } = true;
     [ProtoMember(18)]
-    public readonly bool EnablePlayerClanMemberExecutions { get; } = false;
+    public readonly bool EnablePlayerClanMemberExecutions { get; } = true;
     [ProtoMember(19)]
     public readonly bool EnablePlayerExecutions { get; } = false;
     [ProtoMember(20)]
