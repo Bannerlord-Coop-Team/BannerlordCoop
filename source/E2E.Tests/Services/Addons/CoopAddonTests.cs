@@ -3,6 +3,7 @@ using E2E.TestAddon;
 using E2E.Tests.Environment;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using Xunit.Abstractions;
@@ -113,5 +114,15 @@ public class CoopAddonTests : IDisposable
             Assert.NotSame(hero, Hero.MainHero);
             Assert.False(players.TryActAsPlayer("UnknownHero", out _));
         });
+    }
+
+    [Fact]
+    public void AddonPatchWithoutCategory_AppliesUnderTheAddonsOwnHarmonyId()
+    {
+        var describe = AccessTools.Method(typeof(AddonPatchTarget), nameof(AddonPatchTarget.Describe));
+        var patch = Assert.Single(Harmony.GetPatchInfo(describe).Postfixes);
+
+        Assert.Equal("Bannerlord.Coop.Addon.E2E.TestAddon", patch.owner);
+        Assert.Equal("patched", AddonPatchTarget.Describe());
     }
 }

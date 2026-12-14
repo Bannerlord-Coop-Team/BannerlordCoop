@@ -65,11 +65,9 @@ Coop.Api.ICoopRole.IsClient.get -> bool
 Coop.Api.ICoopRole.IsServer.get -> bool
 abstract Coop.Api.CoopAddon.ApiVersion.get -> int
 const Coop.Api.CoopAddon.CurrentApiVersion = 1 -> int
-const Coop.Api.CoopAddon.HarmonyPatchCategory = "CoopAddonPatches" -> string
 static Common.Messaging.MessagePayload<T>.explicit operator Common.Messaging.MessagePayload<T>(Common.Messaging.MessagePayload<Common.Messaging.IMessage> payload) -> Common.Messaging.MessagePayload<T>
 static Common.Messaging.MessagePayload<T>.implicit operator Common.Messaging.MessagePayload<Common.Messaging.IMessage>(Common.Messaging.MessagePayload<T> payload) -> Common.Messaging.MessagePayload<Common.Messaging.IMessage>
 static Coop.Api.CoopServices.TryResolve<T>(out T service) -> bool
-virtual Coop.Api.CoopAddon.PatchCategory.get -> string
 virtual Coop.Api.CoopAddon.Register(Coop.Api.ICoopAddonRegistrar registrar) -> void
 Coop.Api.CoopObjectRegistry<T>
 Coop.Api.CoopObjectRegistry<T>.CoopObjectRegistry() -> void

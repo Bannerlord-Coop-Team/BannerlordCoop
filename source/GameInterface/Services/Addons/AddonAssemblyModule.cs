@@ -58,7 +58,7 @@ public class AddonAssemblyModule : Module
             }
 
             var assembly = addon.GetType().Assembly;
-            builder.RegisterModule(new AddonTypesModule(assembly, addon.PatchCategory, skipFailures: true));
+            builder.RegisterModule(AddonTypesModule.ForAddon(assembly));
             registrar.ApplyTo(builder);
             registered.Add($"{assembly.GetName().Name} {assembly.GetName().Version}");
         }

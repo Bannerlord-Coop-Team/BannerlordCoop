@@ -23,12 +23,12 @@ touched.
    which writes to co-op's log.
 5. Subscribe to `PlayerJoined` and `PlayerLeft` on the server, or `ClientJoined` on a client, to send or drop state
    that isn't in the campaign save.
-6. Mark Harmony patch classes with `[HarmonyPatchCategory(CoopAddon.HarmonyPatchCategory)]`. A patch is static, so
-   it checks its side through `CoopServices` and resolves services with `CoopServices.TryResolve`:
+6. Write Harmony patches as in any mod. Co-op applies the addon's patches that have no patch category, under the
+   addon's own Harmony id `Bannerlord.Coop.Addon.<AssemblyName>`. A patch is static, so it checks its side through
+   `CoopServices` and resolves services with `CoopServices.TryResolve`:
 
    ```csharp
    [HarmonyPatch(typeof(SomeMod.SomeBehavior), nameof(SomeMod.SomeBehavior.DailyTick))]
-   [HarmonyPatchCategory(CoopAddon.HarmonyPatchCategory)]
    internal class SomeBehaviorPatches
    {
        // The server runs the behavior and replicates its effects, clients skip it.
@@ -43,7 +43,6 @@ look up ids inside `RunSafe`) apply to addons too. The analyzers catch some of t
 | --- | --- | --- |
 | COOP001 | Error | a message sent through `ICoopNetwork` that isn't a `[ProtoContract]` |
 | COOP002 | Warning | an `ICoopObjects` lookup in a `[ProtoContract]` message handler that runs outside `ICoopGameThread.RunSafe` |
-| COOP003 | Warning | a Harmony patch class without a patch category, which co-op never applies |
 | COOP004 | Warning | `ICoopPatchPolicy.AllowOriginals` outside a `[ProtoContract]` message handler |
 | COOP005 | Warning | a `[ProtoContract]` type in the global namespace or a co-op namespace, where its network id can collide |
 
