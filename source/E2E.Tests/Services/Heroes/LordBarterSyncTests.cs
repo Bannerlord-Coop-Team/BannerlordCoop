@@ -1299,10 +1299,11 @@ public class LordBarterSyncTests : MapEventTestBase
                     targetHero._heroState = Hero.CharacterStates.Active;
                 }
 
+                BarterManager.Instance.LastBarterIsAccepted = false;
                 BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
                 Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+                Assert.False(BarterManager.Instance.LastBarterIsAccepted);
 
-                BarterManager.Instance.LastBarterIsAccepted = false;
                 PeaceBarterPatch.CompleteRequest(
                     new NetworkPeaceBarterResult(contextId, accepted: true, playerGold: 500, requestId: requestId),
                     client.Resolve<IBarterClientPresentation>());
