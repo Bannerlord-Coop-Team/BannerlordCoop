@@ -19,6 +19,13 @@ public sealed class CoopCommandResult
         ErrorCode = errorCode;
     }
 
+    /// <summary>A successful result that shows <paramref name="output"/> in the console.</summary>
+    public static CoopCommandResult Ok(string output) => new CoopCommandResult(true, output);
+
+    /// <summary>A failed result that shows <paramref name="output"/> in the console.</summary>
+    public static CoopCommandResult Fail(string output, string errorCode = "command_failed") =>
+        new CoopCommandResult(false, output, errorCode);
+
     /// <summary>Whether the command did what it was asked.</summary>
     public bool Succeeded { get; }
 

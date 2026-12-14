@@ -29,11 +29,12 @@ public class AddonAssemblyModule : Module
 
     protected override void Load(ContainerBuilder builder)
     {
+        // Only wrappers without dependencies are single instances, since the server's INetwork is per lifetime scope.
         builder.RegisterType<CoopNetwork>().As<ICoopNetwork>().InstancePerDependency();
         builder.RegisterType<CoopObjects>().As<ICoopObjects>().InstancePerDependency();
-        builder.RegisterType<CoopGameThread>().As<ICoopGameThread>().InstancePerDependency();
-        builder.RegisterType<CoopRole>().As<ICoopRole>().InstancePerDependency();
-        builder.RegisterType<CoopPatchPolicy>().As<ICoopPatchPolicy>().InstancePerDependency();
+        builder.RegisterType<CoopGameThread>().As<ICoopGameThread>().SingleInstance();
+        builder.RegisterType<CoopRole>().As<ICoopRole>().SingleInstance();
+        builder.RegisterType<CoopPatchPolicy>().As<ICoopPatchPolicy>().SingleInstance();
         builder.RegisterType<CoopPlayers>().As<ICoopPlayers>().InstancePerDependency();
         builder.RegisterType<CoopChat>().As<ICoopChat>().InstancePerDependency();
 

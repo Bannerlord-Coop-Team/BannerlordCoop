@@ -90,7 +90,7 @@ GameInterface.Services.IGameAbstraction
 const Coop.Api.CoopAddon.MinimumApiVersion = 1 -> int
 Coop.Api.ICoopPlayers
 Coop.Api.ICoopPlayers.HeroIds.get -> System.Collections.Generic.IReadOnlyCollection<string>
-Coop.Api.ICoopPlayers.IsConnected(object heroOrParty) -> bool
+Coop.Api.ICoopPlayers.IsConnected(string heroId) -> bool
 Coop.Api.ICoopPlayers.IsPlayerControlled(object obj) -> bool
 Coop.Api.ICoopPlayers.IsSenderControllingHero(object sender, string heroId) -> bool
 Coop.Api.ICoopPlayers.IsSenderControllingParty(object sender, string mobilePartyId) -> bool
@@ -118,3 +118,12 @@ Coop.Api.ICoopChat
 Coop.Api.ICoopChat.IsTyping.get -> bool
 static Coop.Api.CoopServices.ApiVersion.get -> int
 static Coop.Api.CoopServices.CoopVersion.get -> string
+static Coop.Api.CoopServices.IsClient.get -> bool
+static Coop.Api.CoopServices.IsOriginalAllowed() -> bool
+static Coop.Api.CoopServices.IsServer.get -> bool
+Coop.Api.PlayerJoined.HeroId.get -> string
+Coop.Api.PlayerJoined.PlayerJoined(string heroId) -> void
+Coop.Api.ICoopNetwork.SendAllExcept(object sender, Common.Messaging.IMessage message) -> void
+Coop.Api.ICoopNetwork.SendToServer(Common.Messaging.IMessage message) -> void
+static Common.Commands.CoopCommandResult.Fail(string output, string errorCode = "command_failed") -> Common.Commands.CoopCommandResult
+static Common.Commands.CoopCommandResult.Ok(string output) -> Common.Commands.CoopCommandResult

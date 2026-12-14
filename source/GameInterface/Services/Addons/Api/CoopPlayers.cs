@@ -33,12 +33,11 @@ internal class CoopPlayers : ICoopPlayers
 
     public bool IsPlayerControlled(object obj) => playerManager.Contains(obj);
 
-    public bool IsConnected(object heroOrParty) => heroOrParty switch
+    public bool IsConnected(string heroId)
     {
-        Hero hero => playerManager.TryGetPlayer(hero, out var player) && playerManager.IsConnected(player),
-        MobileParty party => playerManager.TryGetPlayer(party, out var player) && playerManager.IsConnected(player),
-        _ => false,
-    };
+        var player = playerManager.Players.FirstOrDefault(registered => registered.HeroId == heroId);
+        return player != null && playerManager.IsConnected(player);
+    }
 
     public bool IsSenderControllingHero(object sender, string heroId) => playerManager.IsSenderControllingHero(sender, heroId);
 

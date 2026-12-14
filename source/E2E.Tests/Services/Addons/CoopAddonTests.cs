@@ -38,6 +38,36 @@ public class CoopAddonTests : IDisposable
     }
 
     [Fact]
+    public void ClientSendsToServer_OnlyTheServerReceivesIt()
+    {
+        var server = TestEnvironment.Server;
+        var sender = TestEnvironment.Clients.First();
+
+        sender.Call(() => sender.Resolve<ICoopNetwork>().SendToServer(new NetworkAddonEcho("hello")));
+
+        Assert.Equal(new[] { "hello" }, server.Resolve<AddonEchoHandler>().Received);
+        foreach (var client in TestEnvironment.Clients)
+        {
+            Assert.Empty(client.Resolve<AddonEchoHandler>().Received);
+        }
+    }
+
+    [Fact]
+    public void ServerSendsToAllExceptOneClient_OnlyTheOtherClientsReceiveIt()
+    {
+        var server = TestEnvironment.Server;
+        var excluded = TestEnvironment.Clients.First();
+
+        server.Call(() => server.Resolve<ICoopNetwork>().SendAllExcept(excluded.NetPeer, new NetworkAddonEcho("hello")));
+
+        Assert.Empty(excluded.Resolve<AddonEchoHandler>().Received);
+        foreach (var client in TestEnvironment.Clients.Skip(1))
+        {
+            Assert.Equal(new[] { "hello" }, client.Resolve<AddonEchoHandler>().Received);
+        }
+    }
+
+    [Fact]
     public void ServerCreatesAddonObjectAndSetsSyncedField_EveryClientGetsTheValue()
     {
         var server = TestEnvironment.Server;

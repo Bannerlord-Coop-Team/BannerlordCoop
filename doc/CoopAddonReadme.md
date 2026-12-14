@@ -24,7 +24,7 @@ touched.
 5. Subscribe to `PlayerJoined` and `PlayerLeft` on the server, or `ClientJoined` on a client, to send or drop state
    that isn't in the campaign save.
 6. Mark Harmony patch classes with `[HarmonyPatchCategory(CoopAddon.HarmonyPatchCategory)]`. A patch is static, so
-   it resolves services through `CoopServices`:
+   it checks its side through `CoopServices` and resolves services with `CoopServices.TryResolve`:
 
    ```csharp
    [HarmonyPatch(typeof(SomeMod.SomeBehavior), nameof(SomeMod.SomeBehavior.DailyTick))]
@@ -32,8 +32,7 @@ touched.
    internal class SomeBehaviorPatches
    {
        // The server runs the behavior and replicates its effects, clients skip it.
-       private static bool Prefix() =>
-           !CoopServices.TryResolve<ICoopRole>(out var role) || role.IsServer;
+       private static bool Prefix() => CoopServices.IsOriginalAllowed() || CoopServices.IsServer;
    }
    ```
 

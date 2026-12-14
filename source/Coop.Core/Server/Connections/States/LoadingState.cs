@@ -4,7 +4,6 @@ using Common.Messaging;
 using Common.Network;
 using Common.Network.Coalescing;
 using Common.Network.Messages;
-using Coop.Api;
 using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.MobileParties;
 using Coop.Core.Server.Services.Kingdoms;
@@ -340,8 +339,6 @@ public class LoadingState : ConnectionStateBase
                 connectionMessageQueue.CompleteCatchUp(peer);
 
                 messageBroker.Publish(this, new PlayerCampaignSynchronized(peer));
-                // The peer is the source, so an addon can reply to it with ICoopNetwork.SendTo.
-                messageBroker.Publish(peer, new PlayerJoined());
 
                 ConnectionLogic.EnterCampaign();
             }

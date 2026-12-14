@@ -16,10 +16,10 @@ public interface ICoopPlayers
     bool IsPlayerControlled(object obj);
 
     /// <summary>
-    /// True when the player who owns the hero or party is connected. Only the server tracks connections, so this is
-    /// always false on a client.
+    /// True when the player who owns the hero is connected. Only the server tracks connections, so this is always
+    /// false on a client.
     /// </summary>
-    bool IsConnected(object heroOrParty);
+    bool IsConnected(string heroId);
 
     /// <summary>
     /// On the server, checks that the client that sent a message controls the hero, so a handler can ignore a request

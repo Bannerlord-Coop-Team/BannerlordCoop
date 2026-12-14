@@ -21,6 +21,18 @@ public static class CoopServices
     public static string CoopVersion { get; } = typeof(CoopServices).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
+    /// <summary>True when a session runs and this process is its server.</summary>
+    public static bool IsServer => TryResolve<ICoopRole>(out var role) && role.IsServer;
+
+    /// <summary>True when a session runs and this process is one of its clients.</summary>
+    public static bool IsClient => TryResolve<ICoopRole>(out var role) && role.IsClient;
+
+    /// <summary>
+    /// Check this first in a prefix that blocks a method, and let the method run when it's true. True when no session
+    /// runs, otherwise <see cref="ICoopPatchPolicy.IsOriginalAllowed"/>.
+    /// </summary>
+    public static bool IsOriginalAllowed() => !TryResolve<ICoopPatchPolicy>(out var policy) || policy.IsOriginalAllowed();
+
     /// <summary>Resolves <typeparamref name="T"/> from the running session; false when no session runs.</summary>
     public static bool TryResolve<T>(out T service) where T : class
     {
