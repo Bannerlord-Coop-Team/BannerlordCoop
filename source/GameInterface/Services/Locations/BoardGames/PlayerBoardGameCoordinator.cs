@@ -378,8 +378,11 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
-        GameThread.RunSafe(() => ApplyRemoteMove(payload.What), context: nameof(Handle_NetworkPlayerBoardGameMove));
+        GameThread.RunSafe(() =>
+        {
+            if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
+            ApplyRemoteMove(payload.What);
+        }, context: nameof(Handle_NetworkPlayerBoardGameMove));
     }
 
     private void Handle_NetworkPlayerBoardGamePawnCaptured(MessagePayload<NetworkPlayerBoardGamePawnCaptured> payload)
@@ -390,8 +393,11 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
-        GameThread.RunSafe(() => ApplyRemoteCapture(payload.What), context: nameof(Handle_NetworkPlayerBoardGamePawnCaptured));
+        GameThread.RunSafe(() =>
+        {
+            if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
+            ApplyRemoteCapture(payload.What);
+        }, context: nameof(Handle_NetworkPlayerBoardGamePawnCaptured));
     }
 
     private void Handle_NetworkPlayerBoardGameFinished(MessagePayload<NetworkPlayerBoardGameFinished> payload)
@@ -404,8 +410,11 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
-        GameThread.RunSafe(() => ApplyRemoteResult(payload.What), context: nameof(Handle_NetworkPlayerBoardGameFinished));
+        GameThread.RunSafe(() =>
+        {
+            if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
+            ApplyRemoteResult(payload.What);
+        }, context: nameof(Handle_NetworkPlayerBoardGameFinished));
     }
 
     private void Handle_NetworkPlayerBoardGameCancelled(MessagePayload<NetworkPlayerBoardGameCancelled> payload)
@@ -418,10 +427,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
         GameThread.RunSafe(() =>
         {
-            if (activeGame == null) return;
+            if (!IsRemoteGameMessage(payload.What.GameId, payload.What.SenderControllerId)) return;
             CompleteLocalGame(activeGame.Logic, GameOverEnum.PlayerCanceledTheGame);
             ShowMessage("The other player left the board game.");
         }, context: nameof(Handle_NetworkPlayerBoardGameCancelled));
