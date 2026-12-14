@@ -86,7 +86,6 @@ virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientDestroyed(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnServerCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnServerDestroyed(T obj, string id) -> void
-GameInterface.Services.IGameAbstraction
 const Coop.Api.CoopAddon.MinimumApiVersion = 1 -> int
 Coop.Api.ICoopPlayers
 Coop.Api.ICoopPlayers.HeroIds.get -> System.Collections.Generic.IReadOnlyCollection<string>

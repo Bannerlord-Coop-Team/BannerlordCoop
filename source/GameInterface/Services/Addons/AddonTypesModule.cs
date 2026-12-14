@@ -15,8 +15,8 @@ using System.Reflection;
 namespace GameInterface.Services.Addons;
 
 /// <summary>
-/// Registers one optional assembly's handlers, game abstractions, auto registries, auto syncs and coop commands, and
-/// applies its patches. Used for each coop addon and for Coop.Naval.
+/// Registers one optional assembly's handlers, auto registries, auto syncs and coop commands, and applies its patches.
+/// Used for each coop addon and for Coop.Naval, which also gets its game abstractions registered.
 /// </summary>
 public class AddonTypesModule : Autofac.Module
 {
@@ -50,26 +50,6 @@ public class AddonTypesModule : Autofac.Module
 
     protected override void Load(ContainerBuilder builder)
     {
-        // Checked before anything is registered, so a skipped addon leaves nothing half registered
-        var gameAbstractions = new Dictionary<Type, Type>();
-        foreach (var type in GetConcreteTypes<IGameAbstraction>())
-        {
-            var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
-                i => typeof(IGameAbstraction).IsAssignableFrom(i) &&
-                i != typeof(IGameAbstraction));
-
-            if (interfaceToRegister == null)
-            {
-                var message = $"{type} must inherit from an interface that inherits from {nameof(IGameAbstraction)}";
-                if (!skipFailures) throw new InvalidOperationException(message);
-
-                Logger.Error("Skipping coop addon {Assembly}: {Reason}", assembly.GetName().Name, message);
-                return;
-            }
-
-            gameAbstractions.Add(type, interfaceToRegister);
-        }
-
         builder.RegisterInstance(skipFailures
             ? HarmonyPatchCategoryRegistration.ForAddon(assembly)
             : new HarmonyPatchCategoryRegistration(assembly, patchCategory));
@@ -89,9 +69,19 @@ public class AddonTypesModule : Autofac.Module
             RegisterActivated(type, type);
         }
 
-        foreach (var gameAbstraction in gameAbstractions)
+        if (!skipFailures)
         {
-            builder.RegisterType(gameAbstraction.Key).As(gameAbstraction.Value).SingleInstance();
+            foreach (var type in GetConcreteTypes<IGameAbstraction>())
+            {
+                var interfaceToRegister = type.GetInterfaces().SingleOrDefault(
+                    i => typeof(IGameAbstraction).IsAssignableFrom(i) &&
+                    i != typeof(IGameAbstraction));
+
+                if (interfaceToRegister == null)
+                    throw new InvalidOperationException($"{type} must inherit from an interface that inherits from {nameof(IGameAbstraction)}");
+
+                builder.RegisterType(type).As(interfaceToRegister).SingleInstance();
+            }
         }
 
         // RegistryModule only scans GameInterface, so the assembly's registries are registered here

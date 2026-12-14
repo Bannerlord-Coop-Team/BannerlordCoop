@@ -18,9 +18,8 @@ This page gives an overview of what an addon can do. To build one step by step, 
    in at compile time, so co-op can skip an addon built against an API version it doesn't support instead of
    crashing on it.
 3. Add handlers (`IHandler`), messages (`[ProtoContract]` + `ICommand`/`IEvent`), coop commands (`ICoopCommand`),
-   AutoSync classes (`IAutoSync`), registries (`CoopObjectRegistry<T>`) and game abstractions. Co-op finds and registers
-   them. A game abstraction is a class wrapping game calls behind its own interface, which extends
-   `IGameAbstraction`, and co-op registers it as that interface. Register anything else in `CoopAddon.Register`.
+   AutoSync classes (`IAutoSync`) and registries (`CoopObjectRegistry<T>`). Co-op finds and registers them. Register
+   the addon's own services in `CoopAddon.Register`.
 4. Take co-op services through constructors: `ICoopNetwork`, `ICoopObjects`, `ICoopPlayers`, `ICoopGameThread`,
    `ICoopRole`, `ICoopPatchPolicy`, `ICoopChat` and `IMessageBroker`. Log through `CoopLogManager.GetLogger<T>()`,
    which writes to co-op's log.
