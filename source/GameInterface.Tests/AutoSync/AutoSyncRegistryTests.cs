@@ -46,6 +46,22 @@ public class AutoSyncRegistryTests
     }
 
     [Fact]
+    public void AddField_SameFieldWithDifferentFlags_Throws()
+    {
+        registry.AddField<Board>("total");
+
+        Assert.Throws<ArgumentException>(() => registry.AddField<Board>("total", debug: true));
+    }
+
+    [Fact]
+    public void AddProperty_SamePropertyByExpressionThenName_Throws()
+    {
+        registry.AddProperty((Board board) => board.Count);
+
+        Assert.Throws<ArgumentException>(() => registry.AddProperty<Board>(nameof(Board.Count), coalesce: true));
+    }
+
+    [Fact]
     public void AddField_ExpressionThatIsNotAFieldOfItsParameter_Throws()
     {
         Assert.Throws<ArgumentException>(() => registry.AddField((Board board) => board.Count));
