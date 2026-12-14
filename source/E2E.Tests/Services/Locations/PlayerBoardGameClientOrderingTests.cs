@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
 
+/// <summary>Client-side ordering of player board-game messages that arrive while Started is still queued.</summary>
 public sealed class PlayerBoardGameClientOrderingTests : IDisposable
 {
     private const string GameId = "BoardGameOrderingGame";
