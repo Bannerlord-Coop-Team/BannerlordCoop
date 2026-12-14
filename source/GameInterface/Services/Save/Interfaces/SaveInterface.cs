@@ -21,7 +21,9 @@ public interface ISaveInterface : IGameAbstraction
 
     /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
-    SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata);
+
+    /// <summary>Writes the player campaign. The caller verifies the session through CoopSessionWritten.</summary>
+    SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs metadata);
     CampaignSaveMetaDataArgs GetWorldSaveMetaData(string saveName);
 
     bool SaveFileExists(string fileName);
@@ -93,33 +95,43 @@ internal class SaveInterface : ISaveInterface
         return new CampaignSaveMetaDataArgs(ModuleHelper.GetActiveModules().Select(module => module.Id).ToArray(), entries.ToArray());
     }
 
-    public SaveResults SaveCurrentGameToFile(string saveName) => SaveCurrentGameToFile(saveName, null);
+    public SaveResults SaveCurrentGameToFile(string saveName) =>
+        SaveCurrentGameToFile(saveName, null, includeSidecar: true);
 
-    public SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata)
+    public SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs metadata) =>
+        SaveCurrentGameToFile(saveName, metadata, includeSidecar: false);
+
+    private SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata, bool includeSidecar)
     {
         if (string.IsNullOrWhiteSpace(saveName))
             throw new ArgumentException("Save name cannot be empty.", nameof(saveName));
 
         var files = new SaveFileNames(saveName);
-        // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
-        DeleteSaveFile(files.SidecarFileName);
+        // Reports need a fresh attachment. A player save can overwrite a session that an open reader won't let us delete.
+        if (includeSidecar) DeleteSaveFile(files.SidecarFileName);
 
-        var saveDriver = new FileDriver();
-        var result = SaveCurrentGame(saveName, saveDriver, metadata);
-        if (!result.Success) return result;
-
-        var data = ReadSaveFile(files.CampaignFileName);
-        if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
+        var result = WriteCampaignFile(saveName, metadata);
+        if (!result.Success || !includeSidecar) return result;
 
         // The dedicated server file helper can throw on reads. Reports can still attach the campaign.
         try
         {
-            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
+            return new SaveResults(true, result.Data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
         }
         catch (Exception exception)
         {
-            return new SaveResults(true, data, result.CampaignId, null, exception);
+            return new SaveResults(true, result.Data, result.CampaignId, null, exception);
         }
+    }
+
+    protected virtual SaveResults WriteCampaignFile(string saveName, CampaignSaveMetaDataArgs? metadata)
+    {
+        var result = SaveCurrentGame(saveName, new FileDriver(), metadata);
+        if (!result.Success) return result;
+
+        var data = ReadSaveFile(new SaveFileNames(saveName).CampaignFileName);
+        if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
+        return new SaveResults(true, data, result.CampaignId);
     }
 
     public bool SaveFileExists(string fileName) =>

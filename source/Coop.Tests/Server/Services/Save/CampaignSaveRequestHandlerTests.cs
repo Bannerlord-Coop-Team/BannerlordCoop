@@ -57,7 +57,7 @@ public class CampaignSaveRequestHandlerTests
     {
         saves.SetupGet(value => value.CampaignSaveName).Returns(SaveName);
         saves.SetupGet(value => value.IsSaving).Returns(true);
-        saves.Setup(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs?>())).Returns(() =>
+        saves.Setup(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs>())).Returns(() =>
         {
             if (gameSaved) broker.Publish(this, new CoopSessionWritten(SaveName, sessionWritten));
             return new SaveResults(gameSaved, Array.Empty<byte>(), "campaign");
@@ -70,12 +70,12 @@ public class CampaignSaveRequestHandlerTests
 
         broker.Publish(player, serializer.Deserialize<NetworkRequestCampaignSave>(request));
         GameThread.Run(() => { }, blocking: true);
-        saves.Verify(value => value.SaveCurrentGameToFile(It.IsAny<string>(), It.IsAny<CampaignSaveMetaDataArgs?>()), Times.Never);
+        saves.Verify(value => value.SaveCurrentGameToFile(It.IsAny<string>(), It.IsAny<CampaignSaveMetaDataArgs>()), Times.Never);
         saves.SetupGet(value => value.IsSaving).Returns(false);
         broker.Publish(player, new NetworkRequestCampaignSave());
         GameThread.Run(() => { }, blocking: true);
 
-        saves.Verify(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs?>()), Times.Once);
+        saves.Verify(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs>()), Times.Once);
         Assert.Collection(network.GetPeerMessagesFromType<SendInformationMessage>(player),
             reply => Assert.Contains("already saving", reply.Text),
             reply => Assert.Equal(sessionWritten && gameSaved
@@ -104,6 +104,14 @@ public class CampaignSaveRequestHandlerTests
         return container;
     }
 
+    private sealed class TestSaveInterface : SaveInterface
+    {
+        public Func<string, SaveResults> WriteCampaign { get; set; } = null!;
+
+        protected override SaveResults WriteCampaignFile(string saveName, CampaignSaveMetaDataArgs? metadata) =>
+            WriteCampaign(saveName);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -119,12 +127,17 @@ public class CampaignSaveRequestHandlerTests
         using var session = new SaveGameHandler(broker, manager, new CoopSessionProvider(), players.Object, null!, network, null!);
         saves.SetupGet(value => value.CampaignSaveName).Returns(SaveName);
         bool fail = false;
-        saves.Setup(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs?>())).Returns(() =>
+        var files = new TestSaveInterface
         {
-            broker.Publish(this, new GameSaved(SaveName));
-            File.WriteAllText(path + ".sav", fail ? "partial" : "world");
-            return new SaveResults(!fail, Array.Empty<byte>(), "campaign");
-        });
+            WriteCampaign = name =>
+            {
+                broker.Publish(this, new GameSaved(name));
+                File.WriteAllText(path + ".sav", fail ? "partial" : "world");
+                return new SaveResults(!fail, Array.Empty<byte>(), "campaign");
+            }
+        };
+        saves.Setup(value => value.SaveCurrentGameToFile(SaveName, It.IsAny<CampaignSaveMetaDataArgs>()))
+            .Returns<string, CampaignSaveMetaDataArgs>(files.SaveCurrentGameToFile);
 
         string RequestSave()
         {
@@ -141,12 +154,15 @@ public class CampaignSaveRequestHandlerTests
             Assert.Contains("Campaign saved", RequestSave());
             Assert.Equal("world", File.ReadAllText(path + ".sav"));
             Assert.Single(manager.LoadCoopSession(SaveName).Players);
+            // The reader allows an in-place write but denies deletion during both save and rollback.
+            using var reader = holdJsonOpen ? File.Open(path + ".json", FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
+            players.SetupGet(value => value.Players).Returns(Array.Empty<Player>());
+            Assert.Contains("Campaign saved", RequestSave());
+            Assert.Empty(manager.LoadCoopSession(SaveName).Players);
             byte[] previous = File.ReadAllBytes(path + ".json");
 
-            players.SetupGet(value => value.Players).Returns(Array.Empty<Player>());
+            players.SetupGet(value => value.Players).Returns(new[] { new Player("other", "hero", "party", "clan", "character") });
             fail = true;
-            // This reader permits writing the session but denies the delete access needed for replacement.
-            using var reader = holdJsonOpen ? File.Open(path + ".json", FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
             Assert.Contains("failed to save", RequestSave());
             Assert.Equal("world", File.ReadAllText(path + ".sav"));
             Assert.Equal(previous, File.ReadAllBytes(path + ".json"));
