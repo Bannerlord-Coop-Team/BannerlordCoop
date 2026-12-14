@@ -134,32 +134,7 @@ public class HideoutMapEventTests : MapEventTestBase
             playerParty.IsActive = false;
             playerParty.Position = new CampaignVec2(Vec2.Zero, true);
 
-            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-            settlement._position = new CampaignVec2(Vec2.Zero, true);
-            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
-            settlement.SetSettlementComponent(hideout);
-            // A new hideout starts hidden, as Hideout.OnInit leaves an authored one (the spotted state
-            // is on the settlement, which is constructed visible).
-            hideout.OnInit();
-
-            var requiredBanditParties = System.Math.Max(
-                1,
-                Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt);
-            for (var i = 0; i < requiredBanditParties; i++)
-            {
-                var banditClan = GameObjectCreator.CreateInitializedObject<Clan>();
-                banditClan.Culture = GameObjectCreator.CreateInitializedObject<CultureObject>();
-                var banditParty = BanditPartyComponent.CreateBanditParty(
-                    $"E2EInactiveSpotterBandit{i}",
-                    banditClan,
-                    hideout,
-                    isBossParty: false,
-                    pt: null,
-                    new CampaignVec2(Vec2.Zero, true));
-                banditParty.CurrentSettlement = settlement;
-            }
-
-            Assert.True(hideout.IsInfested);
+            var (settlement, _) = CreateInfestedHideout("E2EInactiveSpotterBandit");
 
             var behavior = new HideoutCampaignBehavior();
             behavior.HourlyTickSettlement(settlement);
@@ -180,52 +155,69 @@ public class HideoutMapEventTests : MapEventTestBase
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerPartyId, out var playerParty));
             playerParty.IsActive = true;
-            playerParty.Position = new CampaignVec2(new Vec2(10000f, 10000f), true);
+            var seeingRange = playerParty.SeeingRange;
+            Assert.True(seeingRange > 0f);
 
-            var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
-            settlement._position = new CampaignVec2(Vec2.Zero, true);
-            var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
-            settlement.SetSettlementComponent(hideout);
-            hideout.OnInit();
+            var (settlement, banditParty) = CreateInfestedHideout("E2EBanditEntrySpotter");
 
-            var requiredBanditParties = System.Math.Max(
-                1,
-                Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt);
-            MobileParty banditParty = null!;
-            for (var i = 0; i < requiredBanditParties; i++)
-            {
-                var banditClan = GameObjectCreator.CreateInitializedObject<Clan>();
-                banditClan.Culture = GameObjectCreator.CreateInitializedObject<CultureObject>();
-                banditParty = BanditPartyComponent.CreateBanditParty(
-                    $"E2EBanditEntrySpotter{i}",
-                    banditClan,
-                    hideout,
-                    isBossParty: false,
-                    pt: null,
-                    new CampaignVec2(Vec2.Zero, true));
-                banditParty.CurrentSettlement = settlement;
-            }
-            Assert.True(hideout.IsInfested);
-
+            PartyBase? spottedBy = null;
+            CampaignEvents.OnHideoutSpottedEvent.AddNonSerializedListener(this, (party, _) => spottedBy = party);
             var gameStarted = Campaign.Current.GameStarted;
             Campaign.Current.GameStarted = true;
             try
             {
                 var behavior = new BanditSpawnCampaignBehavior();
 
-                // The server reads every active party as visible, so a distant player must not reveal it.
+                // The server reads every active party as visible, so a player out of range must not reveal it.
+                playerParty.Position = new CampaignVec2(new Vec2(seeingRange * 1.5f, 0f), true);
                 behavior.OnSettlementEntered(banditParty, settlement, null);
                 Assert.False(settlement.IsVisible);
+                Assert.Null(spottedBy);
 
-                playerParty.Position = new CampaignVec2(Vec2.Zero, true);
+                playerParty.Position = new CampaignVec2(new Vec2(seeingRange * 0.5f, 0f), true);
                 behavior.OnSettlementEntered(banditParty, settlement, null);
                 Assert.True(settlement.IsVisible);
+                Assert.Same(playerParty.Party, spottedBy);
             }
             finally
             {
                 Campaign.Current.GameStarted = gameStarted;
+                CampaignEvents.OnHideoutSpottedEvent.ClearListeners(this);
             }
         });
+    }
+
+    /// <summary>Creates a hidden hideout at the origin with enough bandit parties inside to infest it.</summary>
+    private static (Settlement settlement, MobileParty bandit) CreateInfestedHideout(string banditNamePrefix)
+    {
+        var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();
+        settlement._position = new CampaignVec2(Vec2.Zero, true);
+        var hideout = GameObjectCreator.CreateInitializedObject<Hideout>();
+        settlement.SetSettlementComponent(hideout);
+        // A new hideout starts hidden, as Hideout.OnInit leaves an authored one (the spotted state
+        // is on the settlement, which is constructed visible).
+        hideout.OnInit();
+
+        var requiredBanditParties = System.Math.Max(
+            1,
+            Campaign.Current.Models.BanditDensityModel.NumberOfMinimumBanditPartiesInAHideoutToInfestIt);
+        MobileParty bandit = null!;
+        for (var i = 0; i < requiredBanditParties; i++)
+        {
+            var banditClan = GameObjectCreator.CreateInitializedObject<Clan>();
+            banditClan.Culture = GameObjectCreator.CreateInitializedObject<CultureObject>();
+            bandit = BanditPartyComponent.CreateBanditParty(
+                $"{banditNamePrefix}{i}",
+                banditClan,
+                hideout,
+                isBossParty: false,
+                pt: null,
+                new CampaignVec2(Vec2.Zero, true));
+            bandit.CurrentSettlement = settlement;
+        }
+
+        Assert.True(hideout.IsInfested);
+        return (settlement, bandit);
     }
 
     [Fact]
