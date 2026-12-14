@@ -21,7 +21,7 @@ internal class SaveOutputPatches
     {
         if (__exception == null) return null;
 
-        Logger.Error(__exception, "Failed to finish the game save status");
+        Logger.Error(__exception, "Failed to finish the game save");
         // Result keeps its default of Success when the write faults, so the completion callback would report a failed save as saved
         if (__instance._continuingTask is { IsFaulted: true } or { IsCanceled: true })
         {

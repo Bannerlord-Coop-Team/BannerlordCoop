@@ -18,22 +18,15 @@ public class SaveOutputPatchesTests
     [Fact]
     public void FaultedBackgroundSave_CompletesOnceAsFailedAndClearsTheActiveSave()
     {
-        var (results, game) = TickActiveSave(
-            Task.FromException<SaveResultWithMessage>(new IOException("saveauto1.sav is read only")));
-
-        Assert.Equal(new[] { SaveResult.GeneralFailure }, results);
-        Assert.Null(game._currentActiveSaveData);
-    }
-
-    private static (List<SaveResult> Results, Game Game) TickActiveSave(Task<SaveResultWithMessage> backgroundSave)
-    {
         var game = (Game)FormatterServices.GetUninitializedObject(typeof(Game));
         game._gameEntitySystem = new EntitySystem<GameHandler>();
         // Not the current manager, so OnTick skips the state and handler ticks and only finishes the save
         game.GameStateManager = (GameStateManager)FormatterServices.GetUninitializedObject(typeof(GameStateManager));
         var results = new List<SaveResult>();
         game._currentActiveSaveData = new Tuple<SaveOutput, Action<SaveResult>>(
-            SaveOutput.CreateContinuing(backgroundSave), results.Add);
+            SaveOutput.CreateContinuing(
+                Task.FromException<SaveResultWithMessage>(new IOException("saveauto1.sav is read only"))),
+            results.Add);
 
         var harmony = new Harmony($"{nameof(SaveOutputPatchesTests)}.{Guid.NewGuid():N}");
         try
@@ -41,6 +34,7 @@ public class SaveOutputPatchesTests
             harmony.CreateClassProcessor(typeof(SaveOutputPatches)).Patch();
 
             game.OnTick(0f);
+            // A second tick would complete the save again if the first left it active
             game.OnTick(0f);
         }
         finally
@@ -48,6 +42,7 @@ public class SaveOutputPatchesTests
             harmony.UnpatchAll(harmony.Id);
         }
 
-        return (results, game);
+        Assert.Equal(new[] { SaveResult.GeneralFailure }, results);
+        Assert.Null(game._currentActiveSaveData);
     }
 }
