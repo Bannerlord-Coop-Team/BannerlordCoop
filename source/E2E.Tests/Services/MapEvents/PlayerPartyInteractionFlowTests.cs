@@ -16,6 +16,7 @@ using GameInterface.CoopSessionData;
 using GameInterface.Services.Bandits.Messages;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Barters.Messages;
+using GameInterface.Services.Barters.Patches;
 using GameInterface.Services.BloodFeuds.Data;
 using GameInterface.Services.BloodFeuds.Interfaces;
 using GameInterface.Services.BloodFeuds.Messages;
@@ -4341,6 +4342,88 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         AssertPeaceMade(Server, playerClanId, targetClanId);
         foreach (var environmentClient in Clients)
             AssertPeaceMade(environmentClient, playerClanId, targetClanId);
+
+        Server.PumpGameThread();
+    }
+
+    /// <summary>
+    /// Vanilla lists the lord's gold even when the lord has none, capped at 0, so clicking it offers
+    /// 0 gold. That term moves nothing, so the peace offer is still sent without it and accepted.
+    /// </summary>
+    [Fact]
+    public void NpcPeaceBarter_LordGoldOfferedAtZero_IsSentWithoutItAndAccepted()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 500_000;
+
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (targetHeroId, targetMobilePartyId, targetPartyId) = CreateAiPartyWithRegisteredLeader();
+        MakePartiesHostile(playerPartyId, targetPartyId);
+        var tracker = Server.Resolve<ConversationPartyTracker>();
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(targetMobilePartyId, out var targetParty));
+
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = 0;
+            VillageHostileFactionStanceHelper.ApplyWarStance(playerHero.MapFaction, targetHero.MapFaction);
+            Assert.True(ConversationPartyHold.TryEngage(
+                tracker, client.NetPeer, playerPartyId, targetParty, targetPartyId, engagerIsDefender: true));
+        });
+        TestEnvironment.FlushCoalescer();
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+
+        try
+        {
+            client.Call(() =>
+            {
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(playerMobilePartyId, out var playerParty));
+                Assert.True(client.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+                Assert.True(client.ObjectManager.TryGetObject<MobileParty>(targetMobilePartyId, out var targetParty));
+
+                var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
+                var peace = new PeaceBarterable(targetHero, playerHero.MapFaction, targetHero.MapFaction, CampaignTime.Years(1f));
+                peace.SetIsOffered(true);
+                barter.AddBarterable<OtherBarterGroup>(peace, isContextDependent: true);
+                // CurrentAmount = 1 is what BarterItemVM sets on every listed barterable.
+                var playerGold = new GoldBarterable(playerHero, targetHero, playerParty.Party, targetParty.Party, initialPlayerGold) { CurrentAmount = offeredGold };
+                var lordGold = new GoldBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party, 0) { CurrentAmount = 1 };
+                Assert.Equal(0, lordGold.CurrentAmount);
+                foreach (var gold in new[] { playerGold, lordGold })
+                {
+                    gold.SetIsOffered(true);
+                    barter.AddBarterable<GoldBarterGroup>(gold);
+                }
+
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+            });
+            TestEnvironment.FlushCoalescer();
+
+            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+            var term = Assert.Single(request.Terms);
+            Assert.Equal((int)PeaceBarterTermType.Gold, term.Type);
+            Assert.Equal(playerHeroId, term.OwnerHeroId);
+            Assert.Equal(offeredGold, term.Amount);
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>());
+            Assert.True(result.Accepted, result.Reason);
+            Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+        }
+        finally
+        {
+            client.Call(PeaceBarterPatch.ClearPendingRequest);
+            Server.Call(() => ConversationPartyHold.EndEngagement(tracker, client.NetPeer));
+        }
 
         Server.PumpGameThread();
     }
