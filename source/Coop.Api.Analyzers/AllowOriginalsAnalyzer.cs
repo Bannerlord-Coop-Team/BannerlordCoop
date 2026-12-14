@@ -17,7 +17,7 @@ public sealed class AllowOriginalsAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor Rule = new DiagnosticDescriptor(
         DiagnosticId,
         "AllowOriginals outside a received message handler",
-        "AllowOriginals is only for applying a received message. Here its side effects wouldn't replicate, so let co-op's patches run instead.",
+        "AllowOriginals is only for applying a received message. Here its side effects wouldn't replicate, so let co-op's patches run instead. If this method applies a received message for a handler, call AllowOriginals in that handler.",
         "CoopApi",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,

@@ -18,11 +18,13 @@ public readonly struct LocalThing : IEvent { public readonly object Thing; }
 public class ThingHandler : IHandler
 {
     private readonly ICoopObjects objects;
+    private readonly ICoopPlayers players;
     private readonly ICoopGameThread gameThread;
 
-    public ThingHandler(ICoopObjects objects, ICoopGameThread gameThread)
+    public ThingHandler(ICoopObjects objects, ICoopPlayers players, ICoopGameThread gameThread)
     {
         this.objects = objects;
+        this.players = players;
         this.gameThread = gameThread;
     }
 
@@ -31,11 +33,13 @@ public class ThingHandler : IHandler
     private void Handle_OnNetworkThread(MessagePayload<NetworkThing> obj)
     {
         objects.TryGetObject<object>(obj.What.Id, out var thing);
+        players.TryActAsPlayer(obj.What.Id, out var scope);
     }
 
     private void Handle_OnGameThread(MessagePayload<NetworkThing> obj)
     {
         gameThread.RunSafe(() => objects.TryGetObjectWithLogging<object>(obj.What.Id, out var thing));
+        gameThread.RunSafe(() => players.TryActAsPlayer(obj.What.Id, out var scope));
     }
 
     private void Handle_LocalEvent(MessagePayload<LocalThing> obj)
@@ -55,10 +59,10 @@ public class ThingHandler : IHandler
     {
         var diagnostics = await AnalyzerRunner.RunAsync(new GameThreadLookupAnalyzer(), Source);
 
-        var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal(GameThreadLookupAnalyzer.DiagnosticId, diagnostic.Id);
-        Assert.StartsWith("objects.TryGetObject<object>(obj.What.Id",
-            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        Assert.All(diagnostics, diagnostic => Assert.Equal(GameThreadLookupAnalyzer.DiagnosticId, diagnostic.Id));
+        Assert.Equal(
+            new[] { "objects.TryGetObject<object>(obj.What.Id, out var thing)", "players.TryActAsPlayer(obj.What.Id, out var scope)" },
+            diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)));
     }
 
     // Mid-edit, an unrelated error in the RunSafe lambda must not make its lookups read as outside it.

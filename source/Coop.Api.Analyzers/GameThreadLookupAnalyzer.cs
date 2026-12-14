@@ -8,8 +8,9 @@ using System.Linq;
 namespace Coop.Api.Analyzers;
 
 /// <summary>
-/// COOP002: a network message handler must look up ids inside <c>ICoopGameThread.RunSafe</c>. Handlers run on the network
-/// thread, and the object an id names is often registered by an earlier message whose handler is still queued on the game thread.
+/// COOP002: a network message handler must look up ids, including <c>ICoopPlayers.TryActAsPlayer</c>'s hero id, inside
+/// <c>ICoopGameThread.RunSafe</c>. Handlers run on the network thread, and the object an id names is often registered by an
+/// earlier message whose handler is still queued on the game thread.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
@@ -35,25 +36,30 @@ public sealed class GameThreadLookupAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             var objects = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopObjects");
+            var players = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopPlayers");
             var gameThread = start.Compilation.GetTypeByMetadataName("Coop.Api.ICoopGameThread");
             var payload = start.Compilation.GetTypeByMetadataName("Common.Messaging.MessagePayload`1");
             var protoContract = start.Compilation.GetTypeByMetadataName("ProtoBuf.ProtoContractAttribute");
-            if (objects == null || gameThread == null || payload == null || protoContract == null) return;
+            if (objects == null || players == null || gameThread == null || payload == null || protoContract == null) return;
 
             start.RegisterOperationAction(operationContext =>
-                AnalyzeInvocation(operationContext, objects, gameThread, payload, protoContract), OperationKind.Invocation);
+                AnalyzeInvocation(operationContext, objects, players, gameThread, payload, protoContract), OperationKind.Invocation);
         });
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol objects,
+        INamedTypeSymbol players,
         INamedTypeSymbol gameThread,
         INamedTypeSymbol payload,
         INamedTypeSymbol protoContract)
     {
         var invocation = (IInvocationOperation)context.Operation;
-        if (!SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, objects)) return;
+        var target = invocation.TargetMethod;
+        bool isLookup = SymbolEqualityComparer.Default.Equals(target.ContainingType, objects) ||
+            (target.Name == "TryActAsPlayer" && SymbolEqualityComparer.Default.Equals(target.ContainingType, players));
+        if (!isLookup) return;
 
         if (!(context.ContainingSymbol is IMethodSymbol method) ||
             !NetworkMessages.IsReceiveHandler(method, payload, protoContract)) return;

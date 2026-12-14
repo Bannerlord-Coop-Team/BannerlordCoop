@@ -26,11 +26,15 @@ internal static class AnalyzerRunner
         .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
         .ToArray();
 
-    /// <summary>The analyzer's diagnostics for <paramref name="source"/>, which must otherwise compile unless <paramref name="allowErrors"/>.</summary>
-    public static async Task<ImmutableArray<Diagnostic>> RunAsync(DiagnosticAnalyzer analyzer, string source, bool allowErrors = false)
+    /// <summary>The analyzer's diagnostics for <paramref name="source"/> in source order, which must otherwise compile unless <paramref name="allowErrors"/>.</summary>
+    public static async Task<ImmutableArray<Diagnostic>> RunAsync(
+        DiagnosticAnalyzer analyzer,
+        string source,
+        bool allowErrors = false,
+        string assemblyName = "AddonUnderTest.CoopAddon")
     {
         var compilation = CSharpCompilation.Create(
-            "AddonUnderTest",
+            assemblyName,
             new[] { CSharpSyntaxTree.ParseText(source) },
             References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -38,6 +42,8 @@ internal static class AnalyzerRunner
         // A typo in the test source would otherwise read as the analyzer staying quiet.
         if (!allowErrors) Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
 
-        return await compilation.WithAnalyzers(ImmutableArray.Create(analyzer)).GetAnalyzerDiagnosticsAsync();
+        // Analyzers run concurrently, so diagnostics arrive in any order.
+        var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer)).GetAnalyzerDiagnosticsAsync();
+        return diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start).ToImmutableArray();
     }
 }
