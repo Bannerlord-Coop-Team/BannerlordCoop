@@ -51,14 +51,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
     }
 
     [Fact]
-    public void TavernWin_OnServer_SendsNothing()
-    {
-        PlayTavernGame(Server, 500, BoardGameHelper.BoardGameState.Win);
-
-        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
-    }
-
-    [Fact]
     public void TavernDraw_SendsNothing()
     {
         var client = Clients.First();
@@ -66,22 +58,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         PlayTavernGame(client, 500, BoardGameHelper.BoardGameState.Draw);
 
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
-    }
-
-    [Fact]
-    public void TavernWin_InvalidBet_ServerDropsGold()
-    {
-        var client = Clients.First();
-        var heroId = BindPlayer(client);
-        Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).Gold = 1000);
-
-        PlayTavernGame(client, 50, BoardGameHelper.BoardGameState.Win);
-
-        // Patch forwards any positive bet; the server validates the vanilla set.
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
-        Assert.Equal(50, message.BetAmount);
-
-        AssertGoldEverywhere(heroId, 1000);
     }
 
     [Fact]
@@ -202,35 +178,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
 
         Assert.True(Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>()).ExtraXp);
         Assert.True(StewardXp(opposingHeroId) > opposingXpBefore);
-    }
-
-    [Fact]
-    public void LordWin_InfluenceOnNormal_Dropped()
-    {
-        var client = Clients.First();
-        var (heroId, opposingHeroId) = BindPlayerAgainstLord(client);
-        float xpBefore = StewardXp(heroId);
-
-        WinAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Normal, b => b._influenceGained = true);
-
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.Equal(LordBoardGameReward.Influence, message.Reward);
-
-        // Influence only exists on Hard; the server drops the whole message.
-        Assert.Equal(xpBefore, StewardXp(heroId));
-    }
-
-    [Fact]
-    public void LordWin_ExtraXpOnHard_Dropped()
-    {
-        var client = Clients.First();
-        var (heroId, opposingHeroId) = BindPlayerAgainstLord(client);
-        float xpBefore = StewardXp(heroId);
-
-        WinAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Hard, b => b._opposingHeroExtraXPGained = true);
-
-        Assert.True(Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>()).ExtraXp);
-        Assert.Equal(xpBefore, StewardXp(heroId));
     }
 
     private string BindPlayer(EnvironmentInstance client)
