@@ -261,10 +261,7 @@ internal sealed class PeaceBarterHandler : IHandler
         }
         else if (context == PeaceConversationContext.PlayerPartyPrisoner)
         {
-            if (!objectManager.TryGetObject(request.ContextId, out PartyBase captor) ||
-                captor != playerParty ||
-                !targetHero.IsPrisoner ||
-                targetHero.PartyBelongedToAsPrisoner != captor)
+            if (!PrisonerCustody.IsHeldByRequester(objectManager, request.ContextId, playerParty, targetHero))
             {
                 reason = "That lord is no longer your prisoner.";
                 return false;
