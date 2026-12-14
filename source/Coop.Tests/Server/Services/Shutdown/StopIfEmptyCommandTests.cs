@@ -128,7 +128,7 @@ public class StopIfEmptyCommandTests
     [Fact]
     public void CountdownWithOpenJoinsKeepsOwnershipOfShutdown()
     {
-        shutdown.SetupGet(value => value.Phase).Returns(ServerShutdownPhase.Countdown);
+        shutdown.SetupGet(value => value.IsRestartActive).Returns(true);
 
         Assert.False(Execute().Succeeded);
         Assert.True(admission.IsOpen);

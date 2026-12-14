@@ -28,6 +28,9 @@ public interface IServerShutdownCoordinator : IDisposable
 {
     ServerShutdownPhase Phase { get; }
 
+    /// <summary>Whether a restart countdown, drain or save is under way.</summary>
+    bool IsRestartActive { get; }
+
     /// <summary>Schedules a restart in <paramref name="seconds"/>; an earlier one replaces a pending one.</summary>
     bool TrySchedule(int seconds, string saveName, out string result);
 
@@ -130,6 +133,8 @@ public class ServerShutdownCoordinator : IServerShutdownCoordinator
     }
 
     public ServerShutdownPhase Phase { get; private set; } = ServerShutdownPhase.Idle;
+
+    public bool IsRestartActive => Phase is ServerShutdownPhase.Countdown or ServerShutdownPhase.Draining or ServerShutdownPhase.Saving;
 
     public void Dispose()
     {

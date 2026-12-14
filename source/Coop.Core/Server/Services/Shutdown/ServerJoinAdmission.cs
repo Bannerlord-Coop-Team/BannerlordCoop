@@ -2,7 +2,7 @@
 
 namespace Coop.Core.Server.Services.Shutdown;
 
-/// <summary>Decides whether the server accepts new connections while a restart is pending.</summary>
+/// <summary>Decides whether the server accepts new connections while a restart countdown or an empty stop holds joins closed.</summary>
 public interface IServerJoinAdmission
 {
     /// <summary>Whether new joins are currently accepted.</summary>
@@ -32,7 +32,7 @@ public class ServerJoinAdmission : IServerJoinAdmission
 {
     // Close takes this on the game thread, so a registration running under it must not wait for the game thread.
     private readonly object admission = new object();
-    // Volatile because the network poll thread reads it while the game thread changes it.
+    // Volatile because the network poll thread reads these while the game thread changes them.
     private volatile bool countdownAllowsJoins = true;
     private volatile bool emptyStopPending;
 

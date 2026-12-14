@@ -35,46 +35,51 @@ internal sealed class StopIfEmptyCommand : ICoopCommand
 
     public CoopCommandResult ProcessCommand(ICoopCommandArgs args)
     {
-        if (shutdown.Phase is ServerShutdownPhase.Countdown or ServerShutdownPhase.Draining or ServerShutdownPhase.Saving)
-            return new CoopCommandResult(false, "A server restart is already scheduled.", "command_failed");
+        if (shutdown.IsRestartActive)
+            return Failed("A server restart is already scheduled.");
 
         if (!savedServerStop.IsServing)
-            return new CoopCommandResult(false, "The dedicated host is not serving.", "command_failed");
+            return Failed("The dedicated host is not serving.");
 
         if (!admission.TryCloseForEmptyStop())
-            return new CoopCommandResult(false, "Server is not accepting joins.", "command_failed");
+            return Failed("Server is not accepting joins.");
 
         bool acceptedStop = false;
         try
         {
-            // PlayerConnected adds to the roster synchronously inside TryAdmit on the poll thread.
+            // TryCloseForEmptyStop waited for in-flight roster registration and blocks new joins before this count.
             int peers = connections.GetSnapshot().Count;
-            if (peers > 0) return new CoopCommandResult(true, $"occupied run={serverRunId} peers={peers}");
+            if (peers > 0) return new CoopCommandResult(true, Reply("occupied", peers));
 
             var completion = new CoopCommandCompletion();
             acceptedStop = savedServerStop.TryRequestSavedExit(saved => CompleteSavedExit(saved, completion));
             if (!acceptedStop)
-                return new CoopCommandResult(false, "The dedicated host refused the shutdown save.", "command_failed");
+                return Failed("The dedicated host refused the shutdown save.");
 
             Logger.Information("Maintenance stop accepted for server run {ServerRunId}", serverRunId);
-            return new CoopCommandResult($"stopping run={serverRunId} peers=0", completion);
+            return new CoopCommandResult(Reply("stopping", peers), completion);
         }
         finally
         {
+            // Reopen joins if the server is occupied, the host refuses the save, or the request throws.
             if (!acceptedStop) admission.ReleaseEmptyStop();
         }
     }
+
+    private string Reply(string state, int peers) => $"{state} run={serverRunId} peers={peers}";
+
+    private static CoopCommandResult Failed(string output) => new CoopCommandResult(false, output, "command_failed");
 
     private void CompleteSavedExit(bool saved, CoopCommandCompletion completion)
     {
         if (saved)
         {
-            completion.Complete(new CoopCommandResult(true, $"saved run={serverRunId} peers=0"));
+            completion.Complete(new CoopCommandResult(true, Reply("saved", 0)));
             return;
         }
 
         admission.ReleaseEmptyStop();
         Logger.Warning("Maintenance save failed for server run {ServerRunId}; joins reopened", serverRunId);
-        completion.Complete(new CoopCommandResult(false, $"save_failed run={serverRunId} peers=0", "command_failed"));
+        completion.Complete(Failed(Reply("save_failed", 0)));
     }
 }

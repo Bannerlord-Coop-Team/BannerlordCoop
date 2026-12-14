@@ -65,6 +65,7 @@ namespace Coop.Core
         private const string HostClientStartFailedNotice =
             "Could not start the co-op client; the standalone server remains open until you close it";
 
+        // Keep this signature for already-compiled callers. The dedicated host uses the overload below.
         public CoopartiveMultiplayerExperience(
             bool standaloneServerProcess = false,
             Action<string> setCrashPhase = null,
