@@ -79,8 +79,6 @@ GameInterface.AutoSync.IAutoSyncRegistry
 GameInterface.AutoSync.IAutoSyncRegistry.AddField(System.Reflection.FieldInfo field, bool debug = false, bool coalesce = false) -> void
 GameInterface.AutoSync.IAutoSyncRegistry.AddProperty(System.Reflection.PropertyInfo property, bool debug = false, bool coalesce = false) -> void
 GameInterface.AutoSync.IAutoSyncRegistry.AddTargetMethod(System.Type type, System.Reflection.MethodInfo method) -> bool
-abstract Coop.Api.CoopObjectRegistry<T>.Constructors.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
-abstract Coop.Api.CoopObjectRegistry<T>.RegisterAllObjects() -> void
 virtual Coop.Api.CoopObjectRegistry<T>.DestroyMethods.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientCreated(T obj, string id) -> void
 virtual Coop.Api.CoopObjectRegistry<T>.OnClientDestroyed(T obj, string id) -> void
@@ -123,6 +121,9 @@ static Coop.Api.CoopServices.IsOriginalAllowed() -> bool
 static Coop.Api.CoopServices.IsServer.get -> bool
 Coop.Api.PlayerJoined.HeroId.get -> string
 Coop.Api.PlayerJoined.PlayerJoined(string heroId) -> void
+static Coop.Api.CoopObjectRegistry<T>.AllConstructors() -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
+virtual Coop.Api.CoopObjectRegistry<T>.Constructors.get -> System.Collections.Generic.IEnumerable<System.Reflection.MethodBase>
+virtual Coop.Api.CoopObjectRegistry<T>.RegisterAllObjects() -> void
 Coop.Api.ICoopNetwork.SendAllExcept(object sender, Common.Messaging.IMessage message) -> void
 Coop.Api.ICoopNetwork.SendToServer(Common.Messaging.IMessage message) -> void
 static Common.Commands.CoopCommandResult.Fail(string output, string errorCode = "command_failed") -> Common.Commands.CoopCommandResult

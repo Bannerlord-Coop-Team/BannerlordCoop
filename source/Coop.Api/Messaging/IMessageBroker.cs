@@ -16,6 +16,8 @@ public interface IMessageBroker : IDisposable
     /// <summary>
     /// Calls <paramref name="subscription"/> for each <typeparamref name="T"/> published. Messages received from the network
     /// arrive on the network thread, so game code belongs in <see cref="Coop.Api.ICoopGameThread.RunSafe"/>.
+    /// The broker holds <paramref name="subscription"/> weakly, so pass a method of an object that stays alive, such as
+    /// the handler itself. A lambda that captures variables, or a static method, is dropped and stops being called.
     /// </summary>
     void Subscribe<T>(Action<MessagePayload<T>> subscription) where T : IMessage;
 
