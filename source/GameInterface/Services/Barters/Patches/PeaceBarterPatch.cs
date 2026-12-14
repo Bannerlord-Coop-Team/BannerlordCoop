@@ -209,8 +209,9 @@ internal static class PeaceBarterPatch
                    settlementId == pendingContextId;
         }
 
+        // The server always answers, and peace can free the lord before that answer arrives.
         if (pendingContext == PeaceConversationContext.PlayerPartyPrisoner)
-            return pendingBarter.OtherHero.PartyBelongedToAsPrisoner == pendingBarter.OffererParty;
+            return true;
 
         return PlayerEncounter.Current != null &&
                pendingBarter.OtherParty == MobileParty.ConversationParty?.Party;
@@ -221,49 +222,7 @@ internal static class PeaceBarterPatch
         IObjectManager objectManager,
         out PeaceConversationContext context,
         out string contextId)
-    {
-        // First, as in LordBarterPatch: a party screen talk with a held lord has no location or map party.
-        var captor = barterData.OtherHero?.PartyBelongedToAsPrisoner;
-        if (barterData.OtherHero?.IsPrisoner == true &&
-            captor != null &&
-            captor == barterData.OffererParty &&
-            objectManager.TryGetId(captor, out contextId))
-        {
-            context = PeaceConversationContext.PlayerPartyPrisoner;
-            return true;
-        }
-
-        var location = CampaignMission.Current?.Location;
-        if (location != null && objectManager.TryGetId(location, out contextId))
-        {
-            context = PeaceConversationContext.Location;
-            return true;
-        }
-
-        // Settlement BEFORE map party: a lord's party stays IsActive while the lord is inside a
-        // settlement, so checking the map party first classifies every settlement-menu barter as
-        // MapParty, and the server rejects it for having no conversation hold. Requiring BOTH sides
-        // in the SAME settlement means this cannot steal an ordinary map conversation.
-        var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
-        if (settlement != null &&
-            barterData.OtherHero?.CurrentSettlement == settlement &&
-            objectManager.TryGetId(settlement, out contextId))
-        {
-            context = PeaceConversationContext.Settlement;
-            return true;
-        }
-
-        if (barterData.OtherParty?.MobileParty?.IsActive == true &&
-            objectManager.TryGetId(barterData.OtherParty, out contextId))
-        {
-            context = PeaceConversationContext.MapParty;
-            return true;
-        }
-
-        context = default;
-        contextId = null;
-        return false;
-    }
+        => LordBarterPatch.TryGetConversationContext(barterData, objectManager, out context, out contextId);
 
     private static bool TryCreateTerms(
         IEnumerable<Barterable> barterables,

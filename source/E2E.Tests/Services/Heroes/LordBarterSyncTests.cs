@@ -1246,10 +1246,13 @@ public class LordBarterSyncTests : MapEventTestBase
         }
     }
 
-    /// <summary>A party screen talk has no encounter, so the held lord keeps a second Offer pending (#4712).</summary>
+    /// <summary>Peace can free the held lord before the server answers; the offer must still wait for it (#4712).</summary>
     [Fact]
-    public void PeaceBarter_PrisonerHeldByPlayerParty_SecondOfferWaitsForServer()
+    public void PeaceBarter_PrisonerReleasedBeforeServerAnswers_SecondOfferWaitsAndAnswerCompletes()
     {
+        const string requestId = "peace-prisoner-released";
+        static void SetPeacePending(string field, object? value) =>
+            AccessTools.Field(typeof(PeaceBarterPatch), field).SetValue(null, value);
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
@@ -1280,16 +1283,39 @@ public class LordBarterSyncTests : MapEventTestBase
                 barter.AddBarterable<OtherBarterGroup>(peace, true);
                 peace.SetIsOffered(true);
 
-                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
-                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
-            });
+                // The first Offer's request, set directly so this fixture's server answer cannot race it.
+                Assert.True(PeaceBarterPatch.TryGetConversationContext(
+                    barter, client.ObjectManager, out var context, out var contextId));
+                Assert.Equal(PeaceConversationContext.PlayerPartyPrisoner, context);
+                SetPeacePending("pendingBarter", barter);
+                SetPeacePending("pendingUiActive", true);
+                SetPeacePending("pendingRequestId", requestId);
+                SetPeacePending("pendingContext", context);
+                SetPeacePending("pendingContextId", contextId);
 
-            var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
-            Assert.Equal((int)PeaceConversationContext.PlayerPartyPrisoner, request.Context);
+                using (new AllowedThread())
+                {
+                    targetHero.PartyBelongedToAsPrisoner = null;
+                    targetHero._heroState = Hero.CharacterStates.Active;
+                }
+
+                BarterManager.Instance.ApplyAndFinalizePlayerBarter(playerHero, targetHero, barter);
+                Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkRequestPeaceBarter>());
+
+                BarterManager.Instance.LastBarterIsAccepted = false;
+                PeaceBarterPatch.CompleteRequest(
+                    new NetworkPeaceBarterResult(contextId, accepted: true, playerGold: 500, requestId: requestId),
+                    client.Resolve<IBarterClientPresentation>());
+                Assert.True(BarterManager.Instance.LastBarterIsAccepted);
+            });
         }
         finally
         {
-            client.Call(PeaceBarterPatch.ClearPendingRequest);
+            client.Call(() =>
+            {
+                PeaceBarterPatch.ClearPendingRequest();
+                BarterManager.Instance.LastBarterIsAccepted = false;
+            });
         }
     }
 
