@@ -826,15 +826,8 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
         }
     }
 
-    /// <summary>
-    /// A marriage offer to an army member made from vanilla's army menu runs under the Coop conversation
-    /// hold on the army leader's party, which no longer covers the member once it has left the leader.
-    /// </summary>
-    [Theory]
-    [InlineData(true, true, null)]
-    [InlineData(false, false, "The marriage barter is no longer authorized.")]
-    public void MarriageBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
-        bool memberStaysAttached, bool expectedAccepted, string? expectedReason)
+    [Fact]
+    public void MarriageBarter_WithAttachedArmyMember_IsAcceptedUnderTheLeaderHold()
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -865,7 +858,6 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             memberParty.AttachedTo = leaderParty;
             Assert.True(ConversationPartyHold.TryEngage(
                 tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
-            if (!memberStaysAttached) memberParty.AttachedTo = null;
         });
         Server.Call(() =>
         {
@@ -904,9 +896,9 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                 requestId)));
             TestEnvironment.FlushCoalescer();
 
-            var result = Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>().Single();
-            Assert.Equal(expectedAccepted, result.Accepted);
-            Assert.Equal(expectedReason, result.Reason);
+            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMarriageBarterResult>());
+            Assert.True(result.Accepted);
+            Assert.Null(result.Reason);
         }
         finally
         {

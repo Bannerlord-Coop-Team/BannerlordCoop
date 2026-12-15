@@ -1843,10 +1843,10 @@ public class LordBarterSyncTests : MapEventTestBase
     /// left the leader.
     /// </summary>
     [Theory]
-    [InlineData(true, true, null)]
-    [InlineData(false, false, "The conversation hold on the lord's party ended or belongs to another party.")]
+    [InlineData(true, null)]
+    [InlineData(false, "The conversation hold on the lord's party ended or belongs to another party.")]
     public void MapPartyBarter_WithArmyMember_IsCoveredByTheLeaderHoldOnlyWhileAttached(
-        bool memberStaysAttached, bool expectedAccepted, string? expectedReason)
+        bool memberStaysAttached, string? expectedReason)
     {
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
@@ -1883,7 +1883,7 @@ public class LordBarterSyncTests : MapEventTestBase
             TestEnvironment.FlushCoalescer();
 
             var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
-            Assert.Equal(expectedAccepted, result.Accepted);
+            Assert.Equal(memberStaysAttached, result.Accepted);
             Assert.Equal(expectedReason, result.Reason);
         }
         finally

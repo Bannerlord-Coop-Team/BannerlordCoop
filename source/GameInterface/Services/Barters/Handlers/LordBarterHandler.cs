@@ -438,11 +438,8 @@ internal sealed partial class LordBarterHandler : IHandler
             return;
         }
 
-        // A map-party conversation is already exclusive: ConversationPartyTracker holds the target for
-        // exactly one peer. A settlement-menu conversation acquires no such hold - authority there is
-        // co-location - and co-location is NOT exclusive: every player standing in the settlement
-        // satisfies it, so without this two kingdom leaders could each authorize, each pay, and each
-        // move the same clan in turn. Reserve the target hero for one peer at a time.
+        // Reserve the lord so co-located players cannot both pay to move the same clan.
+        // Let the current map-party holder barter even while the previous holder's authorization has time left.
         if (IsTargetHeldByAnotherPeer(peer, authorization.TargetHeroId))
         {
             Logger.Warning(
@@ -477,12 +474,8 @@ internal sealed partial class LordBarterHandler : IHandler
             if (entry.Key == peer) continue;
             if (entry.Value.ExpiresAtUtc <= now) continue;
             if (entry.Value.TargetHeroId != targetHeroId) continue;
-            // e.g. another player now holds the army member directly
-            if ((PeaceConversationContext)entry.Value.Context == PeaceConversationContext.MapParty &&
-                !StillHoldsMapParty(entry.Key, entry.Value.ContextId))
-            {
-                continue;
-            }
+            // A map-party reservation ends with its hold.
+            if (entry.Value.IsMapPartyConversation && !StillHoldsMapParty(entry.Key, entry.Value.ContextId)) continue;
 
             return true;
         }
@@ -490,12 +483,11 @@ internal sealed partial class LordBarterHandler : IHandler
         return false;
     }
 
-    // A holder whose own party no longer resolves holds nothing
     private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
-        conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
-        objectManager.TryGetObjectWithLogging(engagement.EngagerPartyId, out PartyBase _) &&
+        playerManager.TryGetPlayer(peer, out Player player) &&
+        objectManager.TryGetObject(player.MobilePartyId, out MobileParty holderParty) &&
         objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
-        conversationPartyTracker.IsHolding(peer, contextParty);
+        conversationPartyTracker.HoldsPartyOrItsArmy(peer, holderParty.Party, contextParty);
 
     private bool TryGetAuthorization(
         NetPeer peer,
@@ -709,7 +701,7 @@ internal sealed partial class LordBarterHandler : IHandler
             return false;
         }
 
-        if (!conversationPartyTracker.IsHolding(peer, playerParty, requestedParty))
+        if (!conversationPartyTracker.HoldsPartyOrItsArmy(peer, playerParty, requestedParty))
         {
             reason = "The conversation hold on the lord's party ended or belongs to another party.";
             return false;
@@ -977,7 +969,7 @@ internal sealed partial class LordBarterHandler : IHandler
     {
         public string RequestId { get; }
         public string TargetHeroId { get; }
-        public int Context { get; }
+        private int Context { get; }
         public string ContextId { get; }
         private int Kind { get; }
         public string TargetKingdomId { get; }
@@ -1000,6 +992,8 @@ internal sealed partial class LordBarterHandler : IHandler
             TargetKingdomId = targetKingdomId;
             ExpiresAtUtc = expiresAtUtc;
         }
+
+        public bool IsMapPartyConversation => (PeaceConversationContext)Context == PeaceConversationContext.MapParty;
 
         public bool Matches(NetworkRequestLordBarter request)
         {

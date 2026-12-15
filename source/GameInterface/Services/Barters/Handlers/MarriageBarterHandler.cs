@@ -528,7 +528,7 @@ internal sealed class MarriageBarterHandler : IHandler
                objectManager.TryGetObject(contextId, out PartyBase counterpartyParty) &&
                counterpartyParty.LeaderHero == counterpartyHero &&
                objectManager.TryGetObject(player.MobilePartyId, out MobileParty playerParty) &&
-               conversationPartyTracker.IsHolding(peer, playerParty.Party, counterpartyParty);
+               conversationPartyTracker.HoldsPartyOrItsArmy(peer, playerParty.Party, counterpartyParty);
     }
 
     private bool TryBuildMarriageBarter(

@@ -14,11 +14,8 @@ namespace GameInterface.Services.MapEvents;
 /// Also remembers which server-detected deferrals were logged, so each is logged once per blocking conversation.
 /// </summary>
 /// <remarks>
-/// One engagement per player, and one player per target: a party someone else already holds cannot be engaged,
-/// hostile or not. Every server-side consequence of a map conversation is authorised only as "this peer holds an
-/// engagement with this party" (or, for lord and marriage barters, with the army it is attached to, see
-/// <see cref="IsHolding(object, PartyBase)"/>), so a shared hold would let two players each apply the same one-shot
-/// outcome.
+/// One engagement per player and one player per target, so two players cannot apply the same one-shot outcome.
+/// See <see cref="HoldsPartyOrItsArmy(object, string, string, string)"/>.
 /// </remarks>
 internal sealed class ConversationPartyTracker : IHandler
 {
@@ -57,7 +54,7 @@ internal sealed class ConversationPartyTracker : IHandler
 
     /// <summary>
     /// Object manager shared with the engagement guards, so per-frame checks reuse the DI-wired instance instead
-    /// of resolving it from the container on every call. <see cref="IsHolding(object, PartyBase)"/> uses it too.
+    /// of resolving it from the container on every call.
     /// </summary>
     internal IObjectManager ObjectManager { get; }
 
@@ -177,9 +174,7 @@ internal sealed class ConversationPartyTracker : IHandler
                 return true;
             }
 
-            // One engager per party. Map conversation outcomes are validated as "this peer holds this party"
-            // (lord and marriage barters also accept the army it is attached to, see IsHolding), so a shared hold
-            // would let two players each pay a lord and defect him twice.
+            // See HoldsPartyOrItsArmy.
             if (engagements.Values.Any(x => x.PartyId == partyId)) return false;
 
             engagements.Add(engagerKey, new Engagement(
@@ -257,36 +252,33 @@ internal sealed class ConversationPartyTracker : IHandler
         }
     }
 
-    /// <summary>
-    /// True when <paramref name="engagerKey"/>'s engagement was taken by <paramref name="engagerParty"/> and holds
-    /// <paramref name="party"/> as <see cref="IsHolding(object, PartyBase)"/> does. Must run on the game thread.
-    /// </summary>
-    public bool IsHolding(object engagerKey, PartyBase engagerParty, PartyBase party) =>
-        TryGetEngagement(engagerKey, out var engagement) &&
-        ObjectManager.TryGetId(engagerParty, out var engagerPartyId) &&
-        engagement.EngagerPartyId == engagerPartyId &&
-        IsHolding(engagerKey, party);
-
-    /// <summary>
-    /// True when <paramref name="engagerKey"/>'s engagement holds <paramref name="party"/>, or the army leader it is
-    /// attached to, because the hold stays on the leader's party while vanilla's army menu talks to its attached
-    /// members. The leader's hold does not cover a member another player holds directly. Reads the party's live
-    /// army state, so it must run on the game thread.
-    /// </summary>
-    public bool IsHolding(object engagerKey, PartyBase party)
+    /// <summary>Resolves the current party ids on the game thread for the hold check.</summary>
+    public bool HoldsPartyOrItsArmy(object engagerKey, PartyBase engagerParty, PartyBase party)
     {
-        if (!TryGetEngagement(engagerKey, out var engagement) ||
-            !ObjectManager.TryGetObjectWithLogging(engagement.PartyId, out PartyBase heldParty))
+        if (!ObjectManager.TryGetId(engagerParty, out var engagerPartyId)) return false;
+
+        ObjectManager.TryGetId(party, out var partyId);
+        ObjectManager.TryGetId(party.MobileParty?.AttachedTo?.Party, out var leaderPartyId);
+        return HoldsPartyOrItsArmy(engagerKey, engagerPartyId, partyId, leaderPartyId);
+    }
+
+    /// <summary>
+    /// Checks whether the engagement belongs to the given peer and engager party and holds the target.
+    /// Vanilla's army menu talks to attached members while the hold stays on the leader, so the
+    /// leader's hold also covers an attached member unless another player holds that member directly.
+    /// </summary>
+    public bool HoldsPartyOrItsArmy(object engagerKey, string engagerPartyId, string partyId, string leaderPartyId)
+    {
+        if (engagerKey == null || engagerPartyId == null) return false;
+
+        lock (stateLock)
         {
-            return false;
+            if (!engagements.TryGetValue(engagerKey, out var held) || held.EngagerPartyId != engagerPartyId) return false;
+            if (held.PartyId == partyId) return true;
+            if (leaderPartyId == null || held.PartyId != leaderPartyId) return false;
+
+            return !engagements.Values.Any(engagement => engagement.PartyId == partyId);
         }
-
-        if (heldParty == party) return true;
-
-        if (heldParty != party.MobileParty?.AttachedTo?.Party) return false;
-
-        var memberHeldByAnother = ObjectManager.TryGetId(party, out var partyId) && TryGetEngagement(partyId, out _);
-        return !memberHeldByAnother;
     }
 
     public bool IsEngagerParty(string partyId, string engagerPartyId)
