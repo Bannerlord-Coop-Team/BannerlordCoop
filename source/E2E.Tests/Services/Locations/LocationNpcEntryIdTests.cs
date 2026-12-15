@@ -1,9 +1,9 @@
-﻿using Common.Messaging;
-using Common.Util;
+﻿using Common.Util;
 using E2E.Tests.Environment;
 using E2E.Tests.Util;
 using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
+using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
 using Moq;
 using SandBox;
@@ -101,7 +101,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         {
             var expected = new[] { first, rebuilt };
             Assert.Equal(expected, peer.Location.GetCharacterList());
-            peer.Instance.Resolve<IMessageBroker>().Publish(this, lateAdd);
+            LocationCharacterListPatches.AddEntry(peer.Instance.Resolve<ILocationNpcRoster>(),
+                peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
             Assert.Equal(expected, peer.Location.GetCharacterList());
         });
     }

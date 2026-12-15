@@ -173,8 +173,6 @@ public class LocationHandler : IHandler
             {
                 if (TryCreateFromData(data, out var location, out var locationCharacter) == false) return;
 
-                // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
-                if (roster.FindById(location, data.EntryId) != null) return;
                 LocationCharacterListPatches.AddEntry(roster, location, locationCharacter, data.EntryId);
             }
         }, context: nameof(Handle_NetworkAddLocationCharacter));

@@ -190,14 +190,16 @@ internal class LocationCharacterListPatches
     }
 
     /// <summary>
-    /// Adds an entry on the main thread under an allowed scope. Vanilla AddCharacter dereferences
-    /// the owner complex for hero entries, so an ownerless network-created location adds to the
-    /// list directly; owned locations go through ChangeLocation, which also notifies a running
-    /// mission at this location so the new arrival is spawned into the scene immediately.
+    /// Adds an entry on the main thread under an allowed scope, unless the roster already holds its id.
+    /// Vanilla AddCharacter dereferences the owner complex for hero entries, so an ownerless network-created
+    /// location adds to the list directly; owned locations go through ChangeLocation, which also notifies
+    /// a running mission at this location so the new arrival is spawned into the scene immediately.
     /// </summary>
     internal static void AddEntry(ILocationNpcRoster roster, Location location, LocationCharacter locationCharacter, string entryId)
     {
         if (IsLocalPrisonBreakLocation(location)) return;
+        // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
+        if (roster.FindById(location, entryId) != null) return;
 
         if (location._ownerComplex == null)
         {
