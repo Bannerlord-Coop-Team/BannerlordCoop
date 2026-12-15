@@ -2,6 +2,7 @@ using Common;
 using Common.Logging;
 using Common.Network;
 using Common.Util;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Heroes.Extensions;
@@ -20,7 +21,6 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Siege;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
@@ -28,10 +28,10 @@ namespace GameInterface.Services.Barters.Patches;
 [HarmonyPatch(typeof(BarterManager))]
 internal static class LordBarterPatch
 {
-    private const string UnsendableMessage = "Unable to send the lord barter to the server.";
+    private static TextObject UnsendableMessage => new TextObject("{=str_coop_barter_lord_unsendable}Unable to send the lord barter to the server.");
     private static readonly ILogger Logger = LogManager.GetLogger(typeof(LordBarterPatch));
     private static BarterData authorizedBarter;
-    private static string authorizationFailure;
+    private static TextObject authorizationFailure;
     private static bool requestPending;
     private static bool pendingUiActive;
     private static string pendingRequestId;
@@ -66,7 +66,7 @@ internal static class LordBarterPatch
         if (!TryAuthorize(args, kind, out var failure))
         {
             authorizationFailure = failure;
-            Logger.Warning("Lord barter with {TargetHero} was not authorized: {Reason}", args.OtherHero?.StringId, failure);
+            Logger.Warning("Lord barter with {TargetHero} was not authorized: {Reason}", args.OtherHero?.StringId, failure?.ToString());
         }
     }
 
@@ -85,7 +85,10 @@ internal static class LordBarterPatch
             !ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
             !ContainerProvider.TryResolve<INetwork>(out var network))
         {
-            ShowMessage(authorizationFailure == null ? UnsendableMessage : $"{UnsendableMessage} {authorizationFailure}");
+            TextObject message = UnsendableMessage;
+            if (authorizationFailure != null)
+                message = SharedTexts.HeadlineWithDetail(UnsendableMessage, authorizationFailure);
+            InformationText.Show(message);
             return false;
         }
 
@@ -97,7 +100,8 @@ internal static class LordBarterPatch
                 failedTerm?.GetType().Name,
                 failedTerm?.CurrentAmount,
                 failedTerm?.OriginalOwner?.StringId);
-            ShowMessage($"{UnsendableMessage} {DescribeTermFailure(failedTerm)}");
+            TextObject message = SharedTexts.HeadlineWithDetail(UnsendableMessage, DescribeTermFailure(failedTerm));
+            InformationText.Show(message);
             return false;
         }
 
@@ -177,7 +181,9 @@ internal static class LordBarterPatch
         {
             requestPending = false;
             pendingUiActive = false;
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason) ? "The server rejected the lord barter." : result.Reason);
+            var fallback = new TextObject("{=str_coop_barter_lord_server_rejected}The server rejected the lord barter.");
+            TextObject reason = LiteralText.OrFallback(result.Reason, fallback);
+            InformationText.Show(reason);
             return;
         }
 
@@ -308,35 +314,25 @@ internal static class LordBarterPatch
         return true;
     }
 
-    private static bool TryAuthorize(BarterData barterData, LordBarterKind kind, out string failure)
+    private static bool TryAuthorize(BarterData barterData, LordBarterKind kind, out TextObject failure)
     {
         failure = null;
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
-            !ContainerProvider.TryResolve<INetwork>(out var network))
+            !ContainerProvider.TryResolve<INetwork>(out var network) ||
+            !ContainerProvider.TryResolve<IBarterConversationContextResolver>(out var contextResolver))
         {
             return false;
         }
 
         if (!objectManager.TryGetId(barterData.OtherHero, out var targetHeroId))
         {
-            failure = "This lord could not be identified.";
+            failure = new TextObject("{=str_coop_barter_lord_unidentified}This lord could not be identified.");
             return false;
         }
 
-        if (!TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+        if (!contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
-            var otherHero = barterData.OtherHero;
-            failure = "The conversation with this lord could not be identified.";
-            Logger.Warning(
-                "Lord barter context unresolved: prisoner={IsPrisoner} captor={Captor} offererParty={OffererParty} " +
-                "otherParty={OtherParty} settlement={Settlement} lordSettlement={LordSettlement} location={Location}",
-                otherHero.IsPrisoner,
-                otherHero.PartyBelongedToAsPrisoner?.Id,
-                barterData.OffererParty?.Id,
-                barterData.OtherParty?.Id,
-                barterData.OffererParty?.MobileParty?.CurrentSettlement?.StringId,
-                otherHero.CurrentSettlement?.StringId,
-                CampaignMission.Current?.Location?.StringId);
+            failure = new TextObject("{=str_coop_barter_lord_conversation_unidentified}The conversation with this lord could not be identified.");
             return false;
         }
 
@@ -356,7 +352,7 @@ internal static class LordBarterPatch
                 !objectManager.TryGetId(joinKingdom.TargetKingdom, out targetKingdomId))
             {
                 ClearPendingRequest();
-                failure = "The kingdom this lord would join could not be identified.";
+                failure = new TextObject("{=str_coop_barter_lord_kingdom_unidentified}The kingdom this lord would join could not be identified.");
                 Logger.Warning("Lord barter target kingdom {Kingdom} has no network id", joinKingdom?.TargetKingdom?.StringId);
                 return false;
             }
@@ -397,53 +393,6 @@ internal static class LordBarterPatch
         }
     }
 
-    internal static bool TryGetConversationContext(BarterData barterData, IObjectManager manager, out PeaceConversationContext context, out string contextId)
-    {
-        // First, because vanilla opens the prisoner barter with no OtherParty, and a party screen talk
-        // sets no location, so no branch below would match it.
-        var captor = barterData.OtherHero?.PartyBelongedToAsPrisoner;
-        if (barterData.OtherHero?.IsPrisoner == true &&
-            captor != null &&
-            captor == barterData.OffererParty &&
-            manager.TryGetId(captor, out contextId))
-        {
-            context = PeaceConversationContext.PlayerPartyPrisoner;
-            return true;
-        }
-
-        var location = CampaignMission.Current?.Location;
-        if (location != null && manager.TryGetId(location, out contextId))
-        {
-            context = PeaceConversationContext.Location;
-            return true;
-        }
-
-        // Settlement BEFORE map party, and the order matters. A lord's party stays IsActive while the
-        // lord is inside a settlement - IsActive is only cleared by RemoveParty, captivity and load -
-        // so checking the map party first classifies every settlement-menu barter as MapParty. The
-        // server then demands a conversation hold that a settlement menu never acquires, and rejects
-        // the barter. This cannot steal an ordinary map conversation, because it requires BOTH sides
-        // to be inside the SAME settlement, and a party talking on the map has no CurrentSettlement.
-        var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
-        if (settlement != null &&
-            barterData.OtherHero?.CurrentSettlement == settlement &&
-            manager.TryGetId(settlement, out contextId))
-        {
-            context = PeaceConversationContext.Settlement;
-            return true;
-        }
-
-        if (barterData.OtherParty?.MobileParty?.IsActive == true && manager.TryGetId(barterData.OtherParty, out contextId))
-        {
-            context = PeaceConversationContext.MapParty;
-            return true;
-        }
-
-        context = default;
-        contextId = null;
-        return false;
-    }
-
     private static bool TryCreateTerms(IEnumerable<Barterable> barterables, IObjectManager manager, out List<PeaceBarterTerm> terms, out Barterable failedTerm)
     {
         terms = new List<PeaceBarterTerm>();
@@ -467,20 +416,26 @@ internal static class LordBarterPatch
         return true;
     }
 
-    private static string DescribeTermFailure(Barterable barterable)
+    private static TextObject DescribeTermFailure(Barterable barterable)
     {
         var term = barterable switch
         {
-            GoldBarterable => "gold",
-            ItemBarterable => "item",
-            FiefBarterable => "fief",
-            TransferPrisonerBarterable or SetPrisonerFreeBarterable => "prisoner",
-            _ => "term",
+            GoldBarterable => new TextObject("{=str_coop_barter_term_gold}gold"),
+            ItemBarterable => new TextObject("{=str_coop_barter_term_item}item"),
+            FiefBarterable => new TextObject("{=str_coop_barter_term_fief}fief"),
+            TransferPrisonerBarterable or SetPrisonerFreeBarterable => new TextObject("{=str_coop_barter_term_prisoner}prisoner"),
+            _ => new TextObject("{=str_coop_barter_term_generic}term"),
         };
 
-        return barterable != null && barterable.CurrentAmount <= 0
-            ? $"The offered {term} is set to 0."
-            : $"The offered {term} cannot be sent.";
+        bool isZero = barterable != null && barterable.CurrentAmount <= 0;
+        if (isZero)
+        {
+            return new TextObject("{=str_coop_barter_term_set_to_zero}The offered {TERM} is set to 0.")
+                .SetTextVariable("TERM", term);
+        }
+
+        return new TextObject("{=str_coop_barter_term_cannot_be_sent}The offered {TERM} cannot be sent.")
+            .SetTextVariable("TERM", term);
     }
 
     /// <summary>
@@ -527,6 +482,4 @@ internal static class LordBarterPatch
             PeaceBarterTermType.Item, ownerId, itemId, modifierId, equipment.ItemModifier == null, item.CurrentAmount);
         return true;
     }
-
-    private static void ShowMessage(string message) => InformationManager.DisplayMessage(new InformationMessage(message));
 }

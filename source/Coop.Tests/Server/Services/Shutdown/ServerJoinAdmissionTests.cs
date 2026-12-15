@@ -95,7 +95,7 @@ public class ServerJoinAdmissionTests
     {
         using var broker = new TestMessageBroker();
         var shown = new ConcurrentQueue<string>();
-        using var popups = new DebugMessageHandler(broker, shown.Enqueue);
+        using var popups = new PopupMessageHandler(broker, shown.Enqueue);
         using var session = new CancellationTokenSource();
         // The EndCoopMode teardown runs inline on the game thread and cancels the session.
         Action<MessagePayload<EndCoopMode>> tearDown = _ => session.Cancel();
@@ -118,7 +118,7 @@ public class ServerJoinAdmissionTests
             request.Reject(reason);
         }, Password, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
-        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     // A connection check that sends no usable join data, like the tools' Check server button (FF FF).
@@ -270,7 +270,7 @@ public class ServerJoinAdmissionTests
         RunLoopback(broker, joinsOpen, suppliedPassword, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
         Assert.Empty(broker.GetMessagesFromType<NetworkConnected>());
-        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text;
+        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString();
     }
 
     private static void RunLoopback(
@@ -507,6 +507,8 @@ public class ServerJoinAdmissionTests
 
         public bool IsOpen => admission.IsOpen;
 
+        public bool IsEmptyStopPending => admission.IsEmptyStopPending;
+
         public void Open() => admission.Open();
 
         public void Close()
@@ -516,6 +518,10 @@ public class ServerJoinAdmissionTests
         }
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
+
+        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+
+        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
 
         public void Dispose() => Closing.Dispose();
     }

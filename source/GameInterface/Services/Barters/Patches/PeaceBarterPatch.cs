@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Heroes.Extensions;
@@ -14,7 +15,7 @@ using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
 
@@ -57,22 +58,26 @@ internal static class PeaceBarterPatch
         var targetHero = barterData.OtherHero;
         if (targetHero == null)
         {
-            ShowMessage("The peace counterparty is no longer available.");
+            var unavailableText = new TextObject("{=str_coop_barter_peace_counterparty_unavailable}The peace counterparty is no longer available.");
+            InformationText.Show(unavailableText);
             return false;
         }
 
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
+            !ContainerProvider.TryResolve<IBarterConversationContextResolver>(out var contextResolver) ||
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
-            !TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+            !contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
-            ShowMessage("Unable to send the peace barter to the server.");
+            var unsendableText = new TextObject("{=str_coop_barter_peace_unsendable}Unable to send the peace barter to the server.");
+            InformationText.Show(unsendableText);
             return false;
         }
 
         if (!TryCreateTerms(offeredBarterables, objectManager, out var terms))
         {
-            ShowMessage("This peace offer contains a barter term that co-op cannot validate.");
+            var invalidTerm = new TextObject("{=str_coop_barter_peace_invalid_term}This peace offer contains a barter term that co-op cannot validate.");
+            InformationText.Show(invalidTerm);
             return false;
         }
 
@@ -131,9 +136,9 @@ internal static class PeaceBarterPatch
             if (shouldCompleteUi)
                 ContinueConversationIfInProgress();
 
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? "The server rejected the peace barter."
-                : result.Reason);
+            var fallback = new TextObject("{=str_coop_barter_peace_server_rejected}The server rejected the peace barter.");
+            TextObject reason = LiteralText.OrFallback(result.Reason, fallback);
+            InformationText.Show(reason);
             return;
         }
 
@@ -209,46 +214,13 @@ internal static class PeaceBarterPatch
                    settlementId == pendingContextId;
         }
 
+        // Keep the offer pending until the server answers. Accepted peace can free the lord first,
+        // so custody can't show whether the talk ended.
+        if (pendingContext == PeaceConversationContext.PlayerPartyPrisoner)
+            return true;
+
         return PlayerEncounter.Current != null &&
                pendingBarter.OtherParty == MobileParty.ConversationParty?.Party;
-    }
-
-    internal static bool TryGetConversationContext(
-        BarterData barterData,
-        IObjectManager objectManager,
-        out PeaceConversationContext context,
-        out string contextId)
-    {
-        var location = CampaignMission.Current?.Location;
-        if (location != null && objectManager.TryGetId(location, out contextId))
-        {
-            context = PeaceConversationContext.Location;
-            return true;
-        }
-
-        // Settlement BEFORE map party: a lord's party stays IsActive while the lord is inside a
-        // settlement, so checking the map party first classifies every settlement-menu barter as
-        // MapParty, and the server rejects it for having no conversation hold. Requiring BOTH sides
-        // in the SAME settlement means this cannot steal an ordinary map conversation.
-        var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
-        if (settlement != null &&
-            barterData.OtherHero?.CurrentSettlement == settlement &&
-            objectManager.TryGetId(settlement, out contextId))
-        {
-            context = PeaceConversationContext.Settlement;
-            return true;
-        }
-
-        if (barterData.OtherParty?.MobileParty?.IsActive == true &&
-            objectManager.TryGetId(barterData.OtherParty, out contextId))
-        {
-            context = PeaceConversationContext.MapParty;
-            return true;
-        }
-
-        context = default;
-        contextId = null;
-        return false;
     }
 
     private static bool TryCreateTerms(
@@ -367,7 +339,4 @@ internal static class PeaceBarterPatch
         term = new PeaceBarterTerm(type, ownerHeroId, prisonerId, null, true, amount);
         return true;
     }
-
-    private static void ShowMessage(string message)
-        => InformationManager.DisplayMessage(new InformationMessage(message));
 }

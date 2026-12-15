@@ -1,5 +1,6 @@
 using Common;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Policies;
 using GameInterface.Services.Barters.Messages;
 using GameInterface.Services.Heroes.Extensions;
@@ -12,7 +13,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.BarterSystem;
 using TaleWorlds.CampaignSystem.BarterSystem.Barterables;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Barters.Patches;
 
@@ -71,13 +72,15 @@ internal static class MarriageBarterPatch
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
             !ContainerProvider.TryResolve<IObjectManager>(out var objectManager))
         {
-            ShowMessage("Unable to send the marriage offer to the server.");
+            var unsendableText = new TextObject("{=str_coop_barter_marriage_unsendable}Unable to send the marriage offer to the server.");
+            InformationText.Show(unsendableText);
             return false;
         }
 
         if (!TryCreateTerms(barterData.GetOfferedBarterables(), objectManager, out var terms))
         {
-            ShowMessage("This marriage offer contains a barter term that co-op cannot validate.");
+            var invalidTerm = new TextObject("{=str_coop_barter_marriage_invalid_term}This marriage offer contains a barter term that co-op cannot validate.");
+            InformationText.Show(invalidTerm);
             return false;
         }
 
@@ -127,9 +130,9 @@ internal static class MarriageBarterPatch
             if (shouldCompleteUi)
                 TryReauthorize(completedBarter);
 
-            ShowMessage(string.IsNullOrWhiteSpace(result.Reason)
-                ? "The server rejected the marriage barter."
-                : result.Reason);
+            var fallback = new TextObject("{=str_coop_barter_marriage_server_rejected}The server rejected the marriage barter.");
+            TextObject reason = LiteralText.OrFallback(result.Reason, fallback);
+            InformationText.Show(reason);
             return true;
         }
 
@@ -358,7 +361,4 @@ internal static class MarriageBarterPatch
             barterable.CurrentAmount);
         return true;
     }
-
-    private static void ShowMessage(string message)
-        => InformationManager.DisplayMessage(new InformationMessage(message));
 }

@@ -1,0 +1,13 @@
+{
+  "_comment": "Read by Sync-Translations.ps1 and by CoopStringsTranslationTests, so the script and the test scan with the same rules. .NET regex syntax; %id% and %literalBody% in a rule expand to those keys.",
+  "id": "(?:str_coop_|coop_)[A-Za-z0-9_.\\-]*",
+  "literalBody": "(?:[^\"\\\\\\r\\n]|\\\\.)*",
+  "excludedPath": "[\\\\/](bin|obj)[\\\\/]|[\\\\/][^\\\\/]*Tests[^\\\\/]*[\\\\/]",
+  "sourceString": "(?<![@$])\"\\{=(?<id>%id%)\\}(?<text>%literalBody%)\"(?<joined>(?:\\s*\\+\\s*\"(?<part>%literalBody%)\")*)",
+  "joinedToMore": "\\G\\s*\\+",
+  "modToken": "\\{=(?<id>%id%)\\}",
+  "xmlString": "(?s)^\\{=(?<id>%id%)\\}(?<text>.*)$",
+  "escape": "\\\\(?<escaped>[\"\\\\nt])",
+  "_commentDash": "Each translation's <!-- English --> comment is the English padded with one space each side, with this match replaced by \"- \": comments can't hold \"--\".",
+  "commentDash": "-(?=-)"
+}

@@ -140,6 +140,9 @@
 	  <Reference Include="TaleWorlds.Library">
 		  <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.Library.dll</HintPath>
 	  </Reference>
+	  <Reference Include="TaleWorlds.Localization">
+	    <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.Localization.dll</HintPath>
+	  </Reference>
 	  <Reference Include="TaleWorlds.MountAndBlade">
 	    <HintPath>$(BannerlordDir)bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.dll</HintPath>
 	  </Reference>

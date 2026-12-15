@@ -3596,6 +3596,108 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
     }
 
     [Fact]
+    public void SallyOutConsequence_PlayerBesieger_StartsAuthoritativeSallyOut()
+    {
+        var (client, _, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        var siege = CreateSyncedSiege(GetMobilePartyId(Server, besiegerPartyId));
+        PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
+        var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+
+        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
+        DeliverConversationApproval(
+            client,
+            approval.AttackerId,
+            approval.DefenderId,
+            approval.RequestId,
+            approval.Source,
+            approval.ForcePlayerOutFromSettlement,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+
+        var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<MapEvent>(created.MapEventId, out var mapEvent));
+            Assert.True(mapEvent.IsSallyOut);
+            Assert.Same(mapEvent, PlayerEncounter.Current._mapEvent);
+        });
+    }
+
+    [Fact]
+    public void SallyOutConsequence_CampLeaderLeavesAfterApproval_RejectsBattleCreation()
+    {
+        var (client, besiegerClient, defenderPartyId, besiegerPartyId) = CreateTwoPlayerParties();
+        var besiegerMobilePartyId = GetMobilePartyId(Server, besiegerPartyId);
+        var siege = CreateSyncedSiege(besiegerMobilePartyId);
+        PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
+        var remainingPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
+        var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(besiegerMobilePartyId, out var besieger));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(remainingPartyId, out var remainingParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(siege.SettlementId, out var settlement));
+            // A second party keeps the siege alive and takes over as camp leader when the besieger breaks off.
+            var camp = besieger.BesiegerCamp;
+            remainingParty.ActualClan = besieger.ActualClan;
+            remainingParty.LeaderHero._partyBelongedTo = remainingParty;
+            remainingParty._besiegerCamp = camp;
+            camp._besiegerParties.Add(remainingParty);
+            EnsureEncounterModel();
+
+            Server.SimulateMessage(besiegerClient.NetPeer, new NetworkRequestBreakSiege(besiegerMobilePartyId));
+
+            Assert.Null(besieger.SiegeEvent);
+            Assert.NotNull(settlement.SiegeEvent);
+            Assert.Same(camp.SiegeEvent, settlement.SiegeEvent);
+            Assert.Same(remainingParty, camp.LeaderParty);
+        },
+            // Break the siege on the server only so the defender's client still requests battle against the old camp leader.
+            WithoutNetworkDelivery().Concat(SiegeCreationDisabledMethods)
+                // Synthetic party visibility has no live campaign feat model.
+                .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
+
+        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
+        DeliverConversationApproval(
+            client,
+            approval.AttackerId,
+            approval.DefenderId,
+            approval.RequestId,
+            approval.Source,
+            approval.ForcePlayerOutFromSettlement,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
+
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCreateMapEvent>());
+        var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
+        Assert.Equal(request.RequestId, reply.RequestId);
+        Assert.Equal(MapEventCreationOutcome.Rejected, reply.Outcome);
+
+        client.PumpGameThread();
+        client.Call(() => Assert.Null(PlayerEncounter.Current), MapEventDisabledMethods);
+    }
+
+    private NetworkAllowConversation ApproveSallyOut(EnvironmentInstance client, string defenderPartyId, string settlementId)
+    {
+        PrepareClientSiegeEncounter(client, defenderPartyId, settlementId);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<PartyBase>(defenderPartyId, out var defender));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+            defender.MobileParty._currentSettlement = settlement;
+        });
+
+        client.NetworkSentMessages.Clear();
+        Server.NetworkSentMessages.Clear();
+        client.Call(InvokeSallyOutConsequence, WithoutNetworkDelivery());
+        var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestConversation>());
+        Server.Call(() => Server.SimulateMessage(client.NetPeer, request), WithoutNetworkDelivery());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
+        Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
+    }
+
+    [Fact]
     public void BreakInContinuation_ServerEntryPrecedesApprovalAndOpensPendingSiegeEncounter()
     {
         var (client, _, playerPartyId, _) = CreateTwoPlayerParties();
@@ -4428,6 +4530,81 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Server.PumpGameThread();
     }
 
+    /// <summary>Vanilla offers peace with no prisoner check on the party screen's Talk with a held lord (#4712).</summary>
+    [Fact]
+    public void NpcPeaceBarter_PrisonerHeldByPlayerParty_AppliesPaymentAndPeace()
+    {
+        const int initialPlayerGold = 1_000_000;
+        const int initialTargetGold = 40;
+        const int offeredGold = 500_000;
+
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (targetHeroId, _, targetPartyId) = CreateAiPartyWithRegisteredLeader();
+        var (playerClanId, targetClanId) = MakePartiesHostile(playerPartyId, targetPartyId);
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerMobilePartyId, out var playerParty));
+            playerHero.Gold = initialPlayerGold;
+            targetHero.Gold = initialTargetGold;
+            // A leaderless test party cannot be priced for peace.
+            targetHero.PartyBelongedTo = null;
+            TakePrisonerAction.Apply(playerParty.Party, targetHero);
+            Assert.Null(playerParty.CurrentSettlement);
+            Assert.Null(targetHero.PartyBelongedTo);
+        });
+
+        TestEnvironment.FlushCoalescer();
+        Server.NetworkSentMessages.Clear();
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestPeaceBarter(
+            targetHeroId,
+            PeaceConversationContext.PlayerPartyPrisoner,
+            playerPartyId,
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    playerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: offeredGold),
+            },
+            requestId: "prisoner-peace")));
+
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>());
+        Assert.True(result.Accepted, result.Reason);
+        Assert.Equal(playerPartyId, result.ContextId);
+        Assert.Equal(initialPlayerGold - offeredGold, result.PlayerGold);
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.Equal(initialTargetGold + offeredGold, targetHero.Gold);
+        });
+        foreach (var environmentClient in Clients)
+        {
+            environmentClient.Call(() =>
+            {
+                Assert.True(environmentClient.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+                Assert.Equal(initialPlayerGold - offeredGold, playerHero.Gold);
+            });
+        }
+
+        Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMakePeace>());
+        AssertPeaceMade(Server, playerClanId, targetClanId);
+        foreach (var environmentClient in Clients)
+            AssertPeaceMade(environmentClient, playerClanId, targetClanId);
+
+        Server.PumpGameThread();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -4832,6 +5009,77 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkLocationConversationEnded()));
 
         Server.PumpGameThread();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NpcPeaceBarter_LordCapturedDuringConversation_RejectsStaleContext(bool inLocation)
+    {
+        const string locationId = "e2e_peace_location";
+        var client = Clients.First();
+        client.Resolve<IControllerIdProvider>().SetControllerId("PlayerOne");
+        var (playerHeroId, playerMobilePartyId) = CreatePlayerPartyWithRegisteredLeader("PlayerOne");
+        var playerPartyId = GetPartyBaseId(Server, playerMobilePartyId);
+        var (targetHeroId, _, targetPartyId) = CreateAiPartyWithRegisteredLeader();
+        MakePartiesHostile(playerPartyId, targetPartyId);
+        var settlementId = TestEnvironment.CreateRegisteredObject<Settlement>();
+        var context = inLocation ? PeaceConversationContext.Location : PeaceConversationContext.Settlement;
+        var contextId = inLocation ? locationId : settlementId;
+
+        Server.Resolve<IPlayerManager>().BindRegisteredPeer("PlayerOne", client.NetPeer);
+        Server.Call(() =>
+        {
+            new GoldBarterBehavior().RegisterEvents();
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(playerHeroId, out var playerHero));
+            Assert.True(Server.ObjectManager.TryGetObject<Hero>(targetHeroId, out var targetHero));
+            Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(playerMobilePartyId, out var playerParty));
+            Assert.True(Server.ObjectManager.TryGetObject<Settlement>(settlementId, out var settlement));
+
+            playerHero.Gold = 1_000_000;
+            targetHero.PartyBelongedTo = null;
+            playerParty.CurrentSettlement = settlement;
+            targetHero.StayingInSettlement = settlement;
+            VillageHostileFactionStanceHelper.ApplyWarStance(playerHero.MapFaction, targetHero.MapFaction);
+
+            if (inLocation)
+            {
+                Assert.True(Server.ObjectManager.TryGetId(playerHero.CharacterObject, out var playerCharacterId));
+                Assert.True(Server.ObjectManager.TryGetId(targetHero.CharacterObject, out var targetCharacterId));
+                Assert.True(Server.Resolve<LocationConversationTracker>().TryBeginEngagement(
+                    client.NetPeer,
+                    LocationConversationTracker.ComposeKey(locationId, playerCharacterId),
+                    LocationConversationTracker.ComposeKey(locationId, targetCharacterId)));
+            }
+
+            // The request still identifies the conversation that was open before the lord was captured.
+            TakePrisonerAction.Apply(playerParty.Party, targetHero);
+            Assert.True(targetHero.IsPrisoner);
+            Assert.Equal(playerParty.Party, targetHero.PartyBelongedToAsPrisoner);
+            Assert.Equal(settlement, targetHero.CurrentSettlement);
+        });
+        TestEnvironment.FlushCoalescer();
+
+        Server.NetworkSentMessages.Clear();
+        client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestPeaceBarter(
+            targetHeroId,
+            context,
+            contextId,
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    playerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: 500_000),
+            },
+            requestId: "peace-before-capture")));
+
+        var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>());
+        Assert.False(result.Accepted);
+        Assert.Equal("That lord cannot negotiate this peace agreement.", result.Reason);
     }
 
     [Fact]

@@ -68,7 +68,7 @@ internal class PoachersMenuPatches
     {
         if (Behavior.Instance?._poachersParty != null) return;
         args.IsEnabled = false;
-        args.Tooltip = new TextObject("{=CoopPoachersPreparing}Waiting for the poachers party.");
+        args.Tooltip = new TextObject("{=str_coop_issue_poachers_preparing}Waiting for the poachers party.");
     }
 
     [HarmonyPatch(nameof(Behavior.poachers_menu_back_condition))]
