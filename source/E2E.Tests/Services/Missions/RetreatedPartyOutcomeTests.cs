@@ -104,8 +104,9 @@ public class RetreatedPartyOutcomeTests : MissionTestEnvironment
             float retreaterRenownBefore = retreaterParty.LeaderHero.Clan.Renown;
             float retreaterInfluenceBefore = retreaterParty.LeaderHero.Clan.Influence;
 
-            // The victory setter calculates rewards from the strength lost before it commits them.
-            Server.GetRegisteredObject<MobileParty>(setup.EnemyPartyId).MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
+            var enemyParty = Server.GetRegisteredObject<MobileParty>(setup.EnemyPartyId);
+            // Rewards scale with the defeated side's losses, so remove the enemy's regular troops before setting victory.
+            enemyParty.MemberRoster.RemoveIf(troop => !troop.Character.IsHero);
             mapEvent.BattleState = BattleState.DefenderVictory;
 
             Assert.True(mapEvent._mapEventResultsApplied);
