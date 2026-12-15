@@ -40,7 +40,8 @@ public class ReinforcementFielderSiegeHorsesTests : MissionTestEnvironment
             component.SetupGet(value => value.AgentRegistry).Returns(registry);
             using var fielder = new ReinforcementFielder(client.Resolve<Common.Messaging.IMessageBroker>(), client.ObjectManager,
                 component.Object, Mock.Of<IBattleSession>(), Mock.Of<IBattleDeploymentCoordinator>(),
-                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget());
+                Mock.Of<IAgentFormationAssigner>(), new CasualtyAttributionMap(), new BattleAgentBudget(),
+                client.Resolve<IBattleTeamResolver>());
             var character = (CharacterObject)Game.Current.PlayerTroop;
             Assert.True(client.ObjectManager.TryGetObject<MobileParty>(partyIds[0], out var party));
             var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Attacker, client.ObjectManager, new BattleAgentBudget());

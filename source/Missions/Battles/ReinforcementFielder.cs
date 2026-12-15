@@ -107,7 +107,7 @@ public class ReinforcementFielder : IReinforcementFielder
         IAgentFormationAssigner formationAssigner,
         ICasualtyAttributionMap casualties,
         IBattleAgentBudget agentBudget,
-        IBattleTeamResolver teamResolver = null)
+        IBattleTeamResolver teamResolver)
     {
         this.messageBroker = messageBroker;
         this.objectManager = objectManager;
@@ -117,7 +117,7 @@ public class ReinforcementFielder : IReinforcementFielder
         this.formationAssigner = formationAssigner;
         this.casualties = casualties;
         this.agentBudget = agentBudget;
-        this.teamResolver = teamResolver ?? new BattleTeamResolver();
+        this.teamResolver = teamResolver;
 
         messageBroker.Subscribe<BattleHostMigrated>(Handle_BattleHostMigrated);
         messageBroker.Subscribe<NetworkBattleReserveOwnershipExpanded>(Handle_ReserveOwnershipExpanded);
