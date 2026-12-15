@@ -66,11 +66,11 @@ resumes on end, contested notable denied; battle entered/exited mid-session → 
   capture-time record ships the pre-simulation cluster and every puppet visibly runs from it. By
   flush time positions, facing, equipment and the used point are final. IMPLEMENTED (live verification outstanding)
 - **SR-022 (Roster binding).** Every human NPC spawn record carries its `LocationCharacter` roster
-  identity. Non-hosts bind the puppet to a **local** roster entry — an existing server-synced entry
-  with the same character and entry id (heroes match on their null id), else a reconstructed entry
-  (from embedded `LocationCharacterData`) for ambient or a server NPC whose add has not arrived yet
-  — and build
-  the puppet with that entry's `AgentOrigin`. This makes puppets first-class citizens of native
+  identity. Non-hosts bind the puppet to a **local** roster entry — an existing unbound
+  server-synced entry with the same character and entry id (heroes match on their null id), else a
+  reconstructed entry (from embedded `LocationCharacterData`) for ambient or a server NPC whose add
+  has not arrived yet — and build the puppet with that entry's `AgentOrigin`. This makes puppets
+  first-class citizens of native
   bookkeeping (`IsAlreadySpawned`, `Location.GetLocationCharacter(agent.Origin)`, passage guards)
   on every client, and makes adoption re-binding exact (see V4). IMPLEMENTED (live verification outstanding)
 - **SR-023 (Visual fidelity).** Spawn records ship the rolled `Equipment`, body properties, clothing
@@ -220,12 +220,13 @@ via ilspycmd. File/line references are to the decompiled sources.
 ## Appendix B — Design refinements locked during verification
 
 - **R1 — Roster reconstruction replaces parallel seeded rolling.** Non-hosts suppress
-  `SpawnLocationCharacters` wholesale (the roster event never fires locally), so their rosters hold
-  only server-synced entries: heroes, plus non-hero NPCs the server added, each with a server entry
-  id. NPC puppet records embed `LocationCharacterData` with its entry id when the server issued one;
-  the non-host binder first tries an existing **unbound** local entry with the same character and
-  entry id (heroes match on their null id), else (ambient, or a server NPC whose add has not arrived
-  yet) reconstructs one, registered under the record's entry id when it has one, via
+  `SpawnLocationCharacters` wholesale (the roster event never fires locally), so they never roll
+  local ambience; their rosters hold server-synced entries (heroes, plus non-hero NPCs the server
+  added, each with a server entry id) and the ambient entries the binder rebuilds. NPC puppet
+  records embed `LocationCharacterData` with its entry id when the server issued one; the non-host
+  binder first tries an existing **unbound** local entry with the same character and entry id
+  (heroes match on their null id), else (ambient, or a server NPC whose add has not arrived yet)
+  reconstructs one, registered under the record's entry id when it has one, via
   `LocationCharacterFactory` and the existing apply-side
   helpers. This removes the fragile cross-client determinism contract (entry-time-dependent
   time-of-day/weather/prosperity counts) that occurrence-index matching would have needed; the
