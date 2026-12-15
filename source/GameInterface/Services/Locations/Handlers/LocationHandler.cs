@@ -322,10 +322,8 @@ public class LocationHandler : IHandler
         }
     }
 
-    /// <summary>
-    /// Pairs by character and entry id so NPCs sharing a template keep their own entries. A pending
-    /// (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.
-    /// </summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries. A pending
+    /// (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.</summary>
     internal static (
         List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
         PairWithSnapshot(
