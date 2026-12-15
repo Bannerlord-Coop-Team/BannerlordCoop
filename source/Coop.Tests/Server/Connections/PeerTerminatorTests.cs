@@ -53,6 +53,7 @@ public class PeerTerminatorTests
     [InlineData(new byte[0])]
     [InlineData(new byte[] { 20 })]
     [InlineData(new byte[] { 20, 0, 1 })]
+    [InlineData(new byte[] { 3, 0, 0xFF, 0xFE })]
     public void Disconnect_MissingOrMalformedReasonUsesGenericPopup(byte[] data)
     {
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
