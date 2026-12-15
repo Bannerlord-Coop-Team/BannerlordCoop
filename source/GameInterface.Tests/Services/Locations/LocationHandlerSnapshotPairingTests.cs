@@ -1,4 +1,5 @@
 ﻿using Common.Util;
+using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Handlers;
 using GameInterface.Services.Locations.Messages;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
@@ -16,8 +17,8 @@ public class LocationHandlerSnapshotPairingTests
         var kept = ObjectHelper.SkipConstructor<LocationCharacter>();
         var newRow = Row("npc", "3");
 
-        var (toRemove, toAdd) = LocationHandler.PairWithSnapshot(
-            new[] { (stale, "npc", "1"), (kept, "npc", "2") },
+        var (toRemove, toAdd, _) = LocationHandler.PairWithSnapshot(
+            new[] { (stale, "npc", "1", false), (kept, "npc", "2", false) },
             new[] { newRow, Row("npc", "2") });
 
         Assert.Same(stale, Assert.Single(toRemove));
@@ -31,12 +32,46 @@ public class LocationHandlerSnapshotPairingTests
         var departing = ObjectHelper.SkipConstructor<LocationCharacter>();
         var arriving = Row("arriving-hero", null);
 
-        var (toRemove, toAdd) = LocationHandler.PairWithSnapshot(
-            new[] { (staying, "staying-hero", (string?)null), (departing, "departing-hero", null) },
+        var (toRemove, toAdd, _) = LocationHandler.PairWithSnapshot(
+            new[] { (staying, "staying-hero", (string?)null, false), (departing, "departing-hero", null, false) },
             new[] { Row("staying-hero", null), arriving });
 
         Assert.Same(departing, Assert.Single(toRemove));
         Assert.Same(arriving, Assert.Single(toAdd));
+    }
+
+    [Fact]
+    public void PendingEntries_AreConfirmedByAMatchingRow_AndKeptWithoutOne()
+    {
+        var matchedPending = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var unmatchedPending = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var unmatchedConfirmed = ObjectHelper.SkipConstructor<LocationCharacter>();
+
+        var (toRemove, toAdd, toConfirm) = LocationHandler.PairWithSnapshot(
+            new[]
+            {
+                (matchedPending, "npc", "1", true),
+                (unmatchedPending, "npc", "2", true),
+                (unmatchedConfirmed, "npc", "3", false),
+            },
+            new[] { Row("npc", "1") });
+
+        Assert.Same(unmatchedConfirmed, Assert.Single(toRemove));
+        Assert.Same(matchedPending, Assert.Single(toConfirm));
+        Assert.Empty(toAdd);
+    }
+
+    [Fact]
+    public void UnregisteredEntry_IsNoLongerPending()
+    {
+        var entry = ObjectHelper.SkipConstructor<LocationCharacter>();
+        SyncedLocationCharacters.RegisterUnconfirmed(entry, "7");
+        // A second rebuild of the same entry must not throw.
+        SyncedLocationCharacters.RegisterUnconfirmed(entry, "7");
+
+        SyncedLocationCharacters.Unregister(entry);
+
+        Assert.False(SyncedLocationCharacters.IsUnconfirmed(entry));
     }
 
     private static LocationCharacterData Row(string characterId, string? entryId) =>

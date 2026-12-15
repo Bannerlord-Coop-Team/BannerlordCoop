@@ -48,6 +48,7 @@ internal static class SyncedLocationCharacters
     internal static void RegisterUnconfirmed(LocationCharacter entry, string entryId)
     {
         Register(entry, entryId);
+        unconfirmed.Remove(entry);
         unconfirmed.Add(entry, null);
     }
 
@@ -60,6 +61,7 @@ internal static class SyncedLocationCharacters
         if (locationCharacter == null) return;
 
         syncedCharacters.Remove(locationCharacter);
+        unconfirmed.Remove(locationCharacter);
     }
 
     public static bool IsSynced(LocationCharacter locationCharacter)

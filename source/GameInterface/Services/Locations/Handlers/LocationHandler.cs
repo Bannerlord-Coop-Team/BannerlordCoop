@@ -276,42 +276,41 @@ public class LocationHandler : IHandler
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var currentSynced = new List<(LocationCharacter Entry, string CharacterId, string EntryId)>();
+            var currentSynced = new List<(LocationCharacter Entry, string CharacterId, string EntryId, bool Pending)>();
             foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
                 ?? Enumerable.Empty<LocationCharacter>())
             {
                 var entryId = SyncedLocationCharacters.GetEntryId(entry);
+                var pending = SyncedLocationCharacters.IsUnconfirmed(entry);
                 // A character with no registered id keeps a null key, which no snapshot row has,
-                // so the entry is removed.
+                // so the entry is removed unless it is pending.
                 string characterId = null;
                 if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
                 {
                     characterId = id;
                 }
-                else
+                else if (!pending)
                 {
                     Logger.Warning(
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
                         entryId, locationId, entry.Character?.StringId);
                 }
 
-                currentSynced.Add((entry, characterId, entryId));
+                currentSynced.Add((entry, characterId, entryId, pending));
             }
 
-            var (toRemove, toAdd) = PairWithSnapshot(
+            var (toRemove, toAdd, toConfirm) = PairWithSnapshot(
                 currentSynced, desiredEntries ?? Enumerable.Empty<LocationCharacterData>());
+
+            // Confirms first, since a removal's mission notify can throw.
+            foreach (var entry in toConfirm)
+            {
+                SyncedLocationCharacters.Confirm(entry);
+            }
 
             foreach (var entry in toRemove)
             {
-                // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
-                if (SyncedLocationCharacters.IsUnconfirmed(entry)) continue;
                 LocationCharacterListPatches.RemoveEntry(location, entry);
-            }
-
-            // A matching row confirms a rebuilt puppet entry, so later snapshots manage it.
-            foreach (var (entry, _, _) in currentSynced.Where(current => !toRemove.Contains(current.Entry)))
-            {
-                SyncedLocationCharacters.Confirm(entry);
             }
 
             foreach (var missing in toAdd)
@@ -323,10 +322,15 @@ public class LocationHandler : IHandler
         }
     }
 
-    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries.</summary>
-    internal static (List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd) PairWithSnapshot(
-        IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId)> current,
-        IEnumerable<LocationCharacterData> desired)
+    /// <summary>
+    /// Pairs by character and entry id so NPCs sharing a template keep their own entries. A pending
+    /// (rebuilt puppet) entry is confirmed by a matching row and is never removed without one.
+    /// </summary>
+    internal static (
+        List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd, List<LocationCharacter> ToConfirm)
+        PairWithSnapshot(
+            IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId, bool Pending)> current,
+            IEnumerable<LocationCharacterData> desired)
     {
         var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
         foreach (var row in desired)
@@ -341,19 +345,22 @@ public class LocationHandler : IHandler
         }
 
         var toRemove = new List<LocationCharacter>();
-        foreach (var (entry, characterId, entryId) in current)
+        var toConfirm = new List<LocationCharacter>();
+        foreach (var (entry, characterId, entryId, pending) in current)
         {
             if (desiredByEntry.TryGetValue((characterId, entryId), out var queue) && queue.Count > 0)
             {
                 // Entry already present; consume its snapshot row.
                 queue.Dequeue();
+                if (pending) toConfirm.Add(entry);
                 continue;
             }
 
-            toRemove.Add(entry);
+            // A puppet rebuilt before its server add can meet an older snapshot that lacks it.
+            if (!pending) toRemove.Add(entry);
         }
 
-        return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList());
+        return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList(), toConfirm);
     }
 
     private bool TryCreateFromData(LocationCharacterData data, out Location location, out LocationCharacter locationCharacter)
