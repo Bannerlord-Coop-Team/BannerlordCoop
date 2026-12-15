@@ -958,7 +958,7 @@ namespace Missions.Agents.Handlers
 
         // True when the pickup added its rounds to the ammo already in the slot instead of equipping in place of it.
         // Vanilla OnItemPickup stacks only onto ammo with room left; it drops and replaces a full quiver, even of the same item.
-        private static bool StackedOntoSlot(WeaponPickedup payload) =>
+        internal static bool StackedOntoSlot(WeaponPickedup payload) =>
             !payload.PreviousSlotWeapon.IsEmpty &&
             payload.PreviousSlotWeapon.IsAnyConsumable() &&
             payload.PreviousSlotWeapon.Amount < payload.PreviousSlotWeapon.ModifiedMaxAmount &&

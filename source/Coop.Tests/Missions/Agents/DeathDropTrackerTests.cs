@@ -22,7 +22,7 @@ public class DeathDropTrackerTests
     [Fact]
     public void CasualtyDrop_OfAVictimNotYetSpawned_WaitsForItsNativeCopy()
     {
-        tracker.Expect(CasualtyDrop());
+        tracker.Expect(CasualtyDrop(victimId));
 
         Assert.True(tracker.TryTake(victimId, Slot, out _));
     }
@@ -32,7 +32,7 @@ public class DeathDropTrackerTests
     {
         ForgetVictim();
 
-        tracker.Expect(CasualtyDrop());
+        tracker.Expect(CasualtyDrop(victimId));
 
         Assert.False(tracker.TryTake(victimId, Slot, out _));
     }
@@ -44,7 +44,7 @@ public class DeathDropTrackerTests
         Agent? agent = null;
         registry.Setup(r => r.TryGetCosmeticAgent(victimId, out agent)).Returns(true);
 
-        tracker.Expect(CasualtyDrop());
+        tracker.Expect(CasualtyDrop(victimId));
 
         Assert.True(tracker.TryTake(victimId, Slot, out _));
     }
@@ -56,20 +56,22 @@ public class DeathDropTrackerTests
 
         registry.Raise(r => r.AgentsCleared += null);
         DrainGameThread();
-        tracker.Expect(CasualtyDrop());
+        tracker.Expect(CasualtyDrop(victimId));
 
         Assert.True(tracker.TryTake(victimId, Slot, out _));
     }
 
     [Fact]
-    public void Dispose_ForgetsDeletedVictims()
+    public void VictimDeletion_DropsOnlyThatVictimsWaitingDrops()
     {
+        Guid otherVictimId = Guid.NewGuid();
+        tracker.Expect(CasualtyDrop(victimId));
+        tracker.Expect(CasualtyDrop(otherVictimId));
+
         ForgetVictim();
 
-        tracker.Dispose();
-        tracker.Expect(CasualtyDrop());
-
-        Assert.True(tracker.TryTake(victimId, Slot, out _));
+        Assert.False(tracker.TryTake(victimId, Slot, out _));
+        Assert.True(tracker.TryTake(otherVictimId, Slot, out _));
     }
 
     private void ForgetVictim()
@@ -81,6 +83,7 @@ public class DeathDropTrackerTests
     // The registry events queue the tracker's work through GameThread.RunSafe.
     private static void DrainGameThread() => GameThread.Run(() => { }, blocking: true);
 
-    private NetworkWeaponDropped CasualtyDrop() => new(Guid.NewGuid(), victimId, Slot, Guid.NewGuid(), "owner",
-        "arrows", null, null, 1, default, default, 0, false, 0f, null, false, isCasualtyDrop: true);
+    private static NetworkWeaponDropped CasualtyDrop(Guid agentId) => new(Guid.NewGuid(), agentId, Slot,
+        Guid.NewGuid(), "owner", "arrows", null, null, 1, default, default, 0, false, 0f, null, false,
+        isCasualtyDrop: true);
 }

@@ -3241,7 +3241,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     messageBroker,
                     network,
                     objectManager,
-                    spawner);
+                    spawner,
+                    observer.Resolve<IDeathDropTracker>());
 
                 messageBroker.Publish(
                     this,
@@ -3975,7 +3976,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     messageBroker,
                     network,
                     objectManager,
-                    spawner);
+                    spawner,
+                    observer.Resolve<IDeathDropTracker>());
                 using var pickupHandler = new WeaponPickupHandler(
                     agentRegistry,
                     worldItemRegistry,
@@ -5304,7 +5306,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 messageBroker,
                 observer.Resolve<IBattleNetwork>(),
                 observer.Resolve<IObjectManager>(),
-                new RecordingWorldItemSpawner());
+                new RecordingWorldItemSpawner(),
+                observer.Resolve<IDeathDropTracker>());
             handler.ConfigureLocalHostProvider(() => true);
 
             MethodInfo getOrCreate = typeof(WeaponDropHandler).GetMethod(
@@ -5403,7 +5406,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                 messageBroker,
                 network,
                 observer.Resolve<IObjectManager>(),
-                new RecordingWorldItemSpawner());
+                new RecordingWorldItemSpawner(),
+                observer.Resolve<IDeathDropTracker>());
             handler.ConfigureLocalHostProvider(() => true);
             Guid worldItemId = Guid.NewGuid();
             Guid agentId = Guid.NewGuid();
@@ -5482,7 +5486,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                            hostBroker,
                            network,
                            objectManager,
-                           new RecordingWorldItemSpawner()))
+                           new RecordingWorldItemSpawner(),
+                           observer.Resolve<IDeathDropTracker>()))
                 {
                     host.ConfigureLocalHostProvider(() => true);
                     hostBroker.Publish(
@@ -5535,7 +5540,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     joinerBroker,
                     network,
                     objectManager,
-                    joinerSpawner);
+                    joinerSpawner,
+                    observer.Resolve<IDeathDropTracker>());
                 foreach (NetworkWeaponDropStateResponse state in catchUpStates)
                     joinerBroker.Publish(this, state);
                 Common.GameThread.Instance.Update(TimeSpan.Zero);
@@ -5624,7 +5630,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
                     messageBroker,
                     network,
                     objectManager,
-                    spawner);
+                    spawner,
+                    observer.Resolve<IDeathDropTracker>());
 
                 NetworkWeaponDropped drop = CreateDropMessage(
                     Guid.NewGuid(),
@@ -5821,7 +5828,8 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             observer.Resolve<IBattleNetwork>(),
             objectManager,
             spawner,
-            controllerIdProvider);
+            controllerIdProvider,
+            observer.Resolve<IDeathDropTracker>());
 
     private static NetworkWeaponDropped CreateDropMessage(
         Guid agentId,

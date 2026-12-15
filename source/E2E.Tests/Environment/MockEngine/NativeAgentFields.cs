@@ -60,6 +60,7 @@ public static class NativeAgentFields
         agent._offHandWieldedItemIndexPointer = WieldedIndexCells[(int)mirror.OffhandWieldedItemIndex + 1];
     }
 
+    // Index 0 holds EquipmentIndex.None (-1), so cell i is wielded index i - 1.
     private static UIntPtr[] BuildWieldedIndexCells()
     {
         var cells = new UIntPtr[(int)EquipmentIndex.NumAllWeaponSlots + 1];

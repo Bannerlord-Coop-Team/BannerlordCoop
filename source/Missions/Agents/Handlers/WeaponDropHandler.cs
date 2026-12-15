@@ -160,26 +160,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         IMessageBroker messageBroker,
         IBattleNetwork network,
         IObjectManager objectManager,
-        IWeaponDropWorldItemSpawner worldItemSpawner)
-        : this(
-            networkAgentRegistry,
-            worldItemRegistry,
-            messageBroker,
-            network,
-            objectManager,
-            worldItemSpawner,
-            null)
-    {
-    }
-
-    public WeaponDropHandler(
-        INetworkAgentRegistry networkAgentRegistry,
-        INetworkWorldItemRegistry worldItemRegistry,
-        IMessageBroker messageBroker,
-        IBattleNetwork network,
-        IObjectManager objectManager,
         IWeaponDropWorldItemSpawner worldItemSpawner,
-        IControllerIdProvider controllerIdProvider)
+        IDeathDropTracker deathDrops)
         : this(
             networkAgentRegistry,
             worldItemRegistry,
@@ -187,8 +169,8 @@ public class WeaponDropHandler : IWeaponDropHandler
             network,
             objectManager,
             worldItemSpawner,
-            controllerIdProvider,
-            new DeathDropTracker(networkAgentRegistry))
+            null,
+            deathDrops)
     {
     }
 
@@ -307,7 +289,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         if (!networkAgentRegistry.TryGetCosmeticAgentInfo(
                 dropped.Agent, out var agentInfo, out bool locallyControlled, out bool registered))
         {
-            Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
+            Logger.Debug("[WeaponDrop] Ignored drop of an agent with no cosmetic identity slot={EquipmentIndex}",
+                dropped.EquipmentIndex);
             return;
         }
 
@@ -886,7 +869,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         bool hasAgent = networkAgentRegistry.TryGetAgentInfo(
             message.AgentId,
             out CoopAgentInfo agentInfo);
-        if (!hasAgent)
+        if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
         if (message.WorldItemId != Guid.Empty &&
@@ -1511,7 +1494,12 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
-        RecordUnobservedDrop(message, registeredItem);
+        // A victim registered here drops no native copy: the slot was emptied or holds a newer pickup.
+        if (agentInfo != null)
+            RecordApplied(message, registeredItem);
+        else
+            RecordUnobservedDrop(message, registeredItem);
+
         Logger.Debug(
             "[WeaponDrop] Materialized drop after newer pickup transition={DropId} worldItem={WorldItemId}",
             message.DropId,
