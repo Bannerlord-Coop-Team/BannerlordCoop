@@ -1,6 +1,6 @@
-﻿using Common.Messaging;
-using GameInterface.Services.Locations;
+﻿using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
+using GameInterface.Services.Locations.Patches;
 using SandBox;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -88,7 +88,8 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         {
             var expected = new[] { first, rebuilt };
             Assert.Equal(expected, peer.Location.GetCharacterList());
-            peer.Instance.Resolve<IMessageBroker>().Publish(this, lateAdd);
+            LocationCharacterListPatches.AddLocationCharacter(
+                peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
             Assert.Equal(expected, peer.Location.GetCharacterList());
         });
     }
