@@ -51,6 +51,13 @@ public static class NativeAgentFields
         };
     }
 
+    /// <summary>Backs the wielded item index pointers with the mirrored values at the time of the call.</summary>
+    public static void BackWieldedIndices(Agent agent, MirrorAgent mirror)
+    {
+        agent._primaryWieldedItemIndexPointer = Cell((long)mirror.PrimaryWieldedItemIndex);
+        agent._offHandWieldedItemIndexPointer = Cell((long)mirror.OffhandWieldedItemIndex);
+    }
+
     /// <summary>Copies the mirrored health into a backed agent.</summary>
     public static void SyncHealth(Agent agent, MirrorAgent mirror)
     {

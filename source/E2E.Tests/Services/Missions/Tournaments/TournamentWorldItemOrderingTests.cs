@@ -4509,15 +4509,18 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
         RunWithAgentShims(observer =>
         {
             var objectManager = observer.Resolve<IObjectManager>();
-            ItemObject itemObject = RegisterItem(objectManager, out _);
+            ItemObject itemObject = MissileShotReplayTests.CreateItem(
+                "rollback_arrows_" + Guid.NewGuid().ToString("N"), WeaponClass.Arrow, WeaponFlags.Consumable,
+                usingTableau: false);
             // Vanilla refills only ammo that still has room, so both pickups need a quiver under its maximum.
-            itemObject.PrimaryWeapon.WeaponFlags = WeaponFlags.Consumable;
             itemObject.PrimaryWeapon.MaxDataValue = 10;
+            Assert.True(objectManager.AddExisting(itemObject.StringId, itemObject));
             try
             {
                 Agent picker = ObjectHelper.SkipConstructor<Agent>();
                 MissionWeapon original = CreateWeapon(itemObject);
                 original.Amount = 1;
+                // Synthetic inputs to the rollback queue: vanilla would fill this 1 of 10 slot to 10 from the nine round pile.
                 MissionEquipment equipment = CreateEquipment(original);
                 AgentEquipmentShim.Track(picker, equipment);
                 Guid pickerId = Guid.NewGuid();

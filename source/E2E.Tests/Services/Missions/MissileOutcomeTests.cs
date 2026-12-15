@@ -632,24 +632,54 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    private const short QuiverRounds = 24;
+    private const short LargeBagExtraRounds = 5;
+
+    // Vanilla OnItemPickup picks the slot and makes the swap; Coop must not count it as a refill when it rolls it back.
     [Fact]
     public void ReplicatedDeathDrop_LargeBagSwapForFullQuiver_KeepsOnlyTheOldQuiverOnGround()
     {
         ItemModifier largeBag;
         using (new AllowedThread()) largeBag = new ItemModifier { StringId = "large_bag_arrows" };
-        AccessTools.Property(typeof(ItemModifier), nameof(ItemModifier.StackCount)).SetValue(largeBag, (short)5);
+        AccessTools.Property(typeof(ItemModifier), nameof(ItemModifier.StackCount)).SetValue(largeBag, LargeBagExtraRounds);
+        var sword = MissileShotReplayTests.CreateItem("missile_outcome_sword", WeaponClass.OneHandedSword,
+            WeaponFlags.MeleeWeapon, usingTableau: false);
         RunWinningPickup((client, native, drop, pickup) =>
         {
             SpawnedItemEntity? copy = null;
             MissionWeapon fullQuiver = default;
             client.Instance.Call(() =>
             {
+                native.EnableVanillaPickup(client);
                 copy = native.DropWeapon(client, drop.EquipmentIndex);
+                Assert.Same(largeBag, copy.WeaponCopy.ItemModifier);
+                Assert.Equal(QuiverRounds + LargeBagExtraRounds, copy.WeaponCopy.Amount);
                 fullQuiver = new MissionWeapon(copy.WeaponCopy.Item, null, null);
-                Assert.Equal(fullQuiver.ModifiedMaxAmount, fullQuiver.Amount);
-                Assert.True(copy.WeaponCopy.Amount > fullQuiver.Amount);
-                client.Shooter.Equipment[drop.EquipmentIndex] = fullQuiver;
-                TakeDrop(client, client.Shooter, copy, native);
+                Assert.Equal(QuiverRounds, fullQuiver.Amount);
+                Assert.Equal(QuiverRounds, fullQuiver.ModifiedMaxAmount);
+                // Every other slot is taken too, so the only room vanilla can make is by dropping the full quiver.
+                client.Shooter.Equipment[EquipmentIndex.Weapon0] = fullQuiver;
+                for (var slot = EquipmentIndex.Weapon1; slot < EquipmentIndex.ExtraWeaponSlot; slot++)
+                    client.Shooter.Equipment[slot] = new MissionWeapon(sword, null, null);
+
+                WeaponPickedup swap = client.PickUpAsVanilla(client.Shooter, copy);
+
+                Assert.Equal(EquipmentIndex.Weapon0, swap.EquipmentIndex);
+                Assert.Equal(fullQuiver.Amount, swap.PreviousSlotAmount);
+                Assert.Same(fullQuiver.Item, swap.PreviousSlotWeapon.Item);
+                Assert.Null(swap.PreviousSlotWeapon.ItemModifier);
+                Assert.Equal(copy.WeaponCopy.Amount, swap.ResultingSlotAmount);
+                Assert.Same(largeBag, swap.ResultingSlotWeapon.ItemModifier);
+                Assert.True(swap.WorldItemConsumed);
+                Assert.False(StackedOntoSlot(swap));
+                Assert.Same(largeBag, client.Shooter.Equipment[EquipmentIndex.Weapon0].ItemModifier);
+                Assert.Equal(copy.WeaponCopy.Amount, client.Shooter.Equipment[EquipmentIndex.Weapon0].Amount);
+                // Vanilla dropped the full quiver as a drop of its own, which Coop synced.
+                var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+                Assert.Equal(EquipmentIndex.Weapon0, dropped.EquipmentIndex);
+                Assert.True(client.Items.TryGet(dropped.WorldItemId, out var oldQuiver));
+                Assert.Null(oldQuiver.WeaponCopy.ItemModifier);
+                Assert.Equal(fullQuiver.Amount, oldQuiver.WeaponCopy.Amount);
             });
             client.Receive(pickup);
             client.Receive(drop);
@@ -663,6 +693,92 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             });
         }, WeaponClass.Arrow, largeBag);
     }
+
+    // A stuck round refills a quiver with room; when a better ranked pickup of that missile wins, only the gained round
+    // comes back off, on the picker's own client and on a client that applied the refill from the wire.
+    [Fact]
+    public void LostStuckMissileRefill_OfAQuiverWithRoom_TakesBackOnlyTheGainedRoundOnEveryClient()
+    {
+        const short RoundsBeforeRefill = QuiverRounds - 1;
+        RunClients((shooter, peer, native) =>
+        {
+            ItemObject ammo = shooter.Weapon.Item;
+            ammo.PrimaryWeapon.MaxDataValue = QuiverRounds;
+            Guid rivalId = Guid.NewGuid();
+            foreach (Client client in new[] { shooter, peer })
+            {
+                client.Instance.Call(() =>
+                {
+                    var quiver = new MissionWeapon(ammo, null, null) { Amount = RoundsBeforeRefill };
+                    client.Victim.Equipment[EquipmentIndex.Weapon0] = quiver;
+                    SpawnPicker(client, rivalId, "rival");
+                });
+            }
+
+            // The stuck missile lands on both clients under one id.
+            peer.Receive(shooter.Shoot());
+            peer.Instance.Call(() => peer.Handler.DrainPendingShots());
+            NetworkMissileOutcome? outcome = null;
+            shooter.Instance.Call(() =>
+            {
+                shooter.Contact(Assert.Single(shooter.Mission.Shell._missilesDictionary).Value,
+                    Mission.MissileCollisionReaction.Stick, Frame(false));
+                outcome = Assert.Single(shooter.Network.NetworkSentMessages.GetMessages<NetworkMissileOutcome>());
+                Assert.True(shooter.Items.TryGet(outcome.WorldItemId, out _));
+            });
+            peer.Receive(outcome!);
+
+            // The peer's own player picks the round up through vanilla, which adds it to the quiver.
+            NetworkWeaponPickedup? refill = null;
+            peer.Instance.Call(() =>
+            {
+                native.EnableVanillaPickup(peer);
+                Assert.True(peer.Items.TryGet(outcome!.WorldItemId, out var stuck));
+                Assert.True(stuck.IsStuckMissile());
+                Assert.Equal(1, stuck.WeaponCopy.Amount);
+
+                WeaponPickedup local = peer.PickUpAsVanilla(peer.Victim, stuck);
+
+                Assert.Equal(EquipmentIndex.Weapon0, local.EquipmentIndex);
+                Assert.Equal(RoundsBeforeRefill, local.PreviousSlotAmount);
+                Assert.Equal(QuiverRounds, local.ResultingSlotAmount);
+                Assert.Equal(QuiverRounds, peer.Victim.Equipment[EquipmentIndex.Weapon0].Amount);
+                refill = Assert.Single(peer.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.True(refill.IsStuckMissile);
+                Assert.True(refill.WorldItemConsumed);
+                Assert.True(refill.StackedOntoSlot);
+            });
+            peer.Instance.PumpGameThread();
+
+            // The shooter's client applies the refill before it hears of the better ranked pickup.
+            shooter.Receive(refill!);
+            shooter.Instance.PumpGameThread();
+            shooter.Instance.Call(() =>
+                Assert.Equal(QuiverRounds, shooter.Victim.Equipment[EquipmentIndex.Weapon0].Amount));
+
+            // A third player's pickup of the same missile, ranked first, reaches both clients.
+            var rivalPickup = new NetworkWeaponPickedup(rivalId, EquipmentIndex.Weapon0, refill!.WorldItemId,
+                refill.ItemObjectId, null, null, new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
+                0, 1, 1, 0, true, refill.ItemObjectId, pickupId: new Guid("00000000-0000-0000-0000-000000000001"),
+                isStuckMissile: true);
+            foreach (Client client in new[] { peer, shooter })
+            {
+                client.Receive(rivalPickup);
+                client.Instance.PumpGameThread();
+                client.Instance.Call(() =>
+                {
+                    MissionWeapon quiver = client.Victim.Equipment[EquipmentIndex.Weapon0];
+                    Assert.Same(ammo, quiver.Item);
+                    Assert.Equal(RoundsBeforeRefill, quiver.Amount);
+                    Assert.True(client.Instance.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(rivalId, out var rival));
+                    Assert.Same(ammo, rival.Agent.Equipment[EquipmentIndex.Weapon0].Item);
+                });
+            }
+        });
+    }
+
+    private static bool StackedOntoSlot(WeaponPickedup pickup) =>
+        (bool)AccessTools.Method(typeof(WeaponPickupHandler), "StackedOntoSlot").Invoke(null, new object[] { pickup })!;
 
     private void RunWinningPickup(Action<Client, NativeFixture, NetworkWeaponDropped, NetworkWeaponPickedup> act,
         WeaponClass kind = WeaponClass.OneHandedSword, ItemModifier? modifier = null)
@@ -746,7 +862,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                     _ => default
                 };
                 var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
-                if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = 24;
+                if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
                 var weapon = new MissionWeapon(item, modifier, null);
                 var slot = kind == WeaponClass.Banner ? EquipmentIndex.ExtraWeaponSlot : EquipmentIndex.Weapon0;
                 NetworkWeaponDropped? drop = null;
@@ -793,11 +909,11 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         copy._isDeactivated = true;
     }
 
-    private static Agent SpawnPicker(Client client, Guid pickerId)
+    private static Agent SpawnPicker(Client client, Guid pickerId, string controllerId = "peer")
     {
         Agent picker = client.Mission.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop)
             .Controller(AgentControllerType.None));
-        Assert.True(client.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent("peer", pickerId, picker));
+        Assert.True(client.Instance.Resolve<INetworkAgentRegistry>().TryRegisterAgent(controllerId, pickerId, picker));
         return picker;
     }
 
@@ -838,13 +954,15 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         Assert.False(controller.MissionComponent.AgentRegistry.TryGetAgentInfo(client.VictimId, out _));
     }
 
-    private static SpawnedItemEntity DropItem(Client client, EquipmentIndex slot, NativeFixture native)
+    // Runs Coop's Agent.DropItem patch around the native drop, as the game does.
+    private static SpawnedItemEntity DropItem(Client client, EquipmentIndex slot, NativeFixture native, Agent? agent = null)
     {
-        AgentDropPatch.DropState state = AgentDropPatch.Capture(client.Victim, slot);
+        agent ??= client.Victim;
+        AgentDropPatch.DropState state = AgentDropPatch.Capture(agent, slot);
         Assert.True(state.IsCaptured);
         WeaponDropItemTracker.Begin();
-        SpawnedItemEntity item = native.DropWeapon(client, slot);
-        AgentDropPatch.Publish(client.Victim, slot, state.Weapon, WeaponDropItemTracker.End());
+        SpawnedItemEntity item = native.DropWeapon(client, slot, agent);
+        AgentDropPatch.Publish(agent, slot, state.Weapon, WeaponDropItemTracker.End());
         return item;
     }
 
@@ -1712,6 +1830,26 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             return pickups[sent];
         }
 
+        // Call on the game thread after NativeFixture.EnableVanillaPickup: vanilla Agent.OnItemPickup chooses the slot
+        // and makes the pickup; returns what Coop's pickup patch published for it.
+        public WeaponPickedup PickUpAsVanilla(Agent picker, SpawnedItemEntity item)
+        {
+            // The optimized patched OnItemPickup inlines Agent getters past the fixture shims, so back the real fields.
+            Assert.True(AgentMirror.TryGet(picker, out var mirror));
+            native.Picker = picker;
+            NativeAgentFields.BackForProximityCheck(picker, mirror);
+            NativeAgentFields.BackWieldedIndices(picker, mirror);
+            picker.Equipment = mirror.Equipment;
+            AccessTools.Field(typeof(Agent), "_components").SetValue(picker, new MBList<AgentComponent>());
+            WeaponPickedup? published = null;
+            Action<MessagePayload<WeaponPickedup>> record = payload => published = payload.What;
+            Broker.Subscribe(record);
+            try { picker.OnItemPickup(item, EquipmentIndex.None, out _); }
+            finally { Broker.Unsubscribe(record); }
+            Assert.True(published.HasValue);
+            return published!.Value;
+        }
+
         public NetworkAgentShoot Shoot(int missileIndex = 7)
         {
             NetworkAgentShoot? shot = null;
@@ -1890,6 +2028,65 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         private static bool RemoveWeapon(Agent __instance, EquipmentIndex slotIndex)
         {
             __instance.Equipment[slotIndex] = default;
+            return false;
+        }
+
+        private readonly List<Client> pickupClients = new();
+        private IMBAgent? originalAgentApi;
+        public Agent? Picker { get; set; }
+
+        // Lets vanilla Agent.OnItemPickup make the pickup decision under Coop's pickup patch; only its engine calls
+        // are stubbed. Call on the game thread.
+        public void EnableVanillaPickup(Client client)
+        {
+            if (pickupClients.Count == 0)
+            {
+                Patch(typeof(Agent), nameof(Agent.DropItem), nameof(DropForPickup));
+                Patch(typeof(Agent), nameof(Agent.EquipWeaponFromSpawnedItemEntity), nameof(EquipFromItem));
+                // The optimized patched OnItemPickup inlines Agent's one line engine calls past any Harmony stub, so
+                // they are answered at the engine API.
+                originalAgentApi = MBAPI.IMBAgent;
+                IMBAgent agentApi = DispatchProxy.Create<IMBAgent, EntityEngine>();
+                ((EntityEngine)(object)agentApi).Call = InvokeAgent;
+                MBAPI.IMBAgent = agentApi;
+                Patches? patches = Harmony.GetPatchInfo(AccessTools.Method(typeof(Agent), nameof(Agent.OnItemPickup)));
+                if (patches == null || !patches.Postfixes.Any(patch => patch.PatchMethod.DeclaringType == typeof(AgentPickupPatch)))
+                    harmony.CreateClassProcessor(typeof(AgentPickupPatch)).Patch();
+            }
+            pickupClients.Add(client);
+        }
+
+        private object? InvokeAgent(MethodInfo method, object?[] args)
+        {
+            switch (method.Name)
+            {
+                case nameof(IMBAgent.TryToWieldWeaponInSlot): return null;
+                case nameof(IMBAgent.SetWeaponAmountInSlot):
+                    var slot = (EquipmentIndex)(int)args[1]!;
+                    MissionWeapon weapon = Picker!.Equipment[slot];
+                    weapon.Amount = (short)args[2]!;
+                    Picker.Equipment[slot] = weapon;
+                    return null;
+                default: throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
+            }
+        }
+
+        private static bool DropForPickup(Agent __instance, EquipmentIndex itemIndex)
+        {
+            Client client = current.pickupClients.Single(candidate => candidate.Mission.Shell == __instance.Mission);
+            DropItem(client, itemIndex, current, __instance);
+            return false;
+        }
+
+        // The managed half of vanilla's EquipWeaponFromSpawnedItemEntity: a refill already set the slot's amount,
+        // a swap moves the weapon into the slot vanilla emptied, and either way the item leaves the ground.
+        private static bool EquipFromItem(Agent __instance, EquipmentIndex slotIndex, SpawnedItemEntity spawnedItemEntity,
+            bool removeWeapon)
+        {
+            if (!removeWeapon) return false;
+            if (__instance.Equipment[slotIndex].IsEmpty) __instance.Equipment[slotIndex] = spawnedItemEntity.WeaponCopy;
+            if (current.ItemSpawners.TryGetValue(spawnedItemEntity, out var spawner)) spawner.TryRemove(spawnedItemEntity);
+            spawnedItemEntity._isDeactivated = true;
             return false;
         }
 
@@ -2232,6 +2429,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             if (bounceVoiceBridge != null) bounceVoiceBridge.SetValue(null, previousBounceVoices);
 #endif
             if (entityBridge != null) entityBridge.SetValue(null, originalEntityBridge);
+            if (pickupClients.Count > 0) MBAPI.IMBAgent = originalAgentApi;
             current = null!;
         }
     }
