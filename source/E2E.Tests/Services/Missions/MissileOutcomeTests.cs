@@ -555,22 +555,68 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
-    // The pickup branch empties the slot of a victim still alive here, so no native copy of the drop will come.
+    // Partial pickups reach this side before the owner drop, so the host's resync answer spawns the remainder first.
+    // The owner drop then empties the slot of a victim still alive here, so no native copy of it will come.
     [Fact]
-    public void ReplicatedDeathDrop_PartialPickupBeforeVictimDiesHere_WaitsForNoNativeCopy()
+    public void ReplicatedDeathDrop_PartialPickupsResyncedBeforeOwnerDrop_WaitsForNoNativeCopy()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, _, native, drop) =>
+        const int Pickups = 9; // One past the pending limit, which is when a client asks the host for a resync.
+        const short Remainder = QuiverRounds - Pickups;
+        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
-            client.Instance.Call(() => client.Broker.Publish(this, new WeaponPickupApplied(Guid.NewGuid(),
-                drop.EquipmentIndex, drop.WorldItemId, resultingWorldItemAmount: 7, worldItemConsumed: false,
-                pickupId: Guid.NewGuid())));
+            owner.Instance.Call(() =>
+            {
+                owner.Drops.ConfigureLocalHostProvider(() => true);
+                Assert.True(owner.Items.TryGet(drop.WorldItemId, out var quiver));
+                Agent picker = SpawnPicker(owner, Guid.NewGuid());
+                const EquipmentIndex slot = EquipmentIndex.Weapon0;
+                for (short taken = 1; taken <= Pickups; taken++)
+                {
+                    MissionWeapon before = picker.Equipment[slot];
+                    var after = new MissionWeapon(quiver.WeaponCopy.Item, null, null) { Amount = taken };
+                    picker.Equipment[slot] = after;
+                    owner.Broker.Publish(picker, new WeaponPickedup(picker, quiver, slot, after.Item, null, null,
+                        new AgentEquipmentData(slot, EquipmentIndex.None, 0), (short)(taken - 1),
+                        (short)(QuiverRounds - taken + 1), taken, (short)(QuiverRounds - taken), false, after,
+                        before, pickupId: Guid.NewGuid()));
+                }
+            });
+            foreach (var pickup in owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>())
+                client.Receive(pickup);
+            client.Instance.PumpGameThread();
+
+            NetworkWeaponDropResyncRequest? request = null;
+            client.Instance.Call(() =>
+            {
+                Assert.False(client.Items.TryGet(drop.WorldItemId, out _));
+                request = Assert.Single(
+                    client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropResyncRequest>());
+            });
+            owner.Receive(request!);
+            owner.Instance.PumpGameThread();
+            NetworkWeaponDropStateResponse? response = null;
+            owner.Instance.Call(() => response =
+                Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropStateResponse>()));
+            client.Receive(response!);
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out var resynced));
+                Assert.Equal(Remainder, resynced.WeaponCopy.Amount);
+                Assert.False(client.Victim.Equipment[drop.EquipmentIndex].IsEmpty);
+            });
+
             client.Receive(drop);
+            client.Instance.PumpGameThread();
             client.Instance.Call(() =>
             {
                 Assert.True(client.Victim.Equipment[drop.EquipmentIndex].IsEmpty);
+                ReplayDeath(client);
                 Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out var waiting));
-                Assert.True(client.Items.TryGet(drop.WorldItemId, out var canonical));
-                TakeDrop(client, client.Shooter, canonical, native);
+                var remaining = Assert.Single(client.Items.GetAll()).Value;
+                Assert.True(new WeaponDropWorldItemSpawner().IsPresent(remaining));
+                Assert.Equal(Remainder, remaining.WeaponCopy.Amount);
+                TakeDrop(client, client.Shooter, remaining, native);
             });
         });
     }
@@ -1828,7 +1874,9 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 new MissionObjectPath(), instance.Resolve<IAgentVisualActionAccessor>(), shipEngine);
             Drops = new WeaponDropHandler(agents, Items, Broker, Network, instance.Resolve<IObjectManager>(), spawner,
                 instance.Resolve<IControllerIdProvider>(), DeathDrops = instance.Resolve<IDeathDropTracker>());
-            pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>());
+            // The controller id lets this client ask the host for a resync, as the production handler can.
+            pickups = new WeaponPickupHandler(agents, Items, Network, Broker, instance.Resolve<IObjectManager>(),
+                instance.Resolve<IControllerIdProvider>());
             var controller = ObjectHelper.SkipConstructor<CoopBattleController>();
             var component = new Mock<ICoopMissionComponent>();
             component.SetupGet(value => value.MissileHandler).Returns(Handler);
