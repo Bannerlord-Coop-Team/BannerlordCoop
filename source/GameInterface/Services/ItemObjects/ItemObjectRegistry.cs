@@ -44,7 +44,6 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
             seededKnownHandles = true;
     }
 
-    // True when item is listedItem, the game's item list entry for its StringId, under the id RegisterAllObjects gives it.
     // A Created_ runtime item or a player crafted item may be missing on a peer, so it keeps its fields.
     internal static bool IsGameListItem(ItemObject item, string coopId, ItemObject listedItem) =>
         coopId == IdPrefix + item.StringId &&

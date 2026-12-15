@@ -124,5 +124,38 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 MBObjectManager.Instance.UnregisterObject(itemObject);
             }
         }
+
+        [Fact]
+        public void ItemObject_SameIdAsListedItem_MissingOnReceiver_UnpacksFieldCopy()
+        {
+            var objectManager = container.Resolve<IObjectManager>();
+            // The game's list holds a different object with this StringId, so this one is not on every peer
+            ItemObject listedItem = new ItemObject("same_id_item_2131");
+            ItemObject itemObject = new ItemObject("same_id_item_2131") { Value = 2131 };
+
+            MBObjectManager.Instance.RegisterObject(listedItem);
+            try
+            {
+                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+
+                var factory = container.Resolve<IBinaryPackageFactory>();
+                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+
+                Assert.True(objectManager.Remove(itemObject));
+
+                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+
+                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+                ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
+
+                Assert.NotNull(newItemObject);
+                Assert.NotSame(itemObject, newItemObject);
+                Assert.Equal(2131, newItemObject.Value);
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(listedItem);
+            }
+        }
     }
 }
