@@ -312,7 +312,8 @@ internal static class LordBarterPatch
     {
         failure = null;
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
-            !ContainerProvider.TryResolve<INetwork>(out var network))
+            !ContainerProvider.TryResolve<INetwork>(out var network) ||
+            !ContainerProvider.TryResolve<IBarterConversationContextResolver>(out var contextResolver))
         {
             return false;
         }
@@ -323,20 +324,9 @@ internal static class LordBarterPatch
             return false;
         }
 
-        if (!TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+        if (!contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
-            var otherHero = barterData.OtherHero;
             failure = "The conversation with this lord could not be identified.";
-            Logger.Warning(
-                "Lord barter context unresolved: prisoner={IsPrisoner} captor={Captor} offererParty={OffererParty} " +
-                "otherParty={OtherParty} settlement={Settlement} lordSettlement={LordSettlement} location={Location}",
-                otherHero.IsPrisoner,
-                otherHero.PartyBelongedToAsPrisoner?.Id,
-                barterData.OffererParty?.Id,
-                barterData.OtherParty?.Id,
-                barterData.OffererParty?.MobileParty?.CurrentSettlement?.StringId,
-                otherHero.CurrentSettlement?.StringId,
-                CampaignMission.Current?.Location?.StringId);
             return false;
         }
 
@@ -395,53 +385,6 @@ internal static class LordBarterPatch
         {
             // The authoritative result has already closed the barter UI.
         }
-    }
-
-    internal static bool TryGetConversationContext(BarterData barterData, IObjectManager manager, out PeaceConversationContext context, out string contextId)
-    {
-        // First, because vanilla opens the prisoner barter with no OtherParty, and a party screen talk
-        // sets no location, so no branch below would match it.
-        var captor = barterData.OtherHero?.PartyBelongedToAsPrisoner;
-        if (barterData.OtherHero?.IsPrisoner == true &&
-            captor != null &&
-            captor == barterData.OffererParty &&
-            manager.TryGetId(captor, out contextId))
-        {
-            context = PeaceConversationContext.PlayerPartyPrisoner;
-            return true;
-        }
-
-        var location = CampaignMission.Current?.Location;
-        if (location != null && manager.TryGetId(location, out contextId))
-        {
-            context = PeaceConversationContext.Location;
-            return true;
-        }
-
-        // Settlement BEFORE map party, and the order matters. A lord's party stays IsActive while the
-        // lord is inside a settlement - IsActive is only cleared by RemoveParty, captivity and load -
-        // so checking the map party first classifies every settlement-menu barter as MapParty. The
-        // server then demands a conversation hold that a settlement menu never acquires, and rejects
-        // the barter. This cannot steal an ordinary map conversation, because it requires BOTH sides
-        // to be inside the SAME settlement, and a party talking on the map has no CurrentSettlement.
-        var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
-        if (settlement != null &&
-            barterData.OtherHero?.CurrentSettlement == settlement &&
-            manager.TryGetId(settlement, out contextId))
-        {
-            context = PeaceConversationContext.Settlement;
-            return true;
-        }
-
-        if (barterData.OtherParty?.MobileParty?.IsActive == true && manager.TryGetId(barterData.OtherParty, out contextId))
-        {
-            context = PeaceConversationContext.MapParty;
-            return true;
-        }
-
-        context = default;
-        contextId = null;
-        return false;
     }
 
     private static bool TryCreateTerms(IEnumerable<Barterable> barterables, IObjectManager manager, out List<PeaceBarterTerm> terms, out Barterable failedTerm)

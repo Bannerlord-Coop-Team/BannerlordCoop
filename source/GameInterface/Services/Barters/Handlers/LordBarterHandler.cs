@@ -47,6 +47,7 @@ internal sealed partial class LordBarterHandler : IHandler
     private readonly ISiegeEventInterface siegeEventInterface;
     private readonly IStatisticsCampaignBehaviorInterface statisticsInterface;
     private readonly IKingdomClanLimit kingdomClanLimit;
+    private readonly IPrisonerCustody prisonerCustody;
     private readonly ISendCoalescer sendCoalescer;
     private readonly Dictionary<NetPeer, LordBarterAuthorization> authorizations =
         new Dictionary<NetPeer, LordBarterAuthorization>();
@@ -66,6 +67,7 @@ internal sealed partial class LordBarterHandler : IHandler
         ISiegeEventInterface siegeEventInterface,
         IStatisticsCampaignBehaviorInterface statisticsInterface,
         IKingdomClanLimit kingdomClanLimit,
+        IPrisonerCustody prisonerCustody,
         ISendCoalescer sendCoalescer = null)
     {
         this.messageBroker = messageBroker;
@@ -80,6 +82,7 @@ internal sealed partial class LordBarterHandler : IHandler
         this.siegeEventInterface = siegeEventInterface;
         this.statisticsInterface = statisticsInterface;
         this.kingdomClanLimit = kingdomClanLimit;
+        this.prisonerCustody = prisonerCustody;
         this.sendCoalescer = sendCoalescer;
         messageBroker.Subscribe<NetworkAuthorizeLordBarter>(HandleAuthorization);
         messageBroker.Subscribe<NetworkCancelLordBarterAuthorization>(HandleAuthorizationCanceled);
@@ -635,8 +638,14 @@ internal sealed partial class LordBarterHandler : IHandler
                 return IsLocationConversationLive(peer, request, targetHero, ref reason);
 
             case PeaceConversationContext.PlayerPartyPrisoner:
-                reason = PrisonerNotHeldReason;
-                return IsHeldByRequesterParty(request, mobileParty, targetHero, ref reason);
+                if (!prisonerCustody.IsHeldByRequester(request.ContextId, mobileParty.Party, targetHero))
+                {
+                    reason = PrisonerNotHeldReason;
+                    return false;
+                }
+
+                reason = null;
+                return true;
 
             default:
                 // Refused rather than validated as a settlement conversation - accepting a context we
