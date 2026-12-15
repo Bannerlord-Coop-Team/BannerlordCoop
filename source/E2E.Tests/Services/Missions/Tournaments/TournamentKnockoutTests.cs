@@ -25,7 +25,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
     public TournamentKnockoutTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
-    public void RuntimeStateWithoutRider_KeepsLivingMountOnObserver()
+    public void RuntimeStateWithoutRider_KeepsLivingMountUnderHostOnObserver()
     {
         using var fixture = new MissionEngineFixture();
         var observer = Clients.First();
@@ -54,6 +54,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.False(rider.IsActive());
             Assert.True(registry.TryGetAgentInfo(mountId, out var info));
             Assert.True(info.Agent.IsActive(), "Runtime reconciliation faded the living horse");
+            Assert.Equal("host", info.CurrentAuthority);
             Assert.Null(info.Agent.RiderAgent);
             Assert.Equal(75f, info.Agent.Health);
         });

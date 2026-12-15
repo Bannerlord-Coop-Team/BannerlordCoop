@@ -1599,8 +1599,11 @@ public class CoopTournamentController : CoopMissionController
             foreach (TournamentAgentSpawnData data in latestManifest.Agents)
             {
                 ReconcileRuntimeAgent(data.AgentId, runtimeAgents);
-                if (data.MountAgentId != Guid.Empty)
-                    ReconcileRuntimeAgent(data.MountAgentId, runtimeAgents);
+                if (data.MountAgentId == Guid.Empty) continue;
+                ReconcileRuntimeAgent(data.MountAgentId, runtimeAgents);
+                // A late joiner registers the horse under its rider's player, though the knockout gave it to the host.
+                if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _))
+                    TransferAgentToHost(data.MountAgentId);
             }
             ReconcileRuntimeWorldItems(runtimeWorldItems);
             ApplyRuntimeTeamScores(state);
