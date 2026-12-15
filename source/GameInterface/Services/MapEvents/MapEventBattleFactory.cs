@@ -79,11 +79,11 @@ internal sealed class MapEventBattleFactory
             poachers.IsVillageBattle(attackerMobileParty, defenderMobileParty);
     }
 
-    // Forced requests select their own battle type before the camp leader check applies.
-    internal static bool WillCreateSallyOut(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    // Whether an unforced request reaches the land sally-out branch of TryCreateMobileSettlementMapEvent. Port attackers get a blockade battle.
+    internal static bool WillCreateUnforcedSallyOut(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
     {
-        return !flags.IsForced && !defender.IsSettlement && attacker.IsMobile &&
-            attacker.MobileParty.CurrentSettlement?.SiegeEvent != null && !attacker.MobileParty.IsTargetingPort;
+        return !flags.IsForced && !defender.IsSettlement && IsInBesiegedSettlement(attacker) &&
+            !attacker.MobileParty.IsTargetingPort;
     }
 
     private static bool WillCreateFieldBattle(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
@@ -97,7 +97,7 @@ internal sealed class MapEventBattleFactory
         if (flags.IsSallyOutAmbush || flags.ForceBlockadeAttack || flags.ForceBlockadeSallyOutAttack)
             return false;
 
-        if (attacker.IsMobile && attacker.MobileParty.CurrentSettlement?.SiegeEvent != null)
+        if (IsInBesiegedSettlement(attacker))
             return false;
 
         return !defender.IsMobile || defender.MobileParty.BesiegedSettlement == null;
@@ -186,15 +186,18 @@ internal sealed class MapEventBattleFactory
         return false;
     }
 
+    private static bool IsInBesiegedSettlement(PartyBase party)
+    {
+        return party.IsMobile && party.MobileParty.CurrentSettlement?.SiegeEvent != null;
+    }
+
     private static bool TryCreateMobileSettlementMapEvent(
         PartyBase attacker,
         PartyBase defender,
         out MapEvent mapEvent)
     {
         mapEvent = null;
-        if (attacker.IsMobile
-            && attacker.MobileParty.CurrentSettlement != null
-            && attacker.MobileParty.CurrentSettlement.SiegeEvent != null)
+        if (IsInBesiegedSettlement(attacker))
         {
             if (attacker.MobileParty.IsTargetingPort)
                 mapEvent = BlockadeBattleEventComponent.CreateBlockadeBattleMapEvent(attacker, defender, true).MapEvent;

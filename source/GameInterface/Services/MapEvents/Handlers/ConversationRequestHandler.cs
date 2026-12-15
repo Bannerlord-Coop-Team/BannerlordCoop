@@ -446,7 +446,7 @@ internal class ConversationRequestHandler : IHandler
     }
 
     /// <summary>
-    /// Whether a defender inside a besieged settlement is sallying out against the player leading the camp.
+    /// Whether the attacker, a party inside a besieged settlement, is sallying out against the defender, the player leading its besieger camp.
     /// Check this before denying siege encounters because it is the one allowed PvP siege encounter.
     /// </summary>
     private static bool IsSallyOutAgainstCampLeader(

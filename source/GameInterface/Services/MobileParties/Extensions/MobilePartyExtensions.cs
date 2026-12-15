@@ -61,7 +61,7 @@ public static class MobilePartyExtensions
     /// <summary>Whether <paramref name="party"/> is inside a settlement whose besieger camp is led by <paramref name="besieger"/>.</summary>
     internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
     {
-        return besieger != null && party?.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == besieger;
+        return party.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == besieger;
     }
 
     public static void SetCurrentSettlementDirectly(this MobileParty party, Settlement settlement)

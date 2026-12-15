@@ -305,10 +305,11 @@ internal class MapEventCreationCoordinator : IHandler
             attackerFaction != null && !attackerFaction.IsAtWarWith(settlement.MapFaction);
     }
 
-    // The sally-out was approved against the camp leader, who can break off the siege before this request arrives.
+    // PvP sally-outs are approved only against the camp leader (ConversationRequestHandler.IsSallyOutAgainstCampLeader),
+    // who can break off the siege before this request arrives.
     private bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
     {
-        return MapEventBattleFactory.WillCreateSallyOut(attacker, defender, flags) &&
+        return MapEventBattleFactory.WillCreateUnforcedSallyOut(attacker, defender, flags) &&
             playerManager.Contains(attacker.MobileParty) && playerManager.Contains(defender.MobileParty) &&
             !attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
