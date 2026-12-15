@@ -26,7 +26,8 @@ namespace E2E.Tests.Services.Missions;
 /// hooks, but <see cref="CoopAgentOrigin"/>'s three casualty hooks are empty, so
 /// <see cref="CoopTroopSupplier.NumRemovedTroops"/> is frozen at 0 and the engine never asks for another
 /// troop. These tests pin the missing origin→supplier feedback (seed-scoped, one-shot per origin) and the
-/// native contract the fix relies on.
+/// native contract the fix relies on. Also covers the battle size limit on reinforcement drips (see
+/// <see cref="MissionSpawnCapacityPatch.ClampReinforcements"/>).
 /// </summary>
 public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
 {
@@ -255,14 +256,17 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             var defender = mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
             mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
             var budget = new BattleAgentBudget();
-            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2)); // only the 2 humans live
+
+            // No mount yet: live equals active humans, so this pins the shortcut bound.
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2));
+
             var mount = mock.SpawnMount();
             Assert.True(AgentMirror.TryGet(mount, out var horse));
             horse.IsHuman = false;
 
-            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 5, number: 2));
-            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2));
-            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
+            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 5, number: 2)); // 3 live fit: shortcut
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 2)); // the mount takes no slot
+            Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2)); // both humans fill it
             Assert.True(AgentMirror.TryGet(defender, out var removed));
             removed.IsActive = false;
             Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2)); // one slot freed
@@ -290,8 +294,8 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             BattleSpawnGate.BeginBattle("battle-size-drip");
             try
             {
-                // The two active humans already fill the battle size, so the drip spawns nothing.
-                Assert.Equal(0, context.SpawnTroops(2, isReinforcement: true));
+                // The two active humans already fill the battle size, so the native one-troop drip spawns nothing.
+                Assert.Equal(0, context.SpawnTroops(1, isReinforcement: true));
                 Assert.Equal(2, context.ReservedTroopsCount);
             }
             finally
