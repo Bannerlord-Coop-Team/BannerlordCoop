@@ -1981,7 +1981,7 @@ public class CoopTournamentController : CoopMissionController
         if (!registry.TryTransferAuthority(snapshot.HostControllerId, agentId)) return;
 
         Agent agent = info.Agent;
-        if (!session.IsLocalHost || agent == null || !agent.IsActive()) return;
+        if (!session.IsLocalHost || !agent.IsActive()) return;
 
         coopMissionComponent.AgentMovementHandler.Interpolator.Release(agent);
         // The next authoritative movement poll gives a mount its AI controller and speed.
