@@ -39,6 +39,9 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
     private readonly Dictionary<int, List<NetworkGateHit>> pendingGateHits =
         new Dictionary<int, List<NetworkGateHit>>();
 
+    private readonly Dictionary<int, List<NetworkGateWeaponHit>> pendingGateWeaponHits =
+        new Dictionary<int, List<NetworkGateWeaponHit>>();
+
     public SiegeWeaponFireReplicator(
         IBattleNetwork network,
         IMessageBroker messageBroker,
@@ -64,8 +67,9 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         messageBroker.Subscribe<RamHitStarted>(Handle_LocalRamHit);
         messageBroker.Subscribe<NetworkRamHit>(Handle_NetworkRamHit);
         messageBroker.Subscribe<GateHitByRam>(Handle_LocalGateHit);
-        messageBroker.Subscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
         messageBroker.Subscribe<NetworkGateHit>(Handle_NetworkGateHit);
+        messageBroker.Subscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
+        messageBroker.Subscribe<NetworkGateWeaponHit>(Handle_NetworkGateWeaponHit);
     }
 
     public void Tick(float dt)
@@ -78,9 +82,13 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         foreach (int machineId in machineIds)
             DrainPendingNetworkFires(machineId);
 
-        var gateHitSourceIds = new List<int>(pendingGateHits.Keys);
-        foreach (int sourceId in gateHitSourceIds)
-            DrainPendingGateHits(sourceId);
+        var ramIds = new List<int>(pendingGateHits.Keys);
+        foreach (int ramId in ramIds)
+            DrainPendingGateHits(ramId);
+
+        var gateIds = new List<int>(pendingGateWeaponHits.Keys);
+        foreach (int gateId in gateIds)
+            DrainPendingGateWeaponHits(gateId);
     }
 
     public void Dispose()
@@ -93,10 +101,12 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
         messageBroker.Unsubscribe<RamHitStarted>(Handle_LocalRamHit);
         messageBroker.Unsubscribe<NetworkRamHit>(Handle_NetworkRamHit);
         messageBroker.Unsubscribe<GateHitByRam>(Handle_LocalGateHit);
-        messageBroker.Unsubscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
         messageBroker.Unsubscribe<NetworkGateHit>(Handle_NetworkGateHit);
+        messageBroker.Unsubscribe<GateHitByWeapon>(Handle_LocalGateWeaponHit);
+        messageBroker.Unsubscribe<NetworkGateWeaponHit>(Handle_NetworkGateWeaponHit);
         pendingNetworkFires.Clear();
         pendingGateHits.Clear();
+        pendingGateWeaponHits.Clear();
     }
 
     // [Owner] one of our simulated siege machines fired — broadcast the resolved launch so the rest replay it.
@@ -348,18 +358,9 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
             authorityRevision));
     }
 
-    private void Handle_LocalGateWeaponHit(MessagePayload<GateHitByWeapon> payload)
-    {
-        string hostId = session.HostControllerId;
-        var hit = payload.What;
-        if (Mission.Current?.IsSiegeBattle != true || session.IsLocalHost || string.IsNullOrEmpty(hostId) ||
-            !registry.IsLocallyControlled(hit.Hitter)) return;
-
-        network.Send(hostId, new NetworkGateHit(hit.Gate.Id.Id, ramId: -1, hit.Damage, session.OwnControllerId,
-            session.HostEpoch, authorityRevision: 0, weaponItemId: hit.Weapon.Item.StringId,
-            weaponUsageIndex: hit.Weapon.CurrentUsageIndex));
-    }
-
+    // A granted ram strikes only on its simulator. The host applies the carried damage through vanilla
+    // TriggerOnHit even when a peer simulates the gate; the host snapshot carries hit points and destruction.
+    // Non-hosts replay only CastleGate.OnHitTaken's cosmetic reaction.
     private void Handle_NetworkGateHit(MessagePayload<NetworkGateHit> payload)
     {
         GameThread.RunSafe(() => Handle_NetworkGateHitOnGameThread(payload.What));
@@ -368,23 +369,6 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
     private void Handle_NetworkGateHitOnGameThread(NetworkGateHit msg)
     {
         if (disposed || Mission.Current == null) return;
-
-        if (msg.WeaponItemId != null)
-        {
-            int assignedEpoch = session.HostEpoch;
-            // A peer can route to the promoted host before its server assignment arrives here.
-            if (msg.HostEpoch > assignedEpoch)
-            {
-                BufferGateHit(msg);
-                return;
-            }
-
-            if (!session.IsLocalHost || msg.HostEpoch != assignedEpoch) return;
-            if (!gateHitApplier.TryApply(msg, applyDamage: true))
-                BufferGateHit(msg);
-            return;
-        }
-
         if (hostEpochPolicy.IsStale(msg.HostEpoch, session.HostEpoch)) return;
         if (!machineState.TryGetMachineAuthority(
                 msg.RamId,
@@ -416,26 +400,83 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
 
     private void BufferGateHit(NetworkGateHit message)
     {
-        int sourceId = message.WeaponItemId != null ? message.GateId : message.RamId;
-        if (!pendingGateHits.TryGetValue(sourceId, out var pending))
+        if (!pendingGateHits.TryGetValue(message.RamId, out var pending))
         {
             pending = new List<NetworkGateHit>();
-            pendingGateHits[sourceId] = pending;
+            pendingGateHits[message.RamId] = pending;
         }
         pending.Add(message);
     }
 
-    private void DrainPendingGateHits(int sourceId)
+    private void DrainPendingGateHits(int ramId)
     {
-        if (disposed || Mission.Current == null || !pendingGateHits.TryGetValue(sourceId, out var pending))
+        if (disposed || Mission.Current == null || !pendingGateHits.TryGetValue(ramId, out var pending))
             return;
 
-        pendingGateHits.Remove(sourceId);
+        pendingGateHits.Remove(ramId);
         foreach (var message in pending)
         {
             // Retry only before native application; replay after a partial throw could duplicate damage.
             GameThread.RunSafe(() => Handle_NetworkGateHitOnGameThread(message));
         }
+    }
+
+    // [Hitter's owner] our agent struck a gate, so forward its damage to the battle host.
+    private void Handle_LocalGateWeaponHit(MessagePayload<GateHitByWeapon> payload)
+    {
+        string hostId = session.HostControllerId;
+        var hit = payload.What;
+        if (Mission.Current?.IsSiegeBattle != true || session.IsLocalHost || string.IsNullOrEmpty(hostId) ||
+            !registry.IsLocallyControlled(hit.Hitter)) return;
+
+        network.Send(hostId, new NetworkGateWeaponHit(hit.Gate.Id.Id, hit.Damage, session.HostEpoch,
+            hit.Weapon.Item.StringId, hit.Weapon.CurrentUsageIndex));
+    }
+
+    private void Handle_NetworkGateWeaponHit(MessagePayload<NetworkGateWeaponHit> payload)
+    {
+        GameThread.RunSafe(() => Handle_NetworkGateWeaponHitOnGameThread(payload.What));
+    }
+
+    private void Handle_NetworkGateWeaponHitOnGameThread(NetworkGateWeaponHit message)
+    {
+        if (disposed || Mission.Current == null) return;
+
+        var decision = ClassifyWeaponGateHit(message.HostEpoch, session.HostEpoch, session.IsLocalHost);
+        if (decision == WeaponGateHitDecision.Drop) return;
+        if (decision == WeaponGateHitDecision.Buffer || !gateHitApplier.TryApplyWeaponHit(message))
+        {
+            if (!pendingGateWeaponHits.TryGetValue(message.GateId, out var pending))
+            {
+                pending = new List<NetworkGateWeaponHit>();
+                pendingGateWeaponHits.Add(message.GateId, pending);
+            }
+            pending.Add(message);
+        }
+    }
+
+    private void DrainPendingGateWeaponHits(int gateId)
+    {
+        if (!pendingGateWeaponHits.TryGetValue(gateId, out var pending)) return;
+
+        pendingGateWeaponHits.Remove(gateId);
+        foreach (var message in pending)
+            GameThread.RunSafe(() => Handle_NetworkGateWeaponHitOnGameThread(message));
+    }
+
+    internal enum WeaponGateHitDecision
+    {
+        Buffer,
+        Drop,
+        Apply
+    }
+
+    internal static WeaponGateHitDecision ClassifyWeaponGateHit(int messageEpoch, int assignedEpoch, bool isLocalHost)
+    {
+        // A peer can route to the promoted host before its server assignment arrives here.
+        if (messageEpoch > assignedEpoch) return WeaponGateHitDecision.Buffer;
+        if (!isLocalHost || messageEpoch != assignedEpoch) return WeaponGateHitDecision.Drop;
+        return WeaponGateHitDecision.Apply;
     }
 
     internal static bool ShouldApplyHostGateDamage(bool isLocalHost, bool ramSimulatedLocally)

@@ -3,5 +3,5 @@ using TaleWorlds.MountAndBlade;
 
 namespace GameInterface.Services.MapEvents.Messages;
 
-/// <summary>Local event for a melee strike that damaged a castle gate.</summary>
+/// <summary>Local request to apply an agent's melee hit to the battle host's castle gate.</summary>
 public record GateHitByWeapon(CastleGate Gate, Agent Hitter, MissionWeapon Weapon, int Damage) : IEvent;

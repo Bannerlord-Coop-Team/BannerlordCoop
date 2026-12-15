@@ -4,8 +4,9 @@ using ProtoBuf;
 namespace Missions.Messages;
 
 /// <summary>
-/// A ram hit goes to everyone for damage and hit reactions. Melee hits carry a weapon and go to the
-/// battle host for damage. The host's gate snapshots carry the resulting health and destruction.
+/// Ram simulator to everyone: its battering ram struck a gate. The host applies the damage with vanilla
+/// TriggerOnHit even when another peer simulates the gate; non-hosts replay the door/plank flinch, heavy-hit
+/// particles and impact sound.
 /// </summary>
 [ProtoContract(SkipConstructor = true)]
 public class NetworkGateHit : IEvent
@@ -23,20 +24,13 @@ public class NetworkGateHit : IEvent
     [ProtoMember(6)]
     public int AuthorityRevision { get; }
 
-    [ProtoMember(7)]
-    public string WeaponItemId { get; }
-    [ProtoMember(8)]
-    public int WeaponUsageIndex { get; }
-
     public NetworkGateHit(
         int gateId,
         int ramId,
         int damage,
         string senderControllerId,
         int hostEpoch,
-        int authorityRevision,
-        string weaponItemId = null,
-        int weaponUsageIndex = 0)
+        int authorityRevision)
     {
         GateId = gateId;
         RamId = ramId;
@@ -44,7 +38,5 @@ public class NetworkGateHit : IEvent
         SenderControllerId = senderControllerId;
         HostEpoch = hostEpoch;
         AuthorityRevision = authorityRevision;
-        WeaponItemId = weaponItemId;
-        WeaponUsageIndex = weaponUsageIndex;
     }
 }

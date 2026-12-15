@@ -12,6 +12,7 @@ public interface ISiegeGateHitApplier
 {
     // False means scene registration is incomplete; native application failures must not be retried.
     bool TryApply(NetworkGateHit message, bool applyDamage);
+    bool TryApplyWeaponHit(NetworkGateWeaponHit message);
 }
 
 public class SiegeGateHitApplier : ISiegeGateHitApplier
@@ -25,32 +26,11 @@ public class SiegeGateHitApplier : ISiegeGateHitApplier
 
         if (applyDamage)
         {
-            if (gate.DestructionComponent == null) return false;
+            var ram = FindMissionObject<BatteringRam>(message.RamId);
+            if (ram == null || gate.DestructionComponent == null) return false;
 
-            BatteringRam ram = null;
-            var weapon = MissionWeapon.Invalid;
-            if (message.WeaponItemId == null)
-            {
-                ram = FindMissionObject<BatteringRam>(message.RamId);
-                if (ram == null) return false;
-            }
-            else
-            {
-                var item = MBObjectManager.Instance.GetObject<ItemObject>(message.WeaponItemId);
-                weapon = new MissionWeapon(item, null, null);
-                if (message.WeaponUsageIndex < 0 || message.WeaponUsageIndex >= weapon.WeaponsCount)
-                {
-                    Logger.Warning("Cannot apply gate hit from {WeaponItemId} with usage {WeaponUsageIndex}",
-                        message.WeaponItemId, message.WeaponUsageIndex);
-                    return true;
-                }
-                // DestructableComponent.OnHit discards non-ram damage from an empty weapon.
-                weapon.CurrentUsageIndex = message.WeaponUsageIndex;
-            }
-
-            var frame = gate.GameEntity.GetGlobalFrame();
-            // A null attacker keeps a received weapon hit out of the local capture path.
-            gate.DestructionComponent.TriggerOnHit(null, message.Damage, frame.origin, frame.rotation.f, in weapon, -1, ram);
+            gate.DestructionComponent.TriggerOnHit(null, message.Damage, gate.GameEntity.GlobalPosition,
+                gate.GameEntity.GetGlobalFrame().rotation.f, in MissionWeapon.Invalid, -1, ram);
             return true;
         }
 
@@ -63,6 +43,33 @@ public class SiegeGateHitApplier : ISiegeGateHitApplier
         gate.DestructionComponent?.BurstHeavyHitParticles();
         Mission.Current.MakeSound(SoundEvent.GetEventIdFromString("event:/mission/siege/door/hit"),
             gate.GameEntity.GlobalPosition, soundCanBePredicted: false, isReliable: true, -1, -1);
+        return true;
+    }
+
+    public bool TryApplyWeaponHit(NetworkGateWeaponHit message)
+    {
+        var gate = FindMissionObject<CastleGate>(message.GateId);
+        if (gate?.DestructionComponent == null) return false;
+
+        var item = MBObjectManager.Instance.GetObject<ItemObject>(message.WeaponItemId);
+        if (item == null)
+        {
+            Logger.Warning("Failed to get ItemObject using {WeaponItemId}", message.WeaponItemId);
+            return true;
+        }
+
+        var weapon = new MissionWeapon(item, null, null);
+        if (message.WeaponUsageIndex < 0 || message.WeaponUsageIndex >= weapon.WeaponsCount)
+        {
+            Logger.Warning("Cannot apply gate hit from {WeaponItemId} with usage {WeaponUsageIndex}",
+                message.WeaponItemId, message.WeaponUsageIndex);
+            return true;
+        }
+
+        // DestructableComponent.OnHit discards non-ram damage from an empty weapon.
+        weapon.CurrentUsageIndex = message.WeaponUsageIndex;
+        var frame = gate.GameEntity.GetGlobalFrame();
+        gate.DestructionComponent.TriggerOnHit(null, message.Damage, frame.origin, frame.rotation.f, in weapon, -1, null);
         return true;
     }
 
