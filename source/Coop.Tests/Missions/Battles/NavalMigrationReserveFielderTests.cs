@@ -23,6 +23,7 @@ public class NavalMigrationReserveFielderTests
     {
         var harness = new Harness(isHost: false);
         harness.AddAiHull(Pirates);
+        harness.Recover(Origin(Pirates));
 
         harness.Fielder.Tick();
 
@@ -119,6 +120,7 @@ public class NavalMigrationReserveFielderTests
         harness.Registry.TryRegister(new NetworkShipInfo(Guid.NewGuid(), Host, "MapEventParty_host", false,
             ShipTestHulls.Create(), null));
         harness.Recover(Origin(Pirates));
+        // The attacker has reserve, so only having no afloat attacker AI hull keeps it from being taken.
         harness.Reinforcements.Setup(r => r.HasMigrationReserve(BattleSideEnum.Attacker)).Returns(true);
 
         harness.Fielder.Tick();

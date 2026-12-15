@@ -59,7 +59,7 @@ public sealed class FakeNavalShipEngine : INavalShipEngine, INavalShipCaptureEng
 
     public IReadOnlyList<MissionObject> Hulls => hulls.Where(hull => !hull.IsRemoved).Select(hull => hull.Hull).ToList();
 
-    public bool ContainsHull(MissionObject hull) => hulls.Any(fake => !fake.IsRemoved && ReferenceEquals(fake.Hull, hull));
+    public bool ContainsHull(MissionObject hull) => Hulls.Contains(hull);
 
     public bool IsDeploymentMode { get; set; }
 

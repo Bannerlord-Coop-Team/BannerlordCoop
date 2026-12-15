@@ -81,6 +81,7 @@ public class BattleShipFateReporter : IBattleShipFateReporter
     public int FatesSentOf(Guid shipId) => reports.TryGetValue(shipId, out var report) ? report.Sent : 0;
 #endif
 
+    // Runs every frame, so a loop instead of Any(IsNewlySinking) skips a delegate allocation per tick.
     private bool HasNewlySinkingHull()
     {
         foreach (var ship in registry.Ships)
