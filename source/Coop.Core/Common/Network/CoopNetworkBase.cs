@@ -313,7 +313,12 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
     public abstract void OnPeerConnected(NetPeer peer);
 
+    /// <summary>disconnectInfo.AdditionalData is pooled after this returns; read it here and publish WithoutReader(disconnectInfo).</summary>
     public abstract void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo);
+
+    /// <summary>Copies the info without AdditionalData, the reader LiteNetLib pools after OnPeerDisconnected.</summary>
+    protected static DisconnectInfo WithoutReader(DisconnectInfo info) =>
+        new DisconnectInfo { Reason = info.Reason, SocketErrorCode = info.SocketErrorCode };
 
     public abstract void OnNetworkError(IPEndPoint endPoint, SocketError socketError);
 

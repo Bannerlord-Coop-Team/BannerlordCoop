@@ -147,7 +147,7 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             isConnected = false;
             var serverReason = ReadDisconnectReason(disconnectInfo);
             messageBroker.Publish(this, new SendInformationMessage(disconnectInfo.Reason.ToString()));
-            var info = new DisconnectInfo { Reason = disconnectInfo.Reason, SocketErrorCode = disconnectInfo.SocketErrorCode };
+            var info = WithoutReader(disconnectInfo);
             messageBroker.Publish(this, new NetworkDisconnected(info, serverReason));
         }
         else

@@ -213,7 +213,7 @@ public class CoopServer : CoopNetworkBase, ICoopServer
 
     public override void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
     {
-        var info = new DisconnectInfo { Reason = disconnectInfo.Reason, SocketErrorCode = disconnectInfo.SocketErrorCode };
+        var info = WithoutReader(disconnectInfo);
         PlayerDisconnected message = new PlayerDisconnected(peer, info);
         messageBroker.Publish(this, message);
     }
