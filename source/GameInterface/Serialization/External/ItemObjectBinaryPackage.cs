@@ -1,8 +1,6 @@
-﻿using GameInterface.Registry.Auto;
-using GameInterface.Services.ItemObjects;
+﻿using GameInterface.Services.ItemObjects;
 using System;
 using TaleWorlds.Core;
-using TaleWorlds.ObjectSystem;
 
 namespace GameInterface.Serialization.External
 {
@@ -20,14 +18,10 @@ namespace GameInterface.Serialization.External
         {
             stringId = ResolveId(Object);
 
-            // Only the game's item list (ItemObjectRegistry.RegisterAllObjects) is on every peer, so send those as their id.
-            // A Created_ runtime item (AutoRegistryHandler) or a player crafted item may be missing on a peer, so it keeps its fields.
-            // A receiver that still misses a game list item gets null, and ItemRosterBinaryPackage drops it
-            bool isGameListItem = stringId == ItemObjectRegistry.IdPrefix + Object.StringId &&
-                                  !Object.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
-                                  !Object.IsCraftedByPlayer &&
-                                  MBObjectManager.Instance?.GetObject<ItemObject>(Object.StringId) == Object;
-            if (isGameListItem) return;
+            // Only the game's item list (ItemObjectRegistry.RegisterAllObjects) is on every peer, so send those
+            // as their id. A Created_ runtime item (AutoRegistryHandler) or a player crafted item may be missing
+            // on a peer, so it keeps its fields. A receiver that misses an id-only item unpacks null
+            if (ItemObjectRegistry.IsGameListItem(Object, stringId)) return;
 
             base.PackFields();
         }

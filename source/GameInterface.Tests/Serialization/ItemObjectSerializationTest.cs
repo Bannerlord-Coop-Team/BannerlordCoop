@@ -3,7 +3,6 @@ using Common.Serialization;
 using GameInterface.Registry.Auto;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
-using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
@@ -20,6 +19,9 @@ namespace GameInterface.Tests.Serialization.SerializerTests
     [Collection(nameof(MBObjectManagerCollection))]
     public class ItemObjectSerializationTest
     {
+        // The id ItemObjectRegistry gives an item from the game's list
+        private const string ItemIdPrefix = "ItemObject_";
+
         ILifetimeScope container;
         public ItemObjectSerializationTest()
         {
@@ -85,7 +87,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             MBObjectManager.Instance.RegisterObject(itemObject);
             try
             {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+                Assert.True(objectManager.AddExisting(ItemIdPrefix + itemObject.StringId, itemObject));
 
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
@@ -112,7 +114,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             MBObjectManager.Instance.RegisterObject(itemObject);
             try
             {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+                Assert.True(objectManager.AddExisting(ItemIdPrefix + itemObject.StringId, itemObject));
 
                 var factory = container.Resolve<IBinaryPackageFactory>();
                 byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
@@ -131,8 +133,8 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Theory]
-        [InlineData(AutoRegistryFactory.CreatedIdPrefix + "2131", ItemObjectRegistry.IdPrefix + AutoRegistryFactory.CreatedIdPrefix + "2131")]
-        [InlineData("crafted_item_2131", ItemObjectRegistry.IdPrefix + AutoRegistryFactory.CreatedIdPrefix + "7")]
+        [InlineData(AutoRegistryFactory.CreatedIdPrefix + "2131", ItemIdPrefix + AutoRegistryFactory.CreatedIdPrefix + "2131")]
+        [InlineData("crafted_item_2131", ItemIdPrefix + AutoRegistryFactory.CreatedIdPrefix + "7")]
         public void ItemObject_RuntimeItem_MissingOnReceiver_UnpacksFieldCopy(string stringId, string coopId)
         {
             ItemObject itemObject = new ItemObject(stringId);
@@ -160,7 +162,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
 
             try
             {
-                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemObjectRegistry.IdPrefix + itemObject.StringId);
+                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemIdPrefix + itemObject.StringId);
             }
             finally
             {
@@ -169,11 +171,22 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         }
 
         [Fact]
-        public void ItemObject_UnlistedItem_MissingOnReceiver_UnpacksFieldCopy()
+        public void ItemObject_SameIdAsListedItem_MissingOnReceiver_UnpacksFieldCopy()
         {
-            ItemObject itemObject = new ItemObject("unlisted_item_2131");
+            // The game's list holds a different object with this StringId, so this one is not on every peer
+            ItemObject listedItem = new ItemObject("same_id_item_2131");
+            ItemObject itemObject = new ItemObject("same_id_item_2131");
 
-            AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemObjectRegistry.IdPrefix + itemObject.StringId);
+            MBObjectManager.Instance.RegisterObject(listedItem);
+
+            try
+            {
+                AssertMissingOnReceiverUnpacksFieldCopy(itemObject, ItemIdPrefix + itemObject.StringId);
+            }
+            finally
+            {
+                MBObjectManager.Instance.UnregisterObject(listedItem);
+            }
         }
 
         private void AssertMissingOnReceiverUnpacksFieldCopy(ItemObject itemObject, string coopId)

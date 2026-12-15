@@ -13,7 +13,7 @@ namespace GameInterface.Services.ItemObjects;
 
 public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
 {
-    internal const string IdPrefix = nameof(ItemObject) + "_";
+    private const string IdPrefix = nameof(ItemObject) + "_";
     private readonly HashSet<uint> handlesKnownToClients = new();
     private bool seededKnownHandles;
 
@@ -43,6 +43,13 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
         if (seedKnownHandles)
             seededKnownHandles = true;
     }
+
+    // True when coopId is the id RegisterAllObjects gave this exact object from the game's item list
+    internal static bool IsGameListItem(ItemObject item, string coopId) =>
+        coopId == IdPrefix + item.StringId &&
+        !item.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
+        !item.IsCraftedByPlayer &&
+        MBObjectManager.Instance?.GetObject<ItemObject>(item.StringId) == item;
 
     public bool TryRegisterExistingItem(
         ItemObject item,

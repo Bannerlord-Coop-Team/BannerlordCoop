@@ -2,7 +2,6 @@
 using Common.Serialization;
 using GameInterface.Serialization;
 using GameInterface.Serialization.External;
-using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Tests.Bootstrap;
 using GameInterface.Tests.Bootstrap.Modules;
@@ -90,7 +89,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             try
             {
                 // A game-list item packs as its id alone, so removing it here leaves the receiver without it
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
+                Assert.True(objectManager.AddExisting("ItemObject_" + missing.StringId, missing));
                 ItemRoster itemRoster = new ItemRoster
                 {
                     new ItemRosterElement(new EquipmentElement(grain), 3),
