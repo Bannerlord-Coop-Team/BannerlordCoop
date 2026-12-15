@@ -600,9 +600,9 @@ public class ReinforcementFielder : IReinforcementFielder
         KeepPlayerOrder,
     }
 
-    // The host fields its own and its army's troops on its PlayerTeam, where it is usually the general. Delegating those
-    // formations turns Delegate Command on for every batch, and native BeforeSetOrder only turns it off again
-    // until the next batch, so a formation the player commands keeps its order.
+    // The host fields its own and its army's troops on its PlayerTeam, where it is usually the general.
+    // Delegating those formations turns Delegate Command on for every batch, and native BeforeSetOrder only turns
+    // it off again until the next batch, so a formation the player commands keeps its order.
     internal static JoinedFormationAction ClassifyJoinedFormation(
         bool onLocalPlayerTeam, bool localCommanderActive, bool isAIControlled, bool wasEmptyBeforeBatch)
     {
