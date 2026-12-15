@@ -238,6 +238,11 @@ namespace GameInterface.Services.Kingdoms.Extentions
             var playerDecision = new StartAllianceDecision(playerKingdom.RulingClan, proposingKingdom);
             _opponentProposedAllianceDecisions.Add(playerDecision);
             playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
+            // A refused offer never reaches the kingdom, so nothing else would remove it.
+            if (!playerKingdom.UnresolvedDecisions.Contains(playerDecision))
+            {
+                _opponentProposedAllianceDecisions.Remove(playerDecision);
+            }
 
             return true;
         }

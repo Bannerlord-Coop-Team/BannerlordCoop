@@ -4,9 +4,11 @@ using E2E.Tests.Environment;
 using E2E.Tests.Environment.Instance;
 using E2E.Tests.Util;
 using GameInterface.Configuration;
+using GameInterface.Services.Kingdoms.Extentions;
 using GameInterface.Services.Players;
 using GameInterface.Services.Players.Data;
 using HarmonyLib;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Election;
@@ -20,13 +22,20 @@ using Xunit.Abstractions;
 namespace E2E.Tests.Services.Kingdoms;
 
 /// <summary>
-/// Drives AI war proposals through the live <see cref="Kingdom.AddDecision"/> patch on the server.
+/// Drives AI war and alliance proposals through the live <see cref="Kingdom.AddDecision"/> patch on the server.
 /// </summary>
-public class OfflineWarProtectionFlowTests : IDisposable
+public class OfflineFactionProtectionFlowTests : IDisposable
 {
-    private const string RulerControllerId = "OfflineWarRuler";
-    private const string VoterControllerId = "OfflineWarVoter";
+    private const string RulerControllerId = "OfflineFactionRuler";
+    private const string VoterControllerId = "OfflineFactionVoter";
     private const float StartingInfluence = 500f;
+
+    // Queuing an alliance vote checks and scores the alliance from state this harness leaves unset. The gate reads neither.
+    private static readonly MethodBase[] AllianceVoteMethods =
+    {
+        AccessTools.Method(typeof(DefaultAllianceModel), nameof(DefaultAllianceModel.GetSupportScoreOfStartingAllianceForClan)),
+        AccessTools.Method(typeof(DefaultAllianceModel), nameof(DefaultAllianceModel.CanMakeAlliance)),
+    };
 
     private readonly ModOptions previousOptions = ModConfigProvider.ModOptions;
     private E2ETestEnvironment TestEnvironment { get; }
@@ -37,13 +46,13 @@ public class OfflineWarProtectionFlowTests : IDisposable
     private readonly string aiClanId;
     private readonly string playerKingdomId;
 
-    public OfflineWarProtectionFlowTests(ITestOutputHelper output)
+    public OfflineFactionProtectionFlowTests(ITestOutputHelper output)
     {
         TestEnvironment = new E2ETestEnvironment(output);
 
         aiKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         playerKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        aiClanId = CreateLedClan("OfflineWarAiClan", controllerId: null);
+        aiClanId = CreateLedClan("OfflineFactionAiClan", controllerId: null);
         ConfigureClanInKingdom(aiClanId, aiKingdomId);
 
         // A connected player vassal makes the AI kingdom queue the vote instead of resolving it at once.
@@ -57,6 +66,8 @@ public class OfflineWarProtectionFlowTests : IDisposable
 
     public void Dispose()
     {
+        // The redirect leaves accepted offers in this process-wide set.
+        CoopKingdomElection._opponentProposedAllianceDecisions.RemoveWhere(offer => offer.Kingdom?.StringId == playerKingdomId);
         ModConfigProvider.ModOptions = previousOptions;
         TestEnvironment.Dispose();
     }
@@ -138,9 +149,77 @@ public class OfflineWarProtectionFlowTests : IDisposable
             message => message.KingdomId == aiKingdomId);
     }
 
-    private static void SetOption(bool enabled)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AllianceCallToWar_CallingInOfflinePlayerKingdom_IsDroppedOnlyWithWarOption(bool blockWars)
     {
-        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData { BlockAiWarDeclarationsOnOfflinePlayers = enabled });
+        SetOption(blockWars);
+        string enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
+        ConfigureClanInKingdom(CreateLedClan("OfflineFactionEnemyClan", controllerId: null), enemyKingdomId);
+
+        StartAllianceWhileAtWar(allyKingdomId: playerKingdomId, enemyKingdomId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject(aiKingdomId, out Kingdom aiKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject(playerKingdomId, out Kingdom playerKingdom));
+
+            if (blockWars)
+            {
+                Assert.Empty(aiKingdom.UnresolvedDecisions);
+                return;
+            }
+
+            var decision = Assert.IsType<ProposeCallToWarAgreementDecision>(Assert.Single(aiKingdom.UnresolvedDecisions));
+            Assert.Same(playerKingdom, decision.CalledKingdom);
+        });
+        Assert.Equal(blockWars ? 0 : 1, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AiAllianceOffer_RedirectedToPlayerKingdom_IsDroppedOnlyWhileRulerIsOffline(bool rulerOnline)
+    {
+        // An accepted AI alliance vote becomes an offer in the player kingdom, proposed by its ruling clan.
+        SetOptions(blockWars: false, blockDiplomacy: true);
+        if (rulerOnline) TestEnvironment.ConnectRegisteredPlayer(Clients.Skip(1).First(), RulerControllerId);
+
+        Server.Call(() =>
+        {
+            Assert.True(Server.ObjectManager.TryGetObject(aiKingdomId, out Kingdom aiKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject(aiClanId, out Clan aiClan));
+            Assert.True(Server.ObjectManager.TryGetObject(playerKingdomId, out Kingdom playerKingdom));
+
+            var aiDecision = new StartAllianceDecision(aiClan, playerKingdom);
+            var accepted = new StartAllianceDecision.StartAllianceDecisionOutcome(true, aiKingdom, playerKingdom);
+
+            Assert.True(CoopKingdomElection.TryRedirectPlayerAllianceOffer(aiDecision, accepted));
+
+            if (!rulerOnline)
+            {
+                Assert.Empty(playerKingdom.UnresolvedDecisions);
+                Assert.DoesNotContain(CoopKingdomElection._opponentProposedAllianceDecisions, offer => offer.Kingdom == playerKingdom);
+                return;
+            }
+
+            var offer = Assert.IsType<StartAllianceDecision>(Assert.Single(playerKingdom.UnresolvedDecisions));
+            Assert.Same(playerKingdom.RulingClan, offer.ProposerClan);
+            Assert.Same(aiKingdom, offer.KingdomToStartAllianceWith);
+        }, AllianceVoteMethods);
+        Assert.Equal(rulerOnline ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
+    }
+
+    private static void SetOption(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
+
+    private static void SetOptions(bool blockWars, bool blockDiplomacy)
+    {
+        ModConfigProvider.ModOptions = new ModOptions(new ModOptionsData
+        {
+            BlockAiWarDeclarationsOnOfflinePlayers = blockWars,
+            BlockAiDiplomacyOnOfflinePlayers = blockDiplomacy,
+        });
     }
 
     private void ProposeWar()
@@ -165,9 +244,14 @@ public class OfflineWarProtectionFlowTests : IDisposable
     private void StartAllianceWhileAtWarWithPlayerKingdom()
     {
         string allyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        string allyClanId = CreateLedClan("OfflineWarAllyClan", controllerId: null);
+        string allyClanId = CreateLedClan("OfflineFactionAllyClan", controllerId: null);
         ConfigureClanInKingdom(allyClanId, allyKingdomId);
 
+        StartAllianceWhileAtWar(allyKingdomId, enemyKingdomId: playerKingdomId);
+    }
+
+    private void StartAllianceWhileAtWar(string allyKingdomId, string enemyKingdomId)
+    {
         // The call-to-war cost reads Clan.PlayerClan, which this harness leaves unset. The gate never reads the cost.
         var disabledMethods = new[] { AccessTools.Method(typeof(DefaultAllianceModel), nameof(DefaultAllianceModel.GetCallToWarCost)) };
 
@@ -175,15 +259,15 @@ public class OfflineWarProtectionFlowTests : IDisposable
         {
             Assert.True(Server.ObjectManager.TryGetObject(aiKingdomId, out Kingdom aiKingdom));
             Assert.True(Server.ObjectManager.TryGetObject(allyKingdomId, out Kingdom allyKingdom));
-            Assert.True(Server.ObjectManager.TryGetObject(playerKingdomId, out Kingdom playerKingdom));
+            Assert.True(Server.ObjectManager.TryGetObject(enemyKingdomId, out Kingdom enemyKingdom));
 
-            FactionManager.DeclareWar(aiKingdom, playerKingdom);
+            FactionManager.DeclareWar(aiKingdom, enemyKingdom);
             using (new AllowedThread())
             {
                 // Kingdoms made here are not in Kingdom.All, so the war declaration cannot refresh this cache.
-                aiKingdom._factionsAtWarWith.Add(playerKingdom);
+                aiKingdom._factionsAtWarWith.Add(enemyKingdom);
             }
-            Assert.True(aiKingdom.IsAtWarWith(playerKingdom));
+            Assert.True(aiKingdom.IsAtWarWith(enemyKingdom));
 
             new AllianceCampaignBehavior().StartAlliance(aiKingdom, allyKingdom);
         }, disabledMethods);

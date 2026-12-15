@@ -237,6 +237,7 @@ public class ModConfigTests : IDisposable
         Assert.True(options.EnableHeroExecutions);
         Assert.True(options.EnablePlayerClanMemberExecutions);
         Assert.False(options.BlockAiWarDeclarationsOnOfflinePlayers);
+        Assert.False(options.BlockAiDiplomacyOnOfflinePlayers);
         Assert.Equal(ClansAfterKingdomDestructionMode.Vanilla, options.ClansAfterKingdomDestruction);
         Assert.Empty(options.PreferredBattleHosts);
         Assert.False(options.PvpBlockLeave);

@@ -124,6 +124,9 @@ public sealed class ModOptionsData
     [ManagedConfigOption(AvailableSince = "0.1.6")]
     public bool? BlockAiWarDeclarationsOnOfflinePlayers { get; set; }
 
+    [ManagedConfigOption(AvailableSince = "0.1.10")]
+    public bool? BlockAiDiplomacyOnOfflinePlayers { get; set; }
+
     [ManagedConfigOption(AvailableSince = "0.1.2")]
     public int? PlayerBattleAiJoinWindowHours { get; set; }
 

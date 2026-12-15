@@ -2,6 +2,7 @@
 using Common;
 using Common.Messaging;
 using Common.Util;
+using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms;
@@ -23,7 +24,7 @@ public class KingdomInterfaceTests : IDisposable
     private readonly bool wasServer = ModInformation.IsServer;
     private readonly ILifetimeScope previousContainer;
     private readonly Mock<IKingdomDecisionVoteManager> voteManager = new();
-    private readonly Mock<IOfflineWarProtection> offlineWarProtection = new();
+    private readonly Mock<IOfflineFactionProtection> offlineFactionProtection = new();
     private readonly Mock<IKingdomDecisionDataConverter> decisionDataConverter = new();
     private readonly List<DecisionAdded> published = new();
     private readonly Action<MessagePayload<DecisionAdded>> capture;
@@ -36,7 +37,7 @@ public class KingdomInterfaceTests : IDisposable
         ModInformation.IsServer = true;
         capture = payload => published.Add(payload.What);
         MessageBroker.Instance.Subscribe(capture);
-        kingdomInterface = new KingdomInterface(voteManager.Object, offlineWarProtection.Object, decisionDataConverter.Object);
+        kingdomInterface = new KingdomInterface(voteManager.Object, offlineFactionProtection.Object, decisionDataConverter.Object);
     }
 
     public void Dispose()
@@ -59,7 +60,7 @@ public class KingdomInterfaceTests : IDisposable
         var decision = ObjectHelper.SkipConstructor<DeclareWarDecision>();
         decision.ProposerClan = proposerClan;
         IFaction target = ObjectHelper.SkipConstructor<Kingdom>();
-        offlineWarProtection.Setup(protection => protection.ShouldRefuse(decision, out target)).Returns(true);
+        offlineFactionProtection.Setup(protection => protection.FindProtectedFaction(decision, It.IsAny<ModOptions>())).Returns(target);
 
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
@@ -101,7 +102,7 @@ public class KingdomInterfaceTests : IDisposable
     }
 
     [Fact]
-    public void AddDecisionPrefix_AllowedOriginalScope_SkipsTheOfflineWarGate()
+    public void AddDecisionPrefix_AllowedOriginalScope_SkipsTheOfflineFactionGate()
     {
         UseSyncPolicy(allowOriginal: true);
         var kingdom = ObjectHelper.SkipConstructor<Kingdom>();
@@ -110,8 +111,7 @@ public class KingdomInterfaceTests : IDisposable
         bool runOriginal = kingdomInterface.AddDecisionPrefix(kingdom, decision, ignoreInfluenceCost: false);
 
         Assert.True(runOriginal);
-        IFaction ignored;
-        offlineWarProtection.Verify(protection => protection.ShouldRefuse(It.IsAny<CampaignKingdomDecision>(), out ignored), Times.Never);
+        offlineFactionProtection.Verify(protection => protection.FindProtectedFaction(It.IsAny<CampaignKingdomDecision>(), It.IsAny<ModOptions>()), Times.Never);
     }
 
     [Fact]

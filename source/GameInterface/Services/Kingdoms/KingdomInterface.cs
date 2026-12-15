@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Util;
+using GameInterface.Configuration;
 using GameInterface.Policies;
 using GameInterface.Services.GameDebug.Messages;
 using GameInterface.Services.Kingdoms.Extentions;
@@ -27,15 +28,15 @@ internal class KingdomInterface : IKingdomInterface
 {
     private static readonly ILogger Logger = LogManager.GetLogger<KingdomInterface>();
     private readonly IKingdomDecisionVoteManager decisionVoteManager;
-    private readonly IOfflineWarProtection offlineWarProtection;
+    private readonly IOfflineFactionProtection offlineFactionProtection;
     private readonly IKingdomDecisionDataConverter decisionDataConverter;
     public KingdomInterface(
         IKingdomDecisionVoteManager decisionVoteManager,
-        IOfflineWarProtection offlineWarProtection,
+        IOfflineFactionProtection offlineFactionProtection,
         IKingdomDecisionDataConverter decisionDataConverter)
     {
         this.decisionVoteManager = decisionVoteManager;
-        this.offlineWarProtection = offlineWarProtection;
+        this.offlineFactionProtection = offlineFactionProtection;
         this.decisionDataConverter = decisionDataConverter;
     }
     public bool AddDecisionPrefix(Kingdom kingdom, KingdomDecision kingdomDecision, bool ignoreInfluenceCost)
@@ -57,11 +58,11 @@ internal class KingdomInterface : IKingdomInterface
                 new DecisionAdded(kingdom, kingdomDecision, ignoreInfluenceCost, clientRandomNumber));
             return false;
         }
-        if (offlineWarProtection.ShouldRefuse(kingdomDecision, out IFaction target))
+        if (offlineFactionProtection.FindProtectedFaction(kingdomDecision, ModConfigProvider.ModOptions) is IFaction protectedFaction)
         {
             Logger.Information(
-                "Refused {DecisionType} from AI clan {ProposerClanId} against {TargetId}: no player of the target is online",
-                kingdomDecision.GetType().Name, kingdomDecision.ProposerClan.StringId, target.StringId);
+                "Refused {DecisionType} from clan {ProposerClanId} in {KingdomId}: no player of the protected faction {ProtectedFactionId} is online",
+                kingdomDecision.GetType().Name, kingdomDecision.ProposerClan.StringId, kingdom.StringId, protectedFaction.StringId);
             return false;
         }
         float randomNumber = AddDecision(kingdom, kingdomDecision, ignoreInfluenceCost, applyInfluenceCost: true);
