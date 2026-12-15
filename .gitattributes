@@ -9,6 +9,7 @@
 
 # Keep the generated catalog byte-identical across platforms.
 deploy/managed-config-catalog.json text eol=lf
+deploy/managed-config-catalog.v2.json text eol=lf
 
 # Binary files: never apply text/line-ending conversion (it would corrupt them).
 *.png  binary
