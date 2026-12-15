@@ -3,7 +3,8 @@ using TaleWorlds.ObjectSystem;
 
 namespace GameInterface.Services.ItemObjects;
 
-/// <summary>Looks up the game's own item list, which every peer loads from its modules.</summary>
+/// <summary>Looks up an item in the game's item list by StringId. Crafted and runtime items are listed too,
+/// so <see cref="ItemObjectRegistry.IsOnEveryPeer"/> decides what every peer has.</summary>
 public interface IGameItemList
 {
     ItemObject GetItem(string stringId);
