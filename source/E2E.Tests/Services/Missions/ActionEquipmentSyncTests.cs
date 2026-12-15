@@ -697,7 +697,7 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
     }
 
     [Fact]
-    public void RemovedAgent_DropsItsActionState_WhileAnAuthorityRoundTripKeepsTheSequence()
+    public void RemovedOrClearedAgent_DropsItsActionState_WhileAnAuthorityRoundTripKeepsTheSequence()
     {
         RunScenario(context =>
         {
