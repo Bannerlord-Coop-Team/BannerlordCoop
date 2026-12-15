@@ -93,6 +93,10 @@ public class AgentActionHandler : IAgentActionHandler
     private readonly Dictionary<Guid, LocalAgentActionState> _localAgentStates =
         new Dictionary<Guid, LocalAgentActionState>();
 
+    // Reused each post-tick poll and cleared after it, so no agent reference outlives the frame.
+    private readonly List<CoopAgentInfo> polledAgents = new List<CoopAgentInfo>();
+    private readonly Action<AgentActionPacket, byte[]> sendToAll;
+
     private float ambientActionSpeedSampleElapsed;
     private bool _disposed;
 
@@ -158,9 +162,11 @@ public class AgentActionHandler : IAgentActionHandler
         this.remoteActionProcessor = remoteActionProcessor;
         this.guardReactionHandler = guardReactionHandler;
         this.locationAuthorityState = locationAuthorityState;
+        sendToAll = (packet, data) => client.SendAll(packet, data);
 
         this.packetManager.RegisterPacketHandler(this);
         this.messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        agentRegistry.AgentRemoved += OnAgentRemoved;
     }
 
     public PacketType PacketType => PacketType.AgentAction;
@@ -199,16 +205,23 @@ public class AgentActionHandler : IAgentActionHandler
 
         if (afterNativeTick)
         {
-            foreach (CoopAgentInfo info in agentRegistry.GetAgents(
-                controllerIdProvider.ControllerId))
+            agentRegistry.GetAgents(controllerIdProvider.ControllerId, polledAgents);
+            try
             {
-                PollAgentAction(
-                    info,
-                    afterNativeTick: true,
-                    sampleAmbientActionSpeed,
-                    ref ids,
-                    ref actions,
-                    ref sequences);
+                for (int i = 0; i < polledAgents.Count; i++)
+                {
+                    PollAgentAction(
+                        polledAgents[i],
+                        afterNativeTick: true,
+                        sampleAmbientActionSpeed,
+                        ref ids,
+                        ref actions,
+                        ref sequences);
+                }
+            }
+            finally
+            {
+                polledAgents.Clear();
             }
         }
         else
@@ -241,7 +254,7 @@ public class AgentActionHandler : IAgentActionHandler
             actions,
             sequences,
             client.GetMaxUnreliablePayloadBytes(),
-            (packet, data) => client.SendAll(packet, data));
+            sendToAll);
     }
 
     private void PollAgentAction(
@@ -792,6 +805,17 @@ public class AgentActionHandler : IAgentActionHandler
             remoteActionProcessor.GetOutgoingBattleHostEpoch());
     }
 
+    // Only removal drops the state: an authority move keeps it so the sequence stays increasing if authority returns.
+    private void OnAgentRemoved(CoopAgentInfo info) =>
+        GameThread.RunSafe(() =>
+        {
+            if (!_disposed) _localAgentStates.Remove(info.AgentId);
+        });
+
+    // Poll buffer capacity, entries left in it, and whether the agent still has local action state, for tests.
+    internal (int PolledAgentsCapacity, int PolledAgentsRetained, bool HasLocalState) GetPollState(Guid agentId) =>
+        (polledAgents.Capacity, polledAgents.Count, _localAgentStates.ContainsKey(agentId));
+
     private void Handle_BattleHostAssigned(
         MessagePayload<BattleHostAssignmentApplied> payload)
     {
@@ -1178,6 +1202,7 @@ public class AgentActionHandler : IAgentActionHandler
         _disposed = true;
 
         messageBroker.Unsubscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
+        agentRegistry.AgentRemoved -= OnAgentRemoved;
         packetManager.RemovePacketHandler(this);
         remoteActionProcessor.Dispose();
         guardReactionHandler.Dispose();
