@@ -9,7 +9,6 @@ using GameInterface.Tests.Bootstrap.Modules;
 using System.Linq;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
-using TaleWorlds.ObjectSystem;
 using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
@@ -27,7 +26,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         [Fact]
         public void ItemRoster_Full_Serialization()
         {
-            ItemObject itemobj = MBObjectManager.Instance.CreateObject<ItemObject>();
+            ItemObject itemobj = new ItemObject("roster_item_2131");
             ItemRoster itemRoster = new ItemRoster
             {
                 new ItemRosterElement(new EquipmentElement(itemobj), 1)
@@ -57,7 +56,7 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         [Fact]
         public void ItemRoster_Unpack_RebuildsCachedFood()
         {
-            ItemObject grain = MBObjectManager.Instance.CreateObject<ItemObject>();
+            ItemObject grain = new ItemObject("roster_food_2131");
             grain.IsFood = true;
             grain.Value = 10;
             ItemRoster itemRoster = new ItemRoster
