@@ -84,6 +84,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Subscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Subscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
         messageBroker.Subscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
+        messageBroker.Subscribe<BattleSimulationStarted>(Handle_BattleSimulationStarted);
     }
 
     public void Dispose()
@@ -101,6 +102,7 @@ public class ServerBattleCompletionHandler : IHandler
         messageBroker.Unsubscribe<CampaignTick>(Handle_CampaignTick);
         messageBroker.Unsubscribe<SiegeKeepStageOpened>(Handle_SiegeKeepStageOpened);
         messageBroker.Unsubscribe<SideLeaderFinalizeRefused>(Handle_SideLeaderFinalizeRefused);
+        messageBroker.Unsubscribe<BattleSimulationStarted>(Handle_BattleSimulationStarted);
     }
 
     private void Handle_NetworkBattleResultReady(MessagePayload<NetworkBattleResultReady> payload)
@@ -274,7 +276,8 @@ public class ServerBattleCompletionHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MapEvent>(instanceId, out var mapEvent))
             return;
 
-        Logger.Warning("Battle {Instance} emptied after its side leader's refused Leave; it ends without a result", instanceId);
+        Logger.Warning("Finalizing emptied battle {Instance} without a result: its side leader's finalize was refused",
+            instanceId);
         messageBroker.Publish(this, new MapEventFinalizeAttempted(mapEvent));
     }
 
@@ -287,6 +290,13 @@ public class ServerBattleCompletionHandler : IHandler
             // A refusal recorded for an already empty mission gets no later departure to apply it.
             TryConcludeReportedBattle(mapEventId);
         });
+    }
+
+    // The simulation now resolves the battle, so a join released later must not finalize it under the simulation.
+    private void Handle_BattleSimulationStarted(MessagePayload<BattleSimulationStarted> payload)
+    {
+        var mapEventId = payload.What.MapEventId;
+        RunSerialized(() => completionTracker.ForgetRefusedFinalize(mapEventId));
     }
 
     private bool HasPendingJoiners(string instanceId)

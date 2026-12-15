@@ -30,7 +30,8 @@ namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
 /// A side leader's refused finalize, against the real completion tracker: it applies whether it arrives before or after
-/// the mission empties, it waits for an unresolved result, and a new mission of the battle does not inherit it.
+/// the mission empties, it waits for an unresolved result, and neither a new mission nor a simulation of the battle
+/// inherits it.
 /// </summary>
 public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 {
@@ -154,6 +155,25 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
         Assert.True(missionManager.TryEnterMission(joinerPeer, JoinerControllerId, MapEventId, out _));
         Publish(this, new MissionMemberEntered(JoinerControllerId, MapEventId, isFirstMember: true));
         Retreats(joinerPeer, JoinerControllerId);
+
+        Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
+    }
+
+    // A simulation started while a join held the emptied battle now resolves it, so releasing that join must not end it.
+    [Fact]
+    [Trait("Requirement", "BR-017")]
+    public void SimulationStartedWhileAJoinHeldTheEmptiedBattle_DoesNotApplyTheRefusal()
+    {
+        SetAssignment(keptAfterResult: false);
+        Publish(this, new SideLeaderFinalizeRefused(MapEventId));
+        var joinerPeer = RegisterPlayer(JoinerControllerId, port: 52312);
+        var reservationId = Guid.NewGuid();
+        Publish(joinerPeer, new BattleJoinAccepted(MapEventId, JoinerControllerId, reservationId));
+        Retreats(leaderPeer, LeaderControllerId);
+        Retreats(hostPeer, HostControllerId);
+
+        Publish(this, new BattleSimulationStarted(MapEventId));
+        Publish(joinerPeer, new BattleJoinCancelled(MapEventId, JoinerControllerId, reservationId));
 
         Assert.Empty(broker.Messages.GetMessages<MapEventFinalizeAttempted>());
     }

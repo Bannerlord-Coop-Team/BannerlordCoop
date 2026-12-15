@@ -1172,8 +1172,8 @@ internal class BattleHostHandler : IHandler
             // outright, regardless of whether the departed controller was the recorded host. Keying on the
             // server-observed empty instance (not on who left last) also covers a successor emptying it while the
             // host's own departure was never observed, so an out-of-date successor line leaves no assignment or
-            // promotion to a departed player behind. The map event PERSISTS at its last state unless its side leader's
-            // finalize was refused; the mode release above reopens a new mission (BR-002/BR-054) or player simulation
+            // promotion to a departed player behind. The map event PERSISTS at its last state unless the BR-017
+            // exception ends it; the mode release above reopens a new mission (BR-002/BR-054) or player simulation
             // (BR-003's exclusion resets with the instance). Idempotent: a duplicate empty departure finds nothing.
             if (payload.What.IsInstanceEmpty)
             {

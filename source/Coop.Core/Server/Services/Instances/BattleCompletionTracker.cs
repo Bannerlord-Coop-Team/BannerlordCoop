@@ -6,7 +6,8 @@ namespace Coop.Core.Server.Services.Instances;
 /// <summary>
 /// Reconciles per-client battle results against the server's current mission membership. A kept host's report still counts
 /// after it left, and once the wait for members expired the host's report alone concludes the battle. It also keeps a
-/// side leader's refused finalize until the battle clears or an emptied mission has no host result to wait for.
+/// side leader's refused finalize until the battle clears, a simulation takes the battle over, or an emptied mission has
+/// no host result to wait for.
 /// </summary>
 public interface IBattleCompletionTracker
 {
@@ -43,6 +44,8 @@ public interface IBattleCompletionTracker
 
     /// <summary>Consumes the refusal only when there is no host result waiting for consensus.</summary>
     bool TryTakeRefusedFinalize(string instanceId);
+
+    void ForgetRefusedFinalize(string instanceId);
 
     void HostAssigned(string instanceId, string hostControllerId, int hostEpoch);
 
@@ -194,6 +197,15 @@ public class BattleCompletionTracker : IBattleCompletionTracker
 
             return refusedFinalizes.Remove(instanceId);
         }
+    }
+
+    public void ForgetRefusedFinalize(string instanceId)
+    {
+        if (string.IsNullOrEmpty(instanceId))
+            return;
+
+        lock (gate)
+            refusedFinalizes.Remove(instanceId);
     }
 
     public void HostAssigned(string instanceId, string hostControllerId, int hostEpoch)
