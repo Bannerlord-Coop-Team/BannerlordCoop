@@ -75,17 +75,12 @@ internal sealed class ChatVM : ViewModel
         chatBoxSizeX = DefaultChatBoxSizeX;
         chatBoxSizeY = DefaultChatBoxSizeY;
 
-        string allName = AllChannelName.ToString();
-        string eventsName = EventsChannelName.ToString();
-        string globalName = GlobalChannelName.ToString();
-        string clanName = ClanChannelName.ToString();
-        string kingdomName = KingdomChannelName.ToString();
-        EnsureFixedChannel(AllChannelId, allName, ChatChannelKind.All, addToList: true);
-        EnsureFixedChannel(EventsChannelId, eventsName, ChatChannelKind.Events, addToList: true);
-        EnsureFixedChannel(GlobalChannelId, globalName, ChatChannelKind.Global, addToList: true);
+        EnsureFixedChannel(AllChannelId, AllChannelName.ToString(), ChatChannelKind.All, addToList: true);
+        EnsureFixedChannel(EventsChannelId, EventsChannelName.ToString(), ChatChannelKind.Events, addToList: true);
+        EnsureFixedChannel(GlobalChannelId, GlobalChannelName.ToString(), ChatChannelKind.Global, addToList: true);
         // Listed only while the local player belongs to that group
-        EnsureFixedChannel(ClanChannelId, clanName, ChatChannelKind.Clan, addToList: false);
-        EnsureFixedChannel(KingdomChannelId, kingdomName, ChatChannelKind.Kingdom, addToList: false);
+        EnsureFixedChannel(ClanChannelId, ClanChannelName.ToString(), ChatChannelKind.Clan, addToList: false);
+        EnsureFixedChannel(KingdomChannelId, KingdomChannelName.ToString(), ChatChannelKind.Kingdom, addToList: false);
         SelectChannel(channelsById[AllChannelId]);
     }
 

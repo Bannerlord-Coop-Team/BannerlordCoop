@@ -182,18 +182,14 @@ internal class PlayerUnstuckHandler : IHandler
         // Only the stuck player's client applies local cleanup.
         if (!objectManager.TryGetId(mainParty, out var mainPartyId) || mainPartyId != partyId) return;
 
-        var actions = new List<TextObject>(serverActions.Length + 1);
-        foreach (var serverAction in serverActions)
-        {
-            actions.Add(LiteralText.From(serverAction));
-        }
+        var actions = new List<string>(serverActions);
 
         if (Hero.MainHero?.IsPrisoner == true)
         {
             // The captivity release flow owns the menus and the party restore; racing it here would
             // fight the release that the server just started.
             actions.Add(new TextObject("{=str_coop_unstuck_awaiting_captivity_release}" +
-                "Awaiting the server captivity release; local state is restored by the release flow."));
+                "Awaiting the server captivity release; local state is restored by the release flow.").ToString());
         }
         else if (PlayerEncounter.Current != null || mainParty.CurrentSettlement != null || GetLocalEncounterSettlementSafe() != null)
         {
@@ -217,27 +213,21 @@ internal class PlayerUnstuckHandler : IHandler
             });
         }
 
-        var renderedActions = new string[actions.Count];
-        for (int i = 0; i < actions.Count; i++)
-        {
-            renderedActions[i] = actions[i].ToString();
-        }
-
-        messageBroker.Publish(this, new PlayerUnstuckCompleted(partyId, renderedActions));
+        messageBroker.Publish(this, new PlayerUnstuckCompleted(partyId, actions.ToArray()));
         ShowReport(actions);
     }
 
-    private static void TryStep(List<TextObject> actions, string step, TextObject failedText, Func<TextObject> apply)
+    private static void TryStep(List<string> actions, string step, TextObject failedText, Func<TextObject> apply)
     {
         try
         {
-            actions.Add(apply());
+            actions.Add(apply().ToString());
         }
         catch (Exception e)
         {
             Logger.Error(e, "Unstuck step {Step} failed", step);
             TextObject error = LiteralText.From($"{e.GetType().Name} ({e.Message})");
-            actions.Add(failedText.SetTextVariable("ERROR", error));
+            actions.Add(failedText.SetTextVariable("ERROR", error).ToString());
         }
     }
 
@@ -269,12 +259,12 @@ internal class PlayerUnstuckHandler : IHandler
         }
     }
 
-    private static void ShowReport(List<TextObject> actions)
+    private static void ShowReport(List<string> actions)
     {
         foreach (var action in actions)
         {
             var line = new TextObject("{=str_coop_unstuck_report_line}[Unstuck] {ACTION}")
-                .SetTextVariable("ACTION", action);
+                .SetTextVariable("ACTION", LiteralText.From(action));
             InformationText.Show(line);
         }
     }

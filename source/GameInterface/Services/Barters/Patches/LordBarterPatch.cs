@@ -332,18 +332,7 @@ internal static class LordBarterPatch
 
         if (!contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
-            var otherHero = barterData.OtherHero;
             failure = new TextObject("{=str_coop_barter_lord_conversation_unidentified}The conversation with this lord could not be identified.");
-            Logger.Warning(
-                "Lord barter context unresolved: prisoner={IsPrisoner} captor={Captor} offererParty={OffererParty} " +
-                "otherParty={OtherParty} settlement={Settlement} lordSettlement={LordSettlement} location={Location}",
-                otherHero.IsPrisoner,
-                otherHero.PartyBelongedToAsPrisoner?.Id,
-                barterData.OffererParty?.Id,
-                barterData.OtherParty?.Id,
-                barterData.OffererParty?.MobileParty?.CurrentSettlement?.StringId,
-                otherHero.CurrentSettlement?.StringId,
-                CampaignMission.Current?.Location?.StringId);
             return false;
         }
 

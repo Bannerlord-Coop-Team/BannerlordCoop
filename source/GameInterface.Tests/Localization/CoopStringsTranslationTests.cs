@@ -2,9 +2,9 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using GameInterface.Tests.Configuration;
 using Xunit;
 
 namespace GameInterface.Tests.Localization;
@@ -14,7 +14,7 @@ public class CoopStringsTranslationTests
     // Variables like {NAME}, plus conditional markers like {?PLAYER.GENDER}, {?} and {\?}.
     private static readonly Regex Placeholder = new(@"\{\\?\??[A-Z0-9_.]*\}");
     private static readonly Lazy<Regex> CommentDash =
-        new(() => new Regex(CoopSourceStringScanner.LoadRule(RepoRoot(), "commentDash")));
+        new(() => new Regex(CoopSourceStringScanner.LoadRule(StubMsBuild.FindRepoRoot(), "commentDash")));
 
     public static IEnumerable<object[]> Languages()
     {
@@ -107,7 +107,7 @@ public class CoopStringsTranslationTests
     public void Reference_MatchesSourceStrings()
     {
         Dictionary<string, string> reference = LoadStrings(Path.Combine(FindLanguagesDirectory(), "std_coop_strings.xml"));
-        (Dictionary<string, string> source, List<string> problems) = CoopSourceStringScanner.Scan(RepoRoot());
+        (Dictionary<string, string> source, List<string> problems) = CoopSourceStringScanner.Scan(StubMsBuild.FindRepoRoot());
 
         problems.AddRange(source.Keys.Except(reference.Keys).Select(id => $"{id} is missing from std_coop_strings.xml"));
         problems.AddRange(reference.Keys.Except(source.Keys).Select(id => $"{id} is no longer in the source"));
@@ -144,12 +144,5 @@ public class CoopStringsTranslationTests
         return new HashSet<string>(Placeholder.Matches(text).Select(match => match.Value));
     }
 
-    private static string RepoRoot() => Path.GetFullPath(Path.Combine(FindLanguagesDirectory(), "..", "..", ".."));
-
-    private static string FindLanguagesDirectory([CallerFilePath] string sourceFile = "")
-    {
-        var sourceDirectory = Path.GetDirectoryName(sourceFile);
-        return Path.GetFullPath(Path.Combine(sourceDirectory!,
-            "..", "..", "..", "deploy", "ModuleData", "Languages"));
-    }
+    private static string FindLanguagesDirectory() => Path.Combine(StubMsBuild.FindRepoRoot(), "deploy", "ModuleData", "Languages");
 }

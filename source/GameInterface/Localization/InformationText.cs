@@ -1,4 +1,6 @@
 ﻿using Common;
+using System.IO;
+using System.Runtime.CompilerServices;
 using TaleWorlds.Library;
 using TaleWorlds.Localization;
 
@@ -9,8 +11,9 @@ namespace GameInterface.Localization;
 /// </summary>
 public static class InformationText
 {
-    public static void Show(TextObject text) =>
+    // The caller is captured here because the queued action's stack trace no longer names it.
+    public static void Show(TextObject text, [CallerFilePath] string callerFile = "", [CallerMemberName] string callerMember = "") =>
         GameThread.RunSafe(
             () => InformationManager.DisplayMessage(new InformationMessage(text.ToString())),
-            context: nameof(InformationText));
+            context: $"{nameof(InformationText)} from {Path.GetFileNameWithoutExtension(callerFile)}.{callerMember}");
 }

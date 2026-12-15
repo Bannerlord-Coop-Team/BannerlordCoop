@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.CompilerServices;
+using GameInterface.Tests.Configuration;
 using Xunit;
 
 namespace GameInterface.Tests.Localization;
@@ -28,7 +28,8 @@ class Sample
         Directory.CreateDirectory(Path.Combine(root, "tools", "localization"));
         Directory.CreateDirectory(Path.Combine(root, "source"));
         Directory.CreateDirectory(Path.Combine(root, "deploy", "ModuleData"));
-        File.Copy(RealRulesPath(), Path.Combine(root, "tools", "localization", "scan-rules.json"));
+        string rulesPath = Path.Combine("tools", "localization", "scan-rules.json");
+        File.Copy(Path.Combine(StubMsBuild.FindRepoRoot(), rulesPath), Path.Combine(root, rulesPath));
         File.WriteAllText(Path.Combine(root, "source", "Sample.cs"), Source);
         File.WriteAllText(Path.Combine(root, "deploy", "ModuleData", "strings.xml"), Xml);
     }
@@ -60,11 +61,5 @@ class Sample
         Assert.Equal("First\nSecond \"quoted\" a\\b", strings["str_coop_lines"]);
         Assert.Equal("First second", strings["str_coop_split"]);
         Assert.False(strings.ContainsKey("str_coop_y"));
-    }
-
-    private static string RealRulesPath([CallerFilePath] string sourceFile = "")
-    {
-        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!,
-            "..", "..", "..", "tools", "localization", "scan-rules.json"));
     }
 }
