@@ -140,7 +140,7 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             InitiatorWaitToken,
             "I have a proposal that may benefit us both.",
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
-                !PlayerPartyInteractionDialogState.CanOfferPeace,
+                !PlayerPartyInteractionDialogState.CanOfferPeace(),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
             IsTradeProposalEnabled,
@@ -150,9 +150,9 @@ public class PlayerPartyInteractionCampaignBehavior : CampaignBehaviorBase
             "coop_player_party_interaction_trade_peace",
             InitialToken,
             InitiatorWaitToken,
-            PlayerPartyInteractionDialogState.TradeOrPeaceText,
+            GameTexts.FindText("str_coop_trade_or_peace_request").ToString(),
             () => PlayerPartyInteractionDialogState.HasOption(PlayerPartyInteractionOption.TradeProposal) &&
-                PlayerPartyInteractionDialogState.CanOfferPeace,
+                PlayerPartyInteractionDialogState.CanOfferPeace(),
             () => PlayerPartyInteractionDialogState.Submit(PlayerPartyInteractionOption.TradeProposal),
             PlayerPartyDialogPriority,
             IsTradeProposalEnabled,

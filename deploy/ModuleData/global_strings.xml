@@ -78,6 +78,7 @@
     <string id="str_coop_marriage_accept" text="{=str_coop_marriage_accept}Accept proposal" />
     <string id="str_coop_marriage_accepted" text="{=str_coop_marriage_accepted}Marriage proposal accepted." />
     <string id="str_coop_marriage_declined" text="{=str_coop_marriage_declined}Marriage proposal declined." />
+    <string id="str_coop_trade_or_peace_request" text="{=str_coop_trade_or_peace_request}Let us discuss trade or peace." />
     <string id="str_coop_map_tracking_request" text="{=str_coop_map_tracking_request}We should keep track of each other." />
     <string id="str_coop_map_tracking_stop" text="{=str_coop_map_tracking_stop}I no longer wish to keep track of each other." />
     <string id="str_coop_map_tracking_accepted" text="{=str_coop_map_tracking_accepted}You are now tracking each other on the map." />

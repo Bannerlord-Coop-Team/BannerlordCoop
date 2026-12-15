@@ -24,7 +24,6 @@ namespace GameInterface.Services.MapEvents.PlayerPartyInteractions;
 
 public static class PlayerPartyInteractionDialogState
 {
-    internal const string TradeOrPeaceText = "{=coop_player_party_trade_peace}Let us discuss trade or peace.";
     private const BindingFlags InstanceBindingFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private const string MapConversationVmTypeName = "TaleWorlds.CampaignSystem.ViewModelCollection.Map.MapConversation.MapConversationVM";
 
@@ -51,11 +50,6 @@ public static class PlayerPartyInteractionDialogState
     internal static bool IsInitiator => hasState && currentState.IsInitiator;
     public static bool IsMarriageProposal => Proposal == PlayerPartyInteractionProposal.PatrilinealMarriage ||
         Proposal == PlayerPartyInteractionProposal.MatrilinealMarriage;
-    internal static bool CanOfferPeace => IsHostile &&
-        ContainerProvider.TryResolve<IObjectManager>(out var objectManager) &&
-        objectManager.TryGetObject(PartyId, out PartyBase party) &&
-        objectManager.TryGetObject(OtherPartyId, out PartyBase otherParty) &&
-        PlayerPartyPeaceBarterable.CanOfferPeace(party, otherParty);
     internal static bool CanCancelWaiting => Phase == PlayerPartyInteractionPhase.WaitingForResponse &&
         Proposal != PlayerPartyInteractionProposal.HostileDemand;
 
@@ -291,6 +285,16 @@ public static class PlayerPartyInteractionDialogState
             default:
                 return "What would you like to discuss?";
         }
+    }
+
+    internal static bool CanOfferPeace()
+    {
+        if (!IsHostile) return false;
+        if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager)) return false;
+        if (!objectManager.TryGetObject(PartyId, out PartyBase party)) return false;
+        if (!objectManager.TryGetObject(OtherPartyId, out PartyBase otherParty)) return false;
+
+        return PlayerPartyPeaceBarterable.CanOfferPeace(party, otherParty);
     }
 
     public static void ConfirmClanJoin()
@@ -602,7 +606,9 @@ public static class PlayerPartyInteractionDialogState
         switch (Proposal)
         {
             case PlayerPartyInteractionProposal.Trade:
-                return CanOfferPeace ? new TextObject(TradeOrPeaceText).ToString() : "I have a proposal that may benefit us both.";
+                return CanOfferPeace()
+                    ? GameTexts.FindText("str_coop_trade_or_peace_request").ToString()
+                    : "I have a proposal that may benefit us both.";
             case PlayerPartyInteractionProposal.JoinClan:
                 return "I wish to offer my services in your clan.";
             case PlayerPartyInteractionProposal.Vassal:
