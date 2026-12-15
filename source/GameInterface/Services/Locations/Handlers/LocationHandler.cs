@@ -130,6 +130,7 @@ public class LocationHandler : IHandler
         var obj = payload.What;
 
         if (objectManager.TryGetIdWithLogging(obj.Location, out var locationId) == false) return;
+        // An exact removal is found by entry id, so it needs no template id.
         string characterId = null;
         if (obj.EntryId == null && !objectManager.TryGetIdWithLogging(obj.Character, out characterId)) return;
 

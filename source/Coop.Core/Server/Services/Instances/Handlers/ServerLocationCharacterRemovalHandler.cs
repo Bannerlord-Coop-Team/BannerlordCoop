@@ -69,9 +69,12 @@ internal sealed class ServerLocationCharacterRemovalHandler : IHandler
                 Logger.Debug("Ignoring NPC removal: no host for {Instance}", instanceId);
                 return;
             }
-            if (!missionManager.GetMembers().Contains((player.ControllerId, instanceId, peer)))
+            bool isMember = missionManager.TryGetControllers(instanceId, out var members) &&
+                members.Contains(player.ControllerId);
+            if (!isMember)
             {
-                Logger.Debug("Ignoring NPC removal: {Player} is not in mission {Instance}", player.ControllerId, instanceId);
+                Logger.Debug("Ignoring NPC removal: {Player} is not in mission {Instance}",
+                    player.ControllerId, instanceId);
                 return;
             }
             if (host.HostControllerId != player.ControllerId)

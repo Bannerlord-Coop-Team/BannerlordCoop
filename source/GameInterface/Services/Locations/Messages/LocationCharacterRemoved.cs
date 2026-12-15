@@ -12,6 +12,7 @@ public readonly struct LocationCharacterRemoved : IEvent
     public readonly Location Location;
     public readonly CharacterObject Character;
     public readonly string EntryId;
+    // The sender's agent is already gone, so receivers skip the mission notify.
     public readonly bool AgentAlreadyRemoved;
 
     public LocationCharacterRemoved(Location location, CharacterObject character, string entryId = null,

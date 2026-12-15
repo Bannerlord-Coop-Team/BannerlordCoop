@@ -30,7 +30,7 @@ public interface ILocationNpcRoster : IGameAbstraction
     /// </summary>
     LocationCharacter Find(Location location, CharacterObject character);
 
-    /// <summary>Removes one server NPC by roster id and publishes the confirmed removal.</summary>
+    /// <summary>Removes one server NPC by entry id and publishes the confirmed removal.</summary>
     bool TryRemoveMissionNpc(Location location, string entryId);
 }
 

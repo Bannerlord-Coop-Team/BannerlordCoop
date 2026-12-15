@@ -130,6 +130,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.Equal(new[] { nameof(LocationComplex.ChangeLocation), nameof(Location.RemoveLocationCharacter) },
                 calls.CallsFor(host.Instance));
             Assert.Same(entry, Assert.Single(other.GetCharacterList()));
+            Assert.False(host.Instance.Resolve<ILocationNpcAuthorityState>().IsPassageMove(entry));
         });
 
         Assert.Same(serverEntry, Assert.Single(serverLocation.GetCharacterList()));
@@ -159,6 +160,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A", "B");
         var peer = EnterLocation(Clients.Last(), host.InstanceId);
         var serverSurvivor = serverLocation.GetCharacterList().First();
+        var serverVictim = serverLocation.GetCharacterList().Last();
         var hostSurvivor = host.Location.GetCharacterList().First();
         var peerSurvivor = peer.Location.GetCharacterList().First();
 
@@ -171,6 +173,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         });
 
         Assert.Same(serverSurvivor, Assert.Single(serverLocation.GetCharacterList()));
+        Assert.False(Server.Resolve<ILocationNpcRoster>().IsSynced(serverVictim));
         Assert.Same(hostSurvivor, Assert.Single(host.Location.GetCharacterList()));
         Assert.Same(peerSurvivor, Assert.Single(peer.Location.GetCharacterList()));
         var request = Assert.Single(host.Instance.NetworkSentMessages.GetMessages<NetworkRequestRemoveLocationCharacter>());

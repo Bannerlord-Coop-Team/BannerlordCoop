@@ -87,7 +87,8 @@ internal class LocationCharacterListPatches
 
         if (!ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) return true;
         var entryId = roster.GetEntryId(locationCharacter);
-        if (entryId == null || !ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
+        if (entryId == null) return true;
+        if (!ContainerProvider.TryResolve<ILocationNpcAuthorityState>(out var authority)) return true;
 
         var decision = DecideMissionRemoval(authority, CampaignMission.Current?.Location == __instance,
             authority.IsPassageMove(locationCharacter), __instance.ContainsCharacter(locationCharacter));

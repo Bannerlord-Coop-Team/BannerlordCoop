@@ -14,7 +14,7 @@ public class LocationCharacterListPatchesTests
     // current, active, host, passage, contains
     [InlineData(true, true, true, true, true, MissionRemoval.RunOriginal)]
     [InlineData(false, true, true, false, true, MissionRemoval.RunOriginal)]
-    [InlineData(true, false, true, false, true, MissionRemoval.RunOriginal)]
+    [InlineData(true, false, false, false, true, MissionRemoval.RunOriginal)]
     [InlineData(true, true, true, false, true, MissionRemoval.Request)]
     [InlineData(true, true, false, false, true, MissionRemoval.BlockNonHost)]
     [InlineData(true, true, true, false, false, MissionRemoval.AlreadyGone)]
