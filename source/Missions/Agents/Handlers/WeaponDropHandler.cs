@@ -724,8 +724,8 @@ public class WeaponDropHandler : IWeaponDropHandler
     }
 
     // The item is already picked up or retired. If the native copy already arrived, discard it and roll back any
-    // local pickup of it; otherwise remember the owner drop so the copy is removed when it arrives.
-    private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon canonical)
+    // local pickup of it; otherwise, if a copy can still come, remember the owner drop so it is removed on arrival.
+    private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon canonical, bool expectNativeCopy)
     {
         if (TryTakeObservedDrop(message.AgentId, message.EquipmentIndex, canonical,
                 expectsWorldItem: true, out ObservedDrop observed))
@@ -733,7 +733,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, "retired-before-drop");
             AbandonObservedWorldItemIdentity(observed);
         }
-        else
+        else if (expectNativeCopy)
         {
             deathDrops.Expect(message);
         }
@@ -744,7 +744,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         RetryPendingResyncRequests(message.WorldItemId);
     }
 
-    // No native copy was seen before this drop applied, so a casualty's copy may still arrive and must then be removed.
+    // No native copy was seen and the victim is not registered here, so a casualty's later copy must be removed.
     private void RecordUnobservedDrop(NetworkWeaponDropped message, SpawnedItemEntity item)
     {
         RecordApplied(message, item);
@@ -894,11 +894,13 @@ public class WeaponDropHandler : IWeaponDropHandler
             (retiredWorldItemIds.Contains(message.WorldItemId) ||
              consumedWorldItemIds.Contains(message.WorldItemId)))
         {
-            if (hasAgent &&
+            bool emptiesVictimSlot = hasAgent &&
                 ((transitionState != null && transitionState.IsPreDrop) ||
-                 (expiredWhileDeferred && transitionState == null)))
+                 (expiredWhileDeferred && transitionState == null));
+            if (emptiesVictimSlot)
                 ApplyRetiredDropTransition(message, agentInfo);
-            ApplyGoneItemDrop(message, canonical);
+            // A victim whose slot was left alone here can still drop its own copy when its death replays.
+            ApplyGoneItemDrop(message, canonical, expectNativeCopy: !emptiesVictimSlot);
             Logger.Debug(
                 "[WeaponDrop] Applied retired drop transition={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -1462,7 +1464,8 @@ public class WeaponDropHandler : IWeaponDropHandler
         {
             if (!preserveSourceSlot && agentInfo != null)
                 ApplyRetiredDropTransition(message, agentInfo);
-            ApplyGoneItemDrop(message, canonical);
+            // As below: a victim registered here drops no native copy of this item.
+            ApplyGoneItemDrop(message, canonical, expectNativeCopy: agentInfo == null);
             Logger.Debug(
                 "[WeaponDrop] Preserved consumed pickup before drop={DropId} worldItem={WorldItemId}",
                 message.DropId,

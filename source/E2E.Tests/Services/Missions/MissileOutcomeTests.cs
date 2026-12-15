@@ -37,6 +37,8 @@ namespace E2E.Tests.Services.Missions;
 [Collection(nameof(Tournaments.TournamentCombatInfrastructureCollection))]
 public partial class MissileOutcomeTests : MissionTestEnvironment
 {
+    private const short QuiverRounds = 24;
+    private const short LargeBagExtraRounds = 5;
     private readonly ITestOutputHelper output;
 
     public MissileOutcomeTests(ITestOutputHelper output) : base(output)
@@ -492,6 +494,64 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    // The drop waits for the mission, and the casualty flag must survive its aging so the late copy is still removed.
+    [Fact]
+    public void ReplicatedDeathDrop_DeferredUntilAfterDeath_RemovesLateNativeCopy()
+    {
+        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        {
+            Assert.True(drop.IsCasualtyDrop);
+            // A lifetime makes the drain rebuild the message with its time aged.
+            var aging = new NetworkWeaponDropped(drop.DropId, drop.AgentId, drop.EquipmentIndex, drop.WorldItemId,
+                drop.OriginControllerId, drop.ItemObjectId, drop.ItemModifierId, drop.BannerCode, drop.DataValue,
+                drop.Position, drop.Rotation, drop.SpawnFlags, hasLifeTime: true, remainingLifeTime: 60f,
+                drop.HasCurrentEquipment ? drop.CurrentEquipment : (AgentEquipmentData?)null, drop.IsCatchUp,
+                drop.SiegeEquipmentGrant, isCasualtyDrop: true);
+            client.Instance.Call(() => client.Mission.Shell.CurrentState = Mission.State.Initializing);
+            client.Receive(aging);
+            client.Instance.Call(() =>
+            {
+                Assert.False(client.Items.GetAll().ContainsKey(drop.WorldItemId));
+                ReplayDeath(client);
+                client.Mission.Shell.CurrentState = Mission.State.Continuing;
+                client.Drops.Tick(0f);
+            });
+            PickUpAfterLateNativeDrop(client, native, drop, 0);
+        });
+    }
+
+    // Another agent's pickup consumes the item before its owner drop arrives, while the victim is still registered
+    // here. The drop empties the victim's slot, so its death replay drops no native copy to wait for.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplicatedDeathDrop_ConsumedBeforeOwnerDropWhileVictimHere_WaitsForNoNativeCopy(bool pickerHere)
+    {
+        RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
+        {
+            Guid pickerId = Guid.NewGuid();
+            NetworkWeaponPickedup? pickup = null;
+            owner.Instance.Call(() =>
+            {
+                Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
+                TakeDrop(owner, SpawnPicker(owner, pickerId), item, native);
+                pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+            });
+            owner.Instance.PumpGameThread();
+            // A picker known here records a slot transition, which sends the drop through the after-pickup path.
+            if (pickerHere) client.Instance.Call(() => SpawnPicker(client, pickerId));
+            client.Receive(pickup!);
+            client.Receive(drop);
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(client.Victim.Equipment[drop.EquipmentIndex].IsEmpty);
+                ReplayDeath(client);
+                Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
+            });
+        });
+    }
+
     [Fact]
     public void ReplicatedDeathDrop_OwnerDropWhilePuppetBuffered_LeavesOneItemToPickUp()
     {
@@ -647,7 +707,12 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     private static void AssertLateCopyRemoved(Client client, NativeFixture native, NetworkWeaponDropped drop)
     {
         SpawnedItemEntity? copy = null;
-        client.Instance.Call(() => copy = native.DropWeapon(client, drop.EquipmentIndex));
+        client.Instance.Call(() =>
+        {
+            copy = native.DropWeapon(client, drop.EquipmentIndex);
+            // The handler removes the duplicate a frame later, outside the engine's drop callback.
+            Assert.False(copy.IsRemoved);
+        });
         client.Instance.PumpGameThread();
         client.Instance.Call(() =>
         {
@@ -705,9 +770,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             });
         });
     }
-
-    private const short QuiverRounds = 24;
-    private const short LargeBagExtraRounds = 5;
 
     // Vanilla OnItemPickup picks the slot and makes the swap; Coop must not count it as a refill when it rolls it back.
     [Fact]
