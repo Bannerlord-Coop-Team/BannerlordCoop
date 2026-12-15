@@ -725,9 +725,9 @@ public class WeaponDropHandler : IWeaponDropHandler
 
     // The item is already picked up or retired. If the native copy already arrived, discard it and roll back any
     // local pickup of it; otherwise, if a copy can still come, remember the owner drop so it is removed on arrival.
-    private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon canonical, bool expectNativeCopy)
+    private void ApplyGoneItemDrop(NetworkWeaponDropped message, MissionWeapon dropped, bool expectNativeCopy)
     {
-        if (!TryDiscardObservedCopy(message, canonical, "retired-before-drop") && expectNativeCopy)
+        if (!TryDiscardObservedCopy(message, dropped, "retired-before-drop") && expectNativeCopy)
             deathDrops.Expect(message);
 
         TrackAppliedDropId(message.DropId);
@@ -840,6 +840,8 @@ public class WeaponDropHandler : IWeaponDropHandler
     private void ApplyReadyNetworkDrop(NetworkWeaponDropped message, bool deferred = false)
     {
         if (disposed || !TryBuildCanonicalWeapon(message, out MissionWeapon canonical)) return;
+        // A native copy seen before a partial pickup still holds this amount, not the remainder cut below.
+        MissionWeapon dropped = canonical;
         bool expiredWhileDeferred = deferred && message.HasLifeTime &&
             message.RemainingLifeTime <= 0f && message.WorldItemId != Guid.Empty &&
             !retiredWorldItemIds.Contains(message.WorldItemId) &&
@@ -885,6 +887,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             ApplyDropAfterPickup(
                 message,
                 ref canonical,
+                dropped,
                 hasAgent ? agentInfo : null,
                 transitionState.SlotTransitions.Contains(
                     (message.AgentId, message.EquipmentIndex))))
@@ -903,7 +906,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             if (emptiesVictimSlot)
                 ApplyRetiredDropTransition(message, agentInfo);
             // A victim whose slot was left alone here can still drop its own copy when its death replays.
-            ApplyGoneItemDrop(message, canonical, expectNativeCopy: !emptiesVictimSlot);
+            ApplyGoneItemDrop(message, dropped, expectNativeCopy: !emptiesVictimSlot);
             Logger.Debug(
                 "[WeaponDrop] Applied retired drop transition={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -1459,20 +1462,18 @@ public class WeaponDropHandler : IWeaponDropHandler
     private bool ApplyDropAfterPickup(
         NetworkWeaponDropped message,
         ref MissionWeapon canonical,
+        MissionWeapon dropped,
         CoopAgentInfo agentInfo,
         bool preserveSourceSlot)
     {
         // A victim registered here drops no native copy: the slot was emptied or holds a newer pickup.
         bool expectNativeCopy = agentInfo == null;
-        // A native copy seen before this drop still holds the amount from before the pickup, so it is matched
-        // against the weapon as dropped, not the remainder.
-        var asDropped = new MissionWeapon(canonical.Item, canonical.ItemModifier, canonical.Banner, message.DataValue);
         if (retiredWorldItemIds.Contains(message.WorldItemId) ||
             consumedWorldItemIds.Contains(message.WorldItemId))
         {
             if (!preserveSourceSlot && agentInfo != null)
                 ApplyRetiredDropTransition(message, agentInfo);
-            ApplyGoneItemDrop(message, asDropped, expectNativeCopy);
+            ApplyGoneItemDrop(message, dropped, expectNativeCopy);
             Logger.Debug(
                 "[WeaponDrop] Preserved consumed pickup before drop={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -1504,7 +1505,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
-        if (expectNativeCopy && !TryDiscardObservedCopy(message, asDropped, "replaced-after-pickup"))
+        if (expectNativeCopy && !TryDiscardObservedCopy(message, dropped, "replaced-after-pickup"))
             RecordUnobservedDrop(message, registeredItem);
         else
             RecordApplied(message, registeredItem);
