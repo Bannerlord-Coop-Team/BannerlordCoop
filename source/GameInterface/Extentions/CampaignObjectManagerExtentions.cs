@@ -39,7 +39,7 @@ namespace GameInterface.Extentions
                 if (!party.IsActive) continue;
 
                 var distanceSquared = party.Position.DistanceSquared(position);
-                var range = party.SeeingRange * seeingRangeMultiplier + extraRange;
+                var range = (party.SeeingRange * seeingRangeMultiplier) + extraRange;
                 if (distanceSquared > range * range) continue;
                 if (distanceSquared >= nearestDistanceSquared) continue;
 
