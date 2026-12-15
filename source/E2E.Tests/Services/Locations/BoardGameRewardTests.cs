@@ -38,7 +38,7 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         Assert.Equal(betAmount, message.BetAmount);
         Assert.Equal(outcome, message.GameOver);
 
-        // The player's own client must land on the server's value, not just the server.
+        // Flush the coalesced gold sync so clients hold the server's value before asserting.
         TestEnvironment.FlushCoalescer();
         AssertGoldEverywhere(heroId, expectedGold);
     }
@@ -93,7 +93,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var client = Clients.First();
         var heroId = BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        int relationBefore = 0;
         Server.Call(() =>
         {
             var playerHero = Server.GetRegisteredObject<Hero>(heroId);
@@ -101,20 +100,15 @@ public sealed class BoardGameRewardTests : MapEventTestBase
             // Relation is kept between clan leaders; a leaderless clan has no effective pair.
             playerHero.Clan.SetLeader(playerHero);
             opposingHero.Clan.SetLeader(opposingHero);
-            relationBefore = playerHero.GetRelation(opposingHero);
         });
+        int relationBefore = Relation(heroId, opposingHeroId);
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, b => b._relationGained = true);
 
         Assert.Equal(LordBoardGameReward.Relation, SentLordResult(client).Reward);
 
         // Vanilla ApplyPlayerRelation(opposingHero, 1); no Charm perks on a fresh hero to scale it.
-        Server.Call(() =>
-        {
-            var playerHero = Server.GetRegisteredObject<Hero>(heroId);
-            var opposingHero = Server.GetRegisteredObject<Hero>(opposingHeroId);
-            Assert.Equal(relationBefore + 1, playerHero.GetRelation(opposingHero));
-        });
+        Assert.Equal(relationBefore + 1, Relation(heroId, opposingHeroId));
     }
 
     [Fact]
@@ -165,7 +159,7 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         BoardGameCampaignBehavior behavior = null!;
         client.Call(() => behavior = new BoardGameCampaignBehavior());
 
-        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._renownGained = true, behavior);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, rollOutcome: b => b._renownGained = true, behavior: behavior);
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, behavior: behavior);
 
         Assert.Collection(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>(),
@@ -217,7 +211,7 @@ public sealed class BoardGameRewardTests : MapEventTestBase
     {
         client.Call(() =>
         {
-            Assert.True(client.ObjectManager.TryGetObject<Hero>(opposingHeroId, out var opposing));
+            var opposing = client.GetRegisteredObject<Hero>(opposingHeroId);
             var game = behavior ?? new BoardGameCampaignBehavior();
             game._difficulty = difficulty;
             BoardGameRewardPatches.Prefix(game, out int bet);
@@ -234,6 +228,13 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         float xp = 0;
         Server.Call(() => xp = Server.GetRegisteredObject<Hero>(heroId).HeroDeveloper.GetSkillXp(DefaultSkills.Steward));
         return xp;
+    }
+
+    private int Relation(string heroId, string otherHeroId)
+    {
+        int relation = 0;
+        Server.Call(() => relation = Server.GetRegisteredObject<Hero>(heroId).GetRelation(Server.GetRegisteredObject<Hero>(otherHeroId)));
+        return relation;
     }
 
     private void AssertGoldEverywhere(string heroId, int expected)
