@@ -473,7 +473,7 @@ public class IssueCancellationTests : IDisposable
             var previousHero = Hero.MainHero;
             var previousParty = MobileParty.MainParty;
 
-            Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeGiverDeath(
+            Assert.True(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeHeroKilled(
                 Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false, out var scope));
             using (scope)
             {
@@ -578,7 +578,7 @@ public class IssueCancellationTests : IDisposable
         {
             var issue = Giver().Issue;
             scenario.Server.Resolve<IIssueOwnershipRegistry>().Remove(scenario.NotableId);
-            Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeGiverDeath(
+            Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().BeforeHeroKilled(
                 Giver(), null, KillCharacterAction.KillCharacterActionDetail.None, false, out var scope));
             Assert.Null(scope);
             Assert.False(scenario.Server.Resolve<IIssueCancellationCoordinator>().IsPending(issue));

@@ -17,7 +17,7 @@ using TaleWorlds.CampaignSystem.CampaignBehaviors;
 
 namespace GameInterface.Services.Issues.Framework.Dispatch;
 
-/// <summary>Keeps cancellation out of vanilla's ownerless deferred troop return queue.</summary>
+/// <summary>Relays every hero death to quests and keeps cancellation out of vanilla's ownerless deferred troop return queue.</summary>
 internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
 {
     private static readonly ILogger Logger = LogManager.GetLogger<IssueCancellationCoordinator>();
@@ -31,14 +31,16 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     private readonly IQuestEventRelay relay;
     private readonly Dictionary<IssueBase, PendingCancellation> pending = new();
 
-    /// <summary>Keeps the original giver-death listener with its quest until the owner has a party again.</summary>
+    /// <summary>A blocked cancellation's journal log and, if deferred, the giver's death listener.</summary>
     private sealed class PendingCancellation
     {
         public TextObject Log;
         public Action OnGiverDeath;
 
         public bool IsStillAttached(IssueBase issue) =>
-            issue.IssueOwner?.Issue == issue && (OnGiverDeath == null || issue.IssueQuest?.IsOngoing == true);
+            issue.IssueOwner?.Issue == issue &&
+            // Deferred listeners need a running quest. Troop returns have no quest.
+            (OnGiverDeath == null || issue.IssueQuest?.IsOngoing == true);
     }
 
     public IssueCancellationCoordinator(IQuestTypeRegistry registry, IIssueResolver issues, IIssueOwnerResolver ownerResolver,
@@ -58,6 +60,7 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
     {
         if (!pending.TryGetValue(quest.QuestGiver.Issue, out var retry)) return false;
 
+        // Other pending quests skip this death. Only the giver's listener waits for a retry.
         if (quest.QuestGiver == victim) retry.OnGiverDeath = listener;
         return true;
     }
@@ -72,16 +75,20 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
         return retry;
     }
 
-    public bool BeforeGiverDeath(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail,
+    public bool BeforeHeroKilled(Hero victim, Hero killer, KillCharacterAction.KillCharacterActionDetail detail,
         bool showNotification, out IDisposable owner)
     {
         owner = null;
         var issue = victim.Issue;
-        var runVanilla = issue == null || PrepareCancellation(issue, out owner, out _);
-        if (!runVanilla && CanRetry(issue))
-            GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
+        var runVanilla = true;
 
         // Mark blocked cancellations pending before relaying, while the giver's quest is still attached.
+        if (issue != null && !PrepareCancellation(issue, out owner, out _))
+        {
+            runVanilla = false;
+            if (CanRetry(issue)) GetOrAddPending(issue).Log = BuildGiverDeathLog(issue);
+        }
+
         relay.Relay((quest, listener) => TryDeferGiverDeath(victim, quest, listener), "OnHeroKilled",
             new[] { typeof(Hero), typeof(Hero), typeof(KillCharacterAction.KillCharacterActionDetail), typeof(bool) },
             victim, killer, detail, showNotification);
@@ -136,22 +143,27 @@ internal class IssueCancellationCoordinator : IIssueCancellationCoordinator
             return false;
         }
 
-        if (issue.IssueQuest != null && issue.IssueQuest.IsOngoing && registry.IsRegistered(issue.GetType()))
+        if (issue.IssueQuest == null || !issue.IssueQuest.IsOngoing || !registry.IsRegistered(issue.GetType())) return true;
+
+        if (retry?.OnGiverDeath != null)
         {
-            if (retry?.OnGiverDeath != null)
+            try
             {
                 retry.OnGiverDeath();
-                // The listener may have ended the quest itself.
-                if (!retry.IsStillAttached(issue)) return false;
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Running the deferred giver-death listener of {issue} failed", issue.StringId);
             }
 
-            // OnQuestCompleted ends the issue; letting the enclosing issue method run would end it twice.
-            CancelQuestAndIssue(issue, log);
-            outcomes.After(issue, IssueOutcome.QuestCancel);
-            return false;
+            // The listener may have ended the quest itself.
+            if (!retry.IsStillAttached(issue)) return false;
         }
 
-        return true;
+        // OnQuestCompleted ends the issue. Running the enclosing issue method would end it twice.
+        CancelQuestAndIssue(issue, log);
+        outcomes.After(issue, IssueOutcome.QuestCancel);
+        return false;
     }
 
     private bool PrepareCancellation(IssueBase issue, out IDisposable owner, out PendingCancellation retry)

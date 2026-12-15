@@ -70,11 +70,14 @@ public class QuestWorldEventRelayTests : IDisposable
         Assert.Equal(IssueOutcome.QuestCancel, Assert.Single(scenario.Server.NetworkSentMessages.GetMessages<NetworkIssueFinalized>()).Outcome);
     }
 
-    [Fact]
-    public void GiverDeathWithoutAnOwnerPartyDefersOnlyTheGiversListenerUntilTheRetry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetryCancelsAfterTheDeferredGiverListenerEvenIfItThrows(bool listenerThrows)
     {
         WithTwoQuests((quest, otherQuest, deathsAtCancellation) =>
         {
+            quest.ThrowOnDeath = listenerThrows;
             var issue = quest.QuestGiver.Issue;
             var owner = scenario.Server.GetRegisteredObject<Hero>(scenario.OwnerHeroId);
             using (new AllowedThread()) owner.PartyBelongedTo = null;
@@ -89,6 +92,9 @@ public class QuestWorldEventRelayTests : IDisposable
 
             using (new AllowedThread()) owner.PartyBelongedTo = scenario.Server.GetRegisteredObject<MobileParty>(scenario.OwnerPartyId);
             CampaignEventDispatcher.Instance.HourlyTick();
+
+            Assert.False(quest.IsOngoing);
+            Assert.Null(quest.QuestGiver.Issue);
 
             Assert.Equal(1, otherQuest.Deaths);
             Assert.Equal(1, Assert.Single(deathsAtCancellation));
@@ -165,6 +171,7 @@ public class QuestWorldEventRelayTests : IDisposable
     private sealed class ListenerQuest : UnstartedQuest
     {
         private readonly Hero expectedOwner;
+        public bool ThrowOnDeath { get; set; }
         public int Deaths { get; private set; }
         public int MapEvents { get; private set; }
 
@@ -174,6 +181,7 @@ public class QuestWorldEventRelayTests : IDisposable
         {
             Assert.Same(expectedOwner, Hero.MainHero);
             Deaths++;
+            if (ThrowOnDeath) throw new InvalidOperationException("Giver death listener failed");
         }
 
         private void OnMapEventStarted(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)

@@ -33,7 +33,8 @@ it once the user agrees:
   postfix runs after `IssueManager.OnHeroKilled`, which can already have detached the quest and skipped its
   branch reward. The shared prefix runs the listener first. If the owner has no party,
   `IssueCancellationCoordinator` retries that listener as the owner before the
-  generic cancellation, without relaying the death again to the other quests. (#5194)
+  generic cancellation, without relaying the death again to the other quests. Catch listener failures on
+  retry so cancellation can still end an attached quest. Dismissing the issue alone leaves it running. (#5194)
 - **A patched caller can skip AutoSync.** A method Harmony compiles before the AutoSync writer is installed inlines
   the unpatched setter (`Hearth`, `AddPower`), so the write never syncs. Queue the caller's patch through
   `IAutoSyncPatchCollector` like `RaidEventComponentRegistry`, or put the writer in `HARMONY_STATIC_FIXES_CATEGORY`
