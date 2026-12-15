@@ -855,6 +855,7 @@ public class CoopTournamentController : CoopMissionController
             network.SendAll(message);
             // Vanilla TournamentFightMissionController.OnAgentRemoved keeps the riderless horse.
             coopMissionComponent.AgentRegistry.RemoveAgent(agentId);
+            GiveRiderlessMountToHost(agentId);
         }
 
         if (session.IsLocalHost)
@@ -904,6 +905,7 @@ public class CoopTournamentController : CoopMissionController
         {
             FadeOutRemoteAgent(agent);
             registry.RemoveAgent(message.AgentId);
+            GiveRiderlessMountToHost(message.AgentId);
         }
         finally
         {
@@ -925,6 +927,15 @@ public class CoopTournamentController : CoopMissionController
             puppetMountStateRepairer.RepairAfterRiderDeath(mount);
         }
         agent.FadeOut(hideInstantly: false, hideMount: false);
+    }
+
+    // The rider's player can leave mid match, and the departure sweep removes every agent that player owns.
+    private void GiveRiderlessMountToHost(Guid riderId)
+    {
+        TournamentAgentSpawnData data = latestManifest?.Agents
+            .FirstOrDefault(record => record.AgentId == riderId);
+        if (data != null && data.MountAgentId != Guid.Empty)
+            TransferHostAgent(data.MountAgentId);
     }
 
     private bool ShouldDeferKnockout(NetworkTournamentAgentKnockedOut message) =>
