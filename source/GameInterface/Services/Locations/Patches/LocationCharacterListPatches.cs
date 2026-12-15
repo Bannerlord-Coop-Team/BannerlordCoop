@@ -5,7 +5,6 @@ using Common.Util;
 using GameInterface.Policies;
 using GameInterface.Services.Heroes.Extensions;
 using GameInterface.Services.Locations.Messages;
-using GameInterface.Services.ObjectManager;
 using HarmonyLib;
 using SandBox.Missions.MissionLogics.Towns;
 using Serilog;
@@ -99,6 +98,9 @@ internal class LocationCharacterListPatches
             case MissionRemoval.BlockNonHost:
                 Logger.Debug("Client removal of NPC {Entry} from {Location} blocked because this client is not the host",
                     entryId, __instance.StringId);
+                break;
+            case MissionRemoval.AlreadyGone:
+                // The list no longer holds the entry, so there is nothing to remove locally or to request.
                 break;
             case MissionRemoval.Request:
                 // The host waits for the server's exact-entry echo so a rejected request leaves its roster intact.
@@ -209,36 +211,6 @@ internal class LocationCharacterListPatches
 
         // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
         roster.Register(locationCharacter, entryId);
-    }
-
-    public static void RemoveLocationCharacter(ILocationNpcRoster roster, IObjectManager objectManager, NetworkRemoveLocationCharacter removal)
-    {
-        GameThread.RunSafe(() =>
-        {
-            if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
-            LocationCharacter entry;
-            if (removal.EntryId != null)
-            {
-                entry = roster.FindById(location, removal.EntryId);
-            }
-            else
-            {
-                if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
-                entry = roster.Find(location, character);
-            }
-            if (entry == null)
-            {
-                Logger.Debug("No roster entry for {Entry} in location {Location}",
-                    removal.EntryId ?? removal.CharacterId, removal.LocationId);
-                return;
-            }
-
-            using (new AllowedThread())
-            {
-                // The dead agent is already gone. Notifying the mission again can fade a survivor of the same template.
-                RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
-            }
-        });
     }
 
     /// <summary>

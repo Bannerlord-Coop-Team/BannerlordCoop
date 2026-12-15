@@ -44,8 +44,11 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
         this.messageBroker = messageBroker;
     }
 
-    public string AssignEntryId(LocationCharacter entry) =>
-        entry.Character.IsHero ? null : syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
+    public string AssignEntryId(LocationCharacter entry)
+    {
+        if (entry.Character.IsHero) return null;
+        return syncedCharacters.GetValue(entry, _ => (++nextEntryId).ToString());
+    }
 
     public string GetEntryId(LocationCharacter entry) =>
         syncedCharacters.TryGetValue(entry, out var id) ? id : null;
@@ -77,7 +80,11 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     public bool TryRemoveMissionNpc(Location location, string entryId)
     {
         var entry = FindById(location, entryId);
-        if (entry == null || !location._characterList.Remove(entry)) return false;
+        if (entry == null) return false;
+
+        // Not RemoveLocationCharacter: the server prefix would also broadcast a template-only removal.
+        location._characterList.Remove(entry);
+        Unregister(entry);
 
         messageBroker.Publish(location,
             new LocationCharacterRemoved(location, entry.Character, entryId, agentAlreadyRemoved: true));

@@ -167,7 +167,7 @@ public class LocationHandler : IHandler
     {
         var data = payload.What.Data;
 
-        GameThread.Run(() =>
+        GameThread.RunSafe(() =>
         {
             using (new AllowedThread())
             {
@@ -177,12 +177,39 @@ public class LocationHandler : IHandler
                 if (roster.FindById(location, data.EntryId) != null) return;
                 LocationCharacterListPatches.AddEntry(roster, location, locationCharacter, data.EntryId);
             }
-        });
+        }, context: nameof(Handle_NetworkAddLocationCharacter));
     }
 
     private void Handle_NetworkRemoveLocationCharacter(MessagePayload<NetworkRemoveLocationCharacter> payload)
     {
-        LocationCharacterListPatches.RemoveLocationCharacter(roster, objectManager, payload.What);
+        var removal = payload.What;
+
+        GameThread.RunSafe(() =>
+        {
+            if (!objectManager.TryGetObjectWithLogging(removal.LocationId, out Location location)) return;
+            LocationCharacter entry;
+            if (removal.EntryId != null)
+            {
+                entry = roster.FindById(location, removal.EntryId);
+            }
+            else
+            {
+                if (!objectManager.TryGetObjectWithLogging(removal.CharacterId, out CharacterObject character)) return;
+                entry = roster.Find(location, character);
+            }
+            if (entry == null)
+            {
+                Logger.Debug("No roster entry for {Entry} in location {Location}",
+                    removal.EntryId ?? removal.CharacterId, removal.LocationId);
+                return;
+            }
+
+            using (new AllowedThread())
+            {
+                // The dead agent is already gone. Notifying the mission again can fade a survivor of the same template.
+                LocationCharacterListPatches.RemoveEntry(roster, location, entry, notifyMission: !removal.AgentAlreadyRemoved);
+            }
+        }, context: nameof(Handle_NetworkRemoveLocationCharacter));
     }
 
     private void Handle_NetworkRemoveAllLocationCharacters(MessagePayload<NetworkRemoveAllLocationCharacters> payload)
