@@ -8,6 +8,7 @@ namespace Coop.Core.Client.Messages
     /// </summary>
     public record NetworkDisconnected : IEvent
     {
+        /// <summary>AdditionalData is pooled once the transport callback returns; read only Reason.</summary>
         public DisconnectInfo DisconnectInfo { get; }
         public string ServerReason { get; }
 
