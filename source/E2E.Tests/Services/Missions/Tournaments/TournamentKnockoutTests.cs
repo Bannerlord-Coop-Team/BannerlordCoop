@@ -18,6 +18,7 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions.Tournaments;
 
+/// <summary>Checks tournament knockouts: their ordering behind the causing blow and the horse a rider leaves.</summary>
 public class TournamentKnockoutTests : MissionTestEnvironment
 {
     public TournamentKnockoutTests(ITestOutputHelper output) : base(output) { }
@@ -159,6 +160,44 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void LethalReplayedBlowOnMountedRider_ReleasesTheRidersHorseReservation()
+    {
+        using var fixture = new MissionEngineFixture();
+        var host = Clients.First();
+        SetControllerId(host, "host");
+
+        host.Call(() =>
+        {
+            var mock = CreateConnectedMission(fixture, host, "mission");
+            const string peer = "peer";
+            Guid attackerId = Guid.NewGuid();
+            Guid victimId = Guid.NewGuid();
+            Guid mountId = Guid.NewGuid();
+            Configure(
+                host.Resolve<CoopTournamentController>(),
+                CreateManifest(attackerId, victimId, mountId, attackerControllerId: peer));
+            var registry = host.Resolve<INetworkAgentRegistry>();
+            Agent attacker = mock.SpawnAgent(
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            Agent victim = mock.SpawnAgent(
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
+            Agent mount = mock.SpawnMount(victim);
+            Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
+            Assert.True(registry.TryRegisterAgent("victim", victimId, victim));
+            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
+            mount.AddComponent(new CommonAIComponent(mount));
+            mount.CommonAIComponent.OnMountReserved(victim.Index);
+
+            host.Resolve<IMessageBroker>().Publish(
+                this,
+                CreateDamage(peer, 1, victimId, attackerId, attacker.Index, 100));
+
+            Assert.False(victim.IsActive());
+            Assert.Equal(-1, mount.CommonAIComponent.ReservedRiderAgentIndex);
+        });
+    }
+
     [Theory]
     [InlineData("victim")]
     [InlineData("host")]
@@ -217,6 +256,10 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             });
         }
 
+        var runtimeStates = new List<NetworkTournamentRuntimeState>();
+        observer.Resolve<IMessageBroker>().Subscribe<NetworkTournamentRuntimeState>(
+            payload => runtimeStates.Add(payload.What));
+
         host.Call(() =>
         {
             Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(attackerId, out var attackerInfo));
@@ -227,6 +270,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
 
         observer.Call(() =>
         {
+            Assert.Single(runtimeStates);
             var registry = observer.Resolve<INetworkAgentRegistry>();
             Assert.False(registry.TryGetAgentInfo(riderId, out _), "Runtime state kept the knocked out rider");
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "Runtime state dropped the horse");
