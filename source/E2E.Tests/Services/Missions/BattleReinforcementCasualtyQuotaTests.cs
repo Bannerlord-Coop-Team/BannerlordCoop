@@ -43,11 +43,12 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
     /// <summary>A populated supplier whose origins resolve a real registered character. The party id is
     /// deliberately unresolvable — the casualty hooks under test don't need a party, and the origins then
     /// take the simple (party-less) path through the removal prefix.</summary>
-    private static CoopTroopSupplier CreateSuppliedSupplier(IObjectManager objectManager, string characterId, int reserveCount)
+    private static CoopTroopSupplier CreateSuppliedSupplier(IObjectManager objectManager, string characterId, int reserveCount,
+        int battleSize = 1000)
     {
         var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, objectManager, new BattleAgentBudget());
         supplier.SetReserve(new[] { new PartyReserve("unresolvable-party", 0, Entries(characterId, reserveCount)) },
-            sideTotal: reserveCount, playerOwnedParties: 0, authoritativeBattleSize: 1000);
+            sideTotal: reserveCount, playerOwnedParties: 0, authoritativeBattleSize: battleSize);
         return supplier;
     }
 
@@ -263,8 +264,9 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.Equal(0, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
             Assert.True(AgentMirror.TryGet(defender, out var removed));
             removed.IsActive = false;
-            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
-            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 1));
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2)); // one slot freed
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 1)); // room for 2, never more than asked
+            Assert.Equal(2, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 0, number: 2)); // no battle size yet: left to the render clamp
         });
     }
 
@@ -280,9 +282,7 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             var troop = Game.Current.PlayerTroop;
             mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
             mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
-            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
-            supplier.SetReserve(new[] { new PartyReserve("unresolvable-party", 0, Entries(characterId, 2)) },
-                sideTotal: 2, playerOwnedParties: 0, authoritativeBattleSize: 2);
+            var supplier = CreateSuppliedSupplier(client.ObjectManager, characterId, reserveCount: 2, battleSize: 2);
             var context = new MissionBattleSideSpawnContext(
                 new StubBattleSpawnLogic(default), BattleSideEnum.Defender, supplier, isPlayerSide: true);
             context._reservedTroops.AddRange(supplier.SupplyTroops(2));
