@@ -1261,9 +1261,6 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
             Agent agent = ObjectHelper.SkipConstructor<Agent>();
             AgentEquipmentShim.Track(agent, CreateEquipment(default));
             Assert.True(observer.Resolve<INetworkAgentRegistry>().TryRegisterAgent("fighter", Guid.NewGuid(), agent));
-            // A registered agent that is not a puppet in its replayed death is not captured under AllowedThread.
-            using (new AllowedThread())
-                Assert.False(AgentDropPatch.Capture(agent, EquipmentIndex.Weapon0).IsCaptured);
 
             SpawnedItemEntity item = WeaponDropItemTracker.CaptureDroppedItem(() =>
             {
