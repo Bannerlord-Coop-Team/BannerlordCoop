@@ -51,7 +51,7 @@ public class WeaponDropHandler : IWeaponDropHandler
 
     private static readonly ILogger Logger = LogManager.GetLogger<WeaponDropHandler>();
 
-    private sealed class ObservedDrop
+    internal sealed class ObservedDrop
     {
         public Agent Agent { get; }
         public EquipmentIndex EquipmentIndex { get; }
@@ -59,12 +59,11 @@ public class WeaponDropHandler : IWeaponDropHandler
         public SpawnedItemEntity Item { get; }
         public DateTime ExpiresAtUtc { get; }
         public bool HasLaterAuthoritativeSlotTransition { get; set; }
-        public bool HasPendingPickup { get; private set; }
+        public bool HasPendingPickup { get; set; }
         public WeaponPickedup PendingPickup { get; private set; }
+        public long PendingPickupOrder { get; private set; }
         public bool PendingPickupConsumed => PendingPickup.WorldItemConsumed;
         public short PendingRemainingAmount => PendingPickup.ResultingWorldItemAmount;
-        // The picker's own drop of this pending pickup, sent only once the pickup gets its identity.
-        public NetworkWeaponDropped HeldDrop { get; set; }
 
         public ObservedDrop(
             Agent agent,
@@ -79,10 +78,11 @@ public class WeaponDropHandler : IWeaponDropHandler
             ExpiresAtUtc = DateTime.UtcNow.Add(ObservedDropTimeout);
         }
 
-        public void RecordPendingPickup(WeaponPickedup pickup)
+        public void RecordPendingPickup(WeaponPickedup pickup, long order)
         {
             HasPendingPickup = true;
             PendingPickup = pickup;
+            PendingPickupOrder = order;
         }
     }
 
@@ -154,6 +154,7 @@ public class WeaponDropHandler : IWeaponDropHandler
     private readonly CancellationTokenSource expiryCancellation = new CancellationTokenSource();
     private Func<bool> isLocalHost = () => false;
     private float pruneElapsedSeconds;
+    private long pendingPickupCount;
     private bool disposed;
 
     public WeaponDropHandler(
@@ -302,28 +303,30 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
 
+        // A peer may still win a pickup that waits on its identity, so a drop of what it picked up cannot go out under
+        // a new id. The pickup is taken back and the drop removed; the item returns with its owner's drop.
+        ObservedDrop pickedFrom = SelectDroppedPendingPickup(
+            pendingDrops.Values.SelectMany(queue => queue), dropped.Agent, dropped.EquipmentIndex);
+        if (pickedFrom != null)
+        {
+            pickedFrom.HasPendingPickup = false;
+            AbandonObservedWorldItemIdentity(pickedFrom);
+            // Wait a frame before removing the drop: the engine is still inside its drop callback.
+            GameThread.EnqueueSafe(() =>
+            {
+                if (!disposed && dropped.DroppedItem != null && !worldItemSpawner.TryRemove(dropped.DroppedItem))
+                    Logger.Error("[WeaponDrop] Failed to remove drop of pending pickup slot={EquipmentIndex}",
+                        dropped.EquipmentIndex);
+            }, context: nameof(HandleWeaponDropped));
+            return;
+        }
+
         // A deregistered agent that still has a cosmetic identity is a casualty dropping its gear.
         bool casualty = !registered;
         if (!TryCreateTransition(agentInfo, dropped, casualty, out NetworkWeaponDropped message)) return;
 
-        // A pickup still waiting on its identity can lose to a peer and be rolled back, so its weapon's drop waits too.
-        // A refill is sent at once, since its drop also holds the slot's own ammo.
-        ObservedDrop pickedFrom = pendingDrops.Values.SelectMany(queue => queue).FirstOrDefault(observed =>
-            observed.HasPendingPickup &&
-            observed.HeldDrop == null &&
-            observed.PendingPickup.Agent == dropped.Agent &&
-            observed.PendingPickup.EquipmentIndex == dropped.EquipmentIndex &&
-            !WeaponPickupHandler.StackedOntoSlot(observed.PendingPickup));
-        if (pickedFrom != null)
-            pickedFrom.HeldDrop = message;
-        else
-            SendLocalDrop(message);
-    }
-
-    private void SendLocalDrop(NetworkWeaponDropped message)
-    {
         TrackAppliedDropId(message.DropId);
-        if (message.WorldItemId != Guid.Empty)
+        if (message.WorldItemId != Guid.Empty && dropped.DroppedItem != null)
         {
             RecordActiveDrop(message);
             MarkLiveDropApplied(message.WorldItemId);
@@ -341,6 +344,21 @@ public class WeaponDropHandler : IWeaponDropHandler
             message.ItemObjectId,
             message.WorldItemId);
     }
+
+    // The slot holds the latest pending pickup into it, since a broken shield leaves without a drop. A refill is left
+    // alone, as its drop also holds the slot's own ammo.
+    internal static ObservedDrop SelectDroppedPendingPickup(
+        IEnumerable<ObservedDrop> candidates,
+        Agent agent,
+        EquipmentIndex slot) =>
+        candidates
+            .Where(observed =>
+                observed.HasPendingPickup &&
+                observed.PendingPickup.Agent == agent &&
+                observed.PendingPickup.EquipmentIndex == slot &&
+                !observed.PendingPickup.StackedOntoSlot)
+            .OrderByDescending(observed => observed.PendingPickupOrder)
+            .FirstOrDefault();
 
     private void HandleNetworkWeaponDropped(MessagePayload<NetworkWeaponDropped> payload)
     {
@@ -892,23 +910,29 @@ public class WeaponDropHandler : IWeaponDropHandler
         if (!hasAgent && !message.IsCasualtyDrop)
             Logger.Warning("[WeaponDrop] Reconciling drop={DropId} without agent={AgentId}", message.DropId, message.AgentId);
 
-        if (message.WorldItemId != Guid.Empty &&
+        bool pickedUpEarlier = message.WorldItemId != Guid.Empty &&
             worldItemTransitionStates.TryGetValue(
                 message.WorldItemId,
                 out transitionState) &&
-            transitionState.IsPreDrop &&
-            (transitionState.SlotTransitions.Count > 0 ||
-             transitionState.HasRemainingAmount) &&
-            ApplyDropAfterPickup(
-                message,
-                ref canonical,
-                droppedWeapon,
-                hasAgent ? agentInfo : null,
-                transitionState.SlotTransitions.Contains(
-                    (message.AgentId, message.EquipmentIndex))))
+            transitionState.IsPreDrop;
+        if (pickedUpEarlier)
         {
-            ForwardAcceptedDrop(message);
-            return;
+            bool pickupLeftAResult = transitionState.SlotTransitions.Count > 0 || transitionState.HasRemainingAmount;
+            if (pickupLeftAResult)
+            {
+                bool applied = ApplyDropAfterPickup(
+                    message,
+                    ref canonical,
+                    droppedWeapon,
+                    hasAgent ? agentInfo : null,
+                    transitionState.SlotTransitions.Contains(
+                        (message.AgentId, message.EquipmentIndex)));
+                if (applied)
+                {
+                    ForwardAcceptedDrop(message);
+                    return;
+                }
+            }
         }
 
         if (message.WorldItemId != Guid.Empty &&
@@ -1370,7 +1394,7 @@ public class WeaponDropHandler : IWeaponDropHandler
 
         if (matched == null) return;
 
-        matched.RecordPendingPickup(pickup);
+        matched.RecordPendingPickup(pickup, ++pendingPickupCount);
         if (matched.PendingPickupConsumed && DateTime.UtcNow >= matched.ExpiresAtUtc)
         {
             GameThread.EnqueueSafe(
@@ -1388,9 +1412,6 @@ public class WeaponDropHandler : IWeaponDropHandler
             return;
         }
         messageBroker.Publish(this, new WorldItemIdentityResolved(observed.Item, worldItemId));
-        // The pickup was just sent, so the drop it held follows it.
-        if (observed.HeldDrop != null)
-            SendLocalDrop(observed.HeldDrop);
     }
 
     private void AbandonObservedWorldItemIdentity(ObservedDrop observed)
@@ -1399,12 +1420,6 @@ public class WeaponDropHandler : IWeaponDropHandler
         messageBroker.Publish(
             this,
             new WorldItemIdentityAbandoned(observed.Item));
-        // The pickup was just rolled back, so the weapon its held drop left on the ground was never the picker's.
-        NetworkWeaponDropped held = observed.HeldDrop;
-        if (held == null || !worldItemRegistry.TryGet(held.WorldItemId, out SpawnedItemEntity item)) return;
-        worldItemRegistry.Remove(held.WorldItemId);
-        if (worldItemSpawner.IsPresent(item) && !worldItemSpawner.TryRemove(item))
-            Logger.Error("[WeaponDrop] Failed to discard held drop={DropId}", held.DropId);
     }
 
     private void DiscardObservedDrop(

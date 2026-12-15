@@ -622,7 +622,7 @@ namespace Missions.Agents.Handlers
                 worldItemModifierId: worldItemModifierId,
                 pickupId: pickupId,
                 isStuckMissile: payload.WorldItem.IsStuckMissile(),
-                stackedOntoSlot: StackedOntoSlot(payload));
+                stackedOntoSlot: payload.StackedOntoSlot);
 
             if (!TryClaimMissilePickup(message))
             {
@@ -955,15 +955,6 @@ namespace Missions.Agents.Handlers
                 pickup.AgentId,
                 pickup.WorldItemId);
         }
-
-        // True when the pickup added its rounds to the ammo already in the slot instead of equipping in place of it.
-        // Vanilla OnItemPickup stacks only onto ammo with room left; it drops and replaces a full quiver, even of the same item.
-        internal static bool StackedOntoSlot(WeaponPickedup payload) =>
-            !payload.PreviousSlotWeapon.IsEmpty &&
-            payload.PreviousSlotWeapon.IsAnyConsumable() &&
-            payload.PreviousSlotAmount < payload.PreviousSlotWeapon.ModifiedMaxAmount &&
-            ReferenceEquals(payload.PreviousSlotWeapon.Item, payload.ResultingSlotWeapon.Item) &&
-            payload.ResultingSlotAmount > payload.PreviousSlotAmount;
 
         private void RejectPendingIdentityPickups(
             Queue<PendingIdentityPickup> pending,
@@ -1450,7 +1441,7 @@ namespace Missions.Agents.Handlers
                 if (!current.IsEmpty)
                     agent.RemoveEquippedWeapon(pickup.EquipmentIndex);
                 // Vanilla OnItemPickup already dropped a replaced weapon as a separate synced drop.
-                if (StackedOntoSlot(pickup))
+                if (pickup.StackedOntoSlot)
                 {
                     MissionWeapon previous = pickup.PreviousSlotWeapon;
                     agent.EquipWeaponWithNewEntity(pickup.EquipmentIndex, ref previous);

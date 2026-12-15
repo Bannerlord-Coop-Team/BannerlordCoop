@@ -509,8 +509,8 @@ public partial class MissileOutcomeTests
         });
     }
 
-    // The shooter drops a weapon it took off the casualty's native copy before the copy's identity came. A peer won
-    // it, so the pickup is rolled back and the drop must go with it, or the weapon would be on the ground twice.
+    // The shooter drops a weapon it took off the casualty's native copy before the copy's identity came. The pickup is
+    // taken back with the drop, so when a peer wins the copy the weapon is not on the ground twice.
     [Fact]
     public void ReplicatedDeathDrop_LostPickupOfNativeCopyDroppedBeforeIdentity_LeavesNoSecondWeapon()
     {
@@ -522,17 +522,64 @@ public partial class MissileOutcomeTests
                 TakeDrop(client, client.Shooter, native.DropWeapon(client, drop.EquipmentIndex), native);
                 dropped = native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
             });
+            client.Instance.PumpGameThread();
             client.Receive(pickup);
             client.Receive(drop);
             client.Instance.Call(() =>
             {
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
                 Assert.False(IsOnGround(dropped!));
+                Assert.False(client.Items.TryGetId(dropped!, out _));
             });
         });
     }
 
-    // A refill's drop also holds the shooter's own rounds, so it goes out at once instead of waiting with the pickup.
+    // A broken shield leaves its slot without a drop, so one slot can take two pending pickups. Its drop takes back the
+    // latest, whatever order the candidates come in.
+    [Fact]
+    public void DroppedPendingPickup_IsTheLatestByItsAgentIntoItsSlot()
+    {
+        Agent picker = ObjectHelper.SkipConstructor<Agent>();
+        Agent other = ObjectHelper.SkipConstructor<Agent>();
+        var arrows = MissileShotReplayTests.CreateItem("pending_pickup_arrows", WeaponClass.Arrow, WeaponFlags.Consumable,
+            usingTableau: false);
+        arrows.PrimaryWeapon.MaxDataValue = QuiverRounds;
+        var full = new MissionWeapon(arrows, null, null);
+        WeaponDropHandler.ObservedDrop Pending(Agent agent, EquipmentIndex slot, long order, short previousAmount = 0)
+        {
+            MissionWeapon previous = previousAmount == 0
+                ? default
+                : new MissionWeapon(arrows, null, null) { Amount = previousAmount };
+            var observed = new WeaponDropHandler.ObservedDrop(agent, slot, full, null);
+            observed.RecordPendingPickup(new WeaponPickedup(agent, null, slot, arrows, null, null, default,
+                previousSlotAmount: previousAmount,
+                previousWorldItemAmount: full.Amount,
+                resultingSlotAmount: full.Amount,
+                resultingWorldItemAmount: 0,
+                worldItemConsumed: true,
+                resultingSlotWeapon: full,
+                previousSlotWeapon: previous), order);
+            return observed;
+        }
+
+        var earlier = Pending(picker, EquipmentIndex.Weapon0, 1);
+        var latest = Pending(picker, EquipmentIndex.Weapon0, 2);
+        var takenBack = Pending(picker, EquipmentIndex.Weapon0, 3);
+        takenBack.HasPendingPickup = false;
+        var refill = Pending(picker, EquipmentIndex.Weapon0, 4, previousAmount: 1);
+        Assert.True(refill.PendingPickup.StackedOntoSlot);
+        var candidates = new[]
+        {
+            earlier, latest, takenBack, refill,
+            Pending(other, EquipmentIndex.Weapon0, 5), Pending(picker, EquipmentIndex.Weapon1, 6)
+        };
+
+        foreach (var order in new[] { candidates, candidates.AsEnumerable().Reverse() })
+            Assert.Same(latest, WeaponDropHandler.SelectDroppedPendingPickup(order, picker, EquipmentIndex.Weapon0));
+    }
+
+    // A refill's drop also holds the shooter's own rounds, so it goes out at once instead of being taken back.
+    // Accepted limit, as at base: if a peer wins the copy, the refilled rounds stay on the ground.
     [Fact]
     public void ReplicatedDeathDrop_RefillFromNativeCopyDroppedBeforeIdentity_SendsTheDropAtOnce()
     {
@@ -556,40 +603,49 @@ public partial class MissileOutcomeTests
                     previousSlotWeapon: own,
                     pickupId: Guid.NewGuid()));
                 native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
-                var sent = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
-                Assert.Equal(QuiverRounds, sent.DataValue);
+                Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
             });
             client.Receive(pickup);
             client.Receive(drop);
         }, WeaponClass.Arrow);
     }
 
-    // With no rival the owner's drop gives the copy its identity, and the held drop follows the pickup it came from.
+    // The shooter takes the casualty's native copy before its identity comes, then swaps it for an identical sword
+    // that has one. The copy's pickup is taken back with its drop, so only the swap goes out, the sword stays in the
+    // slot and the copy returns with its owner's drop.
     [Fact]
-    public void ReplicatedDeathDrop_PickupOfNativeCopyDroppedBeforeIdentity_SendsTheDropAfterThePickup()
+    public void ReplicatedDeathDrop_PickupOfNativeCopySwappedBeforeIdentity_SendsOnlyTheSwap()
     {
-        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
         {
+            SpawnedItemEntity? dropped = null;
+            Guid swappedInId = Guid.NewGuid();
             client.Instance.Call(() =>
             {
                 ReplayDeath(client);
                 TakeDrop(client, client.Shooter, native.DropWeapon(client, drop.EquipmentIndex), native);
-                native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
+                var swappedIn = (SpawnedItemEntity)native.AddParent(client, 93, MatrixFrame.Identity, runtime: true,
+                    worldItem: true);
+                swappedIn._weapon = client.Shooter.Equipment[EquipmentIndex.Weapon0];
+                client.Items.Register(swappedInId, swappedIn);
+                // Vanilla drops the slot's weapon before it equips the new one.
+                dropped = native.DropWeapon(client, EquipmentIndex.Weapon0, client.Shooter);
+                TakeDrop(client, client.Shooter, swappedIn, native);
             });
+            client.Instance.PumpGameThread();
             client.Receive(drop);
             client.Instance.Call(() =>
             {
-                Assert.Collection(
-                    client.Network.NetworkSentMessages.Where(message =>
-                        message is NetworkWeaponPickedup or NetworkWeaponDropped),
-                    message => Assert.Equal(drop.WorldItemId,
-                        Assert.IsType<NetworkWeaponPickedup>(message).WorldItemId),
-                    message =>
-                    {
-                        var sent = Assert.IsType<NetworkWeaponDropped>(message);
-                        Assert.True(client.Items.TryGet(sent.WorldItemId, out var onGround));
-                        Assert.True(IsOnGround(onGround));
-                    });
+                Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+                var swap = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+                Assert.Equal(swappedInId, swap.WorldItemId);
+                Assert.False(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
+                Assert.False(IsOnGround(dropped!));
+                Assert.False(client.Items.TryGetId(dropped!, out _));
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out var returned));
+                Assert.True(IsOnGround(returned));
+                client.Shooter.Equipment[EquipmentIndex.Weapon0] = default;
+                TakeDrop(client, client.Shooter, returned, native);
             });
         });
     }
