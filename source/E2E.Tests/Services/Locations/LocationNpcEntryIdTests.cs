@@ -261,4 +261,35 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Mock.Get(host.Instance.CampaignMissionContext).Verify(mission => mission.OnCharacterLocationChanged(
             It.IsAny<LocationCharacter>(), host.Location, null), Times.Never);
     }
+
+    [Fact]
+    public void ServerRemovalOfSameTemplateNpc_FadesThatNpcsAgent()
+    {
+        var (host, serverLocation, _) = EnterMissionWithSyncedNpcs(2, "A");
+        Agent survivor = null!;
+        Agent removed = null!;
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            var handler = host.Mission.LocationAgentHandler;
+            // The fixture builds the handler without a mission, and vanilla's fade reads the mission's state.
+            handler.Mission = host.Mission.Shell;
+            // Stands in for vanilla CampaignMissionComponent, which fades the agent of an exiting entry.
+            Mock.Get(host.Instance.CampaignMissionContext)
+                .Setup(mission => mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), host.Location, null))
+                .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
+                    handler.FadeoutExitingLocationCharacter(entry));
+            var entries = host.Location.GetCharacterList().ToList();
+            survivor = host.Mission.SpawnAgent(entries[0].GetAgentBuildData());
+            removed = host.Mission.SpawnAgent(entries[1].GetAgentBuildData());
+        });
+
+        Server.Call(() => serverLocation.RemoveLocationCharacter(serverLocation.GetCharacterList().Last()));
+
+        host.Instance.Call(() =>
+        {
+            Assert.True(survivor.IsActive());
+            Assert.False(removed.IsActive());
+        });
+    }
 }
