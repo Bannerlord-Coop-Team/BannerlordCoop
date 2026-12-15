@@ -49,8 +49,10 @@ public interface INetworkAgentRegistry : IDisposable
     // Routed damage relies on this to resolve dead attackers and victims.
     bool TryGetCosmeticAgent(Guid agentId, out Agent agent);
     bool TryGetCosmeticAgentId(Agent agent, out Guid agentId);
-    // Also gives the authority it last had, which a native drop after deregistration needs.
-    bool TryGetCosmeticAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled);
+    // Also gives the authority it last had and whether it is still registered, which a native drop after
+    // deregistration needs.
+    bool TryGetCosmeticAgentInfo(
+        Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled, out bool registered);
     void ForgetCosmeticAgent(Agent agent);
     bool TryGetAgentInfo(string movementScopeId, ushort movementId, out CoopAgentInfo agentInfo);
     bool TryGetHeroAgentInfo(Hero hero, out CoopAgentInfo agentInfo);
@@ -364,13 +366,15 @@ public class NetworkAgentRegistry : INetworkAgentRegistry
         }
     }
 
-    public bool TryGetCosmeticAgentInfo(Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled)
+    public bool TryGetCosmeticAgentInfo(
+        Agent agent, out CoopAgentInfo agentInfo, out bool locallyControlled, out bool registered)
     {
         lock (gate)
         {
             agentInfo = null;
             bool found = agent != null && cosmeticAgentInfo.TryGetValue(agent, out agentInfo);
             locallyControlled = found && IsLocallyControlled(agentInfo);
+            registered = found && AgentToInfo.ContainsKey(agent);
             return found;
         }
     }

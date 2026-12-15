@@ -1309,7 +1309,7 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
+    internal static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
     {
         if (!__2 || !AgentMirror.TryGet(__instance, out var mirror)) return true;
         var weapon = mirror.Equipment[__0];

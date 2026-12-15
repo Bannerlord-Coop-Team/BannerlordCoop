@@ -24,6 +24,8 @@ public static class NativeAgentFields
     private static readonly UIntPtr PuppetController = Cell((long)AgentControllerType.None);
     private static readonly UIntPtr AiController = Cell((long)AgentControllerType.AI);
     private static readonly UIntPtr PlayerController = Cell((long)AgentControllerType.Player);
+    // One cell per wieldable index, None first, read by the wielded item index pointers.
+    private static readonly UIntPtr[] WieldedIndexCells = BuildWieldedIndexCells();
 
     /// <summary>Backs an active agent's character, health, origin, team and flags with its mirrored values.</summary>
     public static void Back(Agent agent, MirrorAgent mirror)
@@ -54,8 +56,15 @@ public static class NativeAgentFields
     /// <summary>Backs the wielded item index pointers with the mirrored values at the time of the call.</summary>
     public static void BackWieldedIndices(Agent agent, MirrorAgent mirror)
     {
-        agent._primaryWieldedItemIndexPointer = Cell((long)mirror.PrimaryWieldedItemIndex);
-        agent._offHandWieldedItemIndexPointer = Cell((long)mirror.OffhandWieldedItemIndex);
+        agent._primaryWieldedItemIndexPointer = WieldedIndexCells[(int)mirror.PrimaryWieldedItemIndex + 1];
+        agent._offHandWieldedItemIndexPointer = WieldedIndexCells[(int)mirror.OffhandWieldedItemIndex + 1];
+    }
+
+    private static UIntPtr[] BuildWieldedIndexCells()
+    {
+        var cells = new UIntPtr[(int)EquipmentIndex.NumAllWeaponSlots + 1];
+        for (int i = 0; i < cells.Length; i++) cells[i] = Cell(i - 1);
+        return cells;
     }
 
     /// <summary>Copies the mirrored health into a backed agent.</summary>

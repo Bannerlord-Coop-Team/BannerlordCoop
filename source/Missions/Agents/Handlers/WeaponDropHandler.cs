@@ -304,7 +304,8 @@ public class WeaponDropHandler : IWeaponDropHandler
     private void HandleWeaponDropped(MessagePayload<WeaponDropped> payload)
     {
         WeaponDropped dropped = payload.What;
-        if (!networkAgentRegistry.TryGetCosmeticAgentInfo(dropped.Agent, out var agentInfo, out bool locallyControlled))
+        if (!networkAgentRegistry.TryGetCosmeticAgentInfo(
+                dropped.Agent, out var agentInfo, out bool locallyControlled, out bool registered))
         {
             Logger.Debug("[WeaponDrop] Ignored unregistered agent drop slot={EquipmentIndex}", dropped.EquipmentIndex);
             return;
@@ -317,7 +318,7 @@ public class WeaponDropHandler : IWeaponDropHandler
         }
 
         // A deregistered agent that still has a cosmetic identity is a casualty dropping its gear.
-        bool casualty = !networkAgentRegistry.TryGetAgentInfo(dropped.Agent, out _);
+        bool casualty = !registered;
         if (!TryCreateTransition(agentInfo, dropped, casualty, out NetworkWeaponDropped message)) return;
 
         TrackAppliedDropId(message.DropId);

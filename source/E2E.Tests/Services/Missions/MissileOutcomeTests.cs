@@ -1836,16 +1836,21 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         {
             // The optimized patched OnItemPickup inlines Agent getters past the fixture shims, so back the real fields.
             Assert.True(AgentMirror.TryGet(picker, out var mirror));
-            native.Picker = picker;
             NativeAgentFields.BackForProximityCheck(picker, mirror);
             NativeAgentFields.BackWieldedIndices(picker, mirror);
             picker.Equipment = mirror.Equipment;
             AccessTools.Field(typeof(Agent), "_components").SetValue(picker, new MBList<AgentComponent>());
             WeaponPickedup? published = null;
             Action<MessagePayload<WeaponPickedup>> record = payload => published = payload.What;
+            IMBAgent engine = MBAPI.IMBAgent;
             Broker.Subscribe(record);
+            MBAPI.IMBAgent = NativeFixture.PickupEngine(picker);
             try { picker.OnItemPickup(item, EquipmentIndex.None, out _); }
-            finally { Broker.Unsubscribe(record); }
+            finally
+            {
+                MBAPI.IMBAgent = engine;
+                Broker.Unsubscribe(record);
+            }
             Assert.True(published.HasValue);
             return published!.Value;
         }
@@ -2032,8 +2037,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }
 
         private readonly List<Client> pickupClients = new();
-        private IMBAgent? originalAgentApi;
-        public Agent? Picker { get; set; }
 
         // Lets vanilla Agent.OnItemPickup make the pickup decision under Coop's pickup patch; only its engine calls
         // are stubbed. Call on the game thread.
@@ -2043,12 +2046,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             {
                 Patch(typeof(Agent), nameof(Agent.DropItem), nameof(DropForPickup));
                 Patch(typeof(Agent), nameof(Agent.EquipWeaponFromSpawnedItemEntity), nameof(EquipFromItem));
-                // The optimized patched OnItemPickup inlines Agent's one line engine calls past any Harmony stub, so
-                // they are answered at the engine API.
-                originalAgentApi = MBAPI.IMBAgent;
-                IMBAgent agentApi = DispatchProxy.Create<IMBAgent, EntityEngine>();
-                ((EntityEngine)(object)agentApi).Call = InvokeAgent;
-                MBAPI.IMBAgent = agentApi;
                 Patches? patches = Harmony.GetPatchInfo(AccessTools.Method(typeof(Agent), nameof(Agent.OnItemPickup)));
                 if (patches == null || !patches.Postfixes.Any(patch => patch.PatchMethod.DeclaringType == typeof(AgentPickupPatch)))
                     harmony.CreateClassProcessor(typeof(AgentPickupPatch)).Patch();
@@ -2056,19 +2053,25 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             pickupClients.Add(client);
         }
 
-        private object? InvokeAgent(MethodInfo method, object?[] args)
+        // The optimized patched OnItemPickup inlines Agent's one line engine calls past any Harmony stub, so the
+        // picker's pickup answers them at the engine API.
+        public static IMBAgent PickupEngine(Agent picker)
         {
-            switch (method.Name)
+            IMBAgent engine = DispatchProxy.Create<IMBAgent, EntityEngine>();
+            ((EntityEngine)(object)engine).Call = (method, args) =>
             {
-                case nameof(IMBAgent.TryToWieldWeaponInSlot): return null;
-                case nameof(IMBAgent.SetWeaponAmountInSlot):
-                    var slot = (EquipmentIndex)(int)args[1]!;
-                    MissionWeapon weapon = Picker!.Equipment[slot];
-                    weapon.Amount = (short)args[2]!;
-                    Picker.Equipment[slot] = weapon;
-                    return null;
-                default: throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
-            }
+                switch (method.Name)
+                {
+                    case nameof(IMBAgent.TryToWieldWeaponInSlot): return null;
+                    case nameof(IMBAgent.SetWeaponAmountInSlot):
+                        if (!MissionEngineFixture.Agent_SetWeaponAmountInSlot(
+                                picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!, (bool)args[3]!))
+                            return null;
+                        break;
+                }
+                throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
+            };
+            return engine;
         }
 
         private static bool DropForPickup(Agent __instance, EquipmentIndex itemIndex)
@@ -2429,7 +2432,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             if (bounceVoiceBridge != null) bounceVoiceBridge.SetValue(null, previousBounceVoices);
 #endif
             if (entityBridge != null) entityBridge.SetValue(null, originalEntityBridge);
-            if (pickupClients.Count > 0) MBAPI.IMBAgent = originalAgentApi;
             current = null!;
         }
     }
