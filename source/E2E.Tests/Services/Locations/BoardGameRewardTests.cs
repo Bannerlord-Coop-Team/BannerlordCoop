@@ -4,13 +4,13 @@ using E2E.Tests.Services.MapEvents;
 using GameInterface.Services.Locations.BoardGames.Messages;
 using GameInterface.Services.Locations.BoardGames.Patches;
 using GameInterface.Services.Players;
-using Helpers;
 using SandBox.CampaignBehaviors;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using Xunit;
 using Xunit.Abstractions;
+using static Helpers.BoardGameHelper;
 
 namespace E2E.Tests.Services.Locations;
 
@@ -24,9 +24,9 @@ public sealed class BoardGameRewardTests : MapEventTestBase
     }
 
     [Theory]
-    [InlineData(500, BoardGameHelper.BoardGameState.Win, StartingGold + 500)]
-    [InlineData(200, BoardGameHelper.BoardGameState.Loss, StartingGold - 200)]
-    public void TavernResult_ForwardsCapturedBetAndSettlesGoldEverywhere(int betAmount, BoardGameHelper.BoardGameState outcome, int expectedGold)
+    [InlineData(500, BoardGameState.Win, StartingGold + 500)]
+    [InlineData(200, BoardGameState.Loss, StartingGold - 200)]
+    public void TavernResult_ForwardsCapturedBetAndSettlesGoldEverywhere(int betAmount, BoardGameState outcome, int expectedGold)
     {
         var client = Clients.First();
         var heroId = BindPlayer(client);
@@ -38,38 +38,32 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         Assert.Equal(betAmount, message.BetAmount);
         Assert.Equal(outcome, message.GameOver);
 
+        // The player's own client must land on the server's value, not just the server.
+        TestEnvironment.FlushCoalescer();
         AssertGoldEverywhere(heroId, expectedGold);
     }
 
-    [Fact]
-    public void TavernWin_ZeroBet_SendsNothing()
+    [Theory]
+    [InlineData(0, BoardGameState.Win)]
+    [InlineData(500, BoardGameState.Draw)]
+    public void TavernNonPayout_SendsNothing(int betAmount, BoardGameState state)
     {
         var client = Clients.First();
 
-        PlayTavernGame(client, 0, BoardGameHelper.BoardGameState.Win);
-
-        Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
-    }
-
-    [Fact]
-    public void TavernDraw_SendsNothing()
-    {
-        var client = Clients.First();
-
-        PlayTavernGame(client, 500, BoardGameHelper.BoardGameState.Draw);
+        PlayTavernGame(client, betAmount, state);
 
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
     }
 
     [Theory]
-    [InlineData(BoardGameHelper.BoardGameState.Loss)]
-    [InlineData(BoardGameHelper.BoardGameState.Draw)]
-    public void LordNonWin_SendsNothing(BoardGameHelper.BoardGameState state)
+    [InlineData(BoardGameState.Loss)]
+    [InlineData(BoardGameState.Draw)]
+    public void LordNonWin_SendsNothing(BoardGameState state)
     {
         var client = Clients.First();
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Normal, state);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, state);
 
         Assert.Empty(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
     }
@@ -81,14 +75,16 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var heroId = BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         float xpBefore = StewardXp(heroId);
+        float opposingXpBefore = StewardXp(opposingHeroId);
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Normal, BoardGameHelper.BoardGameState.Win);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win);
 
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.Equal(BoardGameHelper.AIDifficulty.Normal, message.Difficulty);
+        var message = SentLordResult(client);
+        Assert.Equal(AIDifficulty.Normal, message.Difficulty);
         Assert.Equal(LordBoardGameReward.None, message.Reward);
         Assert.False(message.ExtraXp);
         Assert.True(StewardXp(heroId) > xpBefore);
+        Assert.Equal(opposingXpBefore, StewardXp(opposingHeroId));
     }
 
     [Fact]
@@ -108,10 +104,9 @@ public sealed class BoardGameRewardTests : MapEventTestBase
             relationBefore = playerHero.GetRelation(opposingHero);
         });
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Normal, BoardGameHelper.BoardGameState.Win, b => b._relationGained = true);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, b => b._relationGained = true);
 
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.Equal(LordBoardGameReward.Relation, message.Reward);
+        Assert.Equal(LordBoardGameReward.Relation, SentLordResult(client).Reward);
 
         // Vanilla ApplyPlayerRelation(opposingHero, 1); no Charm perks on a fresh hero to scale it.
         Server.Call(() =>
@@ -138,10 +133,9 @@ public sealed class BoardGameRewardTests : MapEventTestBase
             influenceBefore = opposingClan.Influence;
         });
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Hard, BoardGameHelper.BoardGameState.Win, b => b._influenceGained = true);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._influenceGained = true);
 
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.Equal(LordBoardGameReward.Influence, message.Reward);
+        Assert.Equal(LordBoardGameReward.Influence, SentLordResult(client).Reward);
 
         // Vanilla ApplyForBoardGameWon(opposingHero, 1f) credits the opposing lord's clan, not the player's.
         Server.Call(() => Assert.Equal(influenceBefore + 1f, Server.GetRegisteredObject<Hero>(opposingHeroId).Clan.Influence));
@@ -156,11 +150,27 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         float renownBefore = 0;
         Server.Call(() => renownBefore = Server.GetRegisteredObject<Hero>(heroId).Clan.Renown);
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Hard, BoardGameHelper.BoardGameState.Win, b => b._renownGained = true);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._renownGained = true);
 
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.Equal(LordBoardGameReward.Renown, message.Reward);
+        Assert.Equal(LordBoardGameReward.Renown, SentLordResult(client).Reward);
         Server.Call(() => Assert.Equal(renownBefore + 1f, Server.GetRegisteredObject<Hero>(heroId).Clan.Renown));
+    }
+
+    [Fact]
+    public void LordWin_AfterRewardedWin_DoesNotRepeatReward()
+    {
+        var client = Clients.First();
+        BindPlayer(client);
+        var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
+        BoardGameCampaignBehavior behavior = null!;
+        client.Call(() => behavior = new BoardGameCampaignBehavior());
+
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._renownGained = true, behavior);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, behavior: behavior);
+
+        Assert.Collection(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>(),
+            first => Assert.Equal(LordBoardGameReward.Renown, first.Reward),
+            second => Assert.Equal(LordBoardGameReward.None, second.Reward));
     }
 
     [Fact]
@@ -171,10 +181,9 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         float opposingXpBefore = StewardXp(opposingHeroId);
 
-        PlayAgainstLord(client, opposingHeroId, BoardGameHelper.AIDifficulty.Normal, BoardGameHelper.BoardGameState.Win, b => b._opposingHeroExtraXPGained = true);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, b => b._opposingHeroExtraXPGained = true);
 
-        var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
-        Assert.True(message.ExtraXp);
+        Assert.True(SentLordResult(client).ExtraXp);
         Assert.True(StewardXp(opposingHeroId) > opposingXpBefore);
     }
 
@@ -188,9 +197,9 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         return heroId;
     }
 
-    private static void PlayTavernGame(EnvironmentInstance instance, int bet, BoardGameHelper.BoardGameState state)
+    private static void PlayTavernGame(EnvironmentInstance client, int bet, BoardGameState state)
     {
-        instance.Call(() =>
+        client.Call(() =>
         {
             var behavior = new BoardGameCampaignBehavior();
             behavior._betAmount = bet;
@@ -201,19 +210,24 @@ public sealed class BoardGameRewardTests : MapEventTestBase
     }
 
     // rollOutcome stands in for vanilla's rolls, which run between the prefix and postfix.
+    // Pass a behavior to replay on one instance, as vanilla does across games.
     private static void PlayAgainstLord(EnvironmentInstance client, string opposingHeroId,
-        BoardGameHelper.AIDifficulty difficulty, BoardGameHelper.BoardGameState state, Action<BoardGameCampaignBehavior>? rollOutcome = null)
+        AIDifficulty difficulty, BoardGameState state, Action<BoardGameCampaignBehavior>? rollOutcome = null,
+        BoardGameCampaignBehavior? behavior = null)
     {
         client.Call(() =>
         {
             Assert.True(client.ObjectManager.TryGetObject<Hero>(opposingHeroId, out var opposing));
-            var behavior = new BoardGameCampaignBehavior();
-            behavior._difficulty = difficulty;
-            BoardGameRewardPatches.Prefix(behavior, out int bet);
-            rollOutcome?.Invoke(behavior);
-            BoardGameRewardPatches.Postfix(behavior, opposing, state, bet);
+            var game = behavior ?? new BoardGameCampaignBehavior();
+            game._difficulty = difficulty;
+            BoardGameRewardPatches.Prefix(game, out int bet);
+            rollOutcome?.Invoke(game);
+            BoardGameRewardPatches.Postfix(game, opposing, state, bet);
         });
     }
+
+    private static NetworkBoardGameLordResult SentLordResult(EnvironmentInstance client)
+        => Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
 
     private float StewardXp(string heroId)
     {
@@ -222,10 +236,8 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         return xp;
     }
 
-    // The player's own client must land on the server's value, not just the server.
     private void AssertGoldEverywhere(string heroId, int expected)
     {
-        TestEnvironment.FlushCoalescer();
         Server.Call(() => Assert.Equal(expected, Server.GetRegisteredObject<Hero>(heroId).Gold));
         foreach (var client in Clients)
             client.Call(() => Assert.Equal(expected, client.GetRegisteredObject<Hero>(heroId).Gold));
