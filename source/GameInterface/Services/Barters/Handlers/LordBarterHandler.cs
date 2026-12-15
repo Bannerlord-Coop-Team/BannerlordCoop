@@ -490,7 +490,10 @@ internal sealed partial class LordBarterHandler : IHandler
         return false;
     }
 
+    // A holder whose own party no longer resolves holds nothing
     private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
+        conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
+        objectManager.TryGetObjectWithLogging(engagement.EngagerPartyId, out PartyBase _) &&
         objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
         conversationPartyTracker.IsHolding(peer, contextParty);
 

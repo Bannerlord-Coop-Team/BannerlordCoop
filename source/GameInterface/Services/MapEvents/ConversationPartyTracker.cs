@@ -57,7 +57,7 @@ internal sealed class ConversationPartyTracker : IHandler
 
     /// <summary>
     /// Object manager shared with the engagement guards, so per-frame checks reuse the DI-wired instance instead
-    /// of resolving it from the container on every call. <see cref="IsHolding"/> uses it too.
+    /// of resolving it from the container on every call. <see cref="IsHolding(object, PartyBase)"/> uses it too.
     /// </summary>
     internal IObjectManager ObjectManager { get; }
 

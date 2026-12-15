@@ -1951,8 +1951,8 @@ public class LordBarterSyncTests : MapEventTestBase
             Assert.Equal("The lord barter no longer matches the server's available terms.", unaffordable.Reason);
             Server.Call(() =>
             {
-                // Vanilla sends a talk with an attached member to its leader, so a direct hold on the member means
-                // player two's request reached the server before the member attached
+                // Models a request that targeted the member before it attached: vanilla targets the leader once the
+                // member is attached, but the server engages the party the request names
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
                 Assert.True(ConversationPartyHold.TryEngage(
                     tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: false));
