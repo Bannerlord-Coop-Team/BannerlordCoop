@@ -462,7 +462,7 @@ internal sealed partial class LordBarterHandler : IHandler
     /// <summary>
     /// Whether a DIFFERENT peer already holds a live authorization against this lord. Expired entries
     /// do not reserve anything, so a player who walked away cannot block the lord for the rest of the
-    /// session. A map party authorization also stops reserving once its conversation hold is gone.
+    /// session.
     /// </summary>
     private bool IsTargetHeldByAnotherPeer(NetPeer peer, string targetHeroId)
     {

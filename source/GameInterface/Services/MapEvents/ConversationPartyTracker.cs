@@ -252,14 +252,15 @@ internal sealed class ConversationPartyTracker : IHandler
         }
     }
 
-    /// <summary>Resolves the current party ids on the game thread for the hold check.</summary>
+    /// <summary>Must run on the game thread: reads the party's live army attachment.</summary>
     public bool HoldsPartyOrItsArmy(object engagerKey, PartyBase engagerParty, PartyBase party)
     {
-        if (!ObjectManager.TryGetId(engagerParty, out var engagerPartyId)) return false;
-
-        ObjectManager.TryGetId(party, out var partyId);
-        ObjectManager.TryGetId(party.MobileParty?.AttachedTo?.Party, out var leaderPartyId);
-        return HoldsPartyOrItsArmy(engagerKey, engagerPartyId, partyId, leaderPartyId);
+        var leader = party.MobileParty?.AttachedTo?.Party;
+        string leaderPartyId = null;
+        return ObjectManager.TryGetId(engagerParty, out var engagerPartyId) &&
+               ObjectManager.TryGetId(party, out var partyId) &&
+               (leader == null || ObjectManager.TryGetId(leader, out leaderPartyId)) &&
+               HoldsPartyOrItsArmy(engagerKey, engagerPartyId, partyId, leaderPartyId);
     }
 
     /// <summary>
