@@ -13,7 +13,7 @@ namespace Missions.Battles;
 /// </summary>
 public interface INavalShipEngine
 {
-    /// <summary>The live hulls of the current mission.</summary>
+    /// <summary>The live hulls of the current mission, as vanilla's own list: don't spawn or remove a hull while iterating it.</summary>
     IReadOnlyList<MissionObject> Hulls { get; }
 
     /// <summary>

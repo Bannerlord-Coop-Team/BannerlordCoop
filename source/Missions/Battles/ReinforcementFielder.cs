@@ -36,6 +36,9 @@ public interface IReinforcementFielder : IDisposable
     /// </summary>
     IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side);
 
+    /// <summary>[Game thread] Whether a side has queued migration reserve for <see cref="TakeMigrationReserve"/> to hand over.</summary>
+    bool HasMigrationReserve(BattleSideEnum side);
+
     /// <summary>
     /// [Game thread] Removes recovered troops a late replay brought in after they were taken, reading the live agents
     /// once for the whole batch, so a mission still holding them does not field them twice. Returns how many it removed.
@@ -458,6 +461,9 @@ public class ReinforcementFielder : IReinforcementFielder
         }
         return spawned;
     }
+
+    public bool HasMigrationReserve(BattleSideEnum side) =>
+        (side == BattleSideEnum.Attacker || side == BattleSideEnum.Defender) && recoveryParties[(int)side].Count > 0;
 
     public IReadOnlyList<CoopAgentOrigin> TakeMigrationReserve(BattleSideEnum side)
     {

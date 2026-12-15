@@ -65,7 +65,7 @@ public class NavalShipEngine : INavalShipEngine
     private static NavalShipsLogic ShipsLogic => Mission.Current?.GetMissionBehavior<NavalShipsLogic>();
 
     public IReadOnlyList<MissionObject> Hulls =>
-        ShipsLogic?.AllShips.Cast<MissionObject>().ToList() ?? new List<MissionObject>();
+        (IReadOnlyList<MissionObject>)ShipsLogic?.AllShips ?? Array.Empty<MissionObject>();
 
     public bool IsDeploymentMode => ShipsLogic?.IsDeploymentMode == true;
 

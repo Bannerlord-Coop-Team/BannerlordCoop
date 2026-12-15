@@ -58,6 +58,9 @@ public class NavalMigrationReserveFielder : INavalMigrationReserveFielder
 
         foreach (var side in Sides)
         {
+            // Reserve exists only after a host change, so most ticks read no hull.
+            if (pending[(int)side].Count == 0 && !reinforcementFielder.HasMigrationReserve(side)) continue;
+
             var hulls = AfloatHostHulls(side);
             if (hulls.Count == 0) continue;
 
