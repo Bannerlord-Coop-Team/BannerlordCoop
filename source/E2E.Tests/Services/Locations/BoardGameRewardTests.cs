@@ -26,17 +26,17 @@ public sealed class BoardGameRewardTests : MapEventTestBase
     [Theory]
     [InlineData(500, BoardGameState.Win, StartingGold + 500)]
     [InlineData(200, BoardGameState.Loss, StartingGold - 200)]
-    public void TavernResult_ForwardsCapturedBetAndSettlesGoldEverywhere(int betAmount, BoardGameState outcome, int expectedGold)
+    public void TavernResult_ForwardsCapturedBetAndSettlesGoldEverywhere(int betAmount, BoardGameState state, int expectedGold)
     {
         var client = Clients.First();
         var heroId = BindPlayer(client);
         Server.Call(() => Server.GetRegisteredObject<Hero>(heroId).Gold = StartingGold);
 
-        PlayTavernGame(client, betAmount, outcome);
+        PlayTavernGame(client, betAmount, state);
 
         var message = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameTavernResult>());
         Assert.Equal(betAmount, message.BetAmount);
-        Assert.Equal(outcome, message.GameOver);
+        Assert.Equal(state, message.GameOver);
 
         // Flush the coalesced gold sync so clients hold the server's value before asserting.
         TestEnvironment.FlushCoalescer();
@@ -75,7 +75,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var heroId = BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         float xpBefore = StewardXp(heroId);
-        float opposingXpBefore = StewardXp(opposingHeroId);
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win);
 
@@ -84,7 +83,6 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         Assert.Equal(LordBoardGameReward.None, message.Reward);
         Assert.False(message.ExtraXp);
         Assert.True(StewardXp(heroId) > xpBefore);
-        Assert.Equal(opposingXpBefore, StewardXp(opposingHeroId));
     }
 
     [Fact]
@@ -160,25 +158,28 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         client.Call(() => behavior = new BoardGameCampaignBehavior());
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, rollOutcome: b => b._renownGained = true, behavior: behavior);
-        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, behavior: behavior);
+        // Normal with no roll is vanilla's "gained nothing" route; Hard always rolls a reward.
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, behavior: behavior);
 
         Assert.Collection(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>(),
             first => Assert.Equal(LordBoardGameReward.Renown, first.Reward),
             second => Assert.Equal(LordBoardGameReward.None, second.Reward));
     }
 
-    [Fact]
-    public void LordWin_Normal_ExtraXp_GivesOpposingLordStewardXp()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LordWin_Normal_ExtraXp_GivesOpposingLordStewardXpOnlyWhenRolled(bool extraXp)
     {
         var client = Clients.First();
         BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         float opposingXpBefore = StewardXp(opposingHeroId);
 
-        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, b => b._opposingHeroExtraXPGained = true);
+        PlayAgainstLord(client, opposingHeroId, AIDifficulty.Normal, BoardGameState.Win, b => b._opposingHeroExtraXPGained = extraXp);
 
-        Assert.True(SentLordResult(client).ExtraXp);
-        Assert.True(StewardXp(opposingHeroId) > opposingXpBefore);
+        Assert.Equal(extraXp, SentLordResult(client).ExtraXp);
+        Assert.Equal(extraXp, StewardXp(opposingHeroId) > opposingXpBefore);
     }
 
     private string BindPlayer(EnvironmentInstance client)
