@@ -9,13 +9,11 @@ using GameInterface.Tests.Bootstrap.Modules;
 using System.Runtime.Serialization;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
-using TaleWorlds.ObjectSystem;
 using Xunit;
 using static TaleWorlds.Core.WeaponComponentData;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
-    [Collection(nameof(MBObjectManagerCollection))]
     public class ItemObjectSerializationTest
     {
         ILifetimeScope container;
@@ -78,24 +76,17 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             var objectManager = container.Resolve<IObjectManager>();
             ItemObject itemObject = new ItemObject("My Listed Item");
 
-            // Registered the way ItemObjectRegistry.RegisterAllObjects registers the game's item list
-            MBObjectManager.Instance.RegisterObject(itemObject);
-            try
-            {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+            // In the game's item list and held under the id ItemObjectRegistry.RegisterAllObjects gives it
+            container.Resolve<FakeGameItemList>().Add(itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
-                var factory = container.Resolve<IBinaryPackageFactory>();
-                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-                Assert.Same(itemObject, returnedPackage.Unpack<ItemObject>(deserializeFactory));
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(itemObject);
-            }
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            Assert.Same(itemObject, returnedPackage.Unpack<ItemObject>(deserializeFactory));
         }
 
         [Fact]
@@ -104,25 +95,18 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             var objectManager = container.Resolve<IObjectManager>();
             ItemObject itemObject = new ItemObject("My Missing Listed Item");
 
-            MBObjectManager.Instance.RegisterObject(itemObject);
-            try
-            {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+            container.Resolve<FakeGameItemList>().Add(itemObject);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
-                var factory = container.Resolve<IBinaryPackageFactory>();
-                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-                Assert.True(objectManager.Remove(itemObject));
+            Assert.True(objectManager.Remove(itemObject));
 
-                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-                Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(itemObject);
-            }
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            Assert.Null(returnedPackage.Unpack<ItemObject>(deserializeFactory));
         }
 
         [Fact]
@@ -133,29 +117,22 @@ namespace GameInterface.Tests.Serialization.SerializerTests
             ItemObject listedItem = new ItemObject("same_id_item_2131");
             ItemObject itemObject = new ItemObject("same_id_item_2131") { Value = 2131 };
 
-            MBObjectManager.Instance.RegisterObject(listedItem);
-            try
-            {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
+            container.Resolve<FakeGameItemList>().Add(listedItem);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + itemObject.StringId, itemObject));
 
-                var factory = container.Resolve<IBinaryPackageFactory>();
-                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemObject));
 
-                Assert.True(objectManager.Remove(itemObject));
+            Assert.True(objectManager.Remove(itemObject));
 
-                ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
+            ItemObjectBinaryPackage returnedPackage = BinaryPackageSerializer.Deserialize<ItemObjectBinaryPackage>(bytes);
 
-                var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
-                ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
+            var deserializeFactory = container.Resolve<IBinaryPackageFactory>();
+            ItemObject newItemObject = returnedPackage.Unpack<ItemObject>(deserializeFactory);
 
-                Assert.NotNull(newItemObject);
-                Assert.NotSame(itemObject, newItemObject);
-                Assert.Equal(2131, newItemObject.Value);
-            }
-            finally
-            {
-                MBObjectManager.Instance.UnregisterObject(listedItem);
-            }
+            Assert.NotNull(newItemObject);
+            Assert.NotSame(itemObject, newItemObject);
+            Assert.Equal(2131, newItemObject.Value);
         }
     }
 }

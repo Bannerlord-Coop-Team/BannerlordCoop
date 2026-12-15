@@ -12,7 +12,6 @@ using Xunit;
 
 namespace GameInterface.Tests.Services.Tournaments;
 
-[Collection(nameof(MBObjectManagerCollection))]
 public class TournamentSpawnManifestValidatorTests
 {
     [Fact]

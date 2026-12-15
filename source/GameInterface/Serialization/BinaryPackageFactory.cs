@@ -1,12 +1,11 @@
 ﻿using Common.Extensions;
 using GameInterface.Serialization.Native;
+using GameInterface.Services.ItemObjects;
 using GameInterface.Services.ObjectManager;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using TaleWorlds.Core;
-using TaleWorlds.ObjectSystem;
 
 namespace GameInterface.Serialization
 {
@@ -14,11 +13,11 @@ namespace GameInterface.Serialization
     {
         IObjectManager ObjectManager { get; }
 
+        IGameItemList GameItemList { get; }
+
         T GetBinaryPackage<T>(object obj);
 
         IBinaryPackage GetBinaryPackage(object obj);
-
-        ItemObject GetGameListItem(string itemStringId);
     }
 
     public class BinaryPackageFactory : IBinaryPackageFactory
@@ -31,13 +30,13 @@ namespace GameInterface.Serialization
 
         public IObjectManager ObjectManager { get; }
 
-        public BinaryPackageFactory(IObjectManager objectManager)
+        public IGameItemList GameItemList { get; }
+
+        public BinaryPackageFactory(IObjectManager objectManager, IGameItemList gameItemList)
         {
             ObjectManager = objectManager;
+            GameItemList = gameItemList;
         }
-
-        public ItemObject GetGameListItem(string itemStringId) =>
-            itemStringId == null ? null : MBObjectManager.Instance?.GetObject<ItemObject>(itemStringId);
 
         private readonly Dictionary<ObjectAndType, IBinaryPackage> InstantiatedPackages = new Dictionary<ObjectAndType, IBinaryPackage>();
         private int packageGraphDepth;

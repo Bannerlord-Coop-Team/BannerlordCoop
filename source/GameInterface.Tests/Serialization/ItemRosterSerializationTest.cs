@@ -14,7 +14,6 @@ using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
-    [Collection(nameof(MBObjectManagerCollection))]
     public class ItemRosterSerializationTest
     {
         ILifetimeScope container;
@@ -82,43 +81,31 @@ namespace GameInterface.Tests.Serialization.SerializerTests
         public void ItemRoster_Unpack_DropsMissingItem_KeepsOthersInOrder()
         {
             var objectManager = container.Resolve<IObjectManager>();
-            ItemObject grain = MBObjectManager.Instance.CreateObject<ItemObject>();
-            grain.Value = 10;
-            ItemObject missing = MBObjectManager.Instance.CreateObject<ItemObject>();
-            missing.Value = 1000;
-            ItemObject fish = MBObjectManager.Instance.CreateObject<ItemObject>();
-            fish.Value = 4;
-            ItemObject salt = MBObjectManager.Instance.CreateObject<ItemObject>();
-            salt.Value = 1;
-            try
-            {
-                Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
-                ItemRoster itemRoster = new ItemRoster
-                {
-                    new ItemRosterElement(new EquipmentElement(grain), 3),
-                    new ItemRosterElement(new EquipmentElement(missing), 2),
-                    new ItemRosterElement(new EquipmentElement(fish), 5),
-                    new ItemRosterElement(new EquipmentElement(salt), 7),
-                };
-                var factory = container.Resolve<IBinaryPackageFactory>();
-                byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
-                // A game-list item packs as its id alone, so removing it here leaves the receiver without it
-                Assert.True(objectManager.Remove(missing));
+            ItemObject grain = new ItemObject("roster_grain_2131") { Value = 10 };
+            ItemObject missing = new ItemObject("roster_missing_2131") { Value = 1000 };
+            ItemObject fish = new ItemObject("roster_fish_2131") { Value = 4 };
+            ItemObject salt = new ItemObject("roster_salt_2131") { Value = 1 };
 
-                var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
-                ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
-
-                var kept = newRoster.Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
-                Assert.Equal(new (string?, int)[] { (grain.StringId, 3), (fish.StringId, 5), (salt.StringId, 7) }, kept);
-                Assert.Equal((3 * 10) + (5 * 4) + (7 * 1), newRoster.TotalValue);
-            }
-            finally
+            container.Resolve<FakeGameItemList>().Add(missing);
+            Assert.True(objectManager.AddExisting(ItemObjectRegistry.IdPrefix + missing.StringId, missing));
+            ItemRoster itemRoster = new ItemRoster
             {
-                MBObjectManager.Instance.UnregisterObject(grain);
-                MBObjectManager.Instance.UnregisterObject(missing);
-                MBObjectManager.Instance.UnregisterObject(fish);
-                MBObjectManager.Instance.UnregisterObject(salt);
-            }
+                new ItemRosterElement(new EquipmentElement(grain), 3),
+                new ItemRosterElement(new EquipmentElement(missing), 2),
+                new ItemRosterElement(new EquipmentElement(fish), 5),
+                new ItemRosterElement(new EquipmentElement(salt), 7),
+            };
+            var factory = container.Resolve<IBinaryPackageFactory>();
+            byte[] bytes = BinaryPackageSerializer.Serialize(factory.GetBinaryPackage(itemRoster));
+            // A game-list item packs as its id alone, so removing it here leaves the receiver without it
+            Assert.True(objectManager.Remove(missing));
+
+            var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
+            ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
+
+            var kept = newRoster.Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
+            Assert.Equal(new (string?, int)[] { (grain.StringId, 3), (fish.StringId, 5), (salt.StringId, 7) }, kept);
+            Assert.Equal((3 * 10) + (5 * 4) + (7 * 1), newRoster.TotalValue);
         }
     }
 }

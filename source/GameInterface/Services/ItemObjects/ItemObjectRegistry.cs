@@ -44,10 +44,9 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
             seededKnownHandles = true;
     }
 
-    // A Created_ runtime item or a player crafted item may be missing on a peer, so it keeps its fields.
-    // So does any object other than the game list's own entry for its StringId (listedItem).
-    // A peer holds its own list under IdPrefix + StringId, so an item held under any other id keeps its fields too.
-    internal static bool IsGameListItem(ItemObject item, string coopId, ItemObject listedItem) =>
+    // True only for an item held under IdPrefix + StringId that is neither a Created_ nor a player crafted item
+    // and is the game list's own entry for its StringId, because every peer loads that same object from its modules
+    internal static bool IsOnEveryPeer(ItemObject item, string coopId, ItemObject listedItem) =>
         coopId == IdPrefix + item.StringId &&
         !item.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&
         !item.IsCraftedByPlayer &&

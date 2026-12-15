@@ -19,8 +19,8 @@ namespace GameInterface.Serialization.External
             stringId = ResolveId(Object);
 
             // Every peer has the game's item list, so send those items as their id only
-            ItemObject listedItem = BinaryPackageFactory.GetGameListItem(Object.StringId);
-            if (ItemObjectRegistry.IsGameListItem(Object, stringId, listedItem)) return;
+            ItemObject listedItem = BinaryPackageFactory.GameItemList.GetItem(Object.StringId);
+            if (ItemObjectRegistry.IsOnEveryPeer(Object, stringId, listedItem)) return;
 
             base.PackFields();
         }
@@ -31,7 +31,7 @@ namespace GameInterface.Serialization.External
             bool idOnly = StoredFields.Count == 0;
             if (idOnly)
             {
-                Object = BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out ItemObject item) ? item : null;
+                BinaryPackageFactory.ObjectManager.TryGetObjectWithLogging(stringId, out Object);
                 return;
             }
 

@@ -20,7 +20,6 @@ using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests;
 
-[Collection(nameof(MBObjectManagerCollection))]
 public class MonsterSerializationTest : IDisposable
 {
     private readonly ILifetimeScope container;

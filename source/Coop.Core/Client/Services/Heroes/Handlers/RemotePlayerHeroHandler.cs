@@ -7,7 +7,6 @@ using GameInterface.Services.Heroes.Interfaces;
 using GameInterface.Services.MapTracking;
 using GameInterface.Services.Players;
 using Serilog;
-using TaleWorlds.CampaignSystem;
 
 namespace Coop.Core.Client.Services.Heroes.Handlers;
 
@@ -92,14 +91,10 @@ internal class RemotePlayerHeroHandler : IHandler
         GameThread.Run(() =>
         {
             bool hasHeroData = message.HeroData != null && message.HeroData.Length > 0;
-            if (hasHeroData)
+            if (hasHeroData && heroInterface.ClientUnpackHero(message.HeroData, player, message.RegistrationHandles) == null)
             {
-                Hero hero = heroInterface.ClientUnpackHero(message.HeroData, player, message.RegistrationHandles);
-                if (hero == null)
-                {
-                    Logger.Error("Could not unpack the hero of player {HeroId}, so it was not added.", player.HeroId);
-                    return;
-                }
+                Logger.Error("Could not unpack the hero of player {HeroId}, so it was not added.", player.HeroId);
+                return;
             }
 
             if (!playerRegistry.AddPlayer(player))

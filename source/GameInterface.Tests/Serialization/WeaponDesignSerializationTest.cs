@@ -11,7 +11,6 @@ using Xunit;
 
 namespace GameInterface.Tests.Serialization.SerializerTests
 {
-    [Collection(nameof(MBObjectManagerCollection))]
     public class WeaponDesignSerializationTest
     {
         ILifetimeScope container;
