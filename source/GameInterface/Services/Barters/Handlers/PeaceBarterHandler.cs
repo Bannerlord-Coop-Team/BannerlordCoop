@@ -30,6 +30,7 @@ namespace GameInterface.Services.Barters.Handlers;
 internal sealed class PeaceBarterHandler : IHandler
 {
     private static readonly ILogger Logger = LogManager.GetLogger<PeaceBarterHandler>();
+    private const string CannotNegotiateReason = "That lord cannot negotiate this peace agreement.";
 
     private readonly IMessageBroker messageBroker;
     private readonly IObjectManager objectManager;
@@ -225,7 +226,7 @@ internal sealed class PeaceBarterHandler : IHandler
         var context = (PeaceConversationContext)request.Context;
         if (targetHero.IsPrisoner && context != PeaceConversationContext.PlayerPartyPrisoner)
         {
-            reason = "That lord cannot negotiate this peace agreement.";
+            reason = CannotNegotiateReason;
             return false;
         }
 
@@ -311,7 +312,7 @@ internal sealed class PeaceBarterHandler : IHandler
             minorFactionAtConstantWar ||
             bothInKingdoms)
         {
-            reason = "That lord cannot negotiate this peace agreement.";
+            reason = CannotNegotiateReason;
             return false;
         }
 

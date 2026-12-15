@@ -195,10 +195,10 @@ public class LordBarterSyncTests : MapEventTestBase
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, null, null);
             Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
                 barter,
-                out var lordContext,
-                out var lordContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, lordContext);
-            Assert.Equal(settlementId, lordContextId);
+                out var context,
+                out var contextId));
+            Assert.Equal(PeaceConversationContext.Settlement, context);
+            Assert.Equal(settlementId, contextId);
 
             Assert.True(MarriageBarterPatch.TryGetConversationContext(
                 barter,
@@ -255,9 +255,9 @@ public class LordBarterSyncTests : MapEventTestBase
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
             Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
-                barter, out var lordContext, out var lordContextId));
-            Assert.Equal(PeaceConversationContext.Settlement, lordContext);
-            Assert.Equal(settlementId, lordContextId);
+                barter, out var context, out var contextId));
+            Assert.Equal(PeaceConversationContext.Settlement, context);
+            Assert.Equal(settlementId, contextId);
         });
     }
 
@@ -287,8 +287,8 @@ public class LordBarterSyncTests : MapEventTestBase
             var barter = new BarterData(playerHero, targetHero, playerParty.Party, targetParty.Party, null);
 
             Assert.True(client.Resolve<IBarterConversationContextResolver>().TryGetConversationContext(
-                barter, out var lordContext, out _));
-            Assert.Equal(PeaceConversationContext.MapParty, lordContext);
+                barter, out var context, out _));
+            Assert.Equal(PeaceConversationContext.MapParty, context);
         });
     }
 

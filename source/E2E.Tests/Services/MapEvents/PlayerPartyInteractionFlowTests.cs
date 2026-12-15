@@ -4963,7 +4963,16 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             targetHeroId,
             context,
             contextId,
-            new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerHeroId, null, null, true, 500_000) },
+            new[]
+            {
+                new PeaceBarterTerm(
+                    PeaceBarterTermType.Gold,
+                    playerHeroId,
+                    objectId: null,
+                    itemModifierId: null,
+                    itemModifierNull: true,
+                    amount: 500_000),
+            },
             requestId: "peace-before-capture")));
 
         var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkPeaceBarterResult>());

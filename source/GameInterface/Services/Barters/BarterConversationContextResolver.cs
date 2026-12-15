@@ -9,9 +9,11 @@ namespace GameInterface.Services.Barters;
 
 internal interface IBarterConversationContextResolver
 {
+    /// <summary>Finds the conversation a lord or peace barter came from, so the server can check it is open.</summary>
     bool TryGetConversationContext(BarterData barterData, out PeaceConversationContext context, out string contextId);
 }
 
+/// <summary>Client side: maps an open barter to its prisoner, location, settlement or map party talk.</summary>
 internal sealed class BarterConversationContextResolver : IBarterConversationContextResolver
 {
     private static readonly ILogger Logger = LogManager.GetLogger<BarterConversationContextResolver>();
@@ -46,12 +48,10 @@ internal sealed class BarterConversationContextResolver : IBarterConversationCon
             return true;
         }
 
-        // Settlement BEFORE map party, and the order matters. A lord's party stays IsActive while the
-        // lord is inside a settlement - IsActive is only cleared by RemoveParty, captivity and load -
-        // so checking the map party first classifies every settlement-menu barter as MapParty. The
-        // server then demands a conversation hold that a settlement menu never acquires, and rejects
-        // the barter. This cannot steal an ordinary map conversation, because it requires BOTH sides
-        // to be inside the SAME settlement, and a party talking on the map has no CurrentSettlement.
+        // Settlement BEFORE map party: a lord's party stays IsActive while the lord is inside a
+        // settlement, so checking the map party first classifies every settlement-menu barter as
+        // MapParty, and the server rejects it for having no conversation hold. Requiring BOTH sides
+        // in the SAME settlement means this cannot steal an ordinary map conversation.
         var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
         if (settlement != null &&
             otherHero?.CurrentSettlement == settlement &&
@@ -61,7 +61,8 @@ internal sealed class BarterConversationContextResolver : IBarterConversationCon
             return true;
         }
 
-        if (barterData.OtherParty?.MobileParty?.IsActive == true && objectManager.TryGetId(barterData.OtherParty, out contextId))
+        if (barterData.OtherParty?.MobileParty?.IsActive == true &&
+            objectManager.TryGetId(barterData.OtherParty, out contextId))
         {
             context = PeaceConversationContext.MapParty;
             return true;
