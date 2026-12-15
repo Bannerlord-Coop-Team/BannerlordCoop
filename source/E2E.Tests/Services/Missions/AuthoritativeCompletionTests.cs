@@ -14,8 +14,10 @@ using GameInterface.Services.Players;
 using HarmonyLib;
 using Missions.Messages;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.Core;
 using Xunit;
@@ -187,11 +189,16 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         SetMockPlayerEncounter(ally);
         var disabled = LeaveDisabledMethods();
 
+        // The leader clicks Leave on its encounter menu, which sends its finalize.
         leader.Call(() =>
         {
             Assert.True(leader.ObjectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent));
-            leader.Resolve<IMessageBroker>().Publish(this, new MapEventFinalizeAttempted(mapEvent));
+            Campaign.Current.MainParty = mapEvent.AttackerSide.LeaderParty.MobileParty;
+            var leaveArgs = new MenuCallbackArgs((MenuContext)null, null);
+            new EncounterGameMenuBehavior().game_menu_encounter_leave_on_consequence(leaveArgs);
         }, disabled);
+        Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>(),
+            finalize => finalize.MapEventId == mapEventId);
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
             "the leader's finalize is refused while its ally hosts the mission"));
 

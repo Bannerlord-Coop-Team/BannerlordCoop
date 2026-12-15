@@ -240,9 +240,13 @@ internal class BattleFinalizeHandler : IHandler
         if (!objectManager.TryGetObjectWithLogging<MobileParty>(player.MobilePartyId, out var party))
             return false;
 
-        return objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent)
-            && party.MapEvent == mapEvent
-            && party.Party.LeadsItsMapEventSide();
+        if (!objectManager.TryGetObject<MapEvent>(mapEventId, out var mapEvent))
+        {
+            Logger.Debug("Not keeping the refused finalize of {MapEventId}: the map event is gone", mapEventId);
+            return false;
+        }
+
+        return party.MapEvent == mapEvent && party.Party.LeadsItsMapEventSide();
     }
 
     private bool HasConnectedPlayerOnSameSide(MobileParty party)

@@ -149,7 +149,8 @@ departures and the end of the battle. Campaign ships, ports, storms, rafts and l
   depletion, so it only applies there.
 - Every human of a side leaving while its allies fight (M11 A4) is the land behaviour: their hulls leave as departures but
   the allied hulls stay, so the side keeps no retreat and the allies fight on under the battle host's AI. With no human
-  left in the mission the server destroys the instance and the map event stays unresolved at its last state (BR-017),
+  left in the mission the server destroys the instance and the map event stays unresolved at its last state (BR-017;
+  a side leader's refused Leave with no host result ends it instead),
   as vanilla returns a player who leaves a battle to the encounter menu with the map event alive: Attack opens a new
   mission (fresh reserves, a new host election, the AI fleets fielded again) and Send ships simulates it. The staging
   presets refuse a player still in that map event.
