@@ -17,6 +17,7 @@ using Coop.Core.Common.Session;
 using Coop.Core.Common.Session.Messages;
 using Coop.Core.Server;
 using Coop.Core.Server.Services.Save;
+using Coop.Core.Server.Services.Shutdown;
 using GameInterface;
 using GameInterface.AutoSync;
 using GameInterface.Services.GameDebug.Messages;
@@ -46,6 +47,7 @@ namespace Coop.Core
         private readonly Action<string> setCrashPhase;
         private readonly string coopLogFilePath;
         private readonly ICampaignSaveRunner campaignSaveRunner;
+        private readonly ISavedServerStop savedServerStop;
         // Set when startup decided this process must not host (a War Sails mismatch); every host attempt shows it instead.
         private readonly object containerGate = new object();
         private readonly bool standaloneServerProcess;
@@ -66,12 +68,30 @@ namespace Coop.Core
             "Could not start the co-op client; the standalone server remains open until you close it";
 
         public CoopartiveMultiplayerExperience(string coopLogFilePath, ICampaignSaveRunner campaignSaveRunner)
-            : this(coopLogFilePath: coopLogFilePath)
+            : this(coopLogFilePath, campaignSaveRunner, savedServerStop: null)
+        {
+        }
+
+        public CoopartiveMultiplayerExperience(
+            string coopLogFilePath,
+            ICampaignSaveRunner campaignSaveRunner,
+            ISavedServerStop savedServerStop)
+            : this(savedServerStop, coopLogFilePath: coopLogFilePath)
         {
             this.campaignSaveRunner = campaignSaveRunner;
         }
 
+        // Keep this signature for already-compiled callers. The dedicated host uses the overload below.
         public CoopartiveMultiplayerExperience(
+            bool standaloneServerProcess = false,
+            Action<string> setCrashPhase = null,
+            string coopLogFilePath = null)
+            : this(savedServerStop: null, standaloneServerProcess, setCrashPhase, coopLogFilePath)
+        {
+        }
+
+        public CoopartiveMultiplayerExperience(
+            ISavedServerStop savedServerStop,
             bool standaloneServerProcess = false,
             Action<string> setCrashPhase = null,
             string coopLogFilePath = null)
@@ -83,6 +103,7 @@ namespace Coop.Core
             this.standaloneServerProcess = standaloneServerProcess;
             this.setCrashPhase = setCrashPhase ?? (_ => { });
             this.coopLogFilePath = coopLogFilePath;
+            this.savedServerStop = savedServerStop;
 
             if (!standaloneServerProcess)
             {
@@ -486,7 +507,7 @@ namespace Coop.Core
             ModInformation.IsServer = true;
 
             ContainerBuilder builder = new ContainerBuilder();
-            builder.RegisterModule<ServerModule>();
+            builder.RegisterModule(new ServerModule(savedServerStop));
             if (campaignSaveRunner != null)
                 builder.RegisterInstance(campaignSaveRunner).As<ICampaignSaveRunner>();
             builder.RegisterModule<GameInterfaceModule>();

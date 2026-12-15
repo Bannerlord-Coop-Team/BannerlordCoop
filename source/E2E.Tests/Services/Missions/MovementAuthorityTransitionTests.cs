@@ -401,7 +401,8 @@ public class MovementAuthorityTransitionTests : MissionTestEnvironment
         observer.Resolve<IControllerIdProvider>(),
         observer.Resolve<IMovementBatchSender>(), observer.Resolve<IPuppetMountStateRepairer>(),
         observer.Resolve<IAgentVisualActionAccessor>(), observer.Resolve<IMovementRateController>(),
-        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMissionContext>(),
+        observer.Resolve<IMovementPriorityScheduler>(), observer.Resolve<IMovementDistanceBands>(),
+        observer.Resolve<IMissionContext>(),
         observer.Resolve<INavalDeckMovementProbe>(),
         observer.Resolve<ILocationNpcAuthorityState>(), relay);
 
