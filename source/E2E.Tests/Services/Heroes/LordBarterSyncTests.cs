@@ -559,15 +559,16 @@ public class LordBarterSyncTests : MapEventTestBase
         const int tradeGoodStacks = 3;
         const int richTargetGold = 100_000_000;
         const int targetTroopCount = 1_000;
+        const int targetTroopLevel = 35;
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var target = CreatePartyWithRegisteredLeader();
         var targetTroopId = TestEnvironment.CreateRegisteredObject<CharacterObject>();
         var requestId = Guid.NewGuid().ToString("N");
+        var offeredGold = 0;
 
         // The lord's army makes its military value higher than the player's.
         SeedPartyTroopOnAll(target.MobilePartyId, targetTroopId, targetTroopCount);
-        var offeredGold = 0;
 
         RegisterPlayer(client, player.HeroId, player.MobilePartyId);
         SetMainHero(player.HeroId);
@@ -580,7 +581,7 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(target.MobilePartyId, out var targetParty));
                 var playerParty = Server.GetRegisteredObject<MobileParty>(player.MobilePartyId);
                 var targetTroop = Server.GetRegisteredObject<CharacterObject>(targetTroopId);
-                targetTroop.Level = 35;
+                targetTroop.Level = targetTroopLevel;
 
                 // Lord parties spawn with random troops and grain, which change the price.
                 using (new AllowedThread())
@@ -597,33 +598,18 @@ public class LordBarterSyncTests : MapEventTestBase
 
                 new GoldBarterBehavior().RegisterEvents();
                 playerHero.Gold = initialPlayerGold;
-                // GetValueOfHero weighs clan leaders 4x and counts clan gold, so the lord's 100M raises his value.
+                // GetValueOfHero weighs clan leaders 4x and counts clan gold, so 100M raises the lord's value.
                 Assert.Same(targetHero, targetHero.Clan.Leader);
                 targetHero.Gold = richTargetGold;
 
                 VillageHostileFactionStanceHelper.ApplyWarStance(
                     playerHero.MapFaction,
                     targetHero.MapFaction);
-                Assert.Null(PlayerEncounter.Current);
-                using (new MainHeroSubstitutionScope(playerHero, playerParty))
-                {
-                    PlayerEncounter.Start();
-                    try
-                    {
-                        PlayerEncounter.Current._encounteredParty = targetParty.Party;
-                        var vanillaValue = new SafePassageBarterable(
-                            targetHero, playerHero, targetParty.Party, playerParty.Party)
-                            .GetUnitValueForFaction(targetHero.Clan);
-                        var sides = Server.Resolve<ISafePassagePartyResolver>().Resolve(playerParty, targetParty);
-                        Assert.Equal(vanillaValue, LordBarterHandler.CalculateSafePassageValue(
-                            playerHero, playerParty, targetHero, sides.PlayerSide, sides.OpponentSide));
-                        offeredGold = -vanillaValue;
-                    }
-                    finally
-                    {
-                        Campaign.Current.PlayerEncounter = null;
-                    }
-                }
+                var vanillaValue = VanillaSafePassageValue(playerHero, playerParty, targetHero, targetParty);
+                var sides = Server.Resolve<ISafePassagePartyResolver>().Resolve(playerParty, targetParty);
+                Assert.Equal(vanillaValue, LordBarterHandler.CalculateSafePassageValue(
+                    playerHero, playerParty, targetHero, sides.PlayerSide, sides.OpponentSide));
+                offeredGold = -vanillaValue;
 
                 Assert.Null(PlayerEncounter.Current);
                 Assert.True(FactionManager.IsAtWarAgainstFaction(
@@ -692,6 +678,27 @@ public class LordBarterSyncTests : MapEventTestBase
         }
 
         Server.PumpGameThread();
+    }
+
+    // Vanilla prices safe passage only inside a PlayerEncounter with the lord's party.
+    private static int VanillaSafePassageValue(
+        Hero playerHero, MobileParty playerParty, Hero targetHero, MobileParty targetParty)
+    {
+        Assert.Null(PlayerEncounter.Current);
+        using (new MainHeroSubstitutionScope(playerHero, playerParty))
+        {
+            PlayerEncounter.Start();
+            try
+            {
+                PlayerEncounter.Current._encounteredParty = targetParty.Party;
+                return new SafePassageBarterable(targetHero, playerHero, targetParty.Party, playerParty.Party)
+                    .GetUnitValueForFaction(targetHero.Clan);
+            }
+            finally
+            {
+                Campaign.Current.PlayerEncounter = null;
+            }
+        }
     }
 
     [Fact]
