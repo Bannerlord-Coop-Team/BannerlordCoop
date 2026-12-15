@@ -62,7 +62,6 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
         netManager = new NetManager(this)
         {
-            // Pools each received reader after its callback, so receive paths must copy what they keep.
             AutoRecycle = true,
             DisconnectTimeout = (int)configuration.DisconnectTimeout.TotalMilliseconds,
             // Reliable lanes: 0 for the world-change stream, BulkChannel for large transfers and
@@ -318,8 +317,10 @@ public abstract class CoopNetworkBase : INetwork, IBufferedNetwork, INetEventLis
 
     public abstract void OnNetworkError(IPEndPoint endPoint, SocketError socketError);
 
+    /// <summary>The reader is pooled after this returns; copy anything kept.</summary>
     public abstract void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod);
 
+    /// <summary>The reader is pooled after this returns; copy anything kept.</summary>
     public abstract void OnNetworkReceiveUnconnected(IPEndPoint remoteEndPoint, NetPacketReader reader, UnconnectedMessageType messageType);
 
     public abstract void OnNetworkLatencyUpdate(NetPeer peer, int latency);

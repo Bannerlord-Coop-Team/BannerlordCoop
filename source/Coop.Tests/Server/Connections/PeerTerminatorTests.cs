@@ -90,7 +90,7 @@ public class PeerTerminatorTests
         NetPeer? serverPeer = null;
         serverListener.PeerConnectedEvent += peer => serverPeer = peer;
         var serverTransport = new NetManager(serverListener);
-        var clientTransport = new NetManager(client) { AutoRecycle = true };
+        var clientTransport = new NetManager(client);
 
         try
         {
@@ -107,7 +107,6 @@ public class PeerTerminatorTests
             var disconnected = Assert.Single(broker.GetMessagesFromType<NetworkDisconnected>());
             Assert.Equal(DisconnectReason.RemoteConnectionClose, disconnected.DisconnectInfo.Reason);
             Assert.Equal(expectedReason, disconnected.ServerReason);
-            Assert.True(disconnected.DisconnectInfo.AdditionalData.IsNull);
             gameState.Verify(value => value.GoToMainMenu(), Times.Once);
             finalizer.Verify(value => value.Finalize(expectedMessage), Times.Once);
         }

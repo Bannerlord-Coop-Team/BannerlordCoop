@@ -162,14 +162,15 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     {
         var data = disconnectInfo.AdditionalData;
         if (data == null || data.IsNull) return null;
+        if (disconnectInfo.Reason != DisconnectReason.RemoteConnectionClose) return null;
 
         try
         {
-            if (disconnectInfo.Reason != DisconnectReason.RemoteConnectionClose) return null;
             string reason = data.GetString(128);
             return data.EndOfData ? reason : null;
         }
-        catch (Exception)
+        // GetString throws ArgumentException subtypes on short data or invalid UTF-8.
+        catch (ArgumentException)
         {
             return null;
         }
