@@ -16,6 +16,5 @@ public record PlayerDisconnected : IEvent
     }
 
     public NetPeer PlayerId { get; }
-    /// <summary>AdditionalData is pooled once the transport callback returns; read only Reason.</summary>
     public DisconnectInfo DisconnectInfo { get; }
 }

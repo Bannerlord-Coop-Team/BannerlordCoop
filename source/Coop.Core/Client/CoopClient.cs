@@ -146,7 +146,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             isConnected = false;
             var serverReason = ReadDisconnectReason(disconnectInfo);
             messageBroker.Publish(this, new SendInformationMessage(disconnectInfo.Reason.ToString()));
-            messageBroker.Publish(this, new NetworkDisconnected(disconnectInfo, serverReason));
+            var info = new DisconnectInfo { Reason = disconnectInfo.Reason, SocketErrorCode = disconnectInfo.SocketErrorCode };
+            messageBroker.Publish(this, new NetworkDisconnected(info, serverReason));
         }
         else
         {
@@ -169,9 +170,10 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             string reason = data.GetString(128);
             return data.EndOfData ? reason : null;
         }
-        // GetString throws ArgumentException subtypes on short data or invalid UTF-8.
-        catch (ArgumentException)
+        catch (ArgumentException ex)
         {
+            // GetString throws ArgumentException subtypes on short data or invalid UTF-8.
+            Logger.Warning(ex, "Server sent a malformed disconnect reason");
             return null;
         }
     }
