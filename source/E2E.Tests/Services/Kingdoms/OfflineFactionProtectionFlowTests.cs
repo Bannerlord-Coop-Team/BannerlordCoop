@@ -75,7 +75,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Fact]
     public void AiWarProposal_AgainstOfflinePlayerKingdom_IsDroppedOnTheServer()
     {
-        SetOption(true);
+        SetWarOptionOnly(true);
 
         ProposeWar();
 
@@ -95,7 +95,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Fact]
     public void AiWarProposal_AgainstOnlinePlayerKingdom_IsQueued()
     {
-        SetOption(true);
+        SetWarOptionOnly(true);
         TestEnvironment.ConnectRegisteredPlayer(Clients.Skip(1).First(), RulerControllerId);
 
         ProposeWar();
@@ -106,7 +106,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Fact]
     public void AiWarProposal_WithOptionOff_IsQueuedWhileRulerIsOffline()
     {
-        SetOption(false);
+        SetWarOptionOnly(false);
 
         ProposeWar();
 
@@ -116,7 +116,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Fact]
     public void AllianceCallToWar_AgainstOfflinePlayerKingdom_IsDroppedOnTheServer()
     {
-        SetOption(true);
+        SetWarOptionOnly(true);
 
         StartAllianceWhileAtWarWithPlayerKingdom();
 
@@ -132,7 +132,7 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Fact]
     public void AllianceCallToWar_WithOptionOff_IsQueuedWhileRulerIsOffline()
     {
-        SetOption(false);
+        SetWarOptionOnly(false);
 
         StartAllianceWhileAtWarWithPlayerKingdom();
 
@@ -152,9 +152,9 @@ public class OfflineFactionProtectionFlowTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AllianceCallToWar_CallingInOfflinePlayerKingdom_IsDroppedOnlyWithWarOption(bool blockWars)
+    public void AllianceCallToWar_CallingInOfflinePlayerKingdom_IsDroppedWhileWarOptionIsOn(bool blockWars)
     {
-        SetOption(blockWars);
+        SetWarOptionOnly(blockWars);
         string enemyKingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         ConfigureClanInKingdom(CreateLedClan("OfflineFactionEnemyClan", controllerId: null), enemyKingdomId);
 
@@ -207,11 +207,12 @@ public class OfflineFactionProtectionFlowTests : IDisposable
             var offer = Assert.IsType<StartAllianceDecision>(Assert.Single(playerKingdom.UnresolvedDecisions));
             Assert.Same(playerKingdom.RulingClan, offer.ProposerClan);
             Assert.Same(aiKingdom, offer.KingdomToStartAllianceWith);
+            Assert.Contains(offer, CoopKingdomElection._opponentProposedAllianceDecisions);
         }, AllianceVoteMethods);
         Assert.Equal(rulerOnline ? 1 : 0, Server.NetworkSentMessages.GetMessages<NetworkAddDecision>().Count());
     }
 
-    private static void SetOption(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
+    private static void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
 
     private static void SetOptions(bool blockWars, bool blockDiplomacy)
     {

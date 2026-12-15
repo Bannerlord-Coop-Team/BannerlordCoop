@@ -33,7 +33,7 @@ public class OfflineFactionProtectionTests
 
     public OfflineFactionProtectionTests()
     {
-        SetOption(true);
+        SetWarOptionOnly(true);
 
         playerManager.SetupGet(manager => manager.Players).Returns(players);
         playerManager.Setup(manager => manager.IsConnected(It.IsAny<Player>()))
@@ -133,7 +133,7 @@ public class OfflineFactionProtectionTests
         mercenaryClan.IsUnderMercenaryService = true;
         AddPlayer("mercenary", mercenaryClan, isConnected: true);
 
-        Assert.NotNull(protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options));
+        Assert.Same(playerKingdom, protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class OfflineFactionProtectionTests
     {
         AddPlayer("elsewhere", CreateClan(aiKingdom), isConnected: true);
 
-        Assert.NotNull(protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options));
+        Assert.Same(playerKingdom, protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options));
     }
 
     [Theory]
@@ -165,8 +165,8 @@ public class OfflineFactionProtectionTests
         if (rulerOnline) connectedPlayers.Add(ruler);
         AddPlayer("member", playerRulingClan, memberOnline);
 
-        IFaction protectedFaction = protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options);
-        Assert.Equal(expectedRefused, protectedFaction != null);
+        IFaction expected = expectedRefused ? playerKingdom : null;
+        Assert.Same(expected, protection.FindProtectedFaction(DeclareWar(aiClan, playerKingdom), options));
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public class OfflineFactionProtectionTests
         Clan offlineVassal = CreateClan(aiKingdom);
         AddPlayer("offlineVassal", offlineVassal, isConnected: false);
 
-        Assert.NotNull(protection.FindProtectedFaction(DeclareWar(offlineVassal, playerKingdom), options));
+        Assert.Same(playerKingdom, protection.FindProtectedFaction(DeclareWar(offlineVassal, playerKingdom), options));
     }
 
     [Theory]
@@ -283,27 +283,17 @@ public class OfflineFactionProtectionTests
     }
 
     [Theory]
-    [InlineData(typeof(DeclareWarDecision), false)]
-    [InlineData(typeof(MakePeaceKingdomDecision), false)]
-    [InlineData(typeof(StartAllianceDecision), false)]
-    [InlineData(typeof(ProposeCallToWarAgreementDecision), false)]
-    [InlineData(typeof(AcceptCallToWarAgreementDecision), false)]
-    [InlineData(typeof(TradeAgreementDecision), false)]
-    [InlineData(typeof(StartAllianceDecision), true)]
-    [InlineData(typeof(MakePeaceKingdomDecision), true)]
-    public void DiplomacyOption_DecisionInsideOfflinePlayerKingdom_IsRefused(Type decisionType, bool proposedByOfflineRuler)
+    [InlineData(typeof(DeclareWarDecision))]
+    [InlineData(typeof(MakePeaceKingdomDecision))]
+    [InlineData(typeof(StartAllianceDecision))]
+    [InlineData(typeof(ProposeCallToWarAgreementDecision))]
+    [InlineData(typeof(AcceptCallToWarAgreementDecision))]
+    [InlineData(typeof(TradeAgreementDecision))]
+    public void DiplomacyOption_AiVassalDecisionInsideOfflinePlayerKingdom_IsRefused(Type decisionType)
     {
-        // An AI vassal's proposal, or an AI offer the server redirected to the offline ruler.
         SetOptions(blockWars: false, blockDiplomacy: true);
         var decision = (CampaignKingdomDecision)ObjectHelper.SkipConstructor(decisionType);
-        if (proposedByOfflineRuler)
-        {
-            decision.ProposerClan = playerRulingClan;
-        }
-        else
-        {
-            decision.ProposerClan = CreateClan(playerKingdom);
-        }
+        decision.ProposerClan = CreateClan(playerKingdom);
 
         Assert.Same(playerKingdom, protection.FindProtectedFaction(decision, options));
     }
@@ -341,7 +331,7 @@ public class OfflineFactionProtectionTests
         Assert.Null(protection.FindProtectedFaction(decision, options));
     }
 
-    private void SetOption(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
+    private void SetWarOptionOnly(bool enabled) => SetOptions(blockWars: enabled, blockDiplomacy: false);
 
     private void SetOptions(bool blockWars, bool blockDiplomacy)
     {

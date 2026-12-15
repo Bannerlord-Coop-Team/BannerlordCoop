@@ -57,11 +57,11 @@ public class OfflineFactionProtection : IOfflineFactionProtection
         if (connectedClans.Contains(proposerClan)) return null;
 
         AffectedFactions affected = GetAffectedFactions(decision);
-        IFaction protectedFaction = FindOffline(affected.PulledIntoWar, connectedClans);
+        IFaction protectedFaction = FindOfflinePlayerFaction(affected.PulledIntoWar, connectedClans);
         if (protectedFaction != null) return protectedFaction;
         if (!blockDiplomacy) return null;
 
-        return FindOffline(affected.StanceChanged, connectedClans);
+        return FindOfflinePlayerFaction(affected.StanceChanged, connectedClans);
     }
 
     // Both options protect PulledIntoWar. Only the diplomacy option protects StanceChanged.
@@ -93,7 +93,7 @@ public class OfflineFactionProtection : IOfflineFactionProtection
         _ => new(PulledIntoWar: None, StanceChanged: None),
     };
 
-    private IFaction FindOffline(IFaction[] factions, List<Clan> connectedClans)
+    private IFaction FindOfflinePlayerFaction(IFaction[] factions, List<Clan> connectedClans)
     {
         foreach (IFaction faction in factions)
         {

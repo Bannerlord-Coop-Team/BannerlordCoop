@@ -236,9 +236,10 @@ namespace GameInterface.Services.Kingdoms.Extentions
             }
 
             var playerDecision = new StartAllianceDecision(playerKingdom.RulingClan, proposingKingdom);
+            // AddDecision can resolve the offer at once, and the redirect check above reads this set,
+            // so add it first. Drop it unless it is still pending, whether refused or already resolved.
             _opponentProposedAllianceDecisions.Add(playerDecision);
             playerKingdom.AddDecision(playerDecision, ignoreInfluenceCost: true);
-            // A refused offer never reaches the kingdom, so nothing else would remove it.
             if (!playerKingdom.UnresolvedDecisions.Contains(playerDecision))
             {
                 _opponentProposedAllianceDecisions.Remove(playerDecision);
