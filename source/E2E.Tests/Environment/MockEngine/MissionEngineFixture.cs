@@ -1309,14 +1309,18 @@ public sealed class MissionEngineFixture : IDisposable
         return false;
     }
 
-    internal static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2)
+    private static bool Agent_SetWeaponAmountInSlot(Agent __instance, EquipmentIndex __0, short __1, bool __2) =>
+        !__2 || !TrySetMirroredWeaponAmount(__instance, __0, __1);
+
+    // Sets the slot's amount on the agent's mirror; false when the agent has no mirror.
+    internal static bool TrySetMirroredWeaponAmount(Agent agent, EquipmentIndex slot, short amount)
     {
-        if (!__2 || !AgentMirror.TryGet(__instance, out var mirror)) return true;
-        var weapon = mirror.Equipment[__0];
-        weapon.Amount = __1;
-        mirror.Equipment[__0] = weapon;
+        if (!AgentMirror.TryGet(agent, out var mirror)) return false;
+        var weapon = mirror.Equipment[slot];
+        weapon.Amount = amount;
+        mirror.Equipment[slot] = weapon;
         mirror.ActionAndGuardCallOrder.Add("ammo");
-        return false;
+        return true;
     }
 
     private static bool Agent_GetPrimaryWieldedItemIndex(Agent __instance, ref EquipmentIndex __result)

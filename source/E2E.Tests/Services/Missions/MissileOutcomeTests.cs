@@ -1204,7 +1204,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Call(targetMethod!, args!);
     }
 
-    private sealed class Client : IDisposable
+    private sealed partial class Client : IDisposable
     {
         private readonly ItemObject shield = MissileShotReplayTests.CreateItem("missile_outcome_shield",
             WeaponClass.LargeShield, WeaponFlags.HasHitPoints | WeaponFlags.CanBlockRanged, usingTableau: false);
@@ -1288,35 +1288,6 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
             var pickups = Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>().ToList();
             Assert.Equal(sent + 1, pickups.Count);
             return pickups[sent];
-        }
-
-        // Call on the game thread after NativeFixture.EnableVanillaPickup: vanilla Agent.OnItemPickup chooses the slot
-        // and makes the pickup; returns what Coop's pickup patch published for it.
-        public WeaponPickedup PickUpAsVanilla(Agent picker, SpawnedItemEntity item)
-        {
-            // The optimized patched OnItemPickup inlines Agent getters past the fixture shims, so back the real fields.
-            Assert.True(AgentMirror.TryGet(picker, out var mirror));
-            NativeAgentFields.BackForProximityCheck(picker, mirror);
-            NativeAgentFields.BackWieldedIndices(picker, mirror);
-            picker.Equipment = mirror.Equipment;
-            AccessTools.Field(typeof(Agent), "_components").SetValue(picker, new MBList<AgentComponent>());
-            WeaponPickedup? published = null;
-            Action<MessagePayload<WeaponPickedup>> record = payload => published = payload.What;
-            IMBAgent engine = MBAPI.IMBAgent;
-            IMBAgent pickupEngine = NativeFixture.PickupEngine(picker);
-            Broker.Subscribe(record);
-            try
-            {
-                MBAPI.IMBAgent = pickupEngine;
-                picker.OnItemPickup(item, EquipmentIndex.None, out _);
-            }
-            finally
-            {
-                MBAPI.IMBAgent = engine;
-                Broker.Unsubscribe(record);
-            }
-            Assert.True(published.HasValue);
-            return published!.Value;
         }
 
         public NetworkAgentShoot Shoot(int missileIndex = 7)

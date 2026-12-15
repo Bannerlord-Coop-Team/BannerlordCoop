@@ -1,4 +1,5 @@
-﻿using Common.Util;
+﻿using Common.Messaging;
+using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.MapEvents;
 using GameInterface.Services.ObjectManager;
@@ -55,7 +56,7 @@ public partial class MissileOutcomeTests
 
     private void RunDeferredDeathDrop(WeaponClass kind, short amount, Action<Client, Action> act)
     {
-        RunDeathDrop(kind, (client, _, native, drop) =>
+        RunVictimDrop(kind, (client, _, native, drop) =>
         {
             client.Instance.Call(() => client.Mission.Shell.CurrentState = Mission.State.Initializing);
             client.Receive(drop);
@@ -77,7 +78,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_OwnerDropBeforeNativeDrop_LeavesOneItemToPickUp()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
             client.Instance.Call(() => ReplayDeath(client));
             client.Receive(drop);
@@ -89,7 +90,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_DeferredUntilAfterDeath_RemovesLateNativeCopy()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
             Assert.True(drop.IsCasualtyDrop);
             // A lifetime makes the drain rebuild the message with its time aged.
@@ -120,7 +121,7 @@ public partial class MissileOutcomeTests
     [InlineData(false)]
     public void ReplicatedDeathDrop_ConsumedBeforeOwnerDropWhileVictimHere_WaitsForNoNativeCopy(bool pickerHere)
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
         {
             Guid pickerId = Guid.NewGuid();
             NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, pickerId);
@@ -141,7 +142,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_OwnerDropWhilePuppetBuffered_LeavesOneItemToPickUp()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
             client.Instance.Call(() => ReplayBufferedDeath(client, () => client.Receive(drop)));
             PickUpAfterLateNativeDrop(client, native, drop, 0);
@@ -151,7 +152,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_OwnerDropBeforeDeathBroadcast_RemovesLateNativeCopy()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, _, native, drop) =>
         {
             client.Receive(drop);
             client.Instance.Call(() => ReplayBufferedDeath(client));
@@ -188,7 +189,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_PartialPickupThenOwnerDrop_LateNativeDropLeavesOnlyRemainder()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.Arrow, (client, _, native, drop) =>
         {
             client.Instance.Call(() =>
             {
@@ -206,7 +207,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_NativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
             SpawnedItemEntity? copy = null;
             client.Instance.Call(() =>
@@ -232,7 +233,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_NativeCopyBeforePartialPickupsThenExpired_LeavesNoExpectation()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
             SpawnedItemEntity? copy = null;
             client.Instance.Call(() =>
@@ -261,7 +262,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDrop_PuppetNativeCopyBeforePartialPickupsResynced_LeavesOnlyRemainder()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
             Assert.False(drop.IsCasualtyDrop);
             SpawnedItemEntity? copy = null;
@@ -283,7 +284,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_PartialPickupsResyncedBeforeOwnerDrop_WaitsForNoNativeCopy()
     {
-        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
         {
             ResyncPartialPickups(client, owner, drop);
             client.Instance.Call(() => Assert.False(client.Victim.Equipment[drop.EquipmentIndex].IsEmpty));
@@ -412,7 +413,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathDrop_NativeCopyAfterConsumedPickup_PickerNotHere_IsRemoved()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
+        RunVictimDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
         {
             NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, Guid.NewGuid());
             client.Instance.Call(() => ReplayDeath(client));
@@ -594,7 +595,7 @@ public partial class MissileOutcomeTests
     private void RunWinningPickup(Action<Client, NativeFixture, NetworkWeaponDropped, NetworkWeaponPickedup> act,
         WeaponClass kind = WeaponClass.OneHandedSword, ItemModifier? modifier = null)
     {
-        RunDeathDrop(kind, (client, owner, native, drop) =>
+        RunVictimDrop(kind, (client, owner, native, drop) =>
         {
             Guid pickerId = Guid.NewGuid();
             NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, pickerId);
@@ -635,7 +636,7 @@ public partial class MissileOutcomeTests
     [Fact]
     public void ReplicatedDeathBannerDrop_ObserverPairsTheBannerDuringDeathReplay()
     {
-        RunDeathDrop(WeaponClass.Banner, (client, _, native, drop) =>
+        RunVictimDrop(WeaponClass.Banner, (client, _, native, drop) =>
         {
             SpawnedItemEntity? observed = null;
             client.Instance.Call(() =>
@@ -652,7 +653,7 @@ public partial class MissileOutcomeTests
         });
     }
 
-    private void RunDeathDrop(WeaponClass kind, Action<Client, Client, NativeFixture, NetworkWeaponDropped> test,
+    private void RunVictimDrop(WeaponClass kind, Action<Client, Client, NativeFixture, NetworkWeaponDropped> test,
         bool bufferVictim = false, ItemModifier? modifier = null, bool victimDies = true)
     {
         BattleSpawnGate.BeginBattle("missile-outcome-test");
@@ -809,6 +810,38 @@ public partial class MissileOutcomeTests
             KillingBlow blow) => onRemoved();
     }
 
+    private sealed partial class Client
+    {
+        // Call on the game thread after NativeFixture.EnableVanillaPickup: vanilla Agent.OnItemPickup chooses the slot
+        // and makes the pickup; returns what Coop's pickup patch published for it.
+        public WeaponPickedup PickUpAsVanilla(Agent picker, SpawnedItemEntity item)
+        {
+            // The optimized patched OnItemPickup inlines Agent getters past the fixture shims, so back the real fields.
+            Assert.True(AgentMirror.TryGet(picker, out var mirror));
+            NativeAgentFields.BackForProximityCheck(picker, mirror);
+            NativeAgentFields.BackWieldedIndices(picker, mirror);
+            picker.Equipment = mirror.Equipment;
+            AccessTools.Field(typeof(Agent), "_components").SetValue(picker, new MBList<AgentComponent>());
+            WeaponPickedup? published = null;
+            Action<MessagePayload<WeaponPickedup>> record = payload => published = payload.What;
+            IMBAgent engine = MBAPI.IMBAgent;
+            IMBAgent pickupEngine = NativeFixture.PickupEngine(picker);
+            Broker.Subscribe(record);
+            try
+            {
+                MBAPI.IMBAgent = pickupEngine;
+                picker.OnItemPickup(item, EquipmentIndex.None, out _);
+            }
+            finally
+            {
+                MBAPI.IMBAgent = engine;
+                Broker.Unsubscribe(record);
+            }
+            Assert.True(published.HasValue);
+            return published!.Value;
+        }
+    }
+
     private sealed partial class NativeFixture
     {
         private const int VictimDropObjectId = 91;
@@ -876,12 +909,13 @@ public partial class MissileOutcomeTests
                 {
                     case nameof(IMBAgent.TryToWieldWeaponInSlot): return null;
                     case nameof(IMBAgent.SetWeaponAmountInSlot):
-                        // The fixture's prefix returns false once it has set the amount on the picker's mirror.
-                        bool handled = !MissionEngineFixture.Agent_SetWeaponAmountInSlot(
-                            picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!, (bool)args[3]!);
-                        if (handled) return null;
-                        throw new InvalidOperationException("SetWeaponAmountInSlot not handled: " +
-                            "no mirror for the picker or enforcePrimaryItem was false");
+                        if (!(bool)args[3]!)
+                            throw new InvalidOperationException("SetWeaponAmountInSlot without enforcePrimaryItem");
+                        bool mirrored = MissionEngineFixture.TrySetMirroredWeaponAmount(
+                            picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!);
+                        if (mirrored) return null;
+                        throw new InvalidOperationException(
+                            "SetWeaponAmountInSlot not handled: no mirror for the picker");
                 }
                 throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
             };

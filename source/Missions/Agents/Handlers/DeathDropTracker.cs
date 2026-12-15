@@ -10,6 +10,9 @@ namespace Missions.Agents.Handlers;
 /// <summary>Holds a casualty's applied owner drop until this side's native copy of it arrives and is removed.</summary>
 public interface IDeathDropTracker : IDisposable
 {
+    /// <summary>
+    /// Remembers a casualty drop whose victim can still drop a native copy here; any other drop is ignored.
+    /// </summary>
     void Expect(NetworkWeaponDropped message);
     bool TryTake(Guid agentId, EquipmentIndex slot, out NetworkWeaponDropped ownerDrop);
 }
