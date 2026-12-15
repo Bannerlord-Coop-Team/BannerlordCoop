@@ -344,6 +344,7 @@ public class ReinforcementFielder : IReinforcementFielder
 
         CountActiveOwnedHumans(out var activeOwnedDefenders, out var activeOwnedAttackers);
         CountActiveHumans(out var activeDefenders, out var activeAttackers);
+        // One room serves both sides: the side targets sum to at most battleSize, so it only limits a side whose opponent is over target.
         int battleSizeRoom = agentBudget.RemainingBattleSizeSlots(mission, battleSize);
         var joinedFormations = new Dictionary<Formation, bool>();
         int defenderAvailable = AvailableRecoverySlots(

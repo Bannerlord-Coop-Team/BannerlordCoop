@@ -42,10 +42,11 @@ internal class MissionSpawnCapacityPatch
     /// counting active humans on both sides. Mounts do not count toward this limit.</summary>
     internal static int ClampReinforcements(Mission mission, IBattleAgentBudget budget, int battleSize, int number)
     {
+        // 0 = no authoritative battle size yet, so leave the drip to the render clamp.
         if (number <= 0 || battleSize <= 0) return number;
 
-        // Agents includes mounts, so its count is an upper bound on active humans.
-        bool roomForAll = mission.Agents.Count <= battleSize - number;
+        // Live agents include mounts and removed agents, so the count is an upper bound on active humans.
+        bool roomForAll = budget.CountLiveAgents(mission) <= battleSize - number;
         if (roomForAll) return number;
 
         return Math.Min(number, budget.RemainingBattleSizeSlots(mission, battleSize));
