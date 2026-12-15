@@ -486,7 +486,7 @@ internal sealed partial class LordBarterHandler : IHandler
     private bool StillHoldsMapParty(NetPeer holder, string contextId) =>
         playerManager.TryGetPlayer(holder, out Player player) &&
         objectManager.TryGetObject(player.MobilePartyId, out MobileParty holderParty) &&
-        objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
+        objectManager.TryGetObject(contextId, out PartyBase contextParty) &&
         conversationPartyTracker.HoldsPartyOrItsArmy(holder, holderParty.Party, contextParty);
 
     private bool TryGetAuthorization(

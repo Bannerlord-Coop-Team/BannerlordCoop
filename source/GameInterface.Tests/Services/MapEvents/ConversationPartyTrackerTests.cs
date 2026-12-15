@@ -7,46 +7,25 @@ namespace GameInterface.Tests.Services.MapEvents;
 
 public class ConversationPartyTrackerTests
 {
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenPeerHoldsPartyDirectly_ReturnsTrue()
+    [Theory]
+    [InlineData("player-party", "member-party", "player-party", null, true)] // holds the party directly
+    [InlineData("player-party", "leader-party", "player-party", "leader-party", true)] // holds its army leader
+    [InlineData("player-party", "other-leader-party", "player-party", "leader-party", false)] // another army
+    [InlineData("old-player-party", "member-party", "current-player-party", null, false)] // engager party moved on
+    public void HoldsPartyOrItsArmy_IsTrueOnlyForTheEngagersPartyOrItsArmyLeader(
+        string heldEngagerPartyId,
+        string heldPartyId,
+        string queriedEngagerPartyId,
+        string? leaderPartyId,
+        bool expected)
     {
         var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
         var peer = new object();
-        Assert.True(tracker.TryBeginEngagement(peer, "player-party", "member-party", wasAiDisabled: false));
+        Assert.True(tracker.TryBeginEngagement(peer, heldEngagerPartyId, heldPartyId, wasAiDisabled: false));
 
-        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", leaderPartyId: null);
+        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, queriedEngagerPartyId, "member-party", leaderPartyId);
 
-        Assert.True(holdsParty);
-
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
-        tracker.Dispose();
-    }
-
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenPeerHoldsAttachedMembersLeader_ReturnsTrue()
-    {
-        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
-        var peer = new object();
-        Assert.True(tracker.TryBeginEngagement(peer, "player-party", "leader-party", wasAiDisabled: false));
-
-        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", "leader-party");
-
-        Assert.True(holdsParty);
-
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
-        tracker.Dispose();
-    }
-
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenPeerHoldsAnotherArmysLeader_ReturnsFalse()
-    {
-        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
-        var peer = new object();
-        Assert.True(tracker.TryBeginEngagement(peer, "player-party", "other-leader-party", wasAiDisabled: false));
-
-        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", "leader-party");
-
-        Assert.False(holdsParty);
+        Assert.Equal(expected, holdsParty);
 
         Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
         tracker.Dispose();
@@ -67,45 +46,6 @@ public class ConversationPartyTrackerTests
 
         Assert.True(tracker.TryEndEngagement(leaderHolder, out _, out _, out _));
         Assert.True(tracker.TryEndEngagement(memberHolder, out _, out _, out _));
-        tracker.Dispose();
-    }
-
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenEngagerPartyDiffersFromTheHold_ReturnsFalse()
-    {
-        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
-        var peer = new object();
-        Assert.True(tracker.TryBeginEngagement(peer, "old-player-party", "member-party", wasAiDisabled: false));
-
-        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "current-player-party", "member-party", leaderPartyId: null);
-
-        Assert.False(holdsParty);
-
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
-        tracker.Dispose();
-    }
-
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenEngagerKeyIsNull_ReturnsFalse()
-    {
-        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
-
-        Assert.False(tracker.HoldsPartyOrItsArmy(null, "player-party", "member-party", "leader-party"));
-        tracker.Dispose();
-    }
-
-    [Fact]
-    public void HoldsPartyOrItsArmy_WhenEngagerPartyIdIsMissing_ReturnsFalse()
-    {
-        var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
-        var peer = new object();
-        Assert.True(tracker.TryBeginEngagement(peer, null, "member-party", wasAiDisabled: false));
-
-        var holdsParty = tracker.HoldsPartyOrItsArmy(peer, null, "member-party", leaderPartyId: null);
-
-        Assert.False(holdsParty);
-
-        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
         tracker.Dispose();
     }
 

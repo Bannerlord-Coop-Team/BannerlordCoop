@@ -174,7 +174,7 @@ internal sealed class ConversationPartyTracker : IHandler
                 return true;
             }
 
-            // See HoldsPartyOrItsArmy.
+            // One player per target, see the class remarks.
             if (engagements.Values.Any(x => x.PartyId == partyId)) return false;
 
             engagements.Add(engagerKey, new Engagement(

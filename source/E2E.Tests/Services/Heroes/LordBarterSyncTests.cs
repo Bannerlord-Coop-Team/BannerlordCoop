@@ -1958,6 +1958,7 @@ public class LordBarterSyncTests : MapEventTestBase
                     tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: false));
             });
 
+            // Player one's leader-hold reservation no longer blocks the lord once player two holds the member.
             clientTwo.Call(() => clientTwo.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
                 requestTwo, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
             var result = RequestMemberBarter(clientTwo, requestTwo,
