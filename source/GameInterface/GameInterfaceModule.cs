@@ -186,6 +186,7 @@ public class GameInterfaceModule : Module
         builder.RegisterType<ModConfig>().As<IModConfig>().SingleInstance();
         builder.RegisterType<NavalSaveCompatibility>().As<INavalSaveCompatibility>().InstancePerDependency();
         builder.RegisterType<BinaryPackageFactory>().As<IBinaryPackageFactory>().SingleInstance();
+        builder.RegisterType<GameItemList>().As<IGameItemList>().SingleInstance();
         builder.RegisterType<ControllerIdProvider>().As<IControllerIdProvider>().SingleInstance();
         builder.RegisterType<TimeControlModeConverter>().As<ITimeControlModeConverter>().SingleInstance();
         builder.RegisterType<OrderAttackRule>().As<IOrderAttackRule>().InstancePerDependency();
@@ -238,6 +239,8 @@ public class GameInterfaceModule : Module
         builder.RegisterType<PartyAiBatchRunner>().As<IPartyAiBatchRunner>().SingleInstance().AutoActivate();
         builder.RegisterType<BarterClientPresentation>().As<IBarterClientPresentation>().InstancePerDependency();
         builder.RegisterType<SafePassagePartyResolver>().AsSelf().As<ISafePassagePartyResolver>().InstancePerDependency();
+        builder.RegisterType<PrisonerCustody>().As<IPrisonerCustody>().InstancePerDependency();
+        builder.RegisterType<BarterConversationContextResolver>().As<IBarterConversationContextResolver>().InstancePerDependency();
         builder.RegisterType<PeacePursuitCleaner>().As<IPeacePursuitCleaner>().InstancePerDependency();
         builder.RegisterType<PartyVisibilitySweep>().As<IPartyVisibilitySweep>().InstancePerDependency();
         builder.RegisterType<ConversationRestartContextTracker>().As<IConversationRestartContextTracker>().SingleInstance();

@@ -65,8 +65,9 @@ internal static class PeaceBarterPatch
 
         if (!ContainerProvider.TryResolve<IObjectManager>(out var objectManager) ||
             !ContainerProvider.TryResolve<INetwork>(out var network) ||
+            !ContainerProvider.TryResolve<IBarterConversationContextResolver>(out var contextResolver) ||
             !objectManager.TryGetId(targetHero, out var targetHeroId) ||
-            !TryGetConversationContext(barterData, objectManager, out var context, out var contextId))
+            !contextResolver.TryGetConversationContext(barterData, out var context, out var contextId))
         {
             var unsendableText = new TextObject("{=str_coop_barter_peace_unsendable}Unable to send the peace barter to the server.");
             InformationText.Show(unsendableText);
@@ -213,46 +214,13 @@ internal static class PeaceBarterPatch
                    settlementId == pendingContextId;
         }
 
+        // Keep the offer pending until the server answers. Accepted peace can free the lord first,
+        // so custody can't show whether the talk ended.
+        if (pendingContext == PeaceConversationContext.PlayerPartyPrisoner)
+            return true;
+
         return PlayerEncounter.Current != null &&
                pendingBarter.OtherParty == MobileParty.ConversationParty?.Party;
-    }
-
-    internal static bool TryGetConversationContext(
-        BarterData barterData,
-        IObjectManager objectManager,
-        out PeaceConversationContext context,
-        out string contextId)
-    {
-        var location = CampaignMission.Current?.Location;
-        if (location != null && objectManager.TryGetId(location, out contextId))
-        {
-            context = PeaceConversationContext.Location;
-            return true;
-        }
-
-        // Settlement BEFORE map party: a lord's party stays IsActive while the lord is inside a
-        // settlement, so checking the map party first classifies every settlement-menu barter as
-        // MapParty, and the server rejects it for having no conversation hold. Requiring BOTH sides
-        // in the SAME settlement means this cannot steal an ordinary map conversation.
-        var settlement = barterData.OffererParty?.MobileParty?.CurrentSettlement;
-        if (settlement != null &&
-            barterData.OtherHero?.CurrentSettlement == settlement &&
-            objectManager.TryGetId(settlement, out contextId))
-        {
-            context = PeaceConversationContext.Settlement;
-            return true;
-        }
-
-        if (barterData.OtherParty?.MobileParty?.IsActive == true &&
-            objectManager.TryGetId(barterData.OtherParty, out contextId))
-        {
-            context = PeaceConversationContext.MapParty;
-            return true;
-        }
-
-        context = default;
-        contextId = null;
-        return false;
     }
 
     private static bool TryCreateTerms(
