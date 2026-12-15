@@ -1,8 +1,12 @@
 ﻿using Common.Logging;
+using GameInterface.Services.Banners.Extensions;
 using GameInterface.Services.Save.Data;
 using Serilog;
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
@@ -18,6 +22,10 @@ public interface ISaveInterface : IGameAbstraction
     /// <summary>Returns the written campaign and its sidecar. Success only requires the campaign file.</summary>
     SaveResults SaveCurrentGameToFile(string saveName);
 
+    /// <summary>Writes the player campaign. The caller verifies the session through CoopSessionWritten.</summary>
+    SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs metadata);
+    CampaignSaveMetaDataArgs GetWorldSaveMetaData(string saveName);
+
     bool SaveFileExists(string fileName);
 
     /// <summary>True when a campaign's SaveHandler can take a queued save.</summary>
@@ -31,6 +39,9 @@ public interface ISaveInterface : IGameAbstraction
 
     /// <summary>The slot every save of an ironman campaign goes to, or null when the campaign is not ironman.</summary>
     string IronmanSaveName { get; }
+
+    /// <summary>The server's reusable slot for player-requested saves, or null without a campaign.</summary>
+    string CampaignSaveName { get; }
 }
 
 internal class SaveInterface : ISaveInterface
@@ -43,6 +54,10 @@ internal class SaveInterface : ISaveInterface
 
     public string IronmanSaveName =>
         CampaignOptions.IsIronmanMode ? Campaign.Current?.SaveHandler?.IronmanModSaveName : null;
+
+    public string CampaignSaveName => CanQueueSave
+        ? MBSaveLoad.ActiveSaveSlotName ?? IronmanSaveName ?? MBSaveLoad.GetNextAvailableSaveName()
+        : null;
 
     public bool TryQueueSave(string saveName)
     {
@@ -63,31 +78,60 @@ internal class SaveInterface : ISaveInterface
             result.CampaignId);
     }
 
-    public SaveResults SaveCurrentGameToFile(string saveName)
+    public CampaignSaveMetaDataArgs GetWorldSaveMetaData(string saveName)
+    {
+        // Vanilla builds the save preview from the main hero and party. A hosted world has neither on the map.
+        var campaign = Campaign.Current;
+        var entries = new List<KeyValuePair<string, string>>
+        {
+            new("UniqueGameId", campaign.UniqueGameId ?? string.Empty),
+            new("NewGameVersion", campaign.NewGameVersion ?? string.Empty),
+            new("IronmanMode", CampaignOptions.IsIronmanMode ? "1" : "0"),
+            new("DayLong", campaign.Models.CampaignTimeModel.CampaignStartTime.ElapsedDaysUntilNow.ToString(CultureInfo.InvariantCulture)),
+            new("CharacterName", saveName),
+            new("ClanBannerCode", saveName.ToSeededDefaultBanner().Serialize()),
+        };
+        CampaignEventDispatcher.Instance.CollectMetadataEntries(entries);
+        return new CampaignSaveMetaDataArgs(ModuleHelper.GetActiveModules().Select(module => module.Id).ToArray(), entries.ToArray());
+    }
+
+    public SaveResults SaveCurrentGameToFile(string saveName) =>
+        SaveCurrentGameToFile(saveName, null, includeSidecar: true);
+
+    public SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs metadata) =>
+        SaveCurrentGameToFile(saveName, metadata, includeSidecar: false);
+
+    private SaveResults SaveCurrentGameToFile(string saveName, CampaignSaveMetaDataArgs? metadata, bool includeSidecar)
     {
         if (string.IsNullOrWhiteSpace(saveName))
             throw new ArgumentException("Save name cannot be empty.", nameof(saveName));
 
         var files = new SaveFileNames(saveName);
-        // GameSaved subscriber failures do not fail the campaign save, so discard the previous sidecar first.
-        DeleteSaveFile(files.SidecarFileName);
+        // Reports need a fresh attachment. A player save can overwrite a session that an open reader won't let us delete.
+        if (includeSidecar) DeleteSaveFile(files.SidecarFileName);
 
-        var saveDriver = new FileDriver();
-        var result = SaveCurrentGame(saveName, saveDriver);
-        if (!result.Success) return result;
-
-        var data = ReadSaveFile(files.CampaignFileName);
-        if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
+        var result = WriteCampaignFile(saveName, metadata);
+        if (!result.Success || !includeSidecar) return result;
 
         // The dedicated server file helper can throw on reads. Reports can still attach the campaign.
         try
         {
-            return new SaveResults(true, data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
+            return new SaveResults(true, result.Data, result.CampaignId, ReadSaveFile(files.SidecarFileName));
         }
         catch (Exception exception)
         {
-            return new SaveResults(true, data, result.CampaignId, null, exception);
+            return new SaveResults(true, result.Data, result.CampaignId, null, exception);
         }
+    }
+
+    protected virtual SaveResults WriteCampaignFile(string saveName, CampaignSaveMetaDataArgs? metadata)
+    {
+        var result = SaveCurrentGame(saveName, new FileDriver(), metadata);
+        if (!result.Success) return result;
+
+        var data = ReadSaveFile(new SaveFileNames(saveName).CampaignFileName);
+        if (data == null || data.Length == 0) return ReportSaveFailure("saved game file");
+        return new SaveResults(true, data, result.CampaignId);
     }
 
     public bool SaveFileExists(string fileName) =>
@@ -105,14 +149,13 @@ internal class SaveInterface : ISaveInterface
             throw new IOException("Save file could not be deleted: " + fileName);
     }
 
-    private SaveResults SaveCurrentGame(string saveName, ISaveDriver saveDriver)
+    private SaveResults SaveCurrentGame(string saveName, ISaveDriver saveDriver, CampaignSaveMetaDataArgs? metadata = null)
     {
         if (Game.Current == null) return ReportSaveFailure(nameof(Game.Current));
         if (Campaign.Current == null) return ReportSaveFailure(nameof(Campaign.Current));
         if (Campaign.Current.SaveHandler == null) return ReportSaveFailure(nameof(Campaign.Current.SaveHandler));
 
-        var saveHandler = Campaign.Current.SaveHandler;
-        var dataArgs = saveHandler.GetSaveMetaData();
+        var dataArgs = metadata ?? Campaign.Current.SaveHandler.GetSaveMetaData();
         var metaData = MBSaveLoad.GetSaveMetaData(dataArgs);
         EnsureUsableGameVersion(metaData);
 

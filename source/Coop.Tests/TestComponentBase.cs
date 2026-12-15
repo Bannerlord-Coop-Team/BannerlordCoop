@@ -192,6 +192,7 @@ internal abstract class TestComponentBase
         RegisterMock<IRelayDropLog>(builder);
         RegisterMock<ISteamBanList>(builder);
         RegisterMock<ISaveNotificationInterface>(builder);
+        RegisterMock<ICampaignSaveRunner>(builder);
         RegisterMock<IPlayerMessageInterface>(builder);
         RegisterMock<ICoopCommandArgsFactory>(builder);
 
