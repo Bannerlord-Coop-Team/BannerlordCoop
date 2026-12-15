@@ -20,20 +20,6 @@ public static class TournamentManifestAuthority
         manifest.Agents != null &&
         !manifest.Agents.Any(data => data == null);
 
-    // The record keeps naming a knocked out rider's player, so the host's hold shows only in the horse's authority.
-    public static bool HeldHorseOfMissingRider(
-        TournamentAgentSpawnData data,
-        bool riderRegistered,
-        string mountAuthority,
-        string host) =>
-        data.MountAgentId != Guid.Empty && !riderRegistered && mountAuthority == host;
-
-    public static bool IsHostFighter(
-        TournamentAgentSpawnData data,
-        TournamentContestantData contestant,
-        string host) =>
-        data.ControllerId == host && (contestant == null || !contestant.IsHuman || contestant.IsReplaced);
-
     public static TournamentSpawnManifestData Normalize(
         TournamentSpawnManifestData manifest,
         TournamentSessionSnapshot snapshot)

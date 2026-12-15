@@ -39,25 +39,18 @@ public sealed class TournamentAgentRuntimeData
     [ProtoMember(3)] public readonly TournamentMissionWeaponData[] Equipment;
     [ProtoMember(4)] public readonly AgentEquipmentData CurrentEquipment;
     [ProtoMember(5)] public readonly bool HasCurrentEquipment;
-    // A late joiner spawns a knocked out rider's horse at the manifest's revision, so it takes the host's from here.
-    [ProtoMember(6)] public readonly string Authority;
-    [ProtoMember(7)] public readonly long AuthorityRevision;
 
     public TournamentAgentRuntimeData(
         Guid agentId,
         float health,
         TournamentMissionWeaponData[] equipment,
-        AgentEquipmentData? currentEquipment,
-        string authority = null,
-        long authorityRevision = 0)
+        AgentEquipmentData? currentEquipment)
     {
         AgentId = agentId;
         Health = health;
         Equipment = equipment ?? Array.Empty<TournamentMissionWeaponData>();
         CurrentEquipment = currentEquipment.GetValueOrDefault();
         HasCurrentEquipment = currentEquipment.HasValue;
-        Authority = authority;
-        AuthorityRevision = authorityRevision;
     }
 }
 

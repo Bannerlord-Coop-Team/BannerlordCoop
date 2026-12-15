@@ -44,7 +44,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
 
             var horse = new TournamentAgentRuntimeData(
-                mountId, 75, Array.Empty<TournamentMissionWeaponData>(), null, "host", 1);
+                mountId, 75, Array.Empty<TournamentMissionWeaponData>(), currentEquipment: null);
             var state = new NetworkTournamentRuntimeState(
                 "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
                 new[] { horse }, Array.Empty<TournamentWorldItemRuntimeData>());
@@ -55,117 +55,8 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(registry.TryGetAgentInfo(mountId, out var info));
             Assert.True(info.Agent.IsActive(), "Runtime reconciliation faded the living horse");
             Assert.Equal("host", info.CurrentAuthority);
-            Assert.Equal(1, info.AuthorityRevision);
             Assert.Null(info.Agent.RiderAgent);
             Assert.Equal(75f, info.Agent.Health);
-        });
-    }
-
-    [Fact]
-    public void RuntimeStateWithMountedRider_KeepsTheHorsesAuthority()
-    {
-        using var fixture = new MissionEngineFixture();
-        var observer = Clients.First();
-        SetControllerId(observer, "observer");
-        observer.Call(() =>
-        {
-            var mock = fixture.CreateMission(observer);
-            var controller = observer.Resolve<CoopTournamentController>();
-            Guid riderId = Guid.NewGuid();
-            Guid mountId = Guid.NewGuid();
-            Configure(controller, CreateManifest(Guid.NewGuid(), riderId, mountId));
-            var registry = observer.Resolve<INetworkAgentRegistry>();
-            Agent rider = mock.SpawnAgent(new AgentBuildData(Game.Current.PlayerTroop));
-            Agent mount = mock.SpawnMount(rider);
-            Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
-            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
-
-            var empty = Array.Empty<TournamentMissionWeaponData>();
-            // Only a horse whose rider is gone takes its owner from the row.
-            var agents = new[]
-            {
-                new TournamentAgentRuntimeData(riderId, 90, empty, null, "victim", 0),
-                new TournamentAgentRuntimeData(mountId, 75, empty, null, "host", 3)
-            };
-            observer.Resolve<IMessageBroker>().Publish(this, new NetworkTournamentRuntimeState(
-                "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
-                agents, Array.Empty<TournamentWorldItemRuntimeData>()));
-
-            Assert.True(registry.TryGetAgentInfo(mountId, out var info));
-            Assert.Equal("victim", info.CurrentAuthority);
-            Assert.Equal(0, info.AuthorityRevision);
-            Assert.Same(rider, mount.RiderAgent);
-        });
-    }
-
-    [Fact]
-    public void RuntimeStateOnKnockedOutRidersClient_UpdatesTheHorseTheHostHolds()
-    {
-        using var fixture = new MissionEngineFixture();
-        var victim = Clients.First();
-        SetControllerId(victim, "victim");
-        victim.Call(() =>
-        {
-            var mock = fixture.CreateMission(victim);
-            Guid mountId = Guid.NewGuid();
-            // The knocked out player keeps the slot while watching the rest of the match.
-            var contestant = new TournamentContestantData(
-                "victim", "character", 1, "victim", "Victim", true, false, false, null);
-            Configure(
-                victim.Resolve<CoopTournamentController>(),
-                CreateManifest(Guid.NewGuid(), Guid.NewGuid(), mountId),
-                CreateSnapshot(new[] { contestant }));
-            Agent mount = mock.SpawnMount();
-            Assert.True(victim.Resolve<INetworkAgentRegistry>().TryRegisterAgent("host", mountId, mount));
-
-            var horse = new TournamentAgentRuntimeData(
-                mountId, 75, Array.Empty<TournamentMissionWeaponData>(), null, "host", 0);
-            victim.Resolve<IMessageBroker>().Publish(this, new NetworkTournamentRuntimeState(
-                "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
-                new[] { horse }, Array.Empty<TournamentWorldItemRuntimeData>()));
-
-            Assert.Equal(75f, mount.Health);
-        });
-    }
-
-    [Fact]
-    public void RiderOwnerLeavingBeforeItsKnockoutArrives_KeepsRuntimeStateFlowing()
-    {
-        using var fixture = new MissionEngineFixture();
-        var observer = Clients.First();
-        SetControllerId(observer, "observer");
-        observer.Call(() =>
-        {
-            var mock = CreateConnectedMission(fixture, observer, "mission");
-            Guid attackerId = Guid.NewGuid();
-            Guid riderId = Guid.NewGuid();
-            Guid mountId = Guid.NewGuid();
-            Configure(observer.Resolve<CoopTournamentController>(), CreateManifest(attackerId, riderId, mountId));
-            var registry = observer.Resolve<INetworkAgentRegistry>();
-            Agent attacker = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
-            Agent rider = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
-            Agent mount = mock.SpawnMount(rider);
-            Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
-            Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
-            Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
-            var broker = observer.Resolve<IMessageBroker>();
-            // The host applied the knockout and kept the horse, but the departure reached this client first.
-            broker.Publish(this, new MissionPeerDisconnected("victim", "mission"));
-            Assert.False(registry.TryGetAgentInfo(mountId, out _));
-
-            var empty = Array.Empty<TournamentMissionWeaponData>();
-            var agents = new[]
-            {
-                new TournamentAgentRuntimeData(attackerId, 40, empty, null, "host", 0),
-                new TournamentAgentRuntimeData(mountId, 75, empty, null, "host", 1)
-            };
-            broker.Publish(this, new NetworkTournamentRuntimeState(
-                "session", "match", 1, "host", 1, Array.Empty<TournamentTeamScoreData>(),
-                agents, Array.Empty<TournamentWorldItemRuntimeData>()));
-
-            Assert.Equal(40f, attacker.Health);
         });
     }
 
@@ -280,10 +171,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
     }
 
     [Theory]
-    [InlineData(10, true, true)]
-    [InlineData(100, false, false)]
-    public void ReplayedBlowThatUnseatsRider_KeepsRiderlessPuppetHorseAi(
-        int damage, bool forceDismount, bool riderStaysUp)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplayedBlowThatUnseatsRider_KeepsRiderlessPuppetHorseAi(bool lethal)
     {
         using var fixture = new MissionEngineFixture();
         var host = Clients.First();
@@ -308,13 +198,13 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
             Assert.True(registry.TryRegisterAgent("victim", victimId, victim));
             Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
-            // A lethal blow already unseats the rider in the mock.
-            mock.DismountRiderOnNextBlow = forceDismount;
+            // A lethal blow already unseats the rider in the mock, so the flag unseats only the rider who survives.
+            mock.DismountRiderOnNextBlow = !lethal;
 
-            var blow = CreateDamage(peer, 1, victimId, attackerId, attacker.Index, damage);
-            host.Resolve<IMessageBroker>().Publish(this, blow);
+            var damage = CreateDamage(peer, 1, victimId, attackerId, attacker.Index, lethal ? 100 : 10);
+            host.Resolve<IMessageBroker>().Publish(this, damage);
 
-            Assert.Equal(riderStaysUp, victim.IsActive());
+            Assert.Equal(!lethal, victim.IsActive());
             Assert.Null(victim.MountAgent);
             Assert.True(registry.TryGetAgentInfo(mountId, out _));
             Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
@@ -424,24 +314,19 @@ public class TournamentKnockoutTests : MissionTestEnvironment
         var runtimeStates = new List<NetworkTournamentRuntimeState>();
         observer.Resolve<IMessageBroker>().Subscribe<NetworkTournamentRuntimeState>(
             payload => runtimeStates.Add(payload.What));
-        (string Authority, long Revision) hostMountAuthority = default;
 
         host.Call(() =>
         {
-            var registry = host.Resolve<INetworkAgentRegistry>();
-            Assert.True(registry.TryGetAgentInfo(attackerId, out var attackerInfo));
+            Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(attackerId, out var attackerInfo));
             host.Resolve<IMessageBroker>().Publish(
                 this,
                 CreateDamage(peer, 1, riderId, attackerId, attackerInfo.Agent.Index, 100));
-            Assert.True(registry.TryGetAgentInfo(mountId, out var hostMount));
-            hostMountAuthority = (hostMount.CurrentAuthority, hostMount.AuthorityRevision);
         });
 
         observer.Call(() =>
         {
             NetworkTournamentRuntimeState runtimeState = Assert.Single(runtimeStates);
-            TournamentAgentRuntimeData horse = Assert.Single(runtimeState.Agents, agent => agent.AgentId == mountId);
-            Assert.Equal(hostMountAuthority, (horse.Authority, horse.AuthorityRevision));
+            Assert.Single(runtimeState.Agents, agent => agent.AgentId == mountId);
             Assert.DoesNotContain(runtimeState.Agents, agent => agent.AgentId == riderId);
             var registry = observer.Resolve<INetworkAgentRegistry>();
             Assert.False(registry.TryGetAgentInfo(riderId, out _), "Runtime state kept the knocked out rider");

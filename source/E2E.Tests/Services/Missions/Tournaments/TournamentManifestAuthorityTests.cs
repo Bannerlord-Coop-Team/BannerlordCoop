@@ -34,7 +34,7 @@ public class TournamentManifestAuthorityTests
             false,
             null);
 
-    private static TournamentAgentSpawnData Agent(string slotId, string controllerId, Guid mountAgentId = default)
+    private static TournamentAgentSpawnData Agent(string slotId, string controllerId)
         => new TournamentAgentSpawnData(
             Guid.NewGuid(),
             slotId,
@@ -48,7 +48,7 @@ public class TournamentManifestAuthorityTests
             new Vec3(1, 2, 3),
             new Vec2(0, 1),
             100,
-            mountAgentId,
+            Guid.Empty,
             null,
             0,
             System.Array.Empty<EquipmentElement>(),
@@ -69,37 +69,6 @@ public class TournamentManifestAuthorityTests
             isReplaced,
             false,
             null);
-
-    [Theory]
-    [InlineData(true, false, "old-host", true)]
-    [InlineData(false, false, "old-host", false)]
-    [InlineData(true, true, "old-host", false)]
-    [InlineData(true, false, "victim", false)]
-    public void HeldHorseOfMissingRider_NeedsAHorseUnderTheHostWithItsRiderGone(
-        bool hasMount, bool riderRegistered, string mountAuthority, bool expected)
-    {
-        var data = Agent("slot", "victim", hasMount ? Guid.NewGuid() : Guid.Empty);
-
-        Assert.Equal(
-            expected,
-            TournamentManifestAuthority.HeldHorseOfMissingRider(data, riderRegistered, mountAuthority, "old-host"));
-    }
-
-    [Theory]
-    [InlineData("old-host", false, false, false, true)]
-    [InlineData("old-host", true, false, false, true)]
-    [InlineData("old-host", true, true, true, true)]
-    [InlineData("old-host", true, true, false, false)]
-    [InlineData("victim", true, false, false, false)]
-    public void IsHostFighter_TakesTheHostsNpcAndReplacedRecords(
-        string owner, bool hasContestant, bool isHuman, bool isReplaced, bool expected)
-    {
-        var contestant = hasContestant ? Contestant("slot", owner, isHuman, isReplaced) : null;
-
-        Assert.Equal(
-            expected,
-            TournamentManifestAuthority.IsHostFighter(Agent("slot", owner), contestant, "old-host"));
-    }
 
     [Fact]
     public void Normalize_RebindsNpcAndReplacementWithoutStealingActiveHuman()
