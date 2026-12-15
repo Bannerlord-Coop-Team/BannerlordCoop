@@ -272,43 +272,70 @@ public class LocationHandler : IHandler
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
-            var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
-            foreach (var desired in desiredEntries ?? Enumerable.Empty<LocationCharacterData>())
+            var currentSynced = new List<(LocationCharacter Entry, string CharacterId, string EntryId)>();
+            foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
+                ?? Enumerable.Empty<LocationCharacter>())
             {
-                var key = (desired.CharacterId, desired.EntryId);
-                if (desiredByEntry.TryGetValue(key, out var queue) == false)
-                {
-                    queue = new Queue<LocationCharacterData>();
-                    desiredByEntry[key] = queue;
-                }
-                queue.Enqueue(desired);
+                // A template without an id keeps a null key, which no snapshot row has, so the entry is removed.
+                string characterId = null;
+                if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
+                    characterId = id;
+
+                currentSynced.Add((entry, characterId, SyncedLocationCharacters.GetEntryId(entry)));
             }
 
-            var currentSynced = location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced).ToList()
-                ?? new List<LocationCharacter>();
+            var (toRemove, toAdd) = PairWithSnapshot(
+                currentSynced, desiredEntries ?? Enumerable.Empty<LocationCharacterData>());
 
-            foreach (var current in currentSynced)
+            foreach (var entry in toRemove)
             {
-                if (current.Character != null &&
-                    objectManager.TryGetId(current.Character, out var characterId) &&
-                    desiredByEntry.TryGetValue((characterId, SyncedLocationCharacters.GetEntryId(current)), out var queue) &&
-                    queue.Count > 0)
-                {
-                    // Entry already present; consume the matching snapshot entry.
-                    queue.Dequeue();
-                    continue;
-                }
-
-                LocationCharacterListPatches.RemoveEntry(location, current);
+                LocationCharacterListPatches.RemoveEntry(location, entry);
             }
 
-            foreach (var missing in desiredByEntry.Values.SelectMany(queue => queue))
+            foreach (var missing in toAdd)
             {
                 if (TryCreateFromData(missing, out var entryLocation, out var locationCharacter) == false) continue;
 
                 LocationCharacterListPatches.AddEntry(entryLocation, locationCharacter, missing.EntryId);
             }
         }
+    }
+
+    /// <summary>
+    /// Pairs a location's synced entries with its snapshot rows by character id and entry id, so NPCs
+    /// sharing a template stay apart and heroes match on their null entry id. Entries without a row
+    /// are removed and rows without an entry are added.
+    /// </summary>
+    internal static (List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd) PairWithSnapshot(
+        IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId)> current,
+        IEnumerable<LocationCharacterData> desired)
+    {
+        var desiredByEntry = new Dictionary<(string CharacterId, string EntryId), Queue<LocationCharacterData>>();
+        foreach (var row in desired)
+        {
+            var key = (row.CharacterId, row.EntryId);
+            if (desiredByEntry.TryGetValue(key, out var queue) == false)
+            {
+                queue = new Queue<LocationCharacterData>();
+                desiredByEntry[key] = queue;
+            }
+            queue.Enqueue(row);
+        }
+
+        var toRemove = new List<LocationCharacter>();
+        foreach (var (entry, characterId, entryId) in current)
+        {
+            if (desiredByEntry.TryGetValue((characterId, entryId), out var queue) && queue.Count > 0)
+            {
+                // Entry already present; consume the matching snapshot entry.
+                queue.Dequeue();
+                continue;
+            }
+
+            toRemove.Add(entry);
+        }
+
+        return (toRemove, desiredByEntry.Values.SelectMany(queue => queue).ToList());
     }
 
     private bool TryCreateFromData(LocationCharacterData data, out Location location, out LocationCharacter locationCharacter)
