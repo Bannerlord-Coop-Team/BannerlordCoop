@@ -3568,7 +3568,15 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         PrepareBreakInDefenderEligibility(defenderPartyId, siege.SettlementId, besiegerPartyId);
         var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
 
-        DeliverSallyOutApproval(client, approval);
+        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
+        DeliverConversationApproval(
+            client,
+            approval.AttackerId,
+            approval.DefenderId,
+            approval.RequestId,
+            approval.Source,
+            approval.ForcePlayerOutFromSettlement,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
         var created = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
         Assert.Equal(MapEventCreationOutcome.Created, created.Outcome);
@@ -3590,7 +3598,6 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         var remainingPartyId = TestEnvironment.CreateRegisteredObject<MobileParty>();
         var approval = ApproveSallyOut(client, defenderPartyId, siege.SettlementId);
 
-        // Keep the defender's camp update in flight until it has sent the battle request using the approval.
         Server.Call(() =>
         {
             Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(besiegerMobilePartyId, out var besieger));
@@ -3607,10 +3614,20 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
             Assert.Null(besieger.SiegeEvent);
             Assert.Same(camp.SiegeEvent, camp.SiegeEvent.BesiegedSettlement.SiegeEvent);
             Assert.Same(remainingParty, camp.LeaderParty);
-        }, WithoutNetworkDelivery().Concat(SiegeCreationDisabledMethods)
-            .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
+        },
+            // Break the siege on the server only so the defender's client still requests battle against the old camp leader.
+            WithoutNetworkDelivery().Concat(SiegeCreationDisabledMethods)
+                .Append(AccessTools.Method(typeof(CultureObject), nameof(CultureObject.HasFeat))));
 
-        DeliverSallyOutApproval(client, approval);
+        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
+        DeliverConversationApproval(
+            client,
+            approval.AttackerId,
+            approval.DefenderId,
+            approval.RequestId,
+            approval.Source,
+            approval.ForcePlayerOutFromSettlement,
+            AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) }));
 
         var request = Assert.Single(client.NetworkSentMessages.GetMessages<NetworkRequestCreateMapEvent>());
         var reply = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkMapEventCreated>());
@@ -3639,13 +3656,6 @@ public partial class PlayerPartyInteractionFlowTests : MapEventTestBase
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkConversationDenied>());
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerPartyInteractionStarted>());
         return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAllowConversation>());
-    }
-
-    private void DeliverSallyOutApproval(EnvironmentInstance client, NetworkAllowConversation approval)
-    {
-        // Deliver outside the mock router's flush so the blocking battle start can pump the reply.
-        client.Call(() => client.SimulateMessage(Server.NetPeer, approval), MapEventDisabledMethods
-            .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ActivateGameMenu), new[] { typeof(string) })));
     }
 
     [Fact]

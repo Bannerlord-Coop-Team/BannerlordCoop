@@ -58,6 +58,11 @@ public static class MobilePartyExtensions
         return PlayerManager.TryGetControlledObjectInfo(party, out var _);
     }
 
+    internal static bool IsBesiegedByCampLeader(this MobileParty party, MobileParty besieger)
+    {
+        return besieger != null && party?.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == besieger;
+    }
+
     public static void SetCurrentSettlementDirectly(this MobileParty party, Settlement settlement)
     {
         party._currentSettlement = settlement;

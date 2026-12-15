@@ -399,11 +399,13 @@ internal class ConversationRequestHandler : IHandler
     private bool TryAcceptPlayerVersusPlayer(
         NetPeer requestingPeer, NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
     {
-        // Sallying out from a settlement uses the encounter restart to start the battle against its camp leader.
-        if (request.Source == ConversationRestartSource.EncounterManager && !request.ArmyTalkEncounter &&
-            attacker.MapEvent == null && defender.MapEvent == null &&
-            attacker.MobileParty.CurrentSettlement?.SiegeEvent?.BesiegerCamp?.LeaderParty == defender.MobileParty)
+        if (IsSallyOutAgainstCampLeader(request, attacker, defender))
+        {
+            Logger.Debug(
+                "Allowing sally-out against the camp leader. AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.AttackerId, request.DefenderId);
             return true;
+        }
 
         if (IsInSiege(attacker.MobileParty) || IsInSiege(defender.MobileParty))
         {
@@ -441,6 +443,14 @@ internal class ConversationRequestHandler : IHandler
         if (playerPartyInteractionHandler.TryStartSession(requestingPeer, request, attacker, defender))
             CampaignEventDispatcher.Instance.OnPartyEncounter(attacker, defender);
         return false;
+    }
+
+    private static bool IsSallyOutAgainstCampLeader(
+        NetworkRequestConversation request, PartyBase attacker, PartyBase defender)
+    {
+        return request.Source == ConversationRestartSource.EncounterManager && !request.ArmyTalkEncounter &&
+            attacker.MapEvent == null && defender.MapEvent == null &&
+            attacker.MobileParty.IsBesiegedByCampLeader(defender.MobileParty);
     }
 
     /// <summary>

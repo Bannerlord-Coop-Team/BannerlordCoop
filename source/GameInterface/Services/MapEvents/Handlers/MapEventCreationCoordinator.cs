@@ -273,6 +273,17 @@ internal class MapEventCreationCoordinator : IHandler
             return false;
         }
 
+        if (IsSallyOutAgainstFormerCampLeader(attacker, defender, request.Flags))
+        {
+            Logger.Warning(
+                "Rejecting sally-out: the besieger camp is no longer led by the defender. RequestId={RequestId}, AttackerId={AttackerId}, DefenderId={DefenderId}",
+                request.RequestId,
+                request.AttackerId,
+                request.DefenderId);
+            SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
+            return false;
+        }
+
         if (!TryConsumeApprovedMapEventStart(request, attacker, defender))
         {
             SendCreatedReply(requestingPeer, request, MapEventCreationOutcome.Rejected, null);
@@ -292,6 +303,16 @@ internal class MapEventCreationCoordinator : IHandler
         var attackerFaction = attacker.MapFaction;
         return settlement?.IsFortification == true && settlement.SiegeEvent != null &&
             attackerFaction != null && !attackerFaction.IsAtWarWith(settlement.MapFaction);
+    }
+
+    private static bool IsSallyOutAgainstFormerCampLeader(PartyBase attacker, PartyBase defender, BattleCreationFlags flags)
+    {
+        var attackerParty = attacker.MobileParty;
+        var defenderParty = defender.MobileParty;
+        return !flags.IsForced &&
+            attackerParty?.CurrentSettlement?.SiegeEvent != null &&
+            attackerParty.IsPlayerParty() && defenderParty?.IsPlayerParty() == true &&
+            !attackerParty.IsBesiegedByCampLeader(defenderParty);
     }
 
     private void SendCreatedReply(
