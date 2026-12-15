@@ -147,7 +147,7 @@ public class HideoutMapEventTests : MapEventTestBase
     }
 
     [Fact]
-    public void BanditEntersHideout_RevealsOnlyWhenPlayerPartyInSeeingRange()
+    public void BanditEntersHideout_RevealsAndCreditsPlayerPartyOnlyWithinSeeingRange()
     {
         var (_, playerPartyId) = CreatePlayerHeroParty("bandit-entry-spotter");
 
@@ -187,7 +187,10 @@ public class HideoutMapEventTests : MapEventTestBase
         });
     }
 
-    /// <summary>Creates a hidden hideout at the origin with enough bandit parties inside to infest it.</summary>
+    /// <summary>
+    /// Creates a hidden hideout at the origin with enough bandit parties inside to infest it, and returns the
+    /// settlement and the last bandit party created inside it.
+    /// </summary>
     private static (Settlement settlement, MobileParty bandit) CreateInfestedHideout(string banditNamePrefix)
     {
         var settlement = GameObjectCreator.CreateInitializedObject<Settlement>();

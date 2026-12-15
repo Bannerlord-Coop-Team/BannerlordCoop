@@ -1,3 +1,4 @@
+using GameInterface.AutoSync;
 using GameInterface.Extentions;
 using HarmonyLib;
 using System;
@@ -10,14 +11,20 @@ using TaleWorlds.CampaignSystem.Party;
 namespace GameInterface.Services.Hideouts.Patches;
 
 /// <summary>
-/// Native reveals a hideout when a bandit the main party can see enters it. The server reads every active
-/// party as visible, so a player party must be within seeing range of the bandit instead, and it is the spotter.
-/// Only runs on the server: <see cref="Bandits.Patches.DisableBanditsCampaignBehavior"/> gates RegisterEvents.
+/// Native reveals a hideout when a bandit the main party can see enters it. The server reads every active party
+/// as visible, so instead the nearest player party with the bandit in seeing range reveals the hideout and is
+/// credited as its spotter. Only runs on the server: <see cref="Bandits.Patches.DisableBanditsCampaignBehavior"/>
+/// gates RegisterEvents.
 /// </summary>
-[HarmonyPatch(typeof(BanditSpawnCampaignBehavior), nameof(BanditSpawnCampaignBehavior.OnSettlementEntered))]
 internal static class BanditHideoutRevealPatch
 {
-    [HarmonyTranspiler]
+    internal static void AddPatches(IAutoSyncPatchCollector collector)
+    {
+        collector.AddTranspiler(
+            AccessTools.Method(typeof(BanditSpawnCampaignBehavior), nameof(BanditSpawnCampaignBehavior.OnSettlementEntered)),
+            AccessTools.Method(typeof(BanditHideoutRevealPatch), nameof(Transpiler)));
+    }
+
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var isVisible = AccessTools.PropertyGetter(typeof(MobileParty), nameof(MobileParty.IsVisible));
@@ -45,29 +52,12 @@ internal static class BanditHideoutRevealPatch
             yield return instruction;
         }
         if (visibleReplaced != 1 || mainPartyReplaced != 1)
-            throw new InvalidOperationException("BanditSpawnCampaignBehavior.OnSettlementEntered no longer reveals hideouts as expected");
+            throw new InvalidOperationException(
+                $"Expected one MobileParty.IsVisible and one MobileParty.MainParty call in OnSettlementEntered, found {visibleReplaced} and {mainPartyReplaced}.");
     }
 
     private static bool IsSeenByPlayer(MobileParty bandit) => FindSpotter(bandit) != null;
 
-    /// <summary>Returns the nearest active player party that has <paramref name="bandit"/> in seeing range, or null.</summary>
-    internal static MobileParty FindSpotter(MobileParty bandit)
-    {
-        MobileParty spotter = null;
-        var closest = float.MaxValue;
-        foreach (var party in Campaign.Current.CampaignObjectManager.GetPlayerMobileParties())
-        {
-            if (!party.IsActive) continue;
-
-            var distanceSquared = party.Position.DistanceSquared(bandit.Position);
-            var range = party.SeeingRange;
-            if (distanceSquared > range * range) continue;
-            // Credit the nearest player in range as the spotter.
-            if (distanceSquared >= closest) continue;
-
-            closest = distanceSquared;
-            spotter = party;
-        }
-        return spotter;
-    }
+    private static MobileParty FindSpotter(MobileParty bandit) =>
+        Campaign.Current.CampaignObjectManager.GetNearestPlayerPartyInSeeingRange(bandit.Position);
 }
