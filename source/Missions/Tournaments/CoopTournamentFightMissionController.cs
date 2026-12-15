@@ -31,6 +31,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentFightMissionController>();
     private const float ReengageAfterSeconds = 15f;
+    private const float AiStallSeconds = 15f;
     private float secondsWithoutContact;
     private float secondsUntilStallResume;
     private Func<bool> shouldProcessAgentRemoval = () => true;
@@ -53,10 +54,16 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         }
     }
 
+    private bool IsBoutBeingFought =>
+        _match != null && !_isSimulated && !_forceEndMatch && !_cheerStarted &&
+        _endTimer == null && CheckIfIsThereAnyEnemies();
+
     private bool IsAiStalled => secondsUntilStallResume > 0f;
 
     internal int StartAiStall()
     {
+        if (!IsBoutBeingFought) return -1;
+
         int paused = 0;
         foreach (Agent agent in _currentTournamentAgents)
         {
@@ -67,7 +74,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         }
 
         secondsWithoutContact = 0f;
-        secondsUntilStallResume = ReengageAfterSeconds;
+        secondsUntilStallResume = AiStallSeconds;
         return paused;
     }
 
@@ -79,8 +86,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 
     internal void TickRecovery(float dt)
     {
-        if (_match == null || _isSimulated || _forceEndMatch ||
-            _cheerStarted || !CheckIfIsThereAnyEnemies()) return;
+        if (!IsBoutBeingFought) return;
 
         if (IsAiStalled)
             ResumeStalledAi(dt);
@@ -105,7 +111,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 
         secondsWithoutContact = 0f;
         int retargeted = RetargetContestants();
-        Logger.Debug("[Tournament] AI retargeted: count={Count}, reason=resume", retargeted);
+        Logger.Information("[Tournament] AI retargeted: count={Count}, reason=resume", retargeted);
     }
 
     private int RetargetContestants()

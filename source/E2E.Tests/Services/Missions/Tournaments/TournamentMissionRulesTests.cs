@@ -465,9 +465,9 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
-    public void StallCommand_PausesOnlyTheAiOnTheMatchHostUntilRecovery()
+    public void StallCommand_PausesHostAiUntilResume()
     {
-        using var environment = new E2ETestEnvironment(output);
+        using var environment = new E2ETestEnvironment(output, numClients: 1);
         using var engine = new MissionEngineFixture();
         var server = environment.Server;
         var host = environment.Clients.First();

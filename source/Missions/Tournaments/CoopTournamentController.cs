@@ -476,12 +476,18 @@ public class CoopTournamentController : CoopMissionController
             if (!IsBoutSettled())
             {
                 Logger.Information(
-                    "[Tournament] Ignored AI stall in {MatchId}: phase={Phase}, hasManifest={HasManifest}, pendingManifest={PendingManifest}, ending={Ending}",
-                    session.CurrentMatchId, snapshot?.Phase, latestManifest != null, pendingManifest != null, fightController._endTimer != null);
+                    "[Tournament] Ignored AI stall in {MatchId}: phase={Phase}, hasManifest={HasManifest}, pendingManifest={PendingManifest}",
+                    session.CurrentMatchId, snapshot?.Phase, latestManifest != null, pendingManifest != null);
                 return;
             }
 
             int paused = fightController.StartAiStall();
+            if (paused < 0)
+            {
+                Logger.Information("[Tournament] Ignored AI stall in {MatchId}: bout is not being fought", session.CurrentMatchId);
+                return;
+            }
+
             Logger.Information("[Tournament] Paused {Count} AI contestants in {MatchId}", paused, session.CurrentMatchId);
         });
     }
@@ -1364,7 +1370,7 @@ public class CoopTournamentController : CoopMissionController
 
     private bool IsBoutSettled() =>
         snapshot?.Phase == TournamentSessionPhase.LiveMatch &&
-        latestManifest != null && pendingManifest == null && fightController._endTimer == null;
+        latestManifest != null && pendingManifest == null;
 
     internal void TryReengageIdleContestants(float dt)
     {
