@@ -840,7 +840,7 @@ public class WeaponDropHandler : IWeaponDropHandler
     private void ApplyReadyNetworkDrop(NetworkWeaponDropped message, bool deferred = false)
     {
         if (disposed || !TryBuildCanonicalWeapon(message, out MissionWeapon canonical)) return;
-        // A native copy seen before a partial pickup still holds this amount, not the remainder cut below.
+        // A native copy seen before this drop still holds the amount as dropped, not the remainder cut below.
         MissionWeapon dropped = canonical;
         bool expiredWhileDeferred = deferred && message.HasLifeTime &&
             message.RemainingLifeTime <= 0f && message.WorldItemId != Guid.Empty &&
