@@ -108,11 +108,9 @@ namespace GameInterface.Tests.Serialization.SerializerTests
                 var returnedPackage = BinaryPackageSerializer.Deserialize<ItemRosterBinaryPackage>(bytes);
                 ItemRoster newRoster = returnedPackage.Unpack<ItemRoster>(container.Resolve<IBinaryPackageFactory>());
 
-                var kept = Enumerable.Range(0, newRoster.Count)
-                    .Select(i => newRoster.GetElementCopyAtIndex(i))
-                    .Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
+                var kept = newRoster.Select(element => (element.EquipmentElement.Item?.StringId, element.Amount));
                 Assert.Equal(new (string?, int)[] { (grain.StringId, 3), (fish.StringId, 5), (salt.StringId, 7) }, kept);
-                Assert.Equal(57, newRoster.TotalValue);
+                Assert.Equal((3 * 10) + (5 * 4) + (7 * 1), newRoster.TotalValue);
             }
             finally
             {

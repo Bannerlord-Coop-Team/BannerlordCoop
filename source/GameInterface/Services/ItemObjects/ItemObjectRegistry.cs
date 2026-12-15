@@ -45,6 +45,7 @@ public class ItemObjectRegistry : AutoRegistryBase<ItemObject>
     }
 
     // A Created_ runtime item or a player crafted item may be missing on a peer, so it keeps its fields.
+    // So does any object other than the game list's own entry for its StringId (listedItem).
     internal static bool IsGameListItem(ItemObject item, string coopId, ItemObject listedItem) =>
         coopId == IdPrefix + item.StringId &&
         !item.StringId.StartsWith(AutoRegistryFactory.CreatedIdPrefix, StringComparison.Ordinal) &&

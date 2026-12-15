@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 
 namespace GameInterface.Serialization
 {
@@ -15,6 +17,8 @@ namespace GameInterface.Serialization
         T GetBinaryPackage<T>(object obj);
 
         IBinaryPackage GetBinaryPackage(object obj);
+
+        ItemObject GetListedItem(string stringId);
     }
 
     public class BinaryPackageFactory : IBinaryPackageFactory
@@ -31,6 +35,9 @@ namespace GameInterface.Serialization
         {
             ObjectManager = objectManager;
         }
+
+        public ItemObject GetListedItem(string stringId) =>
+            stringId == null ? null : MBObjectManager.Instance?.GetObject<ItemObject>(stringId);
 
         private readonly Dictionary<ObjectAndType, IBinaryPackage> InstantiatedPackages = new Dictionary<ObjectAndType, IBinaryPackage>();
         private int packageGraphDepth;

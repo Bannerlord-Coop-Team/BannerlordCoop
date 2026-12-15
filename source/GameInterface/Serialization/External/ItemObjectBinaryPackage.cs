@@ -1,7 +1,6 @@
 ﻿using GameInterface.Services.ItemObjects;
 using System;
 using TaleWorlds.Core;
-using TaleWorlds.ObjectSystem;
 
 namespace GameInterface.Serialization.External
 {
@@ -20,7 +19,7 @@ namespace GameInterface.Serialization.External
             stringId = ResolveId(Object);
 
             // Every peer has the game's item list, so send those items as their id only
-            ItemObject listedItem = Object.StringId == null ? null : MBObjectManager.Instance?.GetObject<ItemObject>(Object.StringId);
+            ItemObject listedItem = BinaryPackageFactory.GetListedItem(Object.StringId);
             if (ItemObjectRegistry.IsGameListItem(Object, stringId, listedItem)) return;
 
             base.PackFields();
