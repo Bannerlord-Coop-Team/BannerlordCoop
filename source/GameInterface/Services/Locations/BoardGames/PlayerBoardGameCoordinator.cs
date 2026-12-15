@@ -59,6 +59,9 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             Target = target;
             BoardGameType = boardGameType;
         }
+
+        public bool Contains(string controllerId)
+            => controllerId == Initiator.ControllerId || controllerId == Target.ControllerId;
     }
 
     private sealed class ServerGame
@@ -264,11 +267,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        if (pendingChallenges.Values.Any(challenge =>
-                challenge.Initiator.ControllerId == initiator.ControllerId ||
-                challenge.Target.ControllerId == initiator.ControllerId ||
-                challenge.Initiator.ControllerId == target.ControllerId ||
-                challenge.Target.ControllerId == target.ControllerId) ||
+        if (pendingChallenges.Values.Any(challenge => challenge.Contains(initiator.ControllerId) || challenge.Contains(target.ControllerId)) ||
             serverGames.Values.Any(game => game.Contains(initiator.ControllerId) || game.Contains(target.ControllerId)))
         {
             network.Send(initiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(string.Empty, initiator.ControllerId));
@@ -427,7 +426,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (ModInformation.IsServer)
         {
-            if (!TryGetServerGame(payload.Who, payload.What.GameId, payload.What.SenderControllerId, out _)) return;
+            if (!IsServerGameParticipant(payload.Who, payload.What.GameId, payload.What.SenderControllerId)) return;
             serverGames.TryRemove(payload.What.GameId, out _);
             network.SendAll(payload.What);
             return;
@@ -441,7 +440,7 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     {
         if (ModInformation.IsServer)
         {
-            if (!TryGetServerGame(payload.Who, payload.What.GameId, payload.What.SenderControllerId, out _)) return;
+            if (!IsServerGameParticipant(payload.Who, payload.What.GameId, payload.What.SenderControllerId)) return;
             serverGames.TryRemove(payload.What.GameId, out _);
             network.SendAll(payload.What);
             return;
@@ -703,18 +702,15 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
     private void RelayToPlayers<T>(object sender, string gameId, string senderControllerId, T message)
         where T : ICommand
     {
-        if (!TryGetServerGame(sender, gameId, senderControllerId, out _)) return;
+        if (!IsServerGameParticipant(sender, gameId, senderControllerId)) return;
         network.SendAll(message);
     }
 
-    private bool TryGetServerGame(object sender, string gameId, string senderControllerId, out ServerGame game)
-    {
-        game = null;
-        if (!(sender is NetPeer peer)) return false;
-        return serverGames.TryGetValue(gameId, out game) &&
-               game.TryGetControllerId(peer, out var controllerId) &&
-               controllerId == senderControllerId;
-    }
+    private bool IsServerGameParticipant(object sender, string gameId, string senderControllerId)
+        => sender is NetPeer peer &&
+           serverGames.TryGetValue(gameId, out var game) &&
+           game.TryGetControllerId(peer, out var controllerId) &&
+           controllerId == senderControllerId;
 
     private bool TryFindAgent(string controllerId, out Agent agent)
     {
