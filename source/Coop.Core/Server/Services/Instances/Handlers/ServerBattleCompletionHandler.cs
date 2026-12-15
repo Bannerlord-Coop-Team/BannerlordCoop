@@ -207,7 +207,7 @@ public class ServerBattleCompletionHandler : IHandler
         });
     }
 
-    // Concludes the battle once its reports agree, or ends an emptied one whose side leader's Leave was refused,
+    // Concludes the battle once its reports agree, or ends an emptied one whose side leader's finalize was refused,
     // holding both while an accepted join has not entered yet.
     private void TryConcludeReportedBattle(string instanceId)
     {
@@ -265,7 +265,7 @@ public class ServerBattleCompletionHandler : IHandler
         return true;
     }
 
-    // The side leader's client does not repeat a refused Leave when the mission empties (BR-017).
+    // The side leader's client does not repeat a refused finalize when the mission empties (BR-017).
     private void ApplyRefusedFinalize(string instanceId)
     {
         if (!completionTracker.TryTakeRefusedFinalize(instanceId))
