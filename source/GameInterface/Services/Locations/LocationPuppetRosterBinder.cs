@@ -12,13 +12,10 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.Locations;
 
 /// <summary>
-/// Binds an NPC puppet spawn record's roster identity to a LOCAL <see cref="LocationCharacter"/>
-/// entry (SR-022/R1): an unbound entry with the same character and entry id first (covers the
-/// server-synced hero roster and any locally present fixed entries), else a reconstructed entry
-/// added straight to the location's character list. Building the puppet from the chosen entry's
-/// <c>AgentData.AgentOrigin</c> makes it a first-class citizen of native bookkeeping on every client
-/// — <c>IsAlreadySpawned</c> (origin reference identity, V4), <c>GetLocationCharacter(agent.Origin)</c>
-/// lookups, and passage guards — which is what makes adopt-in-place migration exact (SR-030/SR-032).
+/// Binds an NPC puppet record to a LOCAL <see cref="LocationCharacter"/> (SR-022/R1): an unbound entry with the same
+/// character and entry id, such as a synced hero, else a rebuilt entry added straight to the list. The puppet uses
+/// that entry's <c>AgentData.AgentOrigin</c>, so native bookkeeping (<c>IsAlreadySpawned</c>, origin lookups,
+/// passage guards) finds it and adopt-in-place migration stays exact (SR-030/SR-032).
 /// </summary>
 public interface ILocationPuppetRosterBinder : IGameAbstraction
 {

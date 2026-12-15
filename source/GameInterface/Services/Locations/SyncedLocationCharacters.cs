@@ -6,10 +6,9 @@ using TaleWorlds.CampaignSystem.Settlements.Locations;
 namespace GameInterface.Services.Locations;
 
 /// <summary>
-/// Tracks server roster entries separately from local ambience. Each synced NPC has a stable
-/// entry id because several entries can share a template and roster positions change on removal.
+/// Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
 /// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
-/// the server, with a null id for heroes.
+/// the server, with a null id for heroes. Local ambience is never registered.
 /// </summary>
 internal static class SyncedLocationCharacters
 {
@@ -32,7 +31,7 @@ internal static class SyncedLocationCharacters
     {
         if (string.IsNullOrEmpty(entryId)) return null;
 
-        return location.GetCharacterList()?.FirstOrDefault(entry => GetEntryId(entry) == entryId);
+        return location.GetCharacterList().FirstOrDefault(entry => GetEntryId(entry) == entryId);
     }
 
     public static void Register(LocationCharacter locationCharacter, string entryId)

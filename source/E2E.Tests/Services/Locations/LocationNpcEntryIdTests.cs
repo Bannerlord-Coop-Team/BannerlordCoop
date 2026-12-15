@@ -63,7 +63,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         LocationCharacter rebuilt = null!;
         peer.Instance.Call(() =>
         {
-            // An active town encounter lets RemoveEntry notify the mission through ChangeLocation.
+            // An active town encounter lets the snapshot's AddEntry notify the mission through ChangeLocation.
             Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
             // The peer missed the second add, so the puppet has to rebuild that NPC.
             Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));

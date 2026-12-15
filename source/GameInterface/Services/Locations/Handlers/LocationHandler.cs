@@ -268,7 +268,11 @@ public class LocationHandler : IHandler
 
         foreach (var location in locationComplex.GetListOfLocations())
         {
-            if (objectManager.TryGetId(location, out var locationId) == false) continue;
+            if (objectManager.TryGetId(location, out var locationId) == false)
+            {
+                Logger.Warning("Skipping roster snapshot for unregistered location {Location}", location.StringId);
+                continue;
+            }
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
@@ -280,7 +284,15 @@ public class LocationHandler : IHandler
                 // so the entry is removed.
                 string characterId = null;
                 if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
+                {
                     characterId = id;
+                }
+                else
+                {
+                    Logger.Warning(
+                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
+                        SyncedLocationCharacters.GetEntryId(entry), locationId, entry.Character?.StringId);
+                }
 
                 currentSynced.Add((entry, characterId, SyncedLocationCharacters.GetEntryId(entry)));
             }
