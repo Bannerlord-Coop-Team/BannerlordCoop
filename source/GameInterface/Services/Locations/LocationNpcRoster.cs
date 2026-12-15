@@ -77,6 +77,7 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
     public void RegisterUnconfirmed(LocationCharacter entry, string entryId)
     {
         Register(entry, entryId);
+        unconfirmed.Remove(entry);
         unconfirmed.Add(entry, null);
     }
 
@@ -84,7 +85,11 @@ internal sealed class LocationNpcRoster : ILocationNpcRoster
 
     public void Confirm(LocationCharacter entry) => unconfirmed.Remove(entry);
 
-    public void Unregister(LocationCharacter entry) => syncedCharacters.Remove(entry);
+    public void Unregister(LocationCharacter entry)
+    {
+        syncedCharacters.Remove(entry);
+        unconfirmed.Remove(entry);
+    }
 
     public LocationCharacter FindById(Location location, string entryId)
     {

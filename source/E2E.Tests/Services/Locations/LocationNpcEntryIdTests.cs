@@ -123,7 +123,9 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     public void PeerRebuiltAmbientNpc_SurvivesSnapshot()
     {
         var (peer, data, partyId) = SpawnSecondNpcOnHost();
-        var firstEntryId = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().First().Data.EntryId;
+        var adds = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().ToList();
+        Assert.Equal(2, adds.Count);
+        var firstEntryId = adds[0].Data.EntryId;
         // A host's local ambience has no server entry id.
         var ambientRecord = new LocationCharacterData(
             data.LocationId, data.CharacterId, null, null, data.SpawnTag, null, null,
@@ -198,7 +200,9 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     public void RebuiltNpc_OlderSnapshotThenServerAdd_KeepsItsEntry()
     {
         var (peer, data, partyId) = SpawnSecondNpcOnHost();
-        var lateAdd = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().Last();
+        var adds = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().ToList();
+        Assert.Equal(2, adds.Count);
+        var lateAdd = adds[1];
         // Built while the peer still holds both NPCs, so applying it changes nothing.
         var snapshot = BroadcastRosterSnapshot(peer, partyId);
         var older = new NetworkLocationRosterSnapshot(snapshot.SettlementId,
