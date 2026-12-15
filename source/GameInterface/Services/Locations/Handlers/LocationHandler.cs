@@ -315,11 +315,7 @@ public class LocationHandler : IHandler
         }
     }
 
-    /// <summary>
-    /// Pairs a location's synced entries with its snapshot rows by character id and entry id, so NPCs
-    /// sharing a template stay apart and heroes match on their null entry id. Entries without a row
-    /// are removed and rows without an entry are added.
-    /// </summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries.</summary>
     internal static (List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd) PairWithSnapshot(
         IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId)> current,
         IEnumerable<LocationCharacterData> desired)

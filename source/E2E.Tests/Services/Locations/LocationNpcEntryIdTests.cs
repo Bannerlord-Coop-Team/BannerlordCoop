@@ -1,12 +1,17 @@
 ﻿using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
+using Missions.Locations;
+using Missions.Messages;
+using Moq;
 using SandBox;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
+using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
@@ -131,6 +136,44 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             var restored = peer.Location.GetCharacterList().Last();
             Assert.Equal(firstEntryId, SyncedLocationCharacters.GetEntryId(restored));
             Assert.Equal(new[] { second, ambient, restored }, peer.Location.GetCharacterList());
+        });
+    }
+
+    [Fact]
+    public void ServerAddSpawnedInHostMission_RecordCarriesEntryId_PeerKeepsOneEntry()
+    {
+        var (instanceId, _) = CreateSettlement("A", "B");
+        var characterId = this.CreateSyncedCharacter();
+        var host = EnterLocation(Clients.First(), instanceId);
+        var peer = EnterLocation(Clients.Last(), instanceId);
+        Agent spawned = null!;
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            // Stands in for vanilla SpawnEnteringLocationCharacter, which spawns the arrival inside ChangeLocation.
+            Mock.Get(host.Instance.CampaignMissionContext)
+                .Setup(mission =>
+                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, host.Location))
+                .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
+                    spawned = Mission.Current.SpawnAgent(entry.GetAgentBuildData()
+                        .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+        });
+        peer.Instance.Call(() => Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement));
+
+        this.AddCharacterToLocation(instanceId.Split('|')[1], characterId);
+        host.Tick(0f);
+        DrainNetwork();
+
+        var entryId = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>()).Data.EntryId;
+        Assert.NotNull(entryId);
+        Assert.NotNull(spawned);
+        var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
+        Assert.Equal(entryId, Assert.Single(records, record => record.CharacterId == characterId).RosterEntry.EntryId);
+        peer.Instance.Call(() =>
+        {
+            var entry = Assert.Single(peer.Location.GetCharacterList());
+            Assert.Equal(entryId, SyncedLocationCharacters.GetEntryId(entry));
         });
     }
 }

@@ -12,16 +12,14 @@ using TaleWorlds.MountAndBlade;
 namespace GameInterface.Services.Locations;
 
 /// <summary>
-/// Binds an NPC puppet record to a LOCAL <see cref="LocationCharacter"/> (SR-022/R1): an unbound entry with the same
-/// character and entry id, such as a synced hero, else a rebuilt entry added straight to the list. The puppet uses
-/// that entry's <c>AgentData.AgentOrigin</c>, so native bookkeeping (<c>IsAlreadySpawned</c>, origin lookups,
-/// passage guards) finds it and adopt-in-place migration stays exact (SR-030/SR-032).
+/// Binds NPC puppet records to LOCAL <see cref="LocationCharacter"/> entries (SR-022/R1). A puppet built from its
+/// entry's <c>AgentData.AgentOrigin</c> is found by native origin lookups, which keeps migration exact (SR-030/SR-032).
 /// </summary>
 public interface ILocationPuppetRosterBinder : IGameAbstraction
 {
     /// <summary>
-    /// [Game thread] Resolve or reconstruct the local roster entry for a puppet record. False when
-    /// the location or character cannot resolve — the caller falls back to an unbound build.
+    /// [Game thread] Bind an unbound local entry with the record's character and entry id, else rebuild one. False
+    /// when the location or character cannot resolve — the caller falls back to an unbound build.
     /// </summary>
     bool TryBindOrReconstruct(LocationCharacterData rosterData, out LocationCharacter entry);
 
@@ -87,13 +85,22 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         // No matching local entry (ambient crowd, which non-hosts never roll themselves, R1, or a server
         // NPC whose add has not arrived yet): reconstruct one from the record and add it DIRECTLY to the
         // character list. No ChangeLocation notify (the puppet spawner owns the spawning).
+        // The entry keeps its entry id, so a later server add can't replace a fallback built here.
         MobileParty originParty = null;
-        if (!string.IsNullOrEmpty(rosterData.OriginPartyId))
-            objectManager.TryGetObject(rosterData.OriginPartyId, out originParty);
+        if (!string.IsNullOrEmpty(rosterData.OriginPartyId) &&
+            !objectManager.TryGetObject(rosterData.OriginPartyId, out originParty))
+        {
+            Logger.Warning("[LocationNpc] Rebuilding puppet roster entry without origin party {PartyId}: unresolved",
+                rosterData.OriginPartyId);
+        }
 
         ItemObject specialItem = null;
-        if (!string.IsNullOrEmpty(rosterData.SpecialItemId))
-            objectManager.TryGetObject(rosterData.SpecialItemId, out specialItem);
+        if (!string.IsNullOrEmpty(rosterData.SpecialItemId) &&
+            !objectManager.TryGetObject(rosterData.SpecialItemId, out specialItem))
+        {
+            Logger.Warning("[LocationNpc] Rebuilding puppet roster entry without special item {ItemId}: unresolved",
+                rosterData.SpecialItemId);
+        }
 
         entry = LocationCharacterFactory.Create(
             character,

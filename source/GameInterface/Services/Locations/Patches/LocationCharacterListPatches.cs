@@ -176,18 +176,26 @@ internal class LocationCharacterListPatches
     {
         if (IsLocalPrisonBreakLocation(location)) return;
 
-        if (location._ownerComplex == null)
-        {
-            location._characterList ??= new List<LocationCharacter>();
-            location._characterList.Add(locationCharacter);
-        }
-        else
-        {
-            location._ownerComplex.ChangeLocation(locationCharacter, null, location);
-        }
-
-        // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
+        // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
+        // the entry id for its puppet record; unregistered again if the add throws.
         SyncedLocationCharacters.Register(locationCharacter, entryId);
+        try
+        {
+            if (location._ownerComplex == null)
+            {
+                location._characterList ??= new List<LocationCharacter>();
+                location._characterList.Add(locationCharacter);
+            }
+            else
+            {
+                location._ownerComplex.ChangeLocation(locationCharacter, null, location);
+            }
+        }
+        catch
+        {
+            SyncedLocationCharacters.Unregister(locationCharacter);
+            throw;
+        }
     }
 
     public static void RemoveLocationCharacter(Location location, CharacterObject character)
