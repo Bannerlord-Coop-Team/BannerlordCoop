@@ -144,6 +144,37 @@ public class LocationCharacterListSyncTests : IDisposable
     }
 
     [Fact]
+    public void ServerRemoveOfSameTemplateNpc_ClientRemovesThatEntryWhenOrderDiffers()
+    {
+        // Arrange
+        var server = TestEnvironment.Server;
+        var client = TestEnvironment.Clients.First();
+        var locationId = TestEnvironment.CreateRegisteredObject<Location>();
+        var characterId = TestEnvironment.CreateSyncedCharacter();
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
+        TestEnvironment.AddCharacterToLocation(locationId, characterId);
+
+        Assert.True(client.ObjectManager.TryGetObject<Location>(locationId, out var clientLocation));
+        // A puppet rebuild or snapshot restore can leave a client's same-template entries in another order.
+        client.Call(() => clientLocation._characterList.Reverse());
+
+        // Act
+        string survivorId = null;
+        server.Call(() =>
+        {
+            Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var location));
+            var entries = location.GetCharacterList().ToList();
+            survivorId = server.Resolve<ILocationNpcRoster>().GetEntryId(entries[1]);
+            location.RemoveLocationCharacter(entries[0]);
+        });
+
+        // Assert
+        Assert.NotNull(survivorId);
+        var survivor = Assert.Single(clientLocation.GetCharacterList());
+        Assert.Equal(survivorId, client.Resolve<ILocationNpcRoster>().GetEntryId(survivor));
+    }
+
+    [Fact]
     public void ServerRemoveAllCharacters_SyncAllClients()
     {
         // Arrange

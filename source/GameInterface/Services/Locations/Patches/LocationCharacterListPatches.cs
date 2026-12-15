@@ -73,7 +73,7 @@ internal class LocationCharacterListPatches
 
         if (ModInformation.IsServer)
         {
-            MessageBroker.Instance.Publish(__instance, new LocationCharacterRemoved(__instance, locationCharacter.Character));
+            MessageBroker.Instance.Publish(__instance, CreateRemovedEvent(__instance, locationCharacter));
             return true;
         }
 
@@ -186,8 +186,17 @@ internal class LocationCharacterListPatches
         {
             if (removed?.Character == null) continue;
 
-            MessageBroker.Instance.Publish(location, new LocationCharacterRemoved(location, removed.Character));
+            MessageBroker.Instance.Publish(location, CreateRemovedEvent(location, removed));
         }
+    }
+
+    // The entry id picks this NPC among others of its template; heroes and unsent NPCs have none.
+    private static LocationCharacterRemoved CreateRemovedEvent(Location location, LocationCharacter entry)
+    {
+        string entryId = null;
+        if (ContainerProvider.TryResolve<ILocationNpcRoster>(out var roster)) entryId = roster.GetEntryId(entry);
+
+        return new LocationCharacterRemoved(location, entry.Character, entryId);
     }
 
     /// <summary>
