@@ -184,7 +184,64 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     }
 
     [Fact]
-    public void AddEntry_MissionNotifyThrowsAfterInsert_KeepsEntryTrackedForReplay()
+    public void RebuiltNpc_OlderSnapshotThenServerAdd_KeepsItsEntry()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        var lateAdd = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().Last();
+        // Built while the peer still holds both NPCs, so applying it changes nothing.
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
+        var older = new NetworkLocationRosterSnapshot(snapshot.SettlementId,
+            snapshot.Entries.Where(entry => entry.EntryId != lateAdd.Data.EntryId).ToArray());
+        LocationCharacter first = null!;
+        LocationCharacter rebuilt = null!;
+        peer.Instance.Call(() =>
+        {
+            // The puppet record beats the second add, so the binder rebuilds that NPC.
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out rebuilt));
+        });
+
+        peer.Instance.SimulateMessage(this, older);
+        peer.Instance.Call(() =>
+        {
+            Assert.Equal(new[] { first, rebuilt }, peer.Location.GetCharacterList());
+            LocationCharacterListPatches.AddLocationCharacter(
+                peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
+            Assert.Equal(new[] { first, rebuilt }, peer.Location.GetCharacterList());
+        });
+
+        // The add confirmed the entry, so a snapshot without it now removes it.
+        peer.Instance.SimulateMessage(this, older);
+        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
+    }
+
+    [Fact]
+    public void RebuiltNpc_MatchedBySnapshot_LaterSnapshotWithoutItRemovesIt()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        LocationCharacter first = null!;
+        peer.Instance.Call(() =>
+        {
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
+            first = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(data, out _));
+        });
+
+        // This snapshot's row for the rebuilt entry confirms it.
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
+        peer.Instance.SimulateMessage(this, new NetworkLocationRosterSnapshot(snapshot.SettlementId,
+            snapshot.Entries.Where(entry => entry.EntryId != data.EntryId).ToArray()));
+
+        peer.Instance.Call(() => Assert.Equal(new[] { first }, peer.Location.GetCharacterList()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddEntry_MissionNotifyThrows_ReplayLeavesOneAgentOnTheEntry(bool spawnedBeforeThrow)
     {
         var (instanceId, _) = CreateSettlement("A");
         var characterId = this.CreateSyncedCharacter();
@@ -194,12 +251,19 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         {
             // An active town encounter lets AddEntry's ChangeLocation reach the mission notify.
             Campaign.Current.LocationEncounter = new TownEncounter(client.Settlement);
-            // Vanilla ChangeLocation inserts the entry before the notify, so this throw leaves it in the list.
+            // Stands in for vanilla SpawnEnteringLocationCharacter; its first call throws before or after the spawn.
+            var calls = 0;
             Mock.Get(client.Instance.CampaignMissionContext)
-                .SetupSequence(mission =>
+                .Setup(mission =>
                     mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, client.Location))
-                .Throws(failure)
-                .Pass();
+                .Callback<LocationCharacter, Location, Location>((arrival, _, _) =>
+                {
+                    var firstCall = calls++ == 0;
+                    if (firstCall && !spawnedBeforeThrow) throw failure;
+                    Mission.Current.SpawnAgent(arrival.GetAgentBuildData()
+                        .Controller(AgentControllerType.AI).Team(client.Mission.DefenderTeam.Shell));
+                    if (firstCall) throw failure;
+                });
             var character = client.Instance.GetRegisteredObject<CharacterObject>(characterId);
 
             using (new AllowedThread())
@@ -208,11 +272,13 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
                     LocationCharacterListPatches.AddEntry(
                         client.Location, LocationRosterSetup.CreateEntry(character), "7")));
             }
-            var replay = LocationRosterSetup.CreateEntry(character);
-            LocationCharacterListPatches.AddLocationCharacter(client.Location, replay, "7");
+            LocationCharacterListPatches.AddLocationCharacter(
+                client.Location, LocationRosterSetup.CreateEntry(character), "7");
 
             var entry = Assert.Single(client.Location.GetCharacterList());
             Assert.Equal("7", SyncedLocationCharacters.GetEntryId(entry));
+            var agent = Assert.Single(Mission.Current.Agents, candidate => candidate.Character == character);
+            Assert.Same(entry.AgentOrigin, agent.Origin);
         });
     }
 }

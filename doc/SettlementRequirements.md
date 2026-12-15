@@ -66,11 +66,11 @@ resumes on end, contested notable denied; battle entered/exited mid-session → 
   capture-time record ships the pre-simulation cluster and every puppet visibly runs from it. By
   flush time positions, facing, equipment and the used point are final. IMPLEMENTED (live verification outstanding)
 - **SR-022 (Roster binding).** Every human NPC spawn record carries its `LocationCharacter` roster
-  identity. Non-hosts bind the puppet to a **local** roster entry — an existing unbound
-  server-synced entry with the same character and entry id (heroes match on their null id), else a
+  identity. Non-hosts bind the puppet to a **local** roster entry — an existing unbound one with the
+  same character and entry id (a null id matches heroes and rebuilt ambient entries), else a
   reconstructed entry (from embedded `LocationCharacterData`) for ambient or a server NPC whose add
-  has not arrived yet — and build the puppet with that entry's `AgentOrigin`. This makes puppets
-  first-class citizens of native
+  has not arrived yet, registered only when the record carries a server entry id — and build the
+  puppet with that entry's `AgentOrigin`. This makes puppets first-class citizens of native
   bookkeeping (`IsAlreadySpawned`, `Location.GetLocationCharacter(agent.Origin)`, passage guards)
   on every client, and makes adoption re-binding exact (see V4). IMPLEMENTED (live verification outstanding)
 - **SR-023 (Visual fidelity).** Spawn records ship the rolled `Equipment`, body properties, clothing

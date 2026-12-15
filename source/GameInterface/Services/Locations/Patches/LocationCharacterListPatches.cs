@@ -160,7 +160,12 @@ internal class LocationCharacterListPatches
             using (new AllowedThread())
             {
                 // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
-                if (SyncedLocationCharacters.FindById(location, entryId) != null) return;
+                var existing = SyncedLocationCharacters.FindById(location, entryId);
+                if (existing != null)
+                {
+                    SyncedLocationCharacters.Confirm(existing);
+                    return;
+                }
                 AddEntry(location, locationCharacter, entryId);
             }
         });
@@ -195,10 +200,13 @@ internal class LocationCharacterListPatches
         {
             Logger.Warning(exception, "[LocationNpc] Adding roster entry {EntryId} to {Location} threw",
                 entryId, location.StringId);
-            // An entry already in the list stays registered so a replay or the next snapshot matches it
-            // instead of adding a copy; one that never got in is unregistered.
-            if (!location.GetCharacterList().Contains(locationCharacter))
+            // Unless the mission already spawned the NPC, undo the add so a replay or the next snapshot
+            // retries it. Vanilla ChangeLocation inserts the entry before the mission notify that can throw.
+            if (!LocationPuppetRosterBinder.IsBoundToLiveAgent(locationCharacter))
+            {
+                location._characterList?.Remove(locationCharacter);
                 SyncedLocationCharacters.Unregister(locationCharacter);
+            }
             throw;
         }
     }

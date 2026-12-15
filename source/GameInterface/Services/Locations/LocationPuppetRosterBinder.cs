@@ -117,9 +117,9 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
         location._characterList ??= new List<LocationCharacter>();
         location._characterList.Add(entry);
         // Records with a server entry id join the synced roster, so the next snapshot or a late server
-        // add matches this entry instead of adding it again.
+        // add matches this entry instead of adding it again; an older snapshot cannot remove it.
         if (!string.IsNullOrEmpty(rosterData.EntryId))
-            SyncedLocationCharacters.Register(entry, rosterData.EntryId);
+            SyncedLocationCharacters.RegisterUnconfirmed(entry, rosterData.EntryId);
         return true;
     }
 
@@ -169,7 +169,7 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
 
     // An entry is bound when a live mission agent carries its origin — the same reference-identity
     // rule native bookkeeping uses (MissionAgentHandler.IsAlreadySpawned).
-    private static bool IsBoundToLiveAgent(LocationCharacter candidate)
+    internal static bool IsBoundToLiveAgent(LocationCharacter candidate)
     {
         var mission = Mission.Current;
         if (mission == null) return false;

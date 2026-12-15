@@ -8,11 +8,13 @@ namespace GameInterface.Services.Locations;
 /// <summary>
 /// Gives each synced NPC a stable entry id, since entries can share a template and shift on removal.
 /// Server: the ids issued at an entry's first send; heroes get none. Client: entries received from
-/// the server, with a null id for heroes. Local ambience is never registered.
+/// the server (null id for heroes) and puppet entries rebuilt with a server id. Local ambience is never registered.
 /// </summary>
 internal static class SyncedLocationCharacters
 {
     private static readonly ConditionalWeakTable<LocationCharacter, string> syncedCharacters = new();
+    // Rebuilt puppet entries that no server add or snapshot row has matched yet.
+    private static readonly ConditionalWeakTable<LocationCharacter, object> unconfirmed = new();
     private static long nextEntryId;
 
     /// <summary>The server assigns an entry id on the first add or snapshot. Heroes already have their own id.</summary>
@@ -41,6 +43,17 @@ internal static class SyncedLocationCharacters
         syncedCharacters.Remove(locationCharacter);
         syncedCharacters.Add(locationCharacter, entryId);
     }
+
+    /// <summary>Registers a rebuilt puppet entry that an older snapshot must not remove.</summary>
+    internal static void RegisterUnconfirmed(LocationCharacter entry, string entryId)
+    {
+        Register(entry, entryId);
+        unconfirmed.Add(entry, null);
+    }
+
+    internal static bool IsUnconfirmed(LocationCharacter entry) => unconfirmed.TryGetValue(entry, out _);
+
+    internal static void Confirm(LocationCharacter entry) => unconfirmed.Remove(entry);
 
     public static void Unregister(LocationCharacter locationCharacter)
     {
