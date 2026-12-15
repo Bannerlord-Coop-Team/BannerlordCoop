@@ -72,9 +72,8 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
             return false;
         }
 
-        // Prefer an existing local entry for this character that no live agent is bound to yet —
-        // the server-synced hero roster (notables/companions/prisoners) and fixed characters land
-        // here, so their puppets attach to exactly the entry the rest of the sync stack manages.
+        // Prefer an unbound local entry with this character and entry id, such as a synced hero or
+        // NPC, so the puppet attaches to exactly the entry the rest of the sync stack manages.
         foreach (var candidate in location.GetCharacterList() ?? (IEnumerable<LocationCharacter>)new List<LocationCharacter>())
         {
             if (candidate?.Character != character) continue;
@@ -85,9 +84,9 @@ internal class LocationPuppetRosterBinder : ILocationPuppetRosterBinder
             return true;
         }
 
-        // No local entry (ambient crowd — non-hosts never roll their own, R1): reconstruct one from
-        // the record and add it DIRECTLY to the character list. No ChangeLocation notify (the puppet
-        // spawner owns the spawning).
+        // No matching local entry (ambient crowd, which non-hosts never roll themselves, R1, or a server
+        // NPC whose add has not arrived yet): reconstruct one from the record and add it DIRECTLY to the
+        // character list. No ChangeLocation notify (the puppet spawner owns the spawning).
         MobileParty originParty = null;
         if (!string.IsNullOrEmpty(rosterData.OriginPartyId))
             objectManager.TryGetObject(rosterData.OriginPartyId, out originParty);

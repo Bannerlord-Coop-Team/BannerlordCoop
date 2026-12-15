@@ -37,6 +37,19 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         return (peer, data, partyIds[1]);
     }
 
+    private NetworkLocationRosterSnapshot BroadcastRosterSnapshot(SettlementClientFixture peer, string partyId)
+    {
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var settlement = Server.GetRegisteredObject<Settlement>(peer.InstanceId.Split('|')[0]);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            Server.Resolve<SettlementPopulationTracker>().OnPartyEnteredSettlement(settlement, party);
+        });
+
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
+    }
+
     [Fact]
     public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
     {
@@ -74,15 +87,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.True(peer.Location._characterList.Remove(first));
         });
 
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            var settlement = Server.GetRegisteredObject<Settlement>(peer.InstanceId.Split('|')[0]);
-            var party = Server.GetRegisteredObject<MobileParty>(partyId);
-            Server.Resolve<SettlementPopulationTracker>().OnPartyEnteredSettlement(settlement, party);
-        });
-
-        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
         Assert.Equal(2, snapshot.Entries.Length);
         Assert.Single(snapshot.Entries, entry => entry.EntryId == lateAdd.Data.EntryId);
         peer.Instance.Call(() =>
@@ -94,6 +99,38 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             LocationCharacterListPatches.AddLocationCharacter(
                 peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
             Assert.Equal(expected, peer.Location.GetCharacterList());
+        });
+    }
+
+    [Fact]
+    public void PeerRebuiltAmbientNpc_SurvivesSnapshot()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        var firstEntryId = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().First().Data.EntryId;
+        // A host's local ambience has no server entry id.
+        var ambientRecord = new LocationCharacterData(
+            data.LocationId, data.CharacterId, null, null, data.SpawnTag, null, null,
+            data.CharacterRelation, fixedLocation: false, useCivilianEquipment: true);
+        LocationCharacter second = null!;
+        LocationCharacter ambient = null!;
+        peer.Instance.Call(() =>
+        {
+            // An active town encounter lets the snapshot's AddEntry notify the mission through ChangeLocation.
+            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
+            // Without the first NPC, only the snapshot can add it back, which shows the snapshot ran.
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().First()));
+            second = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(ambientRecord, out ambient));
+        });
+
+        BroadcastRosterSnapshot(peer, partyId);
+
+        peer.Instance.Call(() =>
+        {
+            var restored = peer.Location.GetCharacterList().Last();
+            Assert.Equal(firstEntryId, SyncedLocationCharacters.GetEntryId(restored));
+            Assert.Equal(new[] { second, ambient, restored }, peer.Location.GetCharacterList());
         });
     }
 }

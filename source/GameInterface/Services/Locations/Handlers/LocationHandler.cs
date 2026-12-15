@@ -280,6 +280,7 @@ public class LocationHandler : IHandler
             foreach (var entry in location.GetCharacterList()?.Where(SyncedLocationCharacters.IsSynced)
                 ?? Enumerable.Empty<LocationCharacter>())
             {
+                var entryId = SyncedLocationCharacters.GetEntryId(entry);
                 // A character with no registered id keeps a null key, which no snapshot row has,
                 // so the entry is removed.
                 string characterId = null;
@@ -291,10 +292,10 @@ public class LocationHandler : IHandler
                 {
                     Logger.Warning(
                         "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
-                        SyncedLocationCharacters.GetEntryId(entry), locationId, entry.Character?.StringId);
+                        entryId, locationId, entry.Character?.StringId);
                 }
 
-                currentSynced.Add((entry, characterId, SyncedLocationCharacters.GetEntryId(entry)));
+                currentSynced.Add((entry, characterId, entryId));
             }
 
             var (toRemove, toAdd) = PairWithSnapshot(
