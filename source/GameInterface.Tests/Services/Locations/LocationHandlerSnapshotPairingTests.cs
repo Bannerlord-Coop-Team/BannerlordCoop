@@ -25,18 +25,20 @@ public class LocationHandlerSnapshotPairingTests
     }
 
     [Fact]
-    public void HeroWithoutEntryId_MatchesItsRowAndStays()
+    public void HeroesWithoutEntryIds_PairByCharacterId()
     {
-        var hero = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var staying = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var departing = ObjectHelper.SkipConstructor<LocationCharacter>();
+        var arriving = Row("arriving-hero", null);
 
         var (toRemove, toAdd) = LocationHandler.PairWithSnapshot(
-            new[] { (hero, "hero", (string)null) },
-            new[] { Row("hero", null) });
+            new[] { (staying, "staying-hero", (string?)null), (departing, "departing-hero", null) },
+            new[] { Row("staying-hero", null), arriving });
 
-        Assert.Empty(toRemove);
-        Assert.Empty(toAdd);
+        Assert.Same(departing, Assert.Single(toRemove));
+        Assert.Same(arriving, Assert.Single(toAdd));
     }
 
-    private static LocationCharacterData Row(string characterId, string entryId) =>
+    private static LocationCharacterData Row(string characterId, string? entryId) =>
         new("tavern", characterId, null, null, "sp_notable", null, null, 0, false, true, entryId: entryId);
 }

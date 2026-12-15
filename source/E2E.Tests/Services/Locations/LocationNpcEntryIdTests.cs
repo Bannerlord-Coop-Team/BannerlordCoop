@@ -65,7 +65,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
     }
 
     [Fact]
-    public void PeerRebuiltNpc_IsNotDuplicatedBySnapshotOrLateAdd()
+    public void Snapshot_RestoresMissingNpcById_AndRebuiltNpcIsNotDuplicated()
     {
         var (peer, data, partyId) = SpawnSecondNpcOnHost();
         var adds = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().ToList();
@@ -73,7 +73,6 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         var lateAdd = adds[1];
         Assert.NotNull(lateAdd.Data.EntryId);
         Assert.Equal(lateAdd.Data.EntryId, data.EntryId);
-        LocationCharacter first = null!;
         LocationCharacter rebuilt = null!;
         peer.Instance.Call(() =>
         {
@@ -81,9 +80,11 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
             // The peer missed the second add, so the puppet has to rebuild that NPC.
             Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
-            first = Assert.Single(peer.Location.GetCharacterList());
+            var first = Assert.Single(peer.Location.GetCharacterList());
             var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
             Assert.True(binder.TryBindOrReconstruct(data, out rebuilt));
+            // Without the first NPC, only the snapshot can add it back.
+            Assert.True(peer.Location._characterList.Remove(first));
         });
 
         Server.NetworkSentMessages.Clear();
@@ -99,10 +100,13 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         Assert.Single(snapshot.Entries, entry => entry.EntryId == lateAdd.Data.EntryId);
         peer.Instance.Call(() =>
         {
-            var expected = new[] { first, rebuilt };
+            var roster = peer.Instance.Resolve<ILocationNpcRoster>();
+            var restored = peer.Location.GetCharacterList().Last();
+            Assert.Equal(adds[0].Data.EntryId, roster.GetEntryId(restored));
+            var expected = new[] { rebuilt, restored };
             Assert.Equal(expected, peer.Location.GetCharacterList());
-            LocationCharacterListPatches.AddEntry(peer.Instance.Resolve<ILocationNpcRoster>(),
-                peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
+            LocationCharacterListPatches.AddEntry(
+                roster, peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
             Assert.Equal(expected, peer.Location.GetCharacterList());
         });
     }
