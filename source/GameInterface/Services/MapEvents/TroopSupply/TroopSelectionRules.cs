@@ -1,5 +1,4 @@
 ﻿using GameInterface.Configuration;
-using GameInterface.Services.Hideouts;
 using GameInterface.Services.ObjectManager;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,10 +19,10 @@ public interface ITroopSelectionRules
     /// escorts fit <paramref name="escortLimit"/>. <paramref name="escorts"/> counts the accepted troops besides the hero.
     /// </summary>
     bool TryAccept(IReadOnlyDictionary<string, int> healthy, string heroCharacterId, int escortLimit,
-        IReadOnlyList<HideoutTroopSelectionEntry> requested, out HideoutTroopSelectionEntry[] accepted, out int escorts);
+        IReadOnlyList<TroopSelectionEntry> requested, out TroopSelectionEntry[] accepted, out int escorts);
 
     /// <summary>Keeps only the chosen troops of a party's reserve, in the order they were chosen.</summary>
-    void TrimReserve(List<TroopReserveEntry> entries, IEnumerable<HideoutTroopSelectionEntry> chosen);
+    void TrimReserve(List<TroopReserveEntry> entries, IEnumerable<TroopSelectionEntry> chosen);
 }
 
 /// <inheritdoc cref="ITroopSelectionRules"/>
@@ -53,14 +52,14 @@ public class TroopSelectionRules : ITroopSelectionRules
     }
 
     public bool TryAccept(IReadOnlyDictionary<string, int> healthy, string heroCharacterId, int escortLimit,
-        IReadOnlyList<HideoutTroopSelectionEntry> requested, out HideoutTroopSelectionEntry[] accepted, out int escorts)
+        IReadOnlyList<TroopSelectionEntry> requested, out TroopSelectionEntry[] accepted, out int escorts)
     {
         accepted = null;
         escorts = 0;
         if (!healthy.TryGetValue(heroCharacterId, out var heroes) || heroes < 1)
             return false;
 
-        var selection = new List<HideoutTroopSelectionEntry> { new(heroCharacterId, 1) };
+        var selection = new List<TroopSelectionEntry> { new(heroCharacterId, 1) };
         var selectedCounts = new Dictionary<string, int>();
         foreach (var entry in requested)
         {
@@ -86,7 +85,7 @@ public class TroopSelectionRules : ITroopSelectionRules
         return true;
     }
 
-    public void TrimReserve(List<TroopReserveEntry> entries, IEnumerable<HideoutTroopSelectionEntry> chosen)
+    public void TrimReserve(List<TroopReserveEntry> entries, IEnumerable<TroopSelectionEntry> chosen)
     {
         var available = entries.GroupBy(entry => entry.CharacterId)
             .ToDictionary(group => group.Key, group => new Queue<TroopReserveEntry>(group));

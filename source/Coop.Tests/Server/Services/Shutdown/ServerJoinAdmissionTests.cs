@@ -14,11 +14,10 @@ using Coop.Core.Server.Connections.Messages;
 using Coop.Core.Server.Services.Instances;
 using Coop.Core.Server.Services.Kingdoms;
 using Coop.Core.Server.Services.MobileParties;
+using Coop.Core.Server.Services.Save;
 using Coop.Core.Server.Services.Save.Messages;
 using Coop.Core.Server.Services.Shutdown;
 using Coop.Core.Server.Services.Time;
-using GameInterface.CoopSessionData;
-using GameInterface.Services.CampaignService.Interfaces;
 using GameInterface.Services.Entity;
 using GameInterface.Services.GameDebug.Handlers;
 using GameInterface.Services.GameDebug.Messages;
@@ -27,7 +26,6 @@ using GameInterface.Services.Modules;
 using GameInterface.Services.Modules.Validators;
 using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Players;
-using GameInterface.Services.Ships;
 using GameInterface.Services.Save.Messages;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -97,7 +95,7 @@ public class ServerJoinAdmissionTests
     {
         using var broker = new TestMessageBroker();
         var shown = new ConcurrentQueue<string>();
-        using var popups = new DebugMessageHandler(broker, shown.Enqueue);
+        using var popups = new PopupMessageHandler(broker, shown.Enqueue);
         using var session = new CancellationTokenSource();
         // The EndCoopMode teardown runs inline on the game thread and cancels the session.
         Action<MessagePayload<EndCoopMode>> tearDown = _ => session.Cancel();
@@ -120,7 +118,7 @@ public class ServerJoinAdmissionTests
             request.Reject(reason);
         }, Password, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
-        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text);
+        Assert.Equal("The server rejected the connection.", Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString());
     }
 
     // A connection check that sends no usable join data, like the tools' Check server button (FF FF).
@@ -272,7 +270,7 @@ public class ServerJoinAdmissionTests
         RunLoopback(broker, joinsOpen, suppliedPassword, () => broker.GetMessagesFromType<SendPopupMessage>().Any());
 
         Assert.Empty(broker.GetMessagesFromType<NetworkConnected>());
-        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text;
+        return Assert.Single(broker.GetMessagesFromType<SendPopupMessage>()).Text.ToString();
     }
 
     private static void RunLoopback(
@@ -490,18 +488,14 @@ public class ServerJoinAdmissionTests
             Mock.Of<IPlayerCreationRollback>(),
             Mock.Of<IObjectManager>(),
             Mock.Of<IHeroInterface>(),
-            Mock.Of<ICoopSessionProvider>(),
-            Mock.Of<ISaveInterface>(),
+            () => Mock.Of<IJoinSaveTransfer>(),
             Mock.Of<IConnectionMessageQueue>(),
             Mock.Of<ISendCoalescer>(),
-            Mock.Of<IAttachmentIdMapper>(),
             Mock.Of<IExistingPlayerSender>(),
             Mock.Of<ISteamBanList>(),
-            Mock.Of<IServerOptionsProvider>(),
             Mock.Of<IJoinCampaignBaselineSender>(),
             Mock.Of<IJoinCampaignKingdomBaseLineSender>(),
-            Mock.Of<IJoinValidationDenialLog>(),
-            Mock.Of<ILootShipHold>());
+            Mock.Of<IJoinValidationDenialLog>());
     }
 
     /// <summary>The real join admission, which also signals once a shutdown has started closing it.</summary>
@@ -513,6 +507,8 @@ public class ServerJoinAdmissionTests
 
         public bool IsOpen => admission.IsOpen;
 
+        public bool IsEmptyStopPending => admission.IsEmptyStopPending;
+
         public void Open() => admission.Open();
 
         public void Close()
@@ -522,6 +518,10 @@ public class ServerJoinAdmissionTests
         }
 
         public bool TryAdmit(Action register) => admission.TryAdmit(register);
+
+        public bool TryCloseForEmptyStop() => admission.TryCloseForEmptyStop();
+
+        public void ReleaseEmptyStop() => admission.ReleaseEmptyStop();
 
         public void Dispose() => Closing.Dispose();
     }

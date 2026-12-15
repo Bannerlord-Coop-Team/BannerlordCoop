@@ -10,24 +10,6 @@ internal sealed partial class LordBarterHandler
     private const string PlayerPartyInBattleReason = "Your party is in a battle.";
 
     /// <summary>
-    /// A talk with a prisoner the requester's party holds has nothing to lock; custody is the authority.
-    /// </summary>
-    private bool IsHeldByRequesterParty(
-        NetworkRequestLordBarter request, MobileParty mobileParty, Hero targetHero, ref string reason)
-    {
-        if (!objectManager.TryGetObject(request.ContextId, out PartyBase captor) ||
-            captor != mobileParty.Party ||
-            !targetHero.IsPrisoner ||
-            targetHero.PartyBelongedToAsPrisoner != captor)
-        {
-            return false;
-        }
-
-        reason = null;
-        return true;
-    }
-
-    /// <summary>
     /// Mirrors conversation_player_start_defection_with_prisoner_on_condition, with the requester in
     /// place of the main hero.
     /// </summary>

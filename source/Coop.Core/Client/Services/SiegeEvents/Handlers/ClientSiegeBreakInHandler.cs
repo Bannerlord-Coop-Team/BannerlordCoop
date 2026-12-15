@@ -17,6 +17,7 @@ using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Siege;
+using TaleWorlds.Localization;
 
 namespace Coop.Core.Client.Services.SiegeEvents.Handlers;
 
@@ -153,8 +154,10 @@ internal class ClientSiegeBreakInHandler : IHandler
             pending.UntoldLosses = Math.Max(pending.UntoldLosses, lost);
             return;
         }
-        messageBroker.Publish(this, new SendInformationMessage(
-            $"The siege changed before your break in went through. {lost} troops were already lost getting there."));
+        var lossesNotice = new TextObject("{=str_coop_siege_break_in_changed_losses}" +
+                "The siege changed before your break in went through. {LOST} troops were already lost getting there.")
+            .SetTextVariable("LOST", lost);
+        messageBroker.Publish(this, new ShowLocalizedInformation(lossesNotice));
     }
 
     public void Dispose()
