@@ -28,9 +28,12 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             var mock = fixture.CreateMission(newHost);
             var registry = newHost.Resolve<INetworkAgentRegistry>();
             var controller = newHost.Resolve<CoopTournamentController>();
-            var (riderId, rider, mountId, mount) = SpawnMountedFighter(mock, controller, registry);
+            var (riderId, rider, mountId, mount) = StageOldHostMountedFighter(mock, controller, registry);
             Assert.True(AgentMirror.TryGet(rider, out var riderMirror));
             riderMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
+            Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
+            mountMirror.MaximumSpeedLimit = 0f;
+            mountMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
 
             MigrateToNewHost(controller);
             newHost.Resolve<ICoopMissionComponent>().AgentMovementHandler.PollMovement(0f);
@@ -56,7 +59,10 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             var mock = fixture.CreateMission(newHost);
             var registry = newHost.Resolve<INetworkAgentRegistry>();
             var controller = newHost.Resolve<CoopTournamentController>();
-            var (riderId, rider, mountId, mount) = SpawnMountedFighter(mock, controller, registry);
+            var (riderId, rider, mountId, mount) = StageOldHostMountedFighter(mock, controller, registry);
+            Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
+            mountMirror.MaximumSpeedLimit = 0f;
+            mountMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
             Assert.Same(rider, mount.RiderAgent);
 
             newHost.Resolve<IMessageBroker>().Publish(this, new NetworkTournamentAgentKnockedOut(
@@ -72,7 +78,7 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
         });
     }
 
-    private static (Guid RiderId, Agent Rider, Guid MountId, Agent Mount) SpawnMountedFighter(
+    private static (Guid RiderId, Agent Rider, Guid MountId, Agent Mount) StageOldHostMountedFighter(
         MockMission mock, CoopTournamentController controller, INetworkAgentRegistry registry)
     {
         SetHost(controller, "old-host", 1);
@@ -81,9 +87,6 @@ public class TournamentMigrationMirrorTests : MissionTestEnvironment
             new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
         Assert.True(registry.TryRegisterAgent("old-host", riderId, rider));
         Agent mount = mock.SpawnMount(rider);
-        Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
-        mountMirror.MaximumSpeedLimit = 0f;
-        mountMirror.MovementLockedState = AgentMovementLockedState.FrameLocked;
         Guid mountId = Guid.NewGuid();
         Assert.True(registry.TryRegisterAgent("old-host", mountId, mount));
 
