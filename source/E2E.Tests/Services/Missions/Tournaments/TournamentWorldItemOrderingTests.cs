@@ -4510,6 +4510,9 @@ public class TournamentWorldItemOrderingTests : MissionTestEnvironment
         {
             var objectManager = observer.Resolve<IObjectManager>();
             ItemObject itemObject = RegisterItem(objectManager, out _);
+            // Vanilla refills only ammo that still has room, so both pickups need a quiver under its maximum.
+            itemObject.PrimaryWeapon.WeaponFlags = WeaponFlags.Consumable;
+            itemObject.PrimaryWeapon.MaxDataValue = 10;
             try
             {
                 Agent picker = ObjectHelper.SkipConstructor<Agent>();
