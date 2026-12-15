@@ -1459,13 +1459,14 @@ public class WeaponDropHandler : IWeaponDropHandler
         CoopAgentInfo agentInfo,
         bool preserveSourceSlot)
     {
+        // A victim registered here drops no native copy: the slot was emptied or holds a newer pickup.
+        bool expectNativeCopy = agentInfo == null;
         if (retiredWorldItemIds.Contains(message.WorldItemId) ||
             consumedWorldItemIds.Contains(message.WorldItemId))
         {
             if (!preserveSourceSlot && agentInfo != null)
                 ApplyRetiredDropTransition(message, agentInfo);
-            // As below: a victim registered here drops no native copy of this item.
-            ApplyGoneItemDrop(message, canonical, expectNativeCopy: agentInfo == null);
+            ApplyGoneItemDrop(message, canonical, expectNativeCopy);
             Logger.Debug(
                 "[WeaponDrop] Preserved consumed pickup before drop={DropId} worldItem={WorldItemId}",
                 message.DropId,
@@ -1497,8 +1498,7 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
-        // A victim registered here drops no native copy: the slot was emptied or holds a newer pickup.
-        if (agentInfo != null)
+        if (!expectNativeCopy)
             RecordApplied(message, registeredItem);
         else
             RecordUnobservedDrop(message, registeredItem);

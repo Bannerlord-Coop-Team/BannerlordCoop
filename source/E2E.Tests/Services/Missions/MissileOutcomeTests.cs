@@ -530,17 +530,10 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
         {
             Guid pickerId = Guid.NewGuid();
-            NetworkWeaponPickedup? pickup = null;
-            owner.Instance.Call(() =>
-            {
-                Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
-                TakeDrop(owner, SpawnPicker(owner, pickerId), item, native);
-                pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
-            });
-            owner.Instance.PumpGameThread();
+            NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, pickerId);
             // A picker known here records a slot transition, which sends the drop through the after-pickup path.
             if (pickerHere) client.Instance.Call(() => SpawnPicker(client, pickerId));
-            client.Receive(pickup!);
+            client.Receive(pickup);
             client.Receive(drop);
             client.Instance.PumpGameThread();
             client.Instance.Call(() =>
@@ -732,6 +725,21 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    // As above the death replays first, but the picker is not registered here, so no slot transition is recorded
+    // and the retired drop leaves the victim's slot alone. Its native copy can still come and must be removed.
+    [Fact]
+    public void ReplicatedDeathDrop_NativeCopyAfterConsumedPickup_PickerNotHere_IsRemoved()
+    {
+        RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
+        {
+            NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, Guid.NewGuid());
+            client.Instance.Call(() => ReplayDeath(client));
+            client.Receive(pickup);
+            client.Receive(drop);
+            AssertLateCopyRemoved(client, native, drop);
+        });
+    }
+
     [Fact]
     public void ReplicatedDeathDrop_NativeCopyBeforeConsumedPickup_IsRemoved()
     {
@@ -899,9 +907,16 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Equal(QuiverRounds, shooter.Victim.Equipment[EquipmentIndex.Weapon0].Amount));
 
             // A third player's pickup of the same missile, ranked first, reaches both clients.
+            var firstRankedPickupId = new Guid("00000000-0000-0000-0000-000000000001");
             var rivalPickup = new NetworkWeaponPickedup(rivalId, EquipmentIndex.Weapon0, refill!.WorldItemId,
                 refill.ItemObjectId, null, null, new AgentEquipmentData(EquipmentIndex.Weapon0, EquipmentIndex.None, 0),
-                0, 1, 1, 0, true, refill.ItemObjectId, pickupId: new Guid("00000000-0000-0000-0000-000000000001"),
+                previousSlotAmount: 0,
+                previousWorldItemAmount: 1,
+                resultingSlotAmount: 1,
+                resultingWorldItemAmount: 0,
+                worldItemConsumed: true,
+                resultingSlotItemObjectId: refill.ItemObjectId,
+                pickupId: firstRankedPickupId,
                 isStuckMissile: true);
             foreach (Client client in new[] { peer, shooter })
             {
@@ -925,15 +940,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         RunDeathDrop(kind, (client, owner, native, drop) =>
         {
             Guid pickerId = Guid.NewGuid();
-            NetworkWeaponPickedup? pickup = null;
-            owner.Instance.Call(() =>
-            {
-                Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
-                TakeDrop(owner, SpawnPicker(owner, pickerId), item, native);
-                pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
-                Assert.True(pickup.WorldItemConsumed);
-            });
-            owner.Instance.PumpGameThread();
+            NetworkWeaponPickedup pickup = ConsumeOnOwner(owner, native, drop, pickerId);
             Agent? winner = null;
             ItemObject? expected = null;
             client.Instance.Call(() =>
@@ -942,7 +949,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 expected = client.Victim.Equipment[drop.EquipmentIndex].Item;
                 ReplayDeath(client);
             });
-            act(client, native, drop, pickup!);
+            act(client, native, drop, pickup);
             client.Instance.Call(() =>
             {
                 Assert.Same(expected, winner!.Equipment[drop.EquipmentIndex].Item);
@@ -950,6 +957,22 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
             });
         }, modifier: modifier);
+    }
+
+    // The owner's picker takes the death drop whole; returns the consuming pickup the owner sent.
+    private static NetworkWeaponPickedup ConsumeOnOwner(Client owner, NativeFixture native, NetworkWeaponDropped drop,
+        Guid pickerId)
+    {
+        NetworkWeaponPickedup? pickup = null;
+        owner.Instance.Call(() =>
+        {
+            Assert.True(owner.Items.TryGet(drop.WorldItemId, out var item));
+            TakeDrop(owner, SpawnPicker(owner, pickerId), item, native);
+            pickup = Assert.Single(owner.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
+            Assert.True(pickup.WorldItemConsumed);
+        });
+        owner.Instance.PumpGameThread();
+        return pickup!;
     }
 
     [Fact]
@@ -2239,10 +2262,12 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 {
                     case nameof(IMBAgent.TryToWieldWeaponInSlot): return null;
                     case nameof(IMBAgent.SetWeaponAmountInSlot):
-                        if (!MissionEngineFixture.Agent_SetWeaponAmountInSlot(
-                                picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!, (bool)args[3]!))
-                            return null;
-                        break;
+                        // The fixture's prefix returns false once it has set the amount on the picker's mirror.
+                        bool handled = !MissionEngineFixture.Agent_SetWeaponAmountInSlot(
+                            picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!, (bool)args[3]!);
+                        if (handled) return null;
+                        throw new InvalidOperationException(
+                            "SetWeaponAmountInSlot not handled: no mirror for the picker or not a synced call");
                 }
                 throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
             };
