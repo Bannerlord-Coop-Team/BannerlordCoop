@@ -439,7 +439,6 @@ internal sealed partial class LordBarterHandler : IHandler
         }
 
         // Reserve the lord so co-located players cannot both pay to move the same clan.
-        // Let the current map-party holder barter even while the previous holder's authorization has time left.
         if (IsTargetHeldByAnotherPeer(peer, authorization.TargetHeroId))
         {
             Logger.Warning(
@@ -474,7 +473,7 @@ internal sealed partial class LordBarterHandler : IHandler
             if (entry.Key == peer) continue;
             if (entry.Value.ExpiresAtUtc <= now) continue;
             if (entry.Value.TargetHeroId != targetHeroId) continue;
-            // A map-party reservation ends with its hold.
+            // A map-party reservation ends with its hold, so the party's next holder isn't blocked until it expires.
             if (entry.Value.IsMapPartyConversation && !StillHoldsMapParty(entry.Key, entry.Value.ContextId)) continue;
 
             return true;
@@ -483,11 +482,11 @@ internal sealed partial class LordBarterHandler : IHandler
         return false;
     }
 
-    private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
-        playerManager.TryGetPlayer(peer, out Player player) &&
+    private bool StillHoldsMapParty(NetPeer holder, string contextId) =>
+        playerManager.TryGetPlayer(holder, out Player player) &&
         objectManager.TryGetObject(player.MobilePartyId, out MobileParty holderParty) &&
         objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
-        conversationPartyTracker.HoldsPartyOrItsArmy(peer, holderParty.Party, contextParty);
+        conversationPartyTracker.HoldsPartyOrItsArmy(holder, holderParty.Party, contextParty);
 
     private bool TryGetAuthorization(
         NetPeer peer,

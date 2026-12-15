@@ -17,6 +17,9 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", leaderPartyId: null);
 
         Assert.True(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -29,6 +32,9 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", "leader-party");
 
         Assert.True(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -41,6 +47,9 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "player-party", "member-party", "leader-party");
 
         Assert.False(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -55,6 +64,10 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(leaderHolder, "player-party", "member-party", "leader-party");
 
         Assert.False(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(leaderHolder, out _, out _, out _));
+        Assert.True(tracker.TryEndEngagement(memberHolder, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -67,6 +80,9 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(peer, "current-player-party", "member-party", leaderPartyId: null);
 
         Assert.False(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -75,6 +91,7 @@ public class ConversationPartyTrackerTests
         var tracker = new ConversationPartyTracker(new Mock<IObjectManager>().Object);
 
         Assert.False(tracker.HoldsPartyOrItsArmy(null, "player-party", "member-party", "leader-party"));
+        tracker.Dispose();
     }
 
     [Fact]
@@ -87,6 +104,9 @@ public class ConversationPartyTrackerTests
         var holdsParty = tracker.HoldsPartyOrItsArmy(peer, null, "member-party", leaderPartyId: null);
 
         Assert.False(holdsParty);
+
+        Assert.True(tracker.TryEndEngagement(peer, out _, out _, out _));
+        tracker.Dispose();
     }
 
     [Fact]

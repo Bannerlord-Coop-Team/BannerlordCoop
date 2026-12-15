@@ -829,6 +829,9 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
     [Fact]
     public void MarriageBarter_WithAttachedArmyMember_IsAcceptedUnderTheLeaderHold()
     {
+        const int initialPlayerGold = 1_000_000;
+        const int offeredGold = 500_000;
+
         var client = Clients.First();
         var player = CreatePartyWithRegisteredLeader();
         var leader = CreatePartyWithRegisteredLeader();
@@ -853,17 +856,12 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
             spouse.Occupation = Occupation.Lord;
             spouse.IsFemale = !playerHero.IsFemale;
             spouse.Clan = memberHero.Clan;
-            playerHero.Gold = 1_000_000;
+            playerHero.Gold = initialPlayerGold;
             memberParty.Army = new Army(GameObjectCreator.CreateInitializedObject<Kingdom>(), leaderParty, Army.ArmyTypes.Patrolling);
             memberParty.AttachedTo = leaderParty;
+            Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
             Assert.True(ConversationPartyHold.TryEngage(
                 tracker, client.NetPeer, player.PartyId, leaderParty, leader.PartyId, engagerIsDefender: false));
-        });
-        Server.Call(() =>
-        {
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(player.HeroId, out var playerHero));
-            Assert.True(Server.ObjectManager.TryGetObject<Hero>(spouseId, out var spouse));
-            Romance.SetRomanticState(playerHero, spouse, Romance.RomanceLevelEnum.CoupleAgreedOnMarriage);
         });
         Server.NetworkSentMessages.Clear();
 
@@ -891,7 +889,7 @@ public class RomanceMarriageBarterSyncTests : MapEventTestBase
                         objectId: null,
                         itemModifierId: null,
                         itemModifierNull: true,
-                        amount: 500_000),
+                        amount: offeredGold),
                 },
                 requestId)));
             TestEnvironment.FlushCoalescer();

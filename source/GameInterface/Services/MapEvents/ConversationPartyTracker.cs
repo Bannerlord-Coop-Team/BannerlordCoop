@@ -270,7 +270,7 @@ internal sealed class ConversationPartyTracker : IHandler
     /// </summary>
     public bool HoldsPartyOrItsArmy(object engagerKey, string engagerPartyId, string partyId, string leaderPartyId)
     {
-        if (engagerKey == null || engagerPartyId == null) return false;
+        if (engagerKey == null || engagerPartyId == null || partyId == null) return false;
 
         lock (stateLock)
         {
