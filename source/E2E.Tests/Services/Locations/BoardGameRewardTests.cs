@@ -118,21 +118,16 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
-        float influenceBefore = 0;
-        Server.Call(() =>
-        {
-            // Vanilla only credits influence to a clan that has a kingdom.
-            var opposingClan = Server.GetRegisteredObject<Hero>(opposingHeroId).Clan;
-            opposingClan.Kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
-            influenceBefore = opposingClan.Influence;
-        });
+        // Vanilla only credits influence to a clan that has a kingdom.
+        Server.Call(() => Server.GetRegisteredObject<Hero>(opposingHeroId).Clan.Kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId));
+        float influenceBefore = ClanInfluence(opposingHeroId);
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._influenceGained = true);
 
         Assert.Equal(LordBoardGameReward.Influence, SentLordResult(client).Reward);
 
         // Vanilla ApplyForBoardGameWon(opposingHero, 1f) credits the opposing lord's clan, not the player's.
-        Server.Call(() => Assert.Equal(influenceBefore + 1f, Server.GetRegisteredObject<Hero>(opposingHeroId).Clan.Influence));
+        Assert.Equal(influenceBefore + 1f, ClanInfluence(opposingHeroId));
     }
 
     [Fact]
@@ -141,13 +136,12 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var client = Clients.First();
         var heroId = BindPlayer(client);
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
-        float renownBefore = 0;
-        Server.Call(() => renownBefore = Server.GetRegisteredObject<Hero>(heroId).Clan.Renown);
+        float renownBefore = ClanRenown(heroId);
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._renownGained = true);
 
         Assert.Equal(LordBoardGameReward.Renown, SentLordResult(client).Reward);
-        Server.Call(() => Assert.Equal(renownBefore + 1f, Server.GetRegisteredObject<Hero>(heroId).Clan.Renown));
+        Assert.Equal(renownBefore + 1f, ClanRenown(heroId));
     }
 
     [Fact]
@@ -235,6 +229,20 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         int relation = 0;
         Server.Call(() => relation = Server.GetRegisteredObject<Hero>(heroId).GetRelation(Server.GetRegisteredObject<Hero>(otherHeroId)));
         return relation;
+    }
+
+    private float ClanInfluence(string heroId)
+    {
+        float influence = 0;
+        Server.Call(() => influence = Server.GetRegisteredObject<Hero>(heroId).Clan.Influence);
+        return influence;
+    }
+
+    private float ClanRenown(string heroId)
+    {
+        float renown = 0;
+        Server.Call(() => renown = Server.GetRegisteredObject<Hero>(heroId).Clan.Renown);
+        return renown;
     }
 
     private void AssertGoldEverywhere(string heroId, int expected)
