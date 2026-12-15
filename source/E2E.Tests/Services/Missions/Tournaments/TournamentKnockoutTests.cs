@@ -104,6 +104,7 @@ public class TournamentKnockoutTests : MissionTestEnvironment
                 Assert.False(registry.TryGetAgentInfo(riderId, out _));
                 Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "Living horse was unregistered");
                 Assert.True(mountInfo.Agent.IsActive(), "Living horse was faded out");
+                Assert.Equal("host", mountInfo.CurrentAuthority);
             });
         }
 
@@ -323,7 +324,9 @@ public class TournamentKnockoutTests : MissionTestEnvironment
 
         observer.Call(() =>
         {
-            Assert.Single(runtimeStates);
+            NetworkTournamentRuntimeState runtimeState = Assert.Single(runtimeStates);
+            Assert.Single(runtimeState.Agents, agent => agent.AgentId == mountId);
+            Assert.DoesNotContain(runtimeState.Agents, agent => agent.AgentId == riderId);
             var registry = observer.Resolve<INetworkAgentRegistry>();
             Assert.False(registry.TryGetAgentInfo(riderId, out _), "Runtime state kept the knocked out rider");
             Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "Runtime state dropped the horse");

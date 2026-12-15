@@ -935,7 +935,7 @@ public class CoopTournamentController : CoopMissionController
         TournamentAgentSpawnData data = latestManifest?.Agents
             .FirstOrDefault(record => record.AgentId == riderId);
         if (data != null && data.MountAgentId != Guid.Empty)
-            TransferHostAgent(data.MountAgentId);
+            TransferAgentToHost(data.MountAgentId);
     }
 
     private bool ShouldDeferKnockout(NetworkTournamentAgentKnockedOut message) =>
@@ -1967,11 +1967,26 @@ public class CoopTournamentController : CoopMissionController
         var contestants = snapshot.Contestants.ToDictionary(contestant => contestant.SlotId);
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
+            if (IsRiderlessMountHeldBy(data, previousHost))
+            {
+                TransferAgentToHost(data.MountAgentId);
+                continue;
+            }
             if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
             if (data.MountAgentId != Guid.Empty)
-                TransferHostAgent(data.MountAgentId);
-            TransferHostAgent(data.AgentId);
+                TransferAgentToHost(data.MountAgentId);
+            TransferAgentToHost(data.AgentId);
         }
+    }
+
+    // A knockout hands the horse to the host, while the record keeps naming the rider's player.
+    private bool IsRiderlessMountHeldBy(TournamentAgentSpawnData data, string previousHost)
+    {
+        var registry = coopMissionComponent.AgentRegistry;
+        return data.MountAgentId != Guid.Empty &&
+            !registry.TryGetAgentInfo(data.AgentId, out _) &&
+            registry.TryGetAgentInfo(data.MountAgentId, out var mount) &&
+            mount.CurrentAuthority == previousHost;
     }
 
     private static bool ShouldTransferAgent(
@@ -1985,7 +2000,7 @@ public class CoopTournamentController : CoopMissionController
             contestant.IsReplaced;
     }
 
-    private void TransferHostAgent(Guid agentId)
+    private void TransferAgentToHost(Guid agentId)
     {
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(agentId, out var info)) return;
