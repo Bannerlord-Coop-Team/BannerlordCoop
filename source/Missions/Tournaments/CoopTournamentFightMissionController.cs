@@ -30,8 +30,8 @@ public delegate void TournamentGuardReactionRecorder(
 public class CoopTournamentFightMissionController : TournamentFightMissionController
 {
     private static readonly ILogger Logger = LogManager.GetLogger<CoopTournamentFightMissionController>();
-    private const float ReengageAfterSeconds = 15f;
-    private const float AiStallSeconds = 15f;
+    internal const float ReengageAfterSeconds = 15f;
+    internal const float AiStallSeconds = 15f;
     private float secondsWithoutContact;
     private float secondsUntilStallResume;
     private Func<bool> shouldProcessAgentRemoval = () => true;
@@ -60,14 +60,16 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 
     private bool IsAiStalled => secondsUntilStallResume > 0f;
 
-    internal int StartAiStall()
-    {
-        if (!IsBoutBeingFought) return -1;
+    private static bool IsActiveAi(Agent agent) => agent.IsActive() && agent.IsAIControlled;
 
-        int paused = 0;
+    internal bool TryStartAiStall(out int paused)
+    {
+        paused = 0;
+        if (!IsBoutBeingFought) return false;
+
         foreach (Agent agent in _currentTournamentAgents)
         {
-            if (!agent.IsActive() || !agent.IsAIControlled) continue;
+            if (!IsActiveAi(agent)) continue;
             agent.SetTargetAgent(null);
             agent.SetIsAIPaused(true);
             paused++;
@@ -75,7 +77,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
 
         secondsWithoutContact = 0f;
         secondsUntilStallResume = AiStallSeconds;
-        return paused;
+        return true;
     }
 
     internal void ResetRecovery()
@@ -119,7 +121,7 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         int retargeted = 0;
         foreach (Agent agent in _currentTournamentAgents)
         {
-            if (!agent.IsActive() || !agent.IsAIControlled) continue;
+            if (!IsActiveAi(agent)) continue;
 
             // Different tournament teams can share the same battle side.
             Vec3 position = agent.Position;
@@ -164,8 +166,10 @@ public class CoopTournamentFightMissionController : TournamentFightMissionContro
         AgentState agentState,
         KillingBlow killingBlow)
     {
+        if (!shouldProcessAgentRemoval()) return;
+
         // Spectators fade out during a live match but have no participant for vanilla to score.
-        if (!shouldProcessAgentRemoval() || !_currentTournamentAgents.Contains(affectedAgent)) return;
+        if (!_currentTournamentAgents.Contains(affectedAgent)) return;
         secondsWithoutContact = 0f;
         base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, killingBlow);
     }

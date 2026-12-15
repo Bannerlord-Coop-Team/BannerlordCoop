@@ -1,11 +1,7 @@
-﻿using Common.Commands;
-using Common.Util;
-using E2E.Tests.Environment;
+﻿using Common.Util;
 using E2E.Tests.Environment.MockEngine;
 using GameInterface.Services.Entity;
 using GameInterface.Services.ObjectManager;
-using GameInterface.Services.Players;
-using GameInterface.Services.Players.Data;
 using GameInterface.Services.Tournaments;
 using GameInterface.Services.Tournaments.Data;
 using GameInterface.Services.Time.UI;
@@ -18,23 +14,17 @@ using System.Reflection;
 using SandBox.Missions.MissionLogics;
 using SandBox.Missions.MissionLogics.Arena;
 using TaleWorlds.CampaignSystem;
-using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.TournamentGames;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.Source.Missions;
-using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMissionRulesTests
 {
-    private readonly ITestOutputHelper output;
-
-    public TournamentMissionRulesTests(ITestOutputHelper output) => this.output = output;
-
-    private static TournamentContestantData Contestant(
+    internal static TournamentContestantData Contestant(
         string slotId,
         string characterId,
         int seed,
@@ -46,7 +36,7 @@ public class TournamentMissionRulesTests
             slotId, characterId, seed, controllerId, slotId, isHuman, isReplaced, false, null,
             isDisconnected: isDisconnected);
 
-    private static TournamentSessionSnapshot Snapshot(
+    internal static TournamentSessionSnapshot Snapshot(
         TournamentContestantData[] contestants,
         TournamentSessionPhase phase = TournamentSessionPhase.LiveMatch,
         long bracketRevision = 4,
@@ -68,7 +58,7 @@ public class TournamentMissionRulesTests
             0, 0, 0, false, completed, null);
     }
 
-    private static TournamentAgentSpawnData Agent(
+    internal static TournamentAgentSpawnData Agent(
         Guid agentId,
         string slotId,
         string characterId,
@@ -79,10 +69,8 @@ public class TournamentMissionRulesTests
         Guid mountId = default,
         string mountCharacterId = "horse-character")
     {
-        // This class runs without a test environment, but the process-wide Harmony patches from earlier
-        // environment-based tests stay applied, and MBObjectBasePatches gates the StringId setter on the
-        // ambient sync policy. AllowedThread makes ItemObject construction run the original regardless of
-        // what container state a previously-run test left behind.
+        // Earlier tests can leave Harmony patches active without a test environment.
+        // Allow ItemObject construction regardless of the ambient sync policy.
         using (new AllowedThread())
         {
             return new TournamentAgentSpawnData(
@@ -465,86 +453,6 @@ public class TournamentMissionRulesTests
     }
 
     [Fact]
-    public void StallCommand_PausesHostAiUntilResume()
-    {
-        using var environment = new E2ETestEnvironment(output, numClients: 1);
-        using var engine = new MissionEngineFixture();
-        var server = environment.Server;
-        var host = environment.Clients.First();
-        var snapshot = Snapshot(new[]
-        {
-            Contestant("npc", "npc-character", 11),
-            Contestant("human", "human-character", 22, "host", true)
-        });
-        var manifest = new TournamentSpawnManifestData("session", "match", 8, 4, 1, new[]
-        {
-            Agent(Guid.NewGuid(), "npc", "npc-character", 11, "red", 1, "host"),
-            Agent(Guid.NewGuid(), "human", "human-character", 22, "blue", 2, "host")
-        });
-        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
-        CoopTournamentController controller = null!;
-        host.Call(() =>
-        {
-            host.Resolve<IControllerIdProvider>().SetControllerId("host");
-            controller = host.Resolve<CoopTournamentController>();
-            Assert.True(controller.Session.TryApplyState("session", "mission", 8, 4, "match", "host", Array.Empty<string>()));
-            StageStartedBout(controller, snapshot, manifest, fight);
-            fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
-            var npc = Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI);
-            var player = Fighter(new MockTeam(BattleSideEnum.Defender).Shell, AgentControllerType.Player);
-            fight._currentTournamentAgents = new List<Agent> { npc, player };
-            npc.SetTargetAgent(player);
-        });
-
-        server.Call(() =>
-        {
-            Assert.True(server.ObjectManager.AddExisting("town", ObjectHelper.SkipConstructor<Town>()));
-            var sessions = server.Resolve<ITournamentSessionRegistry>();
-            Assert.True(sessions.ApplySnapshot(snapshot));
-            Assert.Equal(TournamentMutationStatus.Applied, sessions.TryStoreSpawnManifest(manifest, "host", out _));
-            var players = server.Resolve<IPlayerManager>();
-            var player = new Player("host", "hero", "party", "clan", "human-character");
-            Assert.True(players.AddPlayer(player));
-            Assert.True(players.TrySetPeer(player, host.NetPeer));
-            var args = new CoopCommandArgsFactory().FromValues(new[] { "town" });
-            var result = server.Resolve<ICoopCommandRegistry>().ProcessCommand("coop.debug.tournaments.stall_ai", args);
-            Assert.True(result.Succeeded, result.Output);
-        });
-
-        host.PumpGameThread();
-        host.Call(() =>
-        {
-            Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[0], out var npc));
-            Assert.True(AgentMirror.TryGet(fight._currentTournamentAgents[1], out var player));
-            controller.TryReengageIdleContestants(14f);
-            Assert.True(npc.IsAiPaused);
-            Assert.Null(npc.TargetAgent);
-            Assert.False(player.IsAiPaused);
-
-            // A hit during the stall must not delay the resume.
-            fight.OnScoreHit(
-                fight._currentTournamentAgents[1], fight._currentTournamentAgents[0], null,
-                false, false, default, default, 5f, 0f, 0f);
-            controller.TryReengageIdleContestants(1f);
-            Assert.False(npc.IsAiPaused);
-            Assert.Same(fight._currentTournamentAgents[1], npc.TargetAgent);
-        });
-    }
-
-    private static void StageStartedBout(
-        CoopTournamentController controller,
-        TournamentSessionSnapshot snapshot,
-        TournamentSpawnManifestData manifest,
-        CoopTournamentFightMissionController fight)
-    {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        typeof(CoopTournamentController).GetField("snapshot", flags)!.SetValue(controller, snapshot);
-        typeof(CoopTournamentController).GetField("latestManifest", flags)!.SetValue(controller, manifest);
-        typeof(CoopTournamentController).GetField("fightController", flags)!.SetValue(controller, fight);
-        typeof(CoopTournamentController).GetField("startedMatchId", flags)!.SetValue(controller, snapshot.CurrentMatchId);
-    }
-
-    [Fact]
     public void IdleTimer_ResetsOnlyOnOpposingContestantContact()
     {
         using var engine = new MissionEngineFixture();
@@ -567,7 +475,7 @@ public class TournamentMissionRulesTests
 
         void AdvanceWithoutRetarget()
         {
-            fight.TickRecovery(10f);
+            fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds - 1f);
             Assert.Null(fighterState.TargetAgent);
         }
 
@@ -581,7 +489,7 @@ public class TournamentMissionRulesTests
 
         Hit(fighter, teammate, blocked: true);
         Hit(fighter, spectator, blocked: true);
-        fight.TickRecovery(6f);
+        fight.TickRecovery(1f);
 
         Assert.Same(rider, fighterState.TargetAgent);
     }
@@ -607,7 +515,7 @@ public class TournamentMissionRulesTests
         playerState.Position = new Vec3(10f, 0f, 0f);
         distantOpponentState.Position = new Vec3(20f, 0f, 0f);
 
-        fight.TickRecovery(15f);
+        fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds);
 
         Assert.Same(second, firstState.TargetAgent);
         Assert.Same(first, secondState.TargetAgent);
@@ -646,7 +554,7 @@ public class TournamentMissionRulesTests
         Assert.DoesNotContain(knockedOut, fight._currentTournamentAgents);
     }
 
-    private static Agent Fighter(Team? team, AgentControllerType controller, int seed = 0)
+    internal static Agent Fighter(Team? team, AgentControllerType controller, int seed = 0)
     {
         var agent = ObjectHelper.SkipConstructor<Agent>();
         var mirror = new MirrorAgent

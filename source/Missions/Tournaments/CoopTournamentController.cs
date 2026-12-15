@@ -481,8 +481,7 @@ public class CoopTournamentController : CoopMissionController
                 return;
             }
 
-            int paused = fightController.StartAiStall();
-            if (paused < 0)
+            if (!fightController.TryStartAiStall(out int paused))
             {
                 Logger.Information("[Tournament] Ignored AI stall in {MatchId}: bout is not being fought", session.CurrentMatchId);
                 return;
