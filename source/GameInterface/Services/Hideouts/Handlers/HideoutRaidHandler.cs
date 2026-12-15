@@ -2,6 +2,7 @@
 using Common.Logging;
 using Common.Messaging;
 using Common.Network;
+using GameInterface.Localization;
 using GameInterface.Services.Barters;
 using GameInterface.Services.Hideouts.Messages;
 using GameInterface.Services.MapEvents.Extensions;
@@ -27,7 +28,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.Hideouts.Handlers;
 
@@ -132,7 +133,9 @@ internal sealed class HideoutRaidHandler : IHandler
             Campaign.Current.MapEventManager.MapEvents.Contains(mapEvent),
             DateTime.UtcNow + configuration.ObjectCreationTimeout))
         {
-            ShowFailure("The hideout battle has not finished synchronizing. Try joining again.");
+            var notSynchronizedText = new TextObject("{=str_coop_hideout_battle_not_synchronized}" +
+                "The hideout battle has not finished synchronizing. Try joining again.");
+            InformationText.Show(notSynchronizedText);
             return;
         }
 
@@ -141,7 +144,11 @@ internal sealed class HideoutRaidHandler : IHandler
         if (!ContainerProvider.TryResolve<BattleStartCoordinator>(out var coordinator) ||
             !objectManager.TryGetIdWithLogging(MobileParty.MainParty, out var partyId) ||
             !coordinator.RequestBlocking(BattleStartMode.Mission, reply.MapEventId, partyId))
-            ShowFailure("Unable to open the hideout mission. You can try joining the attack again.");
+        {
+            var openFailedText = new TextObject("{=str_coop_hideout_mission_open_failed}" +
+                "Unable to open the hideout mission. You can try joining the attack again.");
+            InformationText.Show(openFailedText);
+        }
     }
 
     private bool RequestBlocking(Settlement settlement, bool isDirectAssault, bool queryOnly,
@@ -159,20 +166,24 @@ internal sealed class HideoutRaidHandler : IHandler
             if (!GameThread.WaitWhilePumping(() => pending.Completed.IsSet,
                     DateTime.UtcNow + configuration.ObjectCreationTimeout))
             {
-                ShowFailure("The server has not answered the hideout request. Try again.");
+                var noAnswerText = new TextObject("{=str_coop_hideout_server_no_answer}The server has not answered the hideout request. Try again.");
+                InformationText.Show(noAnswerText);
                 return false;
             }
             reply = pending.Reply;
-            if (!reply.Accepted) ShowFailure(reply.Reason ?? "Unable to join this hideout attack.");
-            return reply.Accepted;
+            if (reply.Accepted) return true;
+
+            // The server still sends its own reason text; only the fallback is localized here.
+            var fallback = new TextObject("{=str_coop_hideout_join_failed}Unable to join this hideout attack.");
+            TextObject reason = LiteralText.OrFallback(reply.Reason, fallback);
+            InformationText.Show(reason);
+            return false;
         }
         finally
         {
             pendingEntries.TryRemove(requestId, out _);
         }
     }
-
-    private static void ShowFailure(string reason) => InformationManager.DisplayMessage(new InformationMessage(reason));
 
     private void HandleReply(MessagePayload<NetworkHideoutRaidEntryReply> payload)
     {

@@ -26,7 +26,7 @@ public class NetworkOptionsTests
                 value.Id == NetworkOptionsTabProvider.TabId));
             var section = Assert.IsType<NetworkSection>(Assert.Single(tab.Sections));
 
-            Assert.Equal(NetworkOptionsTabProvider.TabName, tab.Name);
+            Assert.Equal(NetworkOptionsTabProvider.TabName.ToString(), tab.Name);
             Assert.Equal(10f, section.MovementUploadMiBPerSecond);
             Assert.Equal(10f, section.MovementDownloadMiBPerSecond);
         }

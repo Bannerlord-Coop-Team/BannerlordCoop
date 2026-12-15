@@ -7,10 +7,14 @@ namespace Common.Network.Session.Messages;
 /// </summary>
 public record SessionJoinFailed : IEvent
 {
-    public string Reason { get; }
+    public SessionJoinFailureReason Reason { get; }
 
-    public SessionJoinFailed(string reason)
+    /// <summary>The host's advertised mod version; set only for <see cref="SessionJoinFailureReason.ModVersionMismatch"/>.</summary>
+    public string HostModVersion { get; }
+
+    public SessionJoinFailed(SessionJoinFailureReason reason, string hostModVersion = null)
     {
         Reason = reason;
+        HostModVersion = hostModVersion;
     }
 }

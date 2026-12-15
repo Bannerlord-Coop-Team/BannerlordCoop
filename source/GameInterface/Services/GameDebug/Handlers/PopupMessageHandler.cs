@@ -1,23 +1,22 @@
 ﻿using Common;
-using Common.Logging;
 using Common.Messaging;
+using GameInterface.Localization;
 using GameInterface.Services.GameDebug.Messages;
-using Serilog;
 using System;
 using System.Threading;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.ScreenSystem;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.GameDebug.Handlers;
 
 /// <summary>
-/// Handler for managing debug messages
+/// Shows popup messages once the popup host is ready
 /// </summary>
-internal class DebugMessageHandler : IHandler
+internal class PopupMessageHandler : IHandler
 {
-    private static readonly ILogger Logger = LogManager.GetLogger<DebugMessageHandler>();
     private static readonly TimeSpan PopupHostReadyTimeout = TimeSpan.FromSeconds(30);
     private const string InitialScreenTypeName =
         "TaleWorlds.MountAndBlade.GauntletUI.GauntletInitialScreen";
@@ -28,7 +27,7 @@ internal class DebugMessageHandler : IHandler
     private readonly Func<DateTime> utcNow;
     private readonly Action<string> showPopup;
 
-    public DebugMessageHandler(IMessageBroker messageBroker)
+    public PopupMessageHandler(IMessageBroker messageBroker)
         : this(
             messageBroker,
             EnqueueOutsideSession,
@@ -38,7 +37,7 @@ internal class DebugMessageHandler : IHandler
     {
     }
 
-    internal DebugMessageHandler(IMessageBroker messageBroker, Action<string> showPopup)
+    internal PopupMessageHandler(IMessageBroker messageBroker, Action<string> showPopup)
         : this(
             messageBroker,
             EnqueueOutsideSession,
@@ -48,7 +47,7 @@ internal class DebugMessageHandler : IHandler
     {
     }
 
-    internal DebugMessageHandler(
+    internal PopupMessageHandler(
         IMessageBroker messageBroker,
         Action<Action> enqueue,
         Func<bool> isPopupHostReady,
@@ -61,41 +60,20 @@ internal class DebugMessageHandler : IHandler
         this.utcNow = utcNow;
         this.showPopup = showPopup;
 
-        messageBroker.Subscribe<SendInformationMessage>(Handle);
         messageBroker.Subscribe<SendPopupMessage>(Handle);
     }
 
     public void Dispose()
     {
-        messageBroker.Unsubscribe<SendInformationMessage>(Handle);
         messageBroker.Unsubscribe<SendPopupMessage>(Handle);
-    }
-
-    private void Handle(MessagePayload<SendInformationMessage> payload)
-    {
-        var text = payload.What.Text;
-        // DisplayMessage touches UI, so run it on the main thread. No campaign guard: these
-        // messages also fire outside a loaded campaign (connecting, disconnected, etc.).
-        GameThread.Run(() =>
-        {
-            try
-            {
-                InformationManager.DisplayMessage(new InformationMessage(text));
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, "Failed to display information message");
-            }
-        });
     }
 
     private void Handle(MessagePayload<SendPopupMessage> payload)
     {
-        var text = payload.What.Text;
-        EnqueuePopup(text, utcNow().Add(PopupHostReadyTimeout));
+        EnqueuePopup(payload.What.Text, utcNow().Add(PopupHostReadyTimeout));
     }
 
-    private void EnqueuePopup(string text, DateTime deadlineUtc)
+    private void EnqueuePopup(TextObject text, DateTime deadlineUtc)
     {
         // InitialState.OnActivate precedes completion of GauntletInitialScreen.OnInitialize, so
         // wait for the real screen to avoid later transition work dismissing the popup. Use
@@ -109,7 +87,7 @@ internal class DebugMessageHandler : IHandler
                 return;
             }
 
-            showPopup(text);
+            showPopup(text.ToString());
         });
     }
 
@@ -118,7 +96,7 @@ internal class DebugMessageHandler : IHandler
     {
         using (GameThread.ActivateCancellation(CancellationToken.None))
         {
-            GameThread.EnqueueSafe(action, context: nameof(DebugMessageHandler));
+            GameThread.EnqueueSafe(action, context: nameof(PopupMessageHandler));
         }
     }
 
@@ -134,20 +112,15 @@ internal class DebugMessageHandler : IHandler
 
     private static void ShowPopup(string text)
     {
-        try
-        {
-            var inquiry = new InquiryData("Notice", text,
-                isAffirmativeOptionShown: true,
-                affirmativeText: "Ok",
-                affirmativeAction: null,
-                isNegativeOptionShown: false,
-                negativeText: string.Empty,
-                negativeAction: null);
-            InformationManager.ShowInquiry(inquiry);
-        }
-        catch (Exception e)
-        {
-            Logger.Error(e, "Failed to show popup message");
-        }
+        string title = new TextObject("{=str_coop_notice_title}Notice").ToString();
+        string ok = SharedTexts.Ok.ToString();
+        var inquiry = new InquiryData(title, text,
+            isAffirmativeOptionShown: true,
+            affirmativeText: ok,
+            affirmativeAction: null,
+            isNegativeOptionShown: false,
+            negativeText: string.Empty,
+            negativeAction: null);
+        InformationManager.ShowInquiry(inquiry);
     }
 }

@@ -7,6 +7,7 @@ using Coop.Core.Client.Messages;
 using Coop.Core.Client.Services.Connection.Handlers;
 using Coop.Core.Common;
 using Coop.Core.Server.Connections;
+using Coop.Tests.Extensions;
 using GameInterface.Services.GameState.Interfaces;
 using LiteNetLib;
 using Moq;
@@ -72,9 +73,9 @@ public class PeerTerminatorTests
         var gameState = new Mock<IGameStateInterface>(MockBehavior.Strict);
         var finalizer = new Mock<ICoopFinalizer>(MockBehavior.Strict);
         var sequence = new MockSequence();
-        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.SetCloseText(TextArg.Rendered(expectedMessage)));
         gameState.InSequence(sequence).Setup(value => value.GoToMainMenu());
-        finalizer.InSequence(sequence).Setup(value => value.Finalize(expectedMessage));
+        finalizer.InSequence(sequence).Setup(value => value.Finalize(TextArg.Rendered(expectedMessage)));
         using var handler = new DisconnectHandler(broker, finalizer.Object, gameState.Object);
 
         var config = new Mock<INetworkConfig>();
@@ -109,7 +110,7 @@ public class PeerTerminatorTests
             Assert.Equal(expectedReason, disconnected.ServerReason);
             Assert.True(disconnected.DisconnectInfo.AdditionalData.IsNull);
             gameState.Verify(value => value.GoToMainMenu(), Times.Once);
-            finalizer.Verify(value => value.Finalize(expectedMessage), Times.Once);
+            finalizer.Verify(value => value.Finalize(TextArg.Rendered(expectedMessage)), Times.Once);
         }
         finally
         {
