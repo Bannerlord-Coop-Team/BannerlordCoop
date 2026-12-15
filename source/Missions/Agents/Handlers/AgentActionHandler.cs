@@ -95,6 +95,7 @@ public class AgentActionHandler : IAgentActionHandler
 
     // Reused each post-tick poll and cleared after it, so no agent reference outlives the frame.
     private readonly List<CoopAgentInfo> polledAgents = new List<CoopAgentInfo>();
+    // Built once so sending doesn't allocate a closure every frame.
     private readonly Action<AgentActionPacket, byte[]> sendToAll;
 
     private float ambientActionSpeedSampleElapsed;
@@ -167,6 +168,7 @@ public class AgentActionHandler : IAgentActionHandler
         this.packetManager.RegisterPacketHandler(this);
         this.messageBroker.Subscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
         agentRegistry.AgentRemoved += OnAgentRemoved;
+        agentRegistry.AgentsCleared += OnAgentsCleared;
     }
 
     public PacketType PacketType => PacketType.AgentAction;
@@ -812,9 +814,13 @@ public class AgentActionHandler : IAgentActionHandler
             if (!_disposed) _localAgentStates.Remove(info.AgentId);
         });
 
-    // Poll buffer capacity, entries left in it, and whether the agent still has local action state, for tests.
-    internal (int PolledAgentsCapacity, int PolledAgentsRetained, bool HasLocalState) GetPollState(Guid agentId) =>
-        (polledAgents.Capacity, polledAgents.Count, _localAgentStates.ContainsKey(agentId));
+    private void OnAgentsCleared() =>
+        GameThread.RunSafe(() =>
+        {
+            if (!_disposed) _localAgentStates.Clear();
+        });
+
+    internal bool HasLocalActionState(Guid agentId) => _localAgentStates.ContainsKey(agentId);
 
     private void Handle_BattleHostAssigned(
         MessagePayload<BattleHostAssignmentApplied> payload)
@@ -1203,6 +1209,7 @@ public class AgentActionHandler : IAgentActionHandler
 
         messageBroker.Unsubscribe<BattleHostAssignmentApplied>(Handle_BattleHostAssigned);
         agentRegistry.AgentRemoved -= OnAgentRemoved;
+        agentRegistry.AgentsCleared -= OnAgentsCleared;
         packetManager.RemovePacketHandler(this);
         remoteActionProcessor.Dispose();
         guardReactionHandler.Dispose();

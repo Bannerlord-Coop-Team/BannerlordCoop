@@ -696,6 +696,45 @@ public partial class ActionEquipmentSyncTests : MissionTestEnvironment
         });
     }
 
+    [Fact]
+    public void RemovedAgent_DropsItsActionState_WhileAnAuthorityRoundTripKeepsTheSequence()
+    {
+        RunScenario(context =>
+        {
+            var handler = Assert.IsType<AgentActionHandler>(context.Component.AgentActionHandler);
+            context.Spawn("peer", out _, out Guid removedId);
+            context.Spawn("peer", out MirrorAgent moved, out Guid movedId);
+            moved.Action0Index = 1001;
+            moved.Action0CodeType = Agent.ActionCodeType.ReleaseMelee;
+            handler.PollActionsAfterNativeTick();
+            long firstSequence = SentSequence(context.Network, movedId);
+            Assert.True(handler.HasLocalActionState(removedId));
+
+            Assert.True(context.Registry.RemoveAgent(removedId));
+            Assert.True(context.Registry.TryTransferAuthority("other", movedId));
+            handler.PollActionsAfterNativeTick();
+            Assert.True(context.Registry.TryTransferAuthority("peer", movedId));
+            Drain();
+
+            Assert.False(handler.HasLocalActionState(removedId));
+            context.Network.NetworkSentPackets.Packets.Clear();
+            moved.Action0Index = 1002;
+            handler.PollActionsAfterNativeTick();
+            Assert.Equal(firstSequence + 1, SentSequence(context.Network, movedId));
+
+            // Clear raises only AgentsCleared, never a per-agent AgentRemoved.
+            context.Registry.Clear();
+            Drain();
+            Assert.False(handler.HasLocalActionState(movedId));
+        });
+    }
+
+    private static long SentSequence(MockBattleNetwork network, Guid agentId)
+    {
+        AgentActionPacket packet = Assert.Single(network.NetworkSentPackets.GetPackets<AgentActionPacket>());
+        return packet.Sequences[Array.IndexOf(packet.AgentIds, agentId)];
+    }
+
     private static MissionWeapon Weapon(string itemId, int usages = 1)
     {
         using var allowed = new AllowedThread();
