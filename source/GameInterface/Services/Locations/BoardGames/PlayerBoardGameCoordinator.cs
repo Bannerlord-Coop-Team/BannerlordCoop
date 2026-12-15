@@ -269,10 +269,11 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
             return;
         }
 
-        var eitherPlayerBusy =
-            pendingChallenges.Values.Any(challenge => challenge.Contains(initiator.ControllerId) || challenge.Contains(target.ControllerId)) ||
-            serverGames.Values.Any(game => game.Contains(initiator.ControllerId) || game.Contains(target.ControllerId));
-        if (eitherPlayerBusy)
+        bool IsBusy(string controllerId)
+            => pendingChallenges.Values.Any(challenge => challenge.Contains(controllerId)) ||
+               serverGames.Values.Any(game => game.Contains(controllerId));
+
+        if (IsBusy(initiator.ControllerId) || IsBusy(target.ControllerId))
         {
             network.Send(initiatorPeer, new NetworkPlayerBoardGameChallengeDeclined(string.Empty, initiator.ControllerId));
             return;
@@ -466,13 +467,15 @@ internal sealed class PlayerBoardGameCoordinator : IHandler
         // Match on the stored peers: another disconnect handler may already have cleared this peer's player binding.
         var peer = payload.What.PlayerId;
 
-        foreach (var pending in pendingChallenges.Where(pair => pair.Value.Initiator.Is(peer)).ToArray())
+        foreach (var pending in pendingChallenges.ToArray())
         {
+            if (!pending.Value.Initiator.Is(peer)) continue;
             pendingChallenges.TryRemove(pending.Key, out _);
         }
 
-        foreach (var pending in pendingChallenges.Where(pair => pair.Value.Target.Is(peer)).ToArray())
+        foreach (var pending in pendingChallenges.ToArray())
         {
+            if (!pending.Value.Target.Is(peer)) continue;
             if (!pendingChallenges.TryRemove(pending.Key, out var removed)) continue;
             network.Send(removed.Initiator.Peer, new NetworkPlayerBoardGameChallengeDeclined(pending.Key, removed.Initiator.ControllerId));
         }

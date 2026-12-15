@@ -23,7 +23,7 @@ namespace E2E.Tests.Services.Locations;
 public sealed class PlayerBoardGameFlowTests : MapEventTestBase
 {
     private const string InitiatorId = "BoardGameInitiator";
-    private const string ReceiverId = "BoardGameReceiver";
+    private const string TargetId = "BoardGameTarget";
     private const int Tablut = (int)CultureObject.BoardGameType.Tablut;
 
     private static readonly string[] ClientUiHandlers =
@@ -42,16 +42,16 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     {
         using var _ = PatchClientBoardGameUi();
 
-        var (initiatorClient, receiverClient) = SetUpBoardGamePlayers();
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
 
         var challenge = SendChallenge(initiatorClient);
         Assert.Equal(InitiatorId, challenge.InitiatorControllerId);
-        Assert.Equal(ReceiverId, challenge.TargetControllerId);
+        Assert.Equal(TargetId, challenge.TargetControllerId);
         Assert.Equal(Tablut, challenge.BoardGameType);
 
-        var started = AcceptChallenge(receiverClient, challenge);
+        var started = AcceptChallenge(targetClient, challenge);
         Assert.Equal(InitiatorId, started.InitiatorControllerId);
-        Assert.Equal(ReceiverId, started.ResponderControllerId);
+        Assert.Equal(TargetId, started.ResponderControllerId);
         Assert.Equal(Tablut, started.BoardGameType);
 
         Server.NetworkSentMessages.Clear();
@@ -65,17 +65,17 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
         Assert.Equal(17, relayed.ToIndex);
 
         Server.NetworkSentMessages.Clear();
-        receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
             new NetworkPlayerBoardGameMove(started.GameId, InitiatorId, fromIndex: 2, toIndex: 17)));
 
         Assert.Empty(Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameMove>());
 
-        receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
-            new NetworkPlayerBoardGameCancelled(started.GameId, ReceiverId)));
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
+            new NetworkPlayerBoardGameCancelled(started.GameId, TargetId)));
 
         var cancelled = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameCancelled>().Single();
         Assert.Equal(started.GameId, cancelled.GameId);
-        Assert.Equal(ReceiverId, cancelled.SenderControllerId);
+        Assert.Equal(TargetId, cancelled.SenderControllerId);
 
         Server.NetworkSentMessages.Clear();
         initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
@@ -113,14 +113,14 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
 
     [Theory]
     [InlineData(InitiatorId)]
-    [InlineData(ReceiverId)]
+    [InlineData(TargetId)]
     public void PlayerDisconnected_AfterPeerCleared_CancelsActiveGame(string leavingControllerId)
     {
         using var _ = PatchClientBoardGameUi();
 
-        var (initiatorClient, receiverClient) = SetUpBoardGamePlayers();
-        var started = AcceptChallenge(receiverClient, SendChallenge(initiatorClient));
-        var leavingClient = leavingControllerId == InitiatorId ? initiatorClient : receiverClient;
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
+        var started = AcceptChallenge(targetClient, SendChallenge(initiatorClient));
+        var leavingClient = leavingControllerId == InitiatorId ? initiatorClient : targetClient;
 
         Server.NetworkSentMessages.Clear();
         DisconnectAfterPeerCleared(leavingClient.NetPeer);
@@ -135,12 +135,12 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     {
         using var _ = PatchClientBoardGameUi();
 
-        var (initiatorClient, receiverClient) = SetUpBoardGamePlayers();
+        var (initiatorClient, targetClient) = SetUpBoardGamePlayers();
 
         var challenge = SendChallenge(initiatorClient);
 
         Server.NetworkSentMessages.Clear();
-        DisconnectAfterPeerCleared(receiverClient.NetPeer);
+        DisconnectAfterPeerCleared(targetClient.NetPeer);
 
         var declined = Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallengeDeclined>().Single();
         Assert.Equal(challenge.ChallengeId, declined.ChallengeId);
@@ -160,20 +160,20 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
         return new UnpatchScope(harmony);
     }
 
-    private (EnvironmentInstance Initiator, EnvironmentInstance Receiver) SetUpBoardGamePlayers()
+    private (EnvironmentInstance Initiator, EnvironmentInstance Target) SetUpBoardGamePlayers()
     {
         var clients = Clients.Take(2).ToArray();
         clients[0].Resolve<IControllerIdProvider>().SetControllerId(InitiatorId);
-        clients[1].Resolve<IControllerIdProvider>().SetControllerId(ReceiverId);
+        clients[1].Resolve<IControllerIdProvider>().SetControllerId(TargetId);
 
         CreatePlayerHeroParty(InitiatorId);
-        CreatePlayerHeroParty(ReceiverId);
+        CreatePlayerHeroParty(TargetId);
 
         Server.Call(() =>
         {
             var playerManager = Server.Resolve<IPlayerManager>();
             playerManager.BindRegisteredPeer(InitiatorId, clients[0].NetPeer);
-            playerManager.BindRegisteredPeer(ReceiverId, clients[1].NetPeer);
+            playerManager.BindRegisteredPeer(TargetId, clients[1].NetPeer);
         }, MapEventDisabledMethods);
 
         return (clients[0], clients[1]);
@@ -183,15 +183,15 @@ public sealed class PlayerBoardGameFlowTests : MapEventTestBase
     {
         Server.NetworkSentMessages.Clear();
         initiatorClient.Call(() => initiatorClient.Resolve<INetwork>().SendAll(
-            new NetworkRequestPlayerBoardGame(ReceiverId, Tablut)));
+            new NetworkRequestPlayerBoardGame(TargetId, Tablut)));
 
         return Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameChallenge>().Single();
     }
 
-    private NetworkPlayerBoardGameStarted AcceptChallenge(EnvironmentInstance receiverClient, NetworkPlayerBoardGameChallenge challenge)
+    private NetworkPlayerBoardGameStarted AcceptChallenge(EnvironmentInstance targetClient, NetworkPlayerBoardGameChallenge challenge)
     {
         Server.NetworkSentMessages.Clear();
-        receiverClient.Call(() => receiverClient.Resolve<INetwork>().SendAll(
+        targetClient.Call(() => targetClient.Resolve<INetwork>().SendAll(
             new NetworkRespondPlayerBoardGameChallenge(challenge.ChallengeId, accepted: true)));
 
         return Server.NetworkSentMessages.GetMessages<NetworkPlayerBoardGameStarted>().Single();
