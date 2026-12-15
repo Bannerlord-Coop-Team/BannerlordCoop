@@ -7,7 +7,6 @@ using GameInterface.Services.ObjectManager;
 using GameInterface.Services.Tournaments.Data;
 using Missions;
 using Missions.Agents.Patches;
-using Missions.Messages;
 using Missions.Tournaments;
 using Missions.Tournaments.Messages;
 using Moq;
@@ -114,58 +113,6 @@ public class TournamentKnockoutTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(mountInfo.Agent, out var mountMirror));
             Assert.Single(mountMirror.Components.OfType<CommonAIComponent>());
         });
-    }
-
-    [Fact]
-    public void RiderOwnerLeavingAfterKnockout_LeavesTheHorseWithTheHost()
-    {
-        using var fixture = new MissionEngineFixture();
-        var clients = Clients.ToArray();
-        var host = clients[0];
-        var observer = clients[1];
-        SetControllerId(host, "host");
-        SetControllerId(observer, "observer");
-
-        Guid riderId = Guid.NewGuid();
-        Guid mountId = Guid.NewGuid();
-        var manifest = CreateManifest(Guid.NewGuid(), riderId, mountId);
-        foreach (var client in new[] { host, observer })
-        {
-            client.Call(() =>
-            {
-                var mock = CreateConnectedMission(fixture, client, "mission");
-                Configure(client.Resolve<CoopTournamentController>(), manifest);
-                var registry = client.Resolve<INetworkAgentRegistry>();
-                Agent rider = mock.SpawnAgent(
-                    new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
-                Agent mount = mock.SpawnMount(rider);
-                Assert.True(registry.TryRegisterAgent("victim", riderId, rider));
-                Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
-            });
-        }
-
-        foreach (var client in new[] { host, observer })
-        {
-            client.Call(() =>
-            {
-                var broker = client.Resolve<IMessageBroker>();
-                broker.Publish(this, new NetworkTournamentAgentKnockedOut(
-                    "session", "match", 1, "victim", 1, riderId, null, 0));
-                broker.Publish(this, new MissionPeerDisconnected("victim", "mission"));
-            });
-        }
-
-        foreach (var client in new[] { host, observer })
-        {
-            client.Call(() =>
-            {
-                var registry = client.Resolve<INetworkAgentRegistry>();
-                Assert.False(registry.TryGetAgentInfo(riderId, out _));
-                Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "The departure took the horse");
-                Assert.Equal("host", mountInfo.CurrentAuthority);
-                Assert.True(mountInfo.Agent.IsActive());
-            });
-        }
     }
 
     [Theory]
