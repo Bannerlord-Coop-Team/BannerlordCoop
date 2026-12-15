@@ -961,7 +961,7 @@ namespace Missions.Agents.Handlers
         internal static bool StackedOntoSlot(WeaponPickedup payload) =>
             !payload.PreviousSlotWeapon.IsEmpty &&
             payload.PreviousSlotWeapon.IsAnyConsumable() &&
-            payload.PreviousSlotWeapon.Amount < payload.PreviousSlotWeapon.ModifiedMaxAmount &&
+            payload.PreviousSlotAmount < payload.PreviousSlotWeapon.ModifiedMaxAmount &&
             ReferenceEquals(payload.PreviousSlotWeapon.Item, payload.ResultingSlotWeapon.Item) &&
             payload.ResultingSlotAmount > payload.PreviousSlotAmount;
 

@@ -74,6 +74,23 @@ public class DeathDropTrackerTests
         Assert.True(tracker.TryTake(otherVictimId, Slot, out _));
     }
 
+    [Fact]
+    public void CasualtyDrops_OfOneVictimInTwoSlots_AreTakenBySlot()
+    {
+        const EquipmentIndex OtherSlot = EquipmentIndex.Weapon1;
+        NetworkWeaponDropped first = CasualtyDrop(victimId);
+        NetworkWeaponDropped second = CasualtyDrop(victimId, OtherSlot);
+        tracker.Expect(first);
+        tracker.Expect(second);
+
+        Assert.True(tracker.TryTake(victimId, OtherSlot, out var takenSecond));
+        Assert.Same(second, takenSecond);
+        Assert.True(tracker.TryTake(victimId, Slot, out var takenFirst));
+        Assert.Same(first, takenFirst);
+        Assert.False(tracker.TryTake(victimId, OtherSlot, out _));
+        Assert.False(tracker.TryTake(victimId, Slot, out _));
+    }
+
     private void ForgetVictim()
     {
         registry.Raise(r => r.CosmeticAgentForgotten += null, victimId);
@@ -83,7 +100,7 @@ public class DeathDropTrackerTests
     // The registry events queue the tracker's work through GameThread.RunSafe.
     private static void DrainGameThread() => GameThread.Run(() => { }, blocking: true);
 
-    private static NetworkWeaponDropped CasualtyDrop(Guid agentId) => new(Guid.NewGuid(), agentId, Slot,
-        Guid.NewGuid(), "owner", "arrows", null, null, 1, default, default, 0, false, 0f, null, false,
-        isCasualtyDrop: true);
+    private static NetworkWeaponDropped CasualtyDrop(Guid agentId, EquipmentIndex slot = Slot) =>
+        new(Guid.NewGuid(), agentId, slot, Guid.NewGuid(), "owner", "arrows", null, null, 1, default, default, 0,
+            false, 0f, null, false, isCasualtyDrop: true);
 }
