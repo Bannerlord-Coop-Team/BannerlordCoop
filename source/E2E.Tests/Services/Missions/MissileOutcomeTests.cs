@@ -514,6 +514,32 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     [Fact]
+    public void ReplicatedDeathDrop_OwnerDropAfterVictimDeletion_LeavesNoExpectation()
+    {
+        RunClients((client, _, _) => client.Instance.Call(() =>
+        {
+            var agents = client.Instance.Resolve<INetworkAgentRegistry>();
+            using var tracker = new DeathDropTracker(agents);
+            const EquipmentIndex slot = EquipmentIndex.Weapon0;
+            NetworkWeaponDropped Drop(Guid agentId) => new(Guid.NewGuid(), agentId, slot, Guid.NewGuid(), "peer",
+                "enemy_drop", null, null, 0, Vec3.Zero, Mat3.Identity, 0, false, 0f, null, false, isCasualtyDrop: true);
+
+            Guid unspawned = Guid.NewGuid();
+            tracker.Expect(Drop(unspawned));
+            Assert.True(tracker.TryTake(unspawned, slot, out _));
+
+            Assert.True(agents.RemoveAgent(client.VictimId));
+            agents.ForgetCosmeticAgent(client.Victim);
+            tracker.Expect(Drop(client.VictimId));
+            Assert.False(tracker.TryTake(client.VictimId, slot, out _));
+
+            Assert.True(agents.TryRegisterAgent("peer", client.VictimId, client.Victim));
+            tracker.Expect(Drop(client.VictimId));
+            Assert.True(tracker.TryTake(client.VictimId, slot, out _));
+        }));
+    }
+
+    [Fact]
     public void ReplicatedDeathDrop_PartialPickupThenOwnerDrop_LateNativeDropLeavesOnlyRemainder()
     {
         RunDeathDrop(WeaponClass.Arrow, (client, _, native, drop) =>
