@@ -29,6 +29,8 @@ public partial class MissileOutcomeTests
     private const short ResyncedPickups = 9; // One past the pending limit, which is when a client asks for a resync.
     private const short ResyncedRemainder = QuiverRounds - ResyncedPickups;
     private const EquipmentIndex CasualtySlot = EquipmentIndex.Weapon0;
+    private const short ShieldHitPoints = 100;
+    private const short DamagedShieldHitPoints = 40;
 
     [Theory]
     [InlineData(WeaponClass.OneHandedSword, 0)]
@@ -544,6 +546,52 @@ public partial class MissileOutcomeTests
         }, WeaponClass.Arrow, largeBag);
     }
 
+    // A shield keeps its hit points in the field ammo uses for its amount, so a damaged shield swapped for a healthier
+    // copy of the same item looks like a refill unless the rollback checks for ammo.
+    [Fact]
+    public void ReplicatedDeathDrop_DamagedShieldSwapForHealthierCopy_KeepsOnlyTheDamagedShieldOnGround()
+    {
+        var sword = MissileShotReplayTests.CreateItem("missile_outcome_sword", WeaponClass.OneHandedSword,
+            WeaponFlags.MeleeWeapon, usingTableau: false);
+        RunWinningPickup((client, native, drop, pickup) =>
+        {
+            SpawnedItemEntity? copy = null;
+            client.Instance.Call(() =>
+            {
+                native.EnableVanillaPickup(client);
+                copy = native.DropWeapon(client, drop.EquipmentIndex);
+                Assert.Equal(ShieldHitPoints, copy.WeaponCopy.HitPoints);
+                var damaged = new MissionWeapon(copy.WeaponCopy.Item, null, null) { HitPoints = DamagedShieldHitPoints };
+                // The shooter wields the damaged shield and every other slot is taken, so vanilla swaps it out.
+                client.Shooter.Equipment[EquipmentIndex.Weapon0] = damaged;
+                for (var slot = EquipmentIndex.Weapon1; slot < EquipmentIndex.ExtraWeaponSlot; slot++)
+                    client.Shooter.Equipment[slot] = new MissionWeapon(sword, null, null);
+                native.OffhandSlots[client.Shooter] = EquipmentIndex.Weapon0;
+
+                WeaponPickedup swap = client.PickUpAsVanilla(client.Shooter, copy);
+
+                Assert.Equal(EquipmentIndex.Weapon0, swap.EquipmentIndex);
+                Assert.Equal(DamagedShieldHitPoints, swap.PreviousSlotAmount);
+                Assert.Equal(ShieldHitPoints, client.Shooter.Equipment[EquipmentIndex.Weapon0].HitPoints);
+                var dropped = Assert.Single(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponDropped>());
+                Assert.True(client.Items.TryGet(dropped.WorldItemId, out var damagedOnGround));
+                Assert.Equal(DamagedShieldHitPoints, damagedOnGround.WeaponCopy.HitPoints);
+            });
+            client.Receive(pickup);
+            client.Receive(drop);
+            client.Instance.Call(() =>
+            {
+                var agents = client.Instance.Resolve<INetworkAgentRegistry>();
+                Assert.True(agents.TryGetAgentInfo(pickup.AgentId, out var winner));
+                Assert.Equal(ShieldHitPoints, winner.Agent.Equipment[drop.EquipmentIndex].HitPoints);
+                Assert.True(client.Shooter.Equipment[EquipmentIndex.Weapon0].IsEmpty);
+                var onGround = Assert.Single(client.Mission.Shell._missionObjects.OfType<SpawnedItemEntity>(),
+                    item => IsOnGround(item) && item.WeaponCopy.Item == copy!.WeaponCopy.Item);
+                Assert.Equal(DamagedShieldHitPoints, onGround.WeaponCopy.HitPoints);
+            });
+        }, WeaponClass.LargeShield);
+    }
+
     // A stuck round refills a quiver with room; when a better ranked pickup of that missile wins, only the gained round
     // comes back off, on the picker's own client and on a client that applied the refill from the wire.
     [Fact]
@@ -708,10 +756,16 @@ public partial class MissileOutcomeTests
                 {
                     WeaponClass.OneHandedSword => WeaponFlags.MeleeWeapon,
                     WeaponClass.Arrow => WeaponFlags.Consumable,
+                    WeaponClass.LargeShield => WeaponFlags.HasHitPoints,
                     _ => default
                 };
                 var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
                 if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = QuiverRounds;
+                if (kind == WeaponClass.LargeShield)
+                {
+                    item.PrimaryWeapon.MaxDataValue = ShieldHitPoints;
+                    item.ItemFlags = ItemFlags.HeldInOffHand;
+                }
                 var weapon = new MissionWeapon(item, modifier, null);
                 var slot = kind == WeaponClass.Banner ? EquipmentIndex.ExtraWeaponSlot : EquipmentIndex.Weapon0;
                 NetworkWeaponDropped? drop = null;
