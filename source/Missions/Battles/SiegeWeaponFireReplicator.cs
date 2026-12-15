@@ -14,6 +14,7 @@ namespace Missions.Battles;
 
 /// <summary>
 /// Replays the machine simulator's siege fire and ram animations on the other clients.
+/// Forwards agents' melee gate hits to the battle host, which applies them.
 /// Replayed projectiles are cosmetic; routed blows apply damage on each victim's owner.
 /// </summary>
 public interface ISiegeWeaponFireReplicator : IDisposable
@@ -424,15 +425,23 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
     // [Hitter's owner] our agent struck a gate, so forward its damage to the battle host.
     private void Handle_LocalGateWeaponHit(MessagePayload<GateHitByWeapon> payload)
     {
-        string hostId = session.HostControllerId;
         var hit = payload.What;
-        if (Mission.Current?.IsSiegeBattle != true || session.IsLocalHost || string.IsNullOrEmpty(hostId) ||
-            !registry.IsLocallyControlled(hit.Hitter)) return;
+        if (Mission.Current?.IsSiegeBattle != true || !registry.IsLocallyControlled(hit.Hitter)) return;
 
-        network.Send(hostId, new NetworkGateWeaponHit(hit.Gate.Id.Id, hit.Damage, session.HostEpoch,
-            hit.Weapon.Item.StringId, hit.Weapon.CurrentUsageIndex));
+        var message = new NetworkGateWeaponHit(hit.Gate.Id.Id, hit.Damage, session.HostEpoch,
+            hit.Weapon.Item.StringId, hit.Weapon.CurrentUsageIndex);
+        // The session can promote us before the next tick updates the prefix's authority flag.
+        if (session.IsLocalHost)
+        {
+            Handle_NetworkGateWeaponHitOnGameThread(message);
+            return;
+        }
+
+        string hostId = session.HostControllerId;
+        if (!string.IsNullOrEmpty(hostId)) network.Send(hostId, message);
     }
 
+    // [Battle host] a peer's melee gate hit, applied through vanilla once this host's epoch is assigned.
     private void Handle_NetworkGateWeaponHit(MessagePayload<NetworkGateWeaponHit> payload)
     {
         GameThread.RunSafe(() => Handle_NetworkGateWeaponHitOnGameThread(payload.What));
@@ -444,15 +453,23 @@ public class SiegeWeaponFireReplicator : ISiegeWeaponFireReplicator
 
         var decision = ClassifyWeaponGateHit(message.HostEpoch, session.HostEpoch, session.IsLocalHost);
         if (decision == WeaponGateHitDecision.Drop) return;
-        if (decision == WeaponGateHitDecision.Buffer || !gateHitApplier.TryApplyWeaponHit(message))
+        if (decision == WeaponGateHitDecision.Buffer)
         {
-            if (!pendingGateWeaponHits.TryGetValue(message.GateId, out var pending))
-            {
-                pending = new List<NetworkGateWeaponHit>();
-                pendingGateWeaponHits.Add(message.GateId, pending);
-            }
-            pending.Add(message);
+            BufferGateWeaponHit(message);
+            return;
         }
+
+        if (!gateHitApplier.TryApplyWeaponHit(message)) BufferGateWeaponHit(message);
+    }
+
+    private void BufferGateWeaponHit(NetworkGateWeaponHit message)
+    {
+        if (!pendingGateWeaponHits.TryGetValue(message.GateId, out var pending))
+        {
+            pending = new List<NetworkGateWeaponHit>();
+            pendingGateWeaponHits.Add(message.GateId, pending);
+        }
+        pending.Add(message);
     }
 
     private void DrainPendingGateWeaponHits(int gateId)
