@@ -1036,17 +1036,20 @@ public class CoopTournamentController : CoopMissionController
 
     private bool AreRuntimeStateAgentsResolved(NetworkTournamentRuntimeState state)
     {
+        var registry = coopMissionComponent.AgentRegistry;
         foreach (Guid agentId in TournamentRuntimeStateRules.GetAgents(state).Keys)
         {
-            bool belongsToManifest = latestManifest.Agents.Any(data =>
-                data.AgentId == agentId || data.MountAgentId == agentId);
-            if (!belongsToManifest ||
+            TournamentAgentSpawnData data = latestManifest.Agents.FirstOrDefault(record =>
+                record.AgentId == agentId || record.MountAgentId == agentId);
+            // Nothing respawns a horse whose rider is gone, so a departure that took it must not stall the state.
+            if (data == null ||
+                (agentId == data.MountAgentId && !registry.TryGetAgentInfo(data.AgentId, out _)) ||
                 !TournamentRuntimeAuthority.ShouldApplyHostAggregate(
                     agentId,
                     latestManifest,
                     snapshot,
                     session.OwnControllerId)) continue;
-            if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(agentId, out _)) return false;
+            if (!registry.TryGetAgentInfo(agentId, out _)) return false;
         }
         return true;
     }
@@ -1582,7 +1585,9 @@ public class CoopTournamentController : CoopMissionController
             agentId,
             agent.Health,
             equipment,
-            agent.IsMount ? (AgentEquipmentData?)null : new AgentEquipmentData(agent));
+            agent.IsMount ? (AgentEquipmentData?)null : new AgentEquipmentData(agent),
+            info.CurrentAuthority,
+            info.AuthorityRevision);
         return true;
     }
 
@@ -1600,10 +1605,10 @@ public class CoopTournamentController : CoopMissionController
             {
                 ReconcileRuntimeAgent(data.AgentId, runtimeAgents);
                 if (data.MountAgentId == Guid.Empty) continue;
-                ReconcileRuntimeAgent(data.MountAgentId, runtimeAgents);
-                // A late joiner registers the horse under its rider's player, though the knockout gave it to the host.
-                if (!coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _))
-                    TransferAgentToHost(data.MountAgentId);
+                if (coopMissionComponent.AgentRegistry.TryGetAgentInfo(data.AgentId, out _))
+                    ReconcileRuntimeAgent(data.MountAgentId, runtimeAgents);
+                else
+                    ApplyRiderlessMountState(data.MountAgentId, runtimeAgents);
             }
             ReconcileRuntimeWorldItems(runtimeWorldItems);
             ApplyRuntimeTeamScores(state);
@@ -1624,7 +1629,24 @@ public class CoopTournamentController : CoopMissionController
                 latestManifest,
                 snapshot,
                 session.OwnControllerId)) return;
+        ApplyHostAggregate(agentId, runtimeAgents);
+    }
 
+    // The host holds a knocked out rider's horse, even on the client of the player who still owns the slot.
+    private void ApplyRiderlessMountState(
+        Guid mountId,
+        IReadOnlyDictionary<Guid, TournamentAgentRuntimeData> runtimeAgents)
+    {
+        var registry = coopMissionComponent.AgentRegistry;
+        if (runtimeAgents.TryGetValue(mountId, out var runtime) && registry.TryGetAgentInfo(mountId, out _))
+            registry.TryTransferAuthority(runtime.Authority, mountId, runtime.AuthorityRevision);
+        ApplyHostAggregate(mountId, runtimeAgents);
+    }
+
+    private void ApplyHostAggregate(
+        Guid agentId,
+        IReadOnlyDictionary<Guid, TournamentAgentRuntimeData> runtimeAgents)
+    {
         var registry = coopMissionComponent.AgentRegistry;
         if (!registry.TryGetAgentInfo(agentId, out var info)) return;
         Agent agent = info.Agent;
@@ -1967,40 +1989,24 @@ public class CoopTournamentController : CoopMissionController
 
     internal void TransferPreviousHostAgents(string previousHost)
     {
+        var registry = coopMissionComponent.AgentRegistry;
         var contestants = snapshot.Contestants.ToDictionary(contestant => contestant.SlotId);
         foreach (TournamentAgentSpawnData data in latestManifest.Agents)
         {
-            if (IsRiderlessMountHeldBy(data, previousHost))
+            bool riderRegistered = registry.TryGetAgentInfo(data.AgentId, out _);
+            registry.TryGetAgentInfo(data.MountAgentId, out var mount);
+            if (TournamentManifestAuthority.HeldHorseOfMissingRider(
+                    data, riderRegistered, mount?.CurrentAuthority, previousHost))
             {
                 TransferAgentToHost(data.MountAgentId);
                 continue;
             }
-            if (!ShouldTransferAgent(data, previousHost, contestants)) continue;
+            contestants.TryGetValue(data.SlotId, out var contestant);
+            if (!TournamentManifestAuthority.IsHostFighter(data, contestant, previousHost)) continue;
             if (data.MountAgentId != Guid.Empty)
                 TransferAgentToHost(data.MountAgentId);
             TransferAgentToHost(data.AgentId);
         }
-    }
-
-    // A knockout hands the horse to the host, while the record keeps naming the rider's player.
-    private bool IsRiderlessMountHeldBy(TournamentAgentSpawnData data, string previousHost)
-    {
-        var registry = coopMissionComponent.AgentRegistry;
-        return data.MountAgentId != Guid.Empty &&
-            !registry.TryGetAgentInfo(data.AgentId, out _) &&
-            registry.TryGetAgentInfo(data.MountAgentId, out var mount) &&
-            mount.CurrentAuthority == previousHost;
-    }
-
-    private static bool ShouldTransferAgent(
-        TournamentAgentSpawnData data,
-        string previousHost,
-        IReadOnlyDictionary<string, TournamentContestantData> contestants)
-    {
-        if (data.ControllerId != previousHost) return false;
-        return !contestants.TryGetValue(data.SlotId, out var contestant) ||
-            !contestant.IsHuman ||
-            contestant.IsReplaced;
     }
 
     private void TransferAgentToHost(Guid agentId)
