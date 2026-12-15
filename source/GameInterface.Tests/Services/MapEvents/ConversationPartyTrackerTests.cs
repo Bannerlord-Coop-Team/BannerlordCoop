@@ -12,7 +12,7 @@ public class ConversationPartyTrackerTests
     [InlineData("player-party", "leader-party", "player-party", "leader-party", true)] // holds its army leader
     [InlineData("player-party", "other-leader-party", "player-party", "leader-party", false)] // another army
     [InlineData("old-player-party", "member-party", "current-player-party", null, false)] // engager party moved on
-    public void HoldsPartyOrItsArmy_IsTrueOnlyForTheEngagersPartyOrItsArmyLeader(
+    public void HoldsPartyOrItsArmy_RequiresTheSameEngagerPartyAndAHoldOnTheTargetOrItsArmyLeader(
         string heldEngagerPartyId,
         string heldPartyId,
         string queriedEngagerPartyId,
