@@ -177,9 +177,10 @@ remain available for resolution at the players' discretion: a re-engaging player
 playable battle mission (BR-002, BR-054), or players may choose player simulation — BR-003's
 mutual exclusion resets when the battle instance is destroyed.
 
-Exception: if the server refused the side leader's finalize (its Leave or vanilla's early finalize) because
-another player hosted, and the mission empties with no host result and no accepted join still pending, the server
-ends the map event without a result.
+Exception: the server ends the map event without a result once all of these hold when it checks:
+the mission is empty, it recorded the side leader's refused finalize (its Leave or vanilla's early
+finalize, refused because another player hosted), there is no host result, and no accepted join is
+still pending.
 
 ---
 
