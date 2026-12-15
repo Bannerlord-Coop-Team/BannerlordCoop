@@ -34,7 +34,7 @@ internal readonly struct NetworkStartAttackMission : ICommand
     public readonly string WoundedEntryPartyId;
 
     public NetworkStartAttackMission(string mapEventId, MissionInitializerRecord missionInitializer,
-        string initiatingPartyId, bool isHideout = false, bool isDirectAssault = false, string woundedEntryPartyId = null)
+        string initiatingPartyId, string woundedEntryPartyId, bool isHideout = false, bool isDirectAssault = false)
     {
         MapEventId = mapEventId;
         RandomTerrainSeed = missionInitializer.RandomTerrainSeed;

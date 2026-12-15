@@ -64,7 +64,6 @@ internal class BattleMissionStartHandler : IHandler
     private readonly HideoutRaidHandler hideoutRaids;
     private readonly ISiegeKeepRoster keepRoster;
     private static long attackMissionStartSequence;
-    private bool recordedMissionInitiator;
 
     // Server-side: the complete mission initializer chosen once per map event and reused for late entrants.
     private readonly ConcurrentDictionary<string, MissionInitializerRecord> mapEventMissionInitializers =
@@ -74,6 +73,8 @@ internal class BattleMissionStartHandler : IHandler
     // Server-side: the siege mission inputs, rebuilt on each new mission claim and shared by joiners while that
     // mission is open so they load the same scene. Evicted with the terrain seed when the event finalizes.
     private readonly ConcurrentDictionary<string, NetworkStartSiegeMission> siegeMissionSnapshots = new ConcurrentDictionary<string, NetworkStartSiegeMission>();
+
+    private readonly ConcurrentDictionary<string, string> missionInitiators = new ConcurrentDictionary<string, string>();
 
     public BattleMissionStartHandler(
         IMessageBroker messageBroker,
@@ -110,12 +111,6 @@ internal class BattleMissionStartHandler : IHandler
         messageBroker.Unsubscribe<NetworkStartAttackMission>(Handle_NetworkStartAttackMission);
         messageBroker.Unsubscribe<NetworkStartSiegeMission>(Handle_NetworkStartSiegeMission);
         messageBroker.Unsubscribe<MapEventFinalized>(Handle_MapEventFinalized);
-
-        if (recordedMissionInitiator)
-        {
-            recordedMissionInitiator = false;
-            ServerBattleModeArbiter.Reset();
-        }
     }
 
     /// <summary>The battle ended — drop its cached mission inputs (server-side; a no-op on a client's empty maps).</summary>
@@ -125,6 +120,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             mapEventMissionInitializers.TryRemove(mapEventId, out _);
             siegeMissionSnapshots.TryRemove(mapEventId, out _);
+            missionInitiators.TryRemove(mapEventId, out _);
         }
     }
 
@@ -239,6 +235,9 @@ internal class BattleMissionStartHandler : IHandler
                     return;
                 }
 
+                if (isNewMissionClaim)
+                    missionInitiators.TryRemove(payload.What.MapEventId, out _);
+
                 // Naval village raids are single player until #4117, so only the first claim opens the battle and nobody else is sent into it
                 operation = "claim naval raid mission";
                 if (MapEventHelper.IsNavalRaid(mapEvent))
@@ -253,8 +252,6 @@ internal class BattleMissionStartHandler : IHandler
                     ApplyClientAttackHostileConsequences(mapEvent, attackerMobileParty.Party);
                     network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                     startAccepted = true;
-                    recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
-                        payload.What.MapEventId, payload.What.AttackerPartyId);
                     network.SendAll(new NetworkBattleModeSet(payload.What.MapEventId, (int)BattleStartMode.Mission));
                     return;
                 }
@@ -292,15 +289,16 @@ internal class BattleMissionStartHandler : IHandler
                     reserveBuilder.PrepareMissionReserves(mapEvent, attackerMobileParty);
                 }
 
-                string initiatingPartyId = ServerBattleModeArbiter.GetMissionInitiator(payload.What.MapEventId)
-                    ?? payload.What.AttackerPartyId;
+                if (!missionInitiators.TryGetValue(payload.What.MapEventId, out var initiatingPartyId))
+                    initiatingPartyId = payload.What.AttackerPartyId;
                 IMessage missionStartMessage;
                 if (hideoutRaid != null)
                 {
                     var initializer = GetOrCreateMissionInitializerSnapshot(payload.What.MapEventId,
                         () => CreateHideoutMissionInitializer(mapEvent, attackerMobileParty, hideoutRaid));
                     missionStartMessage = new NetworkStartAttackMission(payload.What.MapEventId, initializer,
-                        hideoutRaid.InitiatingPartyId, isHideout: true, hideoutRaid.IsDirectAssault);
+                        hideoutRaid.InitiatingPartyId, woundedEntryPartyId: hideoutRaid.InitiatingPartyId,
+                        isHideout: true, isDirectAssault: hideoutRaid.IsDirectAssault);
                 }
                 // Vanilla flips Siege and SiegeOutside as defenders outside the walls join or leave, so a late
                 // joiner gets the mission kind the battle opened with instead of re-reading the live type.
@@ -325,9 +323,9 @@ internal class BattleMissionStartHandler : IHandler
                         snapshot.DefenderEngines,
                         initiatingPartyId,
                         snapshot.SettlementId,
-                        snapshot.IsSallyOut,
-                        isLordsHall,
-                        woundedEntryPartyId: payload.What.AttackerPartyId);
+                        woundedEntryPartyId: payload.What.AttackerPartyId,
+                        isSallyOut: snapshot.IsSallyOut,
+                        isLordsHall: isLordsHall);
                 }
                 else
                 {
@@ -355,9 +353,9 @@ internal class BattleMissionStartHandler : IHandler
                 operation = "send battle start reply";
                 network.Send(requester, new NetworkBattleStartReply(payload.What.RequestId, true));
                 startAccepted = true;
+                // An empty start must leave the initiator unset for the first start that reaches a participant.
                 if (participants.Count > 0)
-                    recordedMissionInitiator |= ServerBattleModeArbiter.TryRecordMissionInitiator(
-                        payload.What.MapEventId, payload.What.AttackerPartyId);
+                    missionInitiators.TryAdd(payload.What.MapEventId, initiatingPartyId);
 
                 operation = "send mission start";
                 SendMissionStart(participants, missionStartMessage);
@@ -634,7 +632,7 @@ internal class BattleMissionStartHandler : IHandler
         {
             LogAttackMissionLifecycle("executing queued open", sequence, message.MapEventId);
             OpenAttackMission(message.MapEventId, message.MissionInitializer,
-                message.WoundedEntryPartyId ?? message.InitiatingPartyId, sequence, message.IsHideout, message.IsDirectAssault);
+                message.WoundedEntryPartyId, sequence, message.IsHideout, message.IsDirectAssault);
 
             if (MissionState.Current == null)
                 LoadingWindow.DisableGlobalLoadingWindow();
@@ -658,7 +656,7 @@ internal class BattleMissionStartHandler : IHandler
 
         return new NetworkStartSiegeMission(mapEventId, wallLevel,
             settlement.SettlementWallSectionHitPointsRatioList.ToArray(), attackerEngines, defenderEngines,
-            initiatingPartyId: null, settlementId: settlementId, isSallyOut: mapEvent.IsSiegeAmbush);
+            initiatingPartyId: null, settlementId: settlementId, woundedEntryPartyId: null, isSallyOut: mapEvent.IsSiegeAmbush);
     }
 
     private void Handle_NetworkStartSiegeMission(MessagePayload<NetworkStartSiegeMission> payload)
@@ -679,7 +677,7 @@ internal class BattleMissionStartHandler : IHandler
 
             objectManager.TryGetId(MobileParty.MainParty, out var localPartyId);
             if (!ShouldOpenBattleMission(Hero.MainHero?.IsWounded == true, localPartyId,
-                    payload.WoundedEntryPartyId ?? payload.InitiatingPartyId))
+                    payload.WoundedEntryPartyId))
             {
                 Logger.Information("Not opening {Message}: the wounded local player did not request this start", nameof(NetworkStartSiegeMission));
                 return;

@@ -36,7 +36,7 @@ internal record NetworkStartSiegeMission : ICommand
 
     public NetworkStartSiegeMission(string mapEventId, int wallLevel, float[] wallHitPointRatios,
         SiegeEngineState[] attackerEngines, SiegeEngineState[] defenderEngines, string initiatingPartyId,
-        string settlementId, bool isSallyOut = false, bool isLordsHall = false, string woundedEntryPartyId = null)
+        string settlementId, string woundedEntryPartyId, bool isSallyOut = false, bool isLordsHall = false)
     {
         MapEventId = mapEventId;
         WallLevel = wallLevel;
