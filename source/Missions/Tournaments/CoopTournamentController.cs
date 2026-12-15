@@ -645,13 +645,18 @@ public class CoopTournamentController : CoopMissionController
             activeDamageShotDifficulty = previousDamageShotDifficulty;
             activeDamageFatal = previousDamageFatal;
             applyingDamage.Remove(message.VictimAgentId);
-        }
 
-        // Any blow can unseat the rider natively, and after a lethal one FadeOutRemoteAgent finds no rider to dismount.
-        if (victim.IsActive())
-            puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
-        else
-            puppetMountStateRepairer.RepairAfterRiderDeath(mountBeforeBlow);
+            if (victim.IsActive())
+            {
+                // A rider who stays up may still have been unseated, so the horse keeps its puppet AI.
+                puppetMountStateRepairer.PreserveRiderlessPuppet(mountBeforeBlow);
+            }
+            else
+            {
+                // A knocked-out rider is already inactive, so FadeOutRemoteAgent won't reach the horse.
+                puppetMountStateRepairer.RepairAfterRiderDeath(mountBeforeBlow);
+            }
+        }
 
         appliedDamageSequences.TryAccept(message.OriginControllerId, message.Sequence);
         ApplyPendingKnockouts();
