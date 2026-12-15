@@ -383,6 +383,10 @@ public class SiegeWeaponFireReplicatorTests
 
             Assert.Equal(65f, peerGate.DestructionComponent.HitPoint);
             Assert.Equal(65f, hostGate.DestructionComponent.HitPoint);
+
+            receiver.Tick(0f);
+            DrainGameThread();
+            Assert.Equal(65f, hostGate.DestructionComponent.HitPoint);
             network.Verify(x => x.Send(hostId, It.IsAny<IMessage>()), Times.Once);
         }
         finally
