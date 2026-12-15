@@ -159,7 +159,7 @@ public class LocationCharacterListSyncTests : IDisposable
         client.Call(() => clientLocation._characterList.Reverse());
 
         // Act
-        string survivorId = null;
+        string? survivorId = null;
         server.Call(() =>
         {
             Assert.True(server.ObjectManager.TryGetObject<Location>(locationId, out var location));
