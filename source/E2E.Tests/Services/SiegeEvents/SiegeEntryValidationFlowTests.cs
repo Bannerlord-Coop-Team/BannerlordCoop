@@ -625,6 +625,11 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
             Assert.True(Server.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
             Assert.Same(settlement, party.CurrentSettlement);
         });
+        client.Call(() =>
+        {
+            Assert.True(client.ObjectManager.TryGetObject<Settlement>(context.SettlementId, out var settlement));
+            Assert.Same(settlement, PlayerEncounter.EncounterSettlement);
+        });
     }
 
     private void MoveServerParty(EntryContext context, CampaignVec2 position) => Server.Call(() =>
@@ -671,7 +676,7 @@ public class SiegeEntryValidationFlowTests : MapEventTestBase
     public void RejectedGenericBattleRecovery_RetriesAfterExplicitEntryOrBattleChange(bool explicitEntry, bool differentBattle, bool leaveBattle)
     {
         var client = Clients.First();
-        // A frozen clock keeps the arrival wait open, so only the recovery exemption lets the explicit entry out.
+        // A frozen clock never ends a retry wait, so the explicit entry gets out only because a rejected recovery starts none.
         client.Resolve<ClientSettlementExitEnterHandler>().Timestamp = () => 0;
         var context = CreateEntryContext(client);
         var battle = CreateServerMapEvent();
