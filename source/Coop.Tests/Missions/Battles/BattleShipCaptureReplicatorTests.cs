@@ -921,7 +921,7 @@ public class BattleShipCaptureReplicatorTests
             Session.SetupGet(s => s.IsNaval).Returns(true);
             Session.SetupGet(s => s.HasInstance).Returns(true);
 
-            Engine.SetupGet(e => e.Hulls).Returns(() => LiveHulls);
+            Engine.Setup(e => e.ContainsHull(It.IsAny<MissionObject>())).Returns((MissionObject hull) => LiveHulls.Contains(hull));
             Engine.Setup(e => e.AgentsOnDeck(It.IsAny<MissionObject>())).Returns(Array.Empty<Agent>());
             Engine.Setup(e => e.ParkHullAgents(It.IsAny<MissionObject>())).Returns(Array.Empty<HullSwapAgent>());
             Engine.Setup(e => e.SideOf(It.IsAny<MissionObject>())).Returns((MissionObject hull) =>
