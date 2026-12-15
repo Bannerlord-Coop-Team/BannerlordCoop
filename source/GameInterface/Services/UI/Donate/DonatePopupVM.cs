@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using TaleWorlds.Library;
 
 namespace GameInterface.Services.UI.Donate;
@@ -31,22 +31,22 @@ public class DonatePopupVM : ViewModel
 
     public void ActionPayPal()
     {
-        System.Diagnostics.Process.Start("https://www.paypal.com/donate/?hosted_button_id=KHBSK4FXQ9GKS");
+        CommunityLinks.Open("https://www.paypal.com/donate/?hosted_button_id=KHBSK4FXQ9GKS");
     }
 
     public void ActionBuyMeACoffee()
     {
-        System.Diagnostics.Process.Start("https://buymeacoffee.com/bannerlordcoop");
+        CommunityLinks.Open("https://buymeacoffee.com/bannerlordcoop");
     }
 
     public void ActionAfdian()
     {
-        System.Diagnostics.Process.Start("https://ifdian.net/a/BannerlordCoop");
+        CommunityLinks.Open("https://ifdian.net/a/BannerlordCoop");
     }
 
     public void ActionBoosty()
     {
-        System.Diagnostics.Process.Start("https://boosty.to/bannerlordcoop/donate");
+        CommunityLinks.Open("https://boosty.to/bannerlordcoop/donate");
     }
 
     public void ActionClose()

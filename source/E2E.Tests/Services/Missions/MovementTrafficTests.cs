@@ -212,6 +212,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController,
                 peer.Resolve<IMovementPriorityScheduler>(),
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
@@ -302,6 +303,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 peer.Resolve<IMovementPriorityScheduler>(),
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
@@ -445,6 +447,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
@@ -525,6 +528,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
@@ -603,6 +607,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 rateController.Object,
                 priorityScheduler,
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
@@ -978,6 +983,7 @@ public partial class MovementTrafficTests : MissionTestEnvironment
                 peer.Resolve<IAgentVisualActionAccessor>(),
                 peer.Resolve<IMovementRateController>(),
                 peer.Resolve<IMovementPriorityScheduler>(),
+                peer.Resolve<IMovementDistanceBands>(),
                 peer.Resolve<IMissionContext>(),
                 peer.Resolve<INavalDeckMovementProbe>(),
                 peer.Resolve<ILocationNpcAuthorityState>());
