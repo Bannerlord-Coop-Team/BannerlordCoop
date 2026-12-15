@@ -1,8 +1,9 @@
 ﻿using GameInterface.Services.ObjectManager;
+using GameInterface.Localization;
 using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
-using TaleWorlds.Library;
+using TaleWorlds.Localization;
 
 namespace GameInterface.Services.MapEvents;
 
@@ -31,24 +32,24 @@ internal static class ConversationPartyHold
     /// </summary>
     public static void ShowInteractionBlockedMessage()
     {
-        ShowBlockedMessage(
-            ref lastInteractionBlockedMessageUtc,
-            "You cannot interact with the party while another player is interacting with it");
+        var partyBusy = new TextObject("{=str_coop_encounter_party_busy_with_player}You cannot interact with the party while another player is interacting with it");
+        ShowBlockedMessage(ref lastInteractionBlockedMessageUtc, partyBusy);
     }
 
     /// <summary>Shows the local player that the targeted player cannot currently be spoken to.</summary>
     public static void ShowPlayerUnavailableMessage()
     {
-        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, "You cannot speak to this player right now");
+        var playerUnavailable = new TextObject("{=str_coop_encounter_player_unavailable}You cannot speak to this player right now");
+        ShowBlockedMessage(ref lastPlayerUnavailableMessageUtc, playerUnavailable);
     }
 
-    private static void ShowBlockedMessage(ref DateTime lastMessageUtc, string message)
+    private static void ShowBlockedMessage(ref DateTime lastMessageUtc, TextObject message)
     {
         var now = DateTime.UtcNow;
         if (now - lastMessageUtc < BlockedMessageCooldown) return;
         lastMessageUtc = now;
 
-        InformationManager.DisplayMessage(new InformationMessage(message));
+        InformationText.Show(message);
     }
 
     /// <summary>

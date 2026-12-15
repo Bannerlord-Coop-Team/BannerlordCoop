@@ -90,8 +90,8 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(1)));
 
             // Assert
-            var message = Assert.Single(broker.GetMessagesFromType<SendInformationMessage>());
-            Assert.Equal(MapEventTimeControlMessages.FastForwardDisabled, message.Text);
+            var message = Assert.Single(broker.GetMessagesFromType<ShowLocalizedInformation>());
+            Assert.Equal(MapEventTimeControlMessages.FastForwardDisabled.ToString(), message.Text.ToString());
         }
 
         [Fact]
@@ -111,9 +111,9 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<NetworkMapEventLockChanged>(null, new NetworkMapEventLockChanged(0)));
 
             // Assert
-            Assert.Contains(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardEnabled);
+            Assert.Single(
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardEnabled.ToString());
         }
 
         [Fact]
@@ -133,8 +133,8 @@ namespace Coop.Tests.Client.Services.Time
 
             // Assert
             Assert.Single(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardDisabled);
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardDisabled.ToString());
         }
 
         [Fact]
@@ -155,9 +155,9 @@ namespace Coop.Tests.Client.Services.Time
                 new MessagePayload<TimeSpeedChangedAttempted>(null, new TimeSpeedChangedAttempted(TimeControlEnum.Play_2x)));
 
             // Assert
-            Assert.Contains(
-                broker.GetMessagesFromType<SendInformationMessage>(),
-                m => m.Text == MapEventTimeControlMessages.FastForwardBlocked(3));
+            Assert.Single(
+                broker.GetMessagesFromType<ShowLocalizedInformation>(),
+                m => m.Text.ToString() == MapEventTimeControlMessages.FastForwardBlocked(3).ToString());
             Assert.False(network.SentNetworkMessages.ContainsKey(peer.Id));
         }
 

@@ -6,13 +6,14 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using TaleWorlds.Localization;
 using Xunit;
 
 namespace GameInterface.Tests.Services.GameDebug;
 
-public class DebugMessageHandlerTests
+public class PopupMessageHandlerTests
 {
-    static DebugMessageHandlerTests()
+    static PopupMessageHandlerTests()
     {
         RuntimeHelpers.RunModuleConstructor(typeof(Coop.Tests.Mocks.TestNetwork).Module.ModuleHandle);
     }
@@ -22,12 +23,12 @@ public class DebugMessageHandlerTests
     {
         using var shown = new ManualResetEventSlim(false);
         using var messageBroker = new MessageBroker();
-        using var handler = new DebugMessageHandler(messageBroker, _ => shown.Set());
+        using var handler = new PopupMessageHandler(messageBroker, _ => shown.Set());
         bool ranInline = true;
 
         GameThread.Run(() =>
         {
-            messageBroker.Publish(this, new SendPopupMessage("connection timed out"));
+            messageBroker.Publish(this, new SendPopupMessage(new TextObject("connection timed out")));
             ranInline = shown.IsSet;
         }, blocking: true);
 
@@ -41,7 +42,7 @@ public class DebugMessageHandlerTests
         using var shown = new ManualResetEventSlim(false);
         using var tornDown = new ManualResetEventSlim(false);
         using var messageBroker = new MessageBroker();
-        using var handler = new DebugMessageHandler(messageBroker, _ => shown.Set());
+        using var handler = new PopupMessageHandler(messageBroker, _ => shown.Set());
         using var session = new CancellationTokenSource();
 
         // A refused join publishes the popup and then runs the teardown that cancels the session.
@@ -49,7 +50,7 @@ public class DebugMessageHandlerTests
         {
             GameThread.Run(() =>
             {
-                messageBroker.Publish(this, new SendPopupMessage("The server is restarting."));
+                messageBroker.Publish(this, new SendPopupMessage(new TextObject("The server is restarting.")));
                 session.Cancel();
                 tornDown.Set();
             });
@@ -67,14 +68,17 @@ public class DebugMessageHandlerTests
         var shown = new List<string>();
         bool popupHostReady = false;
         DateTime now = new(2026, 7, 24, 0, 0, 0, DateTimeKind.Utc);
-        var handler = new DebugMessageHandler(
+        var handler = new PopupMessageHandler(
             messageBroker,
             queued.Enqueue,
             () => popupHostReady,
             () => now,
             shown.Add);
 
-        messageBroker.Publish(this, new SendPopupMessage("connection timed out"));
+        // Changed after publish: the popup must render when the game thread shows it.
+        TextObject text = new TextObject("connection timed out after {ATTEMPTS} attempts").SetTextVariable("ATTEMPTS", 1);
+        messageBroker.Publish(this, new SendPopupMessage(text));
+        text.SetTextVariable("ATTEMPTS", 2);
         handler.Dispose();
 
         Assert.Single(queued);
@@ -89,7 +93,7 @@ public class DebugMessageHandlerTests
         queued.Dequeue().Invoke();
 
         Assert.Empty(queued);
-        Assert.Equal(new[] { "connection timed out" }, shown);
+        Assert.Equal(new[] { "connection timed out after 2 attempts" }, shown);
     }
 
     [Fact]
@@ -99,14 +103,14 @@ public class DebugMessageHandlerTests
         var queued = new Queue<Action>();
         var shown = new List<string>();
         DateTime now = new(2026, 7, 24, 0, 0, 0, DateTimeKind.Utc);
-        using var handler = new DebugMessageHandler(
+        using var handler = new PopupMessageHandler(
             messageBroker,
             queued.Enqueue,
             () => false,
             () => now,
             shown.Add);
 
-        messageBroker.Publish(this, new SendPopupMessage("server stopped"));
+        messageBroker.Publish(this, new SendPopupMessage(new TextObject("server stopped")));
 
         for (int drained = 0; drained < 200; drained++)
         {

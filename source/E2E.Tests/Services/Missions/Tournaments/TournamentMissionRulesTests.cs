@@ -24,7 +24,7 @@ namespace E2E.Tests.Services.Missions.Tournaments;
 
 public class TournamentMissionRulesTests
 {
-    private static TournamentContestantData Contestant(
+    internal static TournamentContestantData Contestant(
         string slotId,
         string characterId,
         int seed,
@@ -36,7 +36,7 @@ public class TournamentMissionRulesTests
             slotId, characterId, seed, controllerId, slotId, isHuman, isReplaced, false, null,
             isDisconnected: isDisconnected);
 
-    private static TournamentSessionSnapshot Snapshot(
+    internal static TournamentSessionSnapshot Snapshot(
         TournamentContestantData[] contestants,
         TournamentSessionPhase phase = TournamentSessionPhase.LiveMatch,
         long bracketRevision = 4,
@@ -58,7 +58,7 @@ public class TournamentMissionRulesTests
             0, 0, 0, false, completed, null);
     }
 
-    private static TournamentAgentSpawnData Agent(
+    internal static TournamentAgentSpawnData Agent(
         Guid agentId,
         string slotId,
         string characterId,
@@ -69,10 +69,8 @@ public class TournamentMissionRulesTests
         Guid mountId = default,
         string mountCharacterId = "horse-character")
     {
-        // This class runs without a test environment, but the process-wide Harmony patches from earlier
-        // environment-based tests stay applied, and MBObjectBasePatches gates the StringId setter on the
-        // ambient sync policy. AllowedThread makes ItemObject construction run the original regardless of
-        // what container state a previously-run test left behind.
+        // Earlier tests can leave Harmony patches active without a test environment.
+        // Allow ItemObject construction regardless of the ambient sync policy.
         using (new AllowedThread())
         {
             return new TournamentAgentSpawnData(
@@ -453,6 +451,122 @@ public class TournamentMissionRulesTests
             typeof(PlayerNameplateMissionView),
             typeof(CoopTournamentController)
         }, CoopTournamentLauncher.BehaviorOrder);
+    }
+
+    [Fact]
+    public void IdleTimer_ResetsOnlyOnOpposingContestantContact()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Defender).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
+        Agent fighter = Fighter(red, AgentControllerType.AI);
+        Agent teammate = Fighter(red, AgentControllerType.None);
+        Agent rider = Fighter(blue, AgentControllerType.AI);
+        Agent spectator = Fighter(null, AgentControllerType.None);
+        fight._currentTournamentAgents = new List<Agent> { fighter, teammate, rider };
+
+        Assert.True(AgentMirror.TryGet(fighter, out var fighterState));
+        var mount = ObjectHelper.SkipConstructor<Agent>();
+        AgentMirror.Bind(mount, new MirrorAgent { IsMount = true, RiderAgent = rider });
+
+        void Hit(Agent target, Agent attacker, bool blocked = false) =>
+            fight.OnScoreHit(target, attacker, null, blocked, false, default, default, blocked ? 0f : 5f, 0f, 0f);
+
+        void AdvanceWithoutRetarget()
+        {
+            fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds - 1f);
+            Assert.Null(fighterState.TargetAgent);
+        }
+
+        AdvanceWithoutRetarget();
+        Hit(fighter, mount);
+        AdvanceWithoutRetarget();
+        Hit(mount, fighter);
+        AdvanceWithoutRetarget();
+        Hit(fighter, rider, blocked: true);
+        AdvanceWithoutRetarget();
+
+        Hit(fighter, teammate, blocked: true);
+        Hit(fighter, spectator, blocked: true);
+        fight.TickRecovery(1f);
+
+        Assert.Same(rider, fighterState.TargetAgent);
+    }
+
+    [Fact]
+    public void IdleContestants_TargetNearestOpponentOnAnotherTeam()
+    {
+        using var engine = new MissionEngineFixture();
+        var red = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var blue = new MockTeam(BattleSideEnum.Attacker).Shell;
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight._match = ObjectHelper.SkipConstructor<TournamentMatch>();
+        Agent first = Fighter(red, AgentControllerType.AI);
+        Agent remotePlayer = Fighter(red, AgentControllerType.None);
+        Agent second = Fighter(blue, AgentControllerType.AI);
+        Agent distantOpponent = Fighter(blue, AgentControllerType.AI);
+        fight._currentTournamentAgents = new List<Agent> { first, remotePlayer, distantOpponent, second };
+
+        Assert.True(AgentMirror.TryGet(first, out var firstState));
+        Assert.True(AgentMirror.TryGet(second, out var secondState));
+        Assert.True(AgentMirror.TryGet(remotePlayer, out var playerState));
+        Assert.True(AgentMirror.TryGet(distantOpponent, out var distantOpponentState));
+        playerState.Position = new Vec3(10f, 0f, 0f);
+        distantOpponentState.Position = new Vec3(20f, 0f, 0f);
+
+        fight.TickRecovery(CoopTournamentFightMissionController.ReengageAfterSeconds);
+
+        Assert.Same(second, firstState.TargetAgent);
+        Assert.Same(first, secondState.TargetAgent);
+        Assert.Null(playerState.TargetAgent);
+        Assert.Same(remotePlayer, distantOpponentState.TargetAgent);
+    }
+
+    [Fact]
+    public void SpectatorLeavingDuringFight_OnlyContestantKnockoutsScore()
+    {
+        using var engine = new MissionEngineFixture();
+        BannerManager.Initialize();
+        var fight = ObjectHelper.SkipConstructor<CoopTournamentFightMissionController>();
+        fight.SetAgentRemovalProvider(() => true);
+        fight._match = new TournamentMatch(4, 4, 1, TournamentGame.QualificationMode.TeamScore);
+        fight._currentTournamentAgents = new List<Agent>();
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            fight._match.AddParticipant(new TournamentParticipant(null, new UniqueTroopDescriptor(seed)), true);
+            fight._currentTournamentAgents.Add(Fighter(new MockTeam(BattleSideEnum.Attacker).Shell, AgentControllerType.AI, seed));
+        }
+        fight._aliveTeams = fight._match.Teams.ToList();
+        fight._aliveParticipants = fight._match.Participants.ToList();
+        var spectator = Fighter(null, AgentControllerType.None);
+
+        fight.OnAgentRemoved(spectator, null, AgentState.Routed, default);
+
+        Assert.All(fight._match.Teams, team => Assert.Equal(0, team.Score));
+        Agent knockedOut = fight._currentTournamentAgents[0];
+        Assert.True(AgentMirror.TryGet(knockedOut, out var state));
+        state.IsActive = false;
+        NativeAgentFields.MarkRemoved(knockedOut, AgentState.Unconscious);
+        fight.OnAgentRemoved(knockedOut, fight._currentTournamentAgents[1], AgentState.Unconscious, default);
+
+        Assert.Equal(new[] { 0, 1, 1, 1 }, fight._match.Teams.Select(team => team.Score));
+        Assert.DoesNotContain(knockedOut, fight._currentTournamentAgents);
+    }
+
+    internal static Agent Fighter(Team? team, AgentControllerType controller, int seed = 0)
+    {
+        var agent = ObjectHelper.SkipConstructor<Agent>();
+        var mirror = new MirrorAgent
+        {
+            Team = team!,
+            Controller = controller,
+            Origin = Mock.Of<IAgentOriginBase>(origin => origin.UniqueSeed == seed)
+        };
+        AgentMirror.Bind(agent, mirror);
+        NativeAgentFields.BackForProximityCheck(agent, mirror);
+        return agent;
     }
 
     [Fact]

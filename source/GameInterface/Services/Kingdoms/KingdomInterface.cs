@@ -12,6 +12,7 @@ using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Election;
+using TaleWorlds.Localization;
 namespace GameInterface.Services.Kingdoms;
 public interface IKingdomInterface : IGameAbstraction
 {
@@ -49,8 +50,8 @@ internal class KingdomInterface : IKingdomInterface
             {
                 Logger.Warning("Dropped a {DecisionType} proposal: Coop cannot send this kingdom decision type",
                     kingdomDecision.GetType().Name);
-                MessageBroker.Instance.Publish(this, new SendInformationMessage(
-                    "This kingdom decision can't be proposed in Coop because its type isn't synced."));
+                var notSynced = new TextObject("{=str_coop_kingdom_decision_type_not_synced}This kingdom decision can't be proposed in Coop because its type isn't synced.");
+                MessageBroker.Instance.Publish(this, new ShowLocalizedInformation(notSynced));
                 return false;
             }
             float clientRandomNumber = AddDecision(kingdom, kingdomDecision, ignoreInfluenceCost, applyInfluenceCost: false);

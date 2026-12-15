@@ -16,6 +16,9 @@ public interface INavalShipEngine
     /// <summary>The live hulls of the current mission.</summary>
     IReadOnlyList<MissionObject> Hulls { get; }
 
+    /// <summary>[Game thread] Whether <see cref="Hulls"/> holds <paramref name="hull"/>, without copying the list.</summary>
+    bool ContainsHull(MissionObject hull);
+
     /// <summary>
     /// Whether NavalShipsLogic is still in deployment, where a removed hull is pooled and spawning its ship again returns
     /// that same hull, so a hull cannot be replaced yet.

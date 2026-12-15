@@ -1,4 +1,5 @@
 ﻿using Common.Network.Session;
+using Common.Network.Session.Messages;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -84,37 +85,42 @@ public static class LobbyDataCodec
         };
     }
 
-    public static bool TryDecode(Func<string, string> readValue, out SessionJoinInfo info, out string error)
+    /// <param name="failure">Why decoding failed; null on success.</param>
+    public static bool TryDecode(Func<string, string> readValue, out SessionJoinInfo info, out SessionJoinFailed failure)
     {
         info = null;
-        error = null;
+        failure = null;
 
         var versionText = readValue(VersionKey);
         if (string.IsNullOrEmpty(versionText) || !int.TryParse(versionText, out var version))
         {
-            error = "This Steam lobby is not a co-op session";
+            failure = new SessionJoinFailed(SessionJoinFailureReason.NotCoopLobby);
             return false;
         }
 
         if (version > SessionJoinInfo.CurrentVersion)
         {
-            error = "The host is running a newer co-op version; update your mod to join";
+            failure = new SessionJoinFailed(SessionJoinFailureReason.HostNewerProtocol);
             return false;
         }
 
         var modVersion = readValue(ModVersionKey);
         if (!Common.ModInformation.MatchesBuildVersion(modVersion))
         {
-            error = string.IsNullOrEmpty(modVersion)
-                ? "The host did not advertise a co-op mod version"
-                : $"The host is running co-op mod {modVersion}; " +
-                  $"this client is running {Common.ModInformation.BuildVersion}";
+            if (string.IsNullOrEmpty(modVersion))
+            {
+                failure = new SessionJoinFailed(SessionJoinFailureReason.HostModVersionMissing);
+            }
+            else
+            {
+                failure = new SessionJoinFailed(SessionJoinFailureReason.ModVersionMismatch, modVersion);
+            }
             return false;
         }
 
         if (!int.TryParse(readValue(PortKey), out var port) || port < 1 || port > 65535)
         {
-            error = "The co-op lobby has no valid port";
+            failure = new SessionJoinFailed(SessionJoinFailureReason.InvalidPort);
             return false;
         }
 
