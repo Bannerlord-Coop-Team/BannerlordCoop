@@ -304,7 +304,11 @@ public class LocationHandler : IHandler
 
         foreach (var location in locationComplex.GetListOfLocations())
         {
-            if (objectManager.TryGetId(location, out var locationId) == false) continue;
+            if (objectManager.TryGetId(location, out var locationId) == false)
+            {
+                Logger.Warning("Skipping roster snapshot for unregistered location {Location}", location.StringId);
+                continue;
+            }
 
             entriesByLocation.TryGetValue(locationId, out var desiredEntries);
 
@@ -312,13 +316,22 @@ public class LocationHandler : IHandler
             foreach (var entry in location.GetCharacterList()?.Where(roster.IsSynced)
                 ?? Enumerable.Empty<LocationCharacter>())
             {
+                var entryId = roster.GetEntryId(entry);
                 // A character with no registered id keeps a null key, which no snapshot row has,
                 // so the entry is removed.
                 string characterId = null;
                 if (entry.Character != null && objectManager.TryGetId(entry.Character, out var id))
+                {
                     characterId = id;
+                }
+                else
+                {
+                    Logger.Warning(
+                        "Removing synced entry {EntryId} from {Location}: character {Character} is unregistered",
+                        entryId, locationId, entry.Character?.StringId);
+                }
 
-                currentSynced.Add((entry, characterId, roster.GetEntryId(entry)));
+                currentSynced.Add((entry, characterId, entryId));
             }
 
             var (toRemove, toAdd) = PairWithSnapshot(
@@ -338,11 +351,7 @@ public class LocationHandler : IHandler
         }
     }
 
-    /// <summary>
-    /// Pairs a location's synced entries with its snapshot rows by character id and entry id, so NPCs
-    /// sharing a template stay apart and heroes match on their null entry id. Entries without a row
-    /// are removed and rows without an entry are added.
-    /// </summary>
+    /// <summary>Pairs by character and entry id so NPCs sharing a template keep their own entries.</summary>
     internal static (List<LocationCharacter> ToRemove, List<LocationCharacterData> ToAdd) PairWithSnapshot(
         IEnumerable<(LocationCharacter Entry, string CharacterId, string EntryId)> current,
         IEnumerable<LocationCharacterData> desired)

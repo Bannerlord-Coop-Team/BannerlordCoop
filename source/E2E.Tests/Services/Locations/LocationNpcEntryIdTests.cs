@@ -5,6 +5,8 @@ using GameInterface.Services.Locations;
 using GameInterface.Services.Locations.Messages;
 using GameInterface.Services.Locations.Patches;
 using HarmonyLib;
+using Missions.Locations;
+using Missions.Messages;
 using Moq;
 using SandBox;
 using SandBox.Missions.MissionLogics;
@@ -14,6 +16,7 @@ using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Locations;
@@ -50,6 +53,19 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         return (peer, data, partyIds[1]);
     }
 
+    private NetworkLocationRosterSnapshot BroadcastRosterSnapshot(SettlementClientFixture peer, string partyId)
+    {
+        Server.NetworkSentMessages.Clear();
+        Server.Call(() =>
+        {
+            var settlement = Server.GetRegisteredObject<Settlement>(peer.InstanceId.Split('|')[0]);
+            var party = Server.GetRegisteredObject<MobileParty>(partyId);
+            Server.Resolve<SettlementPopulationTracker>().OnPartyEnteredSettlement(settlement, party);
+        });
+
+        return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
+    }
+
     [Fact]
     public void PeerBindsSecondNpcFirst_MatchesHostEntryInsteadOfTemplate()
     {
@@ -76,7 +92,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
         LocationCharacter rebuilt = null!;
         peer.Instance.Call(() =>
         {
-            // An active town encounter lets RemoveEntry notify the mission through ChangeLocation.
+            // An active town encounter lets the snapshot's AddEntry notify the mission through ChangeLocation.
             Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
             // The peer missed the second add, so the puppet has to rebuild that NPC.
             Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().Last()));
@@ -87,15 +103,7 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             Assert.True(peer.Location._characterList.Remove(first));
         });
 
-        Server.NetworkSentMessages.Clear();
-        Server.Call(() =>
-        {
-            var settlement = Server.GetRegisteredObject<Settlement>(peer.InstanceId.Split('|')[0]);
-            var party = Server.GetRegisteredObject<MobileParty>(partyId);
-            Server.Resolve<SettlementPopulationTracker>().OnPartyEnteredSettlement(settlement, party);
-        });
-
-        var snapshot = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLocationRosterSnapshot>());
+        var snapshot = BroadcastRosterSnapshot(peer, partyId);
         Assert.Equal(2, snapshot.Entries.Length);
         Assert.Single(snapshot.Entries, entry => entry.EntryId == lateAdd.Data.EntryId);
         peer.Instance.Call(() =>
@@ -108,6 +116,76 @@ public class LocationNpcEntryIdTests : SettlementTestEnvironment
             LocationCharacterListPatches.AddEntry(
                 roster, peer.Location, LocationRosterSetup.CreateEntry(rebuilt.Character), lateAdd.Data.EntryId);
             Assert.Equal(expected, peer.Location.GetCharacterList());
+        });
+    }
+
+    [Fact]
+    public void PeerRebuiltAmbientNpc_SurvivesSnapshot()
+    {
+        var (peer, data, partyId) = SpawnSecondNpcOnHost();
+        var firstEntryId = Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>().First().Data.EntryId;
+        // A host's local ambience has no server entry id.
+        var ambientRecord = new LocationCharacterData(
+            data.LocationId, data.CharacterId, null, null, data.SpawnTag, null, null,
+            data.CharacterRelation, fixedLocation: false, useCivilianEquipment: true);
+        LocationCharacter second = null!;
+        LocationCharacter ambient = null!;
+        peer.Instance.Call(() =>
+        {
+            // An active town encounter lets the snapshot's AddEntry notify the mission through ChangeLocation.
+            Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement);
+            // Without the first NPC, only the snapshot can add it back, which shows the snapshot ran.
+            Assert.True(peer.Location._characterList.Remove(peer.Location.GetCharacterList().First()));
+            second = Assert.Single(peer.Location.GetCharacterList());
+            var binder = peer.Instance.Resolve<ILocationPuppetRosterBinder>();
+            Assert.True(binder.TryBindOrReconstruct(ambientRecord, out ambient));
+        });
+
+        BroadcastRosterSnapshot(peer, partyId);
+
+        peer.Instance.Call(() =>
+        {
+            var restored = peer.Location.GetCharacterList().Last();
+            Assert.Equal(firstEntryId, peer.Instance.Resolve<ILocationNpcRoster>().GetEntryId(restored));
+            Assert.Equal(new[] { second, ambient, restored }, peer.Location.GetCharacterList());
+        });
+    }
+
+    [Fact]
+    public void ServerAddSpawnedInHostMission_RecordCarriesEntryId_PeerKeepsOneEntry()
+    {
+        var (instanceId, _) = CreateSettlement("A", "B");
+        var characterId = this.CreateSyncedCharacter();
+        var host = EnterLocation(Clients.First(), instanceId);
+        var peer = EnterLocation(Clients.Last(), instanceId);
+        Agent spawned = null!;
+        host.Instance.Call(() =>
+        {
+            Campaign.Current.LocationEncounter = new TownEncounter(host.Settlement);
+            // Stands in for vanilla SpawnEnteringLocationCharacter, which spawns the arrival inside ChangeLocation.
+            Mock.Get(host.Instance.CampaignMissionContext)
+                .Setup(mission =>
+                    mission.OnCharacterLocationChanged(It.IsAny<LocationCharacter>(), null, host.Location))
+                .Callback<LocationCharacter, Location, Location>((entry, _, _) =>
+                    spawned = Mission.Current.SpawnAgent(entry.GetAgentBuildData()
+                        .Controller(AgentControllerType.AI).Team(host.Mission.DefenderTeam.Shell)));
+        });
+        peer.Instance.Call(() => Campaign.Current.LocationEncounter = new TownEncounter(peer.Settlement));
+
+        this.AddCharacterToLocation(instanceId.Split('|')[1], characterId);
+        host.Tick(0f);
+        DrainNetwork();
+
+        var entryId = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkAddLocationCharacter>()).Data.EntryId;
+        Assert.NotNull(entryId);
+        Assert.NotNull(spawned);
+        var batch = Assert.Single(peer.Instance.InternalMessages.GetMessages<NetworkSpawnLocationAgents>());
+        Assert.True(new LocationAgentSpawnBatchCodec().TryDecode(batch, out var records));
+        Assert.Equal(entryId, Assert.Single(records, record => record.CharacterId == characterId).RosterEntry.EntryId);
+        peer.Instance.Call(() =>
+        {
+            var entry = Assert.Single(peer.Location.GetCharacterList());
+            Assert.Equal(entryId, peer.Instance.Resolve<ILocationNpcRoster>().GetEntryId(entry));
         });
     }
 

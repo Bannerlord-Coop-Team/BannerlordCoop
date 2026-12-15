@@ -202,18 +202,26 @@ internal class LocationCharacterListPatches
         // A puppet rebuild or roster snapshot may have added this entry before the server add arrived.
         if (roster.FindById(location, entryId) != null) return;
 
-        if (location._ownerComplex == null)
-        {
-            location._characterList ??= new List<LocationCharacter>();
-            location._characterList.Add(locationCharacter);
-        }
-        else
-        {
-            location._ownerComplex.ChangeLocation(locationCharacter, null, location);
-        }
-
-        // Registered after the add so a throwing mutator cannot leave a synced-but-absent entry.
+        // Registered first because ChangeLocation can spawn the NPC on the location host, which reads
+        // the entry id for its puppet record; unregistered again if the add throws.
         roster.Register(locationCharacter, entryId);
+        try
+        {
+            if (location._ownerComplex == null)
+            {
+                location._characterList ??= new List<LocationCharacter>();
+                location._characterList.Add(locationCharacter);
+            }
+            else
+            {
+                location._ownerComplex.ChangeLocation(locationCharacter, null, location);
+            }
+        }
+        catch
+        {
+            roster.Unregister(locationCharacter);
+            throw;
+        }
     }
 
     /// <summary>
