@@ -30,8 +30,7 @@ namespace Coop.Tests.Server.Services.Instances;
 
 /// <summary>
 /// A side leader's refused finalize, against the real completion tracker: it applies whether it arrives before or after
-/// the mission empties, it waits for an unresolved result, and neither a new mission nor a simulation of the battle
-/// inherits it.
+/// the mission empties, it waits for an unresolved result, and no new mission or simulation of the battle inherits it.
 /// </summary>
 public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
 {

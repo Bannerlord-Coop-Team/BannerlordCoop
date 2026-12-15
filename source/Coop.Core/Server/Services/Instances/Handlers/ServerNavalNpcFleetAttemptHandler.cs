@@ -81,10 +81,9 @@ public class ServerNavalNpcFleetAttemptHandler : IHandler
             reported.AiHulls, reported.PlayerHulls);
     }
 
-    // [Game thread] The attempts belong to the mission instance the last departure destroys (BR-017): a new mission on the
-    // map event has its host attempt the fleets again, so the old attempts go with the instance on every machine. Runs
-    // inline so the forget goes out ahead of any later mission start; clients only hold attempts sent from here, so a
-    // battle with none sends nothing.
+    // [Game thread] The attempts belong to the instance the last departure destroys (BR-017), and a new mission on the map
+    // event has its host attempt the fleets again, so they go with it on every machine. Runs inline so the forget goes out
+    // before any later mission start; clients only hold attempts sent from here, so a battle with none sends nothing.
     private void Handle_MissionMemberDeparted(MessagePayload<MissionMemberDeparted> payload)
     {
         var departure = payload.What;
