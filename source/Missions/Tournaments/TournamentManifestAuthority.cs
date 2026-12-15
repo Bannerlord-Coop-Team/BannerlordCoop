@@ -31,8 +31,11 @@ public static class TournamentManifestAuthority
     public static bool IsHostFighter(
         TournamentAgentSpawnData data,
         TournamentContestantData contestant,
-        string host) =>
-        data.ControllerId == host && (contestant == null || !contestant.IsHuman || contestant.IsReplaced);
+        string host)
+    {
+        if (data.ControllerId != host) return false;
+        return contestant == null || !contestant.IsHuman || contestant.IsReplaced;
+    }
 
     public static TournamentSpawnManifestData Normalize(
         TournamentSpawnManifestData manifest,
