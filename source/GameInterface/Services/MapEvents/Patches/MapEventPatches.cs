@@ -735,7 +735,7 @@ internal class InteractionPatches
 
         public PlayerBattleWindows(int aiJoinWindowHours, int goldFoodConsumptionWindowHours = 24)
         {
-            aiJoinWindowEnabled = aiJoinWindowHours > 0;
+            aiJoinWindowEnabled = aiJoinWindowHours > ModOptionsData.DisabledAiJoinWindowHours;
             AiJoinWindowExpiresAt = CampaignTime.HoursFromNow(aiJoinWindowHours);
             GoldFoodConsumptionWindowExpiresAt = CampaignTime.HoursFromNow(goldFoodConsumptionWindowHours);
         }
