@@ -333,8 +333,8 @@ retreat.
 A player who retreats shall be removed from the battle instance's mission mesh.
 
 If no players remain in the battle instance after the retreat, the battle instance shall be
-destroyed (BR-017; the map event persists in its last synchronized state unless its side leader's
-finalize was refused).
+destroyed (BR-017; the map event persists in its last synchronized state, except for a side
+leader's refused finalize as BR-017 describes).
 
 If other players remain, the battle instance shall persist, and a retreated player who re-engages
 the same map event shall re-enter that persisting battle instance, with their troops entering as
