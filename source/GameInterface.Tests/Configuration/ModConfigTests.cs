@@ -125,6 +125,7 @@ public class ModConfigTests : IDisposable
         foreach (float maximum in new[] { full, full + 0.5f })
         {
             var distances = new JObject { ["mapMaximumDistance"] = 31, ["sceneMaximumDistance"] = 72 };
+            distances[fullKey] = full;
             distances[maximumKey] = maximum;
             File.WriteAllText(ConfigPath, new JObject { ["voice"] = distances }.ToString());
             var ranges = NewModConfig().Data.Voice.ToRanges();

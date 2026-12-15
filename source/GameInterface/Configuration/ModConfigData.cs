@@ -16,7 +16,7 @@ public sealed class ManagedConfigOptionAttribute : Attribute
     // NaN uses the underlying C# type limit.
     public double Min { get; set; } = double.NaN;
     public double Max { get; set; } = double.NaN;
-    /// <summary>Legacy v1 pattern. New readers use the named item format.</summary>
+    /// <summary>Pattern for validating shipped list defaults. Readers use the named item format.</summary>
     public string ItemPattern { get; set; }
     /// <summary>Item kind of a list option for the website; only "steamId64" is accepted.</summary>
     public string ItemFormat { get; set; }
@@ -210,7 +210,7 @@ public sealed class ModOptionsData
     public ClansAfterKingdomDestructionMode? ClansAfterKingdomDestruction { get; set; }
 
     [ManagedConfigOption(Label = "Preferred battle hosts (Steam IDs in priority order)",
-        AvailableSince = "0.1.8", ItemPattern = "^[0-9]{17}$", ItemFormat = "steamId64")]
+        AvailableSince = "0.1.8", ItemPattern = @"\A[0-9]{17}\z", ItemFormat = "steamId64")]
     public List<string> PreferredBattleHosts { get; set; }
 
     [ManagedConfigOption(Label = "Stop players leaving hostile PvP encounters", AvailableSince = "0.1.8")]

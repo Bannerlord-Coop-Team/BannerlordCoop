@@ -107,7 +107,7 @@ public class ManagedConfigCatalogTests
                 .OrderBy(field => field.MetadataToken).Select(field => field.Name).ToArray();
             option.Add("values", new JArray(enumNames));
         }
-        CheckDefault(key, type, option, enumNames, value);
+        CheckDefault(key, type, option, enumNames, value, metadata.ItemPattern);
         option.Add("default", value);
         return option;
     }
@@ -174,7 +174,7 @@ public class ManagedConfigCatalogTests
         }
     }
 
-    private static void CheckDefault(string key, string type, JObject option, string[] enumNames, JToken value)
+    private static void CheckDefault(string key, string type, JObject option, string[] enumNames, JToken value, string itemPattern)
     {
         bool valid = type switch
         {
@@ -182,7 +182,8 @@ public class ManagedConfigCatalogTests
             "integer" => value.Type == JTokenType.Integer,
             "number" => value.Type is JTokenType.Integer or JTokenType.Float && double.IsFinite((double)value),
             "enum" => value.Type == JTokenType.String && enumNames.Contains((string)value!, StringComparer.Ordinal),
-            "stringList" => value is JArray items && items.All(item => item.Type == JTokenType.String),
+            "stringList" => value is JArray items && items.All(item =>
+                item.Type == JTokenType.String && Regex.IsMatch((string)item!, itemPattern)),
             _ => false
         };
         if (!valid) throw new InvalidDataException($"Invalid default for {type} option {key}");
