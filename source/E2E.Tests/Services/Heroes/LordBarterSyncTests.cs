@@ -1910,6 +1910,15 @@ public class LordBarterSyncTests : MapEventTestBase
         var requestOne = Guid.NewGuid().ToString("N");
         var requestTwo = Guid.NewGuid().ToString("N");
 
+        NetworkLordBarterResult RequestMemberBarter(EnvironmentInstance client, string requestId, PeaceBarterTerm[] terms)
+        {
+            Server.NetworkSentMessages.Clear();
+            client.Call(() => client.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
+                member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic, terms, requestId)));
+            TestEnvironment.FlushCoalescer();
+            return Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+        }
+
         RegisterPlayer(clientOne, playerOne.HeroId, playerOne.MobilePartyId, "PlayerOne");
         RegisterPlayer(clientTwo, playerTwo.HeroId, playerTwo.MobilePartyId, "PlayerTwo");
         SetMainHero(playerTwo.HeroId);
@@ -1934,22 +1943,16 @@ public class LordBarterSyncTests : MapEventTestBase
         {
             clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
                 requestOne, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
-            Server.NetworkSentMessages.Clear();
             // Player one cannot afford this, so a term refusal (not a missing authorization) proves the authorization was stored
-            clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
-                member.HeroId,
-                PeaceConversationContext.MapParty,
-                member.PartyId,
-                LordBarterKind.Generic,
-                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerOne.HeroId, null, null, true, offeredGold) },
-                requestOne)));
-            TestEnvironment.FlushCoalescer();
-            var unaffordable = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            var unaffordable = RequestMemberBarter(clientOne, requestOne,
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerOne.HeroId, null, null, true, offeredGold) });
             Assert.False(unaffordable.Accepted);
             Assert.Equal(requestOne, unaffordable.RequestId);
             Assert.Equal("The lord barter no longer matches the server's available terms.", unaffordable.Reason);
             Server.Call(() =>
             {
+                // Vanilla sends a talk with an attached member to its leader, so a direct hold on the member means
+                // player two's request reached the server before the member attached
                 Assert.True(Server.ObjectManager.TryGetObject<MobileParty>(member.MobilePartyId, out var memberParty));
                 Assert.True(ConversationPartyHold.TryEngage(
                     tracker, clientTwo.NetPeer, playerTwo.PartyId, memberParty, member.PartyId, engagerIsDefender: false));
@@ -1957,17 +1960,8 @@ public class LordBarterSyncTests : MapEventTestBase
 
             clientTwo.Call(() => clientTwo.Resolve<INetwork>().SendAll(new NetworkAuthorizeLordBarter(
                 requestTwo, member.HeroId, PeaceConversationContext.MapParty, member.PartyId, LordBarterKind.Generic)));
-            Server.NetworkSentMessages.Clear();
-            clientTwo.Call(() => clientTwo.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
-                member.HeroId,
-                PeaceConversationContext.MapParty,
-                member.PartyId,
-                LordBarterKind.Generic,
-                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerTwo.HeroId, null, null, true, offeredGold) },
-                requestTwo)));
-            TestEnvironment.FlushCoalescer();
-
-            var result = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            var result = RequestMemberBarter(clientTwo, requestTwo,
+                new[] { new PeaceBarterTerm(PeaceBarterTermType.Gold, playerTwo.HeroId, null, null, true, offeredGold) });
             Assert.Null(result.Reason);
             Assert.True(result.Accepted);
             Server.Call(() =>
@@ -1978,17 +1972,7 @@ public class LordBarterSyncTests : MapEventTestBase
                 Assert.Equal(initialMemberGold + offeredGold, memberHero.Gold);
             });
 
-            Server.NetworkSentMessages.Clear();
-            clientOne.Call(() => clientOne.Resolve<INetwork>().SendAll(new NetworkRequestLordBarter(
-                member.HeroId,
-                PeaceConversationContext.MapParty,
-                member.PartyId,
-                LordBarterKind.Generic,
-                Array.Empty<PeaceBarterTerm>(),
-                requestOne)));
-            TestEnvironment.FlushCoalescer();
-
-            var leftoverResult = Assert.Single(Server.NetworkSentMessages.GetMessages<NetworkLordBarterResult>());
+            var leftoverResult = RequestMemberBarter(clientOne, requestOne, Array.Empty<PeaceBarterTerm>());
             Assert.False(leftoverResult.Accepted);
             Assert.Equal("The conversation hold on the lord's party ended or belongs to another party.", leftoverResult.Reason);
         }

@@ -477,7 +477,7 @@ internal sealed partial class LordBarterHandler : IHandler
             if (entry.Key == peer) continue;
             if (entry.Value.ExpiresAtUtc <= now) continue;
             if (entry.Value.TargetHeroId != targetHeroId) continue;
-            // A map party authorization stops reserving once its hold is gone, e.g. another player now holds the army member directly
+            // e.g. another player now holds the army member directly
             if ((PeaceConversationContext)entry.Value.Context == PeaceConversationContext.MapParty &&
                 !StillHoldsMapParty(entry.Key, entry.Value.ContextId))
             {
@@ -490,12 +490,9 @@ internal sealed partial class LordBarterHandler : IHandler
         return false;
     }
 
-    // Uses the engagement's own engager party, since only whether the hold still covers the context party matters here
     private bool StillHoldsMapParty(NetPeer peer, string contextId) =>
-        conversationPartyTracker.TryGetEngagement(peer, out var engagement) &&
-        objectManager.TryGetObjectWithLogging(engagement.EngagerPartyId, out PartyBase engagerParty) &&
         objectManager.TryGetObjectWithLogging(contextId, out PartyBase contextParty) &&
-        conversationPartyTracker.IsHolding(peer, engagerParty, contextParty);
+        conversationPartyTracker.IsHolding(peer, contextParty);
 
     private bool TryGetAuthorization(
         NetPeer peer,
