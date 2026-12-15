@@ -264,6 +264,39 @@ public class BattleReinforcementCasualtyQuotaTests : MissionTestEnvironment
             Assert.True(AgentMirror.TryGet(defender, out var removed));
             removed.IsActive = false;
             Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 2, number: 2));
+            Assert.Equal(1, MissionSpawnCapacityPatch.ClampReinforcements(mock.Shell, budget, battleSize: 3, number: 1));
+        });
+    }
+
+    [Fact]
+    public void ReinforcementDrip_AtTheBattleSize_KeepsTheReservedTroops()
+    {
+        var characterId = CreateRegisteredObject<CharacterObject>();
+        using var fixture = new MissionEngineFixture();
+        var client = Clients.First();
+        client.Call(() =>
+        {
+            var mock = fixture.CreateMission(client);
+            var troop = Game.Current.PlayerTroop;
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.DefenderTeam.Shell));
+            mock.SpawnAgent(new AgentBuildData(troop).Team(mock.AttackerTeam.Shell));
+            var supplier = new CoopTroopSupplier("M1", BattleSideEnum.Defender, client.ObjectManager, new BattleAgentBudget());
+            supplier.SetReserve(new[] { new PartyReserve("unresolvable-party", 0, Entries(characterId, 2)) },
+                sideTotal: 2, playerOwnedParties: 0, authoritativeBattleSize: 2);
+            var context = new MissionBattleSideSpawnContext(
+                new StubBattleSpawnLogic(default), BattleSideEnum.Defender, supplier, isPlayerSide: true);
+            context._reservedTroops.AddRange(supplier.SupplyTroops(2));
+            BattleSpawnGate.BeginBattle("battle-size-drip");
+            try
+            {
+                // The two active humans already fill the battle size, so the drip spawns nothing.
+                Assert.Equal(0, context.SpawnTroops(2, isReinforcement: true));
+                Assert.Equal(2, context.ReservedTroopsCount);
+            }
+            finally
+            {
+                BattleSpawnGate.EndBattle();
+            }
         });
     }
 
