@@ -608,6 +608,38 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
+    // As above, but the casualty's native copy is seen before the partial pickup. It still holds the full quiver, so
+    // the owner drop discards it, leaves only the remainder and waits for no further copy.
+    [Fact]
+    public void ReplicatedDeathDrop_NativeCopyBeforePartialPickup_LeavesOnlyRemainder()
+    {
+        const short Remainder = 7;
+        RunDeathDrop(WeaponClass.Arrow, (client, owner, native, drop) =>
+        {
+            SpawnedItemEntity? copy = null;
+            client.Instance.Call(() =>
+            {
+                ReplayDeath(client);
+                copy = native.DropWeapon(client, drop.EquipmentIndex);
+                client.Broker.Publish(this, new WeaponPickupApplied(Guid.NewGuid(), drop.EquipmentIndex,
+                    drop.WorldItemId, resultingWorldItemAmount: Remainder, worldItemConsumed: false,
+                    pickupId: Guid.NewGuid()));
+            });
+            client.Receive(drop);
+            client.Instance.PumpGameThread();
+            client.Instance.Call(() =>
+            {
+                Assert.True(copy!.IsRemoved);
+                Assert.False(client.DeathDrops.TryTake(client.VictimId, drop.EquipmentIndex, out _));
+                Assert.True(client.Items.TryGet(drop.WorldItemId, out var remaining));
+                Assert.Equal(Remainder, remaining.WeaponCopy.Amount);
+                Assert.Same(remaining, Assert.Single(client.Mission.Shell._missionObjects.OfType<SpawnedItemEntity>(),
+                    item => IsOnGround(item) && item.WeaponCopy.Item == remaining.WeaponCopy.Item));
+                TakeDrop(client, client.Shooter, remaining, native);
+            });
+        });
+    }
+
     // Partial pickups reach this side before the owner drop, so the host's resync answer spawns the remainder first.
     // The owner drop then empties the slot of a victim still alive here, so no native copy of it will come.
     [Fact]
@@ -725,8 +757,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
-    // As above the death replays first, but the picker is not registered here, so no slot transition is recorded
-    // and the retired drop leaves the victim's slot alone. Its native copy can still come and must be removed.
+    // The picker is not registered here, so no slot transition is recorded and the drop takes the retired path, not
+    // the after-pickup one. The death replayed first, so the victim's slot is left alone and its copy can still come.
     [Fact]
     public void ReplicatedDeathDrop_NativeCopyAfterConsumedPickup_PickerNotHere_IsRemoved()
     {
@@ -1068,8 +1100,15 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         }
         picker.Equipment[slot] = weapon;
         client.Broker.Publish(picker, new WeaponPickedup(picker, copy, slot, weapon.Item, null, null,
-            new AgentEquipmentData(slot, EquipmentIndex.None, 0), previous.IsEmpty ? (short)0 : previous.Amount,
-            weapon.Amount, weapon.Amount, 0, true, weapon, previous, pickupId: Guid.NewGuid()));
+            new AgentEquipmentData(slot, EquipmentIndex.None, 0),
+            previousSlotAmount: previous.IsEmpty ? (short)0 : previous.Amount,
+            previousWorldItemAmount: weapon.Amount,
+            resultingSlotAmount: weapon.Amount,
+            resultingWorldItemAmount: 0,
+            worldItemConsumed: true,
+            resultingSlotWeapon: weapon,
+            previousSlotWeapon: previous,
+            pickupId: Guid.NewGuid()));
         copy._isDeactivated = true;
     }
 
@@ -2266,8 +2305,8 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                         bool handled = !MissionEngineFixture.Agent_SetWeaponAmountInSlot(
                             picker, (EquipmentIndex)(int)args[1]!, (short)args[2]!, (bool)args[3]!);
                         if (handled) return null;
-                        throw new InvalidOperationException(
-                            "SetWeaponAmountInSlot not handled: no mirror for the picker or not a synced call");
+                        throw new InvalidOperationException("SetWeaponAmountInSlot not handled: " +
+                            "no mirror for the picker or enforcePrimaryItem was false");
                 }
                 throw new InvalidOperationException("Unexpected agent engine call: " + method.Name);
             };

@@ -1498,10 +1498,24 @@ public class WeaponDropHandler : IWeaponDropHandler
             return false;
         }
 
-        if (!expectNativeCopy)
-            RecordApplied(message, registeredItem);
+        if (expectNativeCopy)
+        {
+            // A native copy seen before this drop still holds the amount from before the pickup, so it is matched
+            // against the weapon as dropped and discarded.
+            var asDropped = new MissionWeapon(
+                canonical.Item, canonical.ItemModifier, canonical.Banner, message.DataValue);
+            if (TryTakeObservedDrop(message.AgentId, message.EquipmentIndex, asDropped,
+                    expectsWorldItem: true, out ObservedDrop observed))
+            {
+                DiscardObservedDrop(observed, message.AgentId, message.EquipmentIndex, "replaced-after-pickup");
+                AbandonObservedWorldItemIdentity(observed);
+                RecordApplied(message, registeredItem);
+            }
+            else
+                RecordUnobservedDrop(message, registeredItem);
+        }
         else
-            RecordUnobservedDrop(message, registeredItem);
+            RecordApplied(message, registeredItem);
 
         Logger.Debug(
             "[WeaponDrop] Materialized drop after newer pickup transition={DropId} worldItem={WorldItemId}",
