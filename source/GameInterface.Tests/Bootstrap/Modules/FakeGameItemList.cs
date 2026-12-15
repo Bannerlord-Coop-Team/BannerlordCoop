@@ -11,6 +11,5 @@ internal class FakeGameItemList : IGameItemList
 
     public void Add(ItemObject item) => items[item.StringId] = item;
 
-    public ItemObject GetItem(string stringId) =>
-        stringId != null && items.TryGetValue(stringId, out ItemObject item) ? item : null;
+    public ItemObject GetItem(string stringId) => stringId == null ? null : items.GetValueOrDefault(stringId);
 }
