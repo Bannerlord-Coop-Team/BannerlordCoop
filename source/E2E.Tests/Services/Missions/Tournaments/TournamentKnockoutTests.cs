@@ -14,9 +14,9 @@ using Xunit.Abstractions;
 
 namespace E2E.Tests.Services.Missions.Tournaments;
 
-public class TournamentKnockoutOrderingTests : MissionTestEnvironment
+public class TournamentKnockoutTests : MissionTestEnvironment
 {
-    public TournamentKnockoutOrderingTests(ITestOutputHelper output) : base(output) { }
+    public TournamentKnockoutTests(ITestOutputHelper output) : base(output) { }
 
     [Fact]
     public void RuntimeStateWithoutRider_KeepsLivingMountOnObserver()
@@ -96,16 +96,16 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             {
                 var registry = client.Resolve<INetworkAgentRegistry>();
                 Assert.False(registry.TryGetAgentInfo(riderId, out _));
-                Assert.True(registry.TryGetAgentInfo(mountId, out var mount), "Living horse was unregistered");
-                Assert.True(mount.Agent.IsActive(), "Living horse was faded out");
+                Assert.True(registry.TryGetAgentInfo(mountId, out var mountInfo), "Living horse was unregistered");
+                Assert.True(mountInfo.Agent.IsActive(), "Living horse was faded out");
             });
         }
 
         host.Call(() =>
         {
-            Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mount));
-            Assert.Equal(AgentControllerType.None, mount.Agent.Controller);
-            Assert.True(AgentMirror.TryGet(mount.Agent, out var mountMirror));
+            Assert.True(host.Resolve<INetworkAgentRegistry>().TryGetAgentInfo(mountId, out var mountInfo));
+            Assert.Equal(AgentControllerType.None, mountInfo.Agent.Controller);
+            Assert.True(AgentMirror.TryGet(mountInfo.Agent, out var mountMirror));
             Assert.Single(mountMirror.Components.OfType<CommonAIComponent>());
         });
     }
@@ -122,27 +122,30 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
         host.Call(() =>
         {
             var mock = CreateConnectedMission(fixture, host, "mission");
+            const string peer = "peer";
             Guid attackerId = Guid.NewGuid();
             Guid victimId = Guid.NewGuid();
             Guid mountId = Guid.NewGuid();
-            Configure(host.Resolve<CoopTournamentController>(), CreateManifest(attackerId, victimId, mountId));
+            Configure(
+                host.Resolve<CoopTournamentController>(),
+                CreateManifest(attackerId, victimId, mountId, attackerControllerId: peer));
             var registry = host.Resolve<INetworkAgentRegistry>();
             Agent attacker = mock.SpawnAgent(
-                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.AI));
+                new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
             Agent victim = mock.SpawnAgent(
                 new AgentBuildData(Game.Current.PlayerTroop).Controller(AgentControllerType.None));
             Agent mount = mock.SpawnMount(victim);
-            Assert.True(registry.TryRegisterAgent("host", attackerId, attacker));
+            Assert.True(registry.TryRegisterAgent(peer, attackerId, attacker));
             Assert.True(registry.TryRegisterAgent("victim", victimId, victim));
             Assert.True(registry.TryRegisterAgent("victim", mountId, mount));
-            // A lethal blow already unseats the rider in the mock, so only a rider who stays up is knocked off.
+            // A lethal blow already unseats the rider in the mock, so the flag unseats only the rider who survives.
             mock.DismountRiderOnNextBlow = !lethal;
 
             var damage = new NetworkApplyTournamentDamage(
                 "session",
                 "match",
                 1,
-                "host",
+                peer,
                 1,
                 victimId,
                 attackerId,
@@ -152,6 +155,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
 
             Assert.Equal(!lethal, victim.IsActive());
             Assert.Null(victim.MountAgent);
+            Assert.True(registry.TryGetAgentInfo(mountId, out _));
             Assert.True(AgentMirror.TryGet(mount, out var mountMirror));
             Assert.True(mountMirror.IsActive);
             Assert.Null(mountMirror.RiderAgent);
@@ -268,7 +272,11 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
         SetField(controller, "latestManifest", manifest);
     }
 
-    private static TournamentSpawnManifestData CreateManifest(Guid attackerId, Guid victimId, Guid mountId = default) =>
+    private static TournamentSpawnManifestData CreateManifest(
+        Guid attackerId,
+        Guid victimId,
+        Guid mountId = default,
+        string attackerControllerId = "host") =>
         new(
             "session",
             "match",
@@ -277,7 +285,7 @@ public class TournamentKnockoutOrderingTests : MissionTestEnvironment
             1,
             new[]
             {
-                CreateAgent(attackerId, "attacker", "host"),
+                CreateAgent(attackerId, "attacker", attackerControllerId),
                 CreateAgent(victimId, "victim", "victim", mountId)
             });
 
