@@ -147,7 +147,8 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
             isConnected = false;
             var serverReason = ReadDisconnectReason(disconnectInfo);
             messageBroker.Publish(this, new SendInformationMessage(disconnectInfo.Reason.ToString()));
-            messageBroker.Publish(this, new NetworkDisconnected(disconnectInfo, serverReason));
+            var info = WithoutReader(disconnectInfo);
+            messageBroker.Publish(this, new NetworkDisconnected(info, serverReason));
         }
         else
         {
@@ -163,20 +164,18 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
     {
         var data = disconnectInfo.AdditionalData;
         if (data == null || data.IsNull) return null;
+        if (disconnectInfo.Reason != DisconnectReason.RemoteConnectionClose) return null;
 
         try
         {
-            if (disconnectInfo.Reason != DisconnectReason.RemoteConnectionClose) return null;
             string reason = data.GetString(128);
             return data.EndOfData ? reason : null;
         }
-        catch (Exception)
+        catch (ArgumentException ex)
         {
+            // GetString throws ArgumentException subtypes on short data or invalid UTF-8.
+            Logger.Warning(ex, "Server sent a malformed disconnect reason");
             return null;
-        }
-        finally
-        {
-            data.Recycle();
         }
     }
 
@@ -198,19 +197,12 @@ public partial class CoopClient : CoopNetworkBase, ICoopClient
         var data = disconnectInfo.AdditionalData;
         if (data == null || data.IsNull) return ConnectionRejectCode.None;
 
-        try
+        if (data.TryGetByte(out var raw) && Enum.IsDefined(typeof(ConnectionRejectCode), raw))
         {
-            if (data.TryGetByte(out var raw) && Enum.IsDefined(typeof(ConnectionRejectCode), raw))
-            {
-                return (ConnectionRejectCode)raw;
-            }
+            return (ConnectionRejectCode)raw;
+        }
 
-            return ConnectionRejectCode.None;
-        }
-        finally
-        {
-            data.Recycle();
-        }
+        return ConnectionRejectCode.None;
     }
 
     /// <summary>Opens the client socket on the configured bind address and connects to the configured server.</summary>

@@ -54,6 +54,7 @@ public class PeerTerminatorTests
     [InlineData(new byte[0])]
     [InlineData(new byte[] { 20 })]
     [InlineData(new byte[] { 20, 0, 1 })]
+    [InlineData(new byte[] { 3, 0, 0xFF, 0xFE })] // length prefix 3 (2 bytes), invalid UTF-8
     public void Disconnect_MissingOrMalformedReasonUsesGenericPopup(byte[] data)
     {
         RunDisconnect(peer => peer.Disconnect(data), null, "You have been Disconnected");
@@ -91,7 +92,7 @@ public class PeerTerminatorTests
         NetPeer? serverPeer = null;
         serverListener.PeerConnectedEvent += peer => serverPeer = peer;
         var serverTransport = new NetManager(serverListener);
-        var clientTransport = new NetManager(client);
+        var clientTransport = new NetManager(client) { AutoRecycle = true };
 
         try
         {
@@ -108,7 +109,6 @@ public class PeerTerminatorTests
             var disconnected = Assert.Single(broker.GetMessagesFromType<NetworkDisconnected>());
             Assert.Equal(DisconnectReason.RemoteConnectionClose, disconnected.DisconnectInfo.Reason);
             Assert.Equal(expectedReason, disconnected.ServerReason);
-            Assert.True(disconnected.DisconnectInfo.AdditionalData.IsNull);
             gameState.Verify(value => value.GoToMainMenu(), Times.Once);
             finalizer.Verify(value => value.Finalize(TextArg.Rendered(expectedMessage)), Times.Once);
         }
