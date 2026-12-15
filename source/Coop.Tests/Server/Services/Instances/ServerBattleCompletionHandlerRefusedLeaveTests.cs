@@ -87,6 +87,7 @@ public class ServerBattleCompletionHandlerRefusedLeaveTests : IDisposable
     public void Dispose() => handler.Dispose();
 
     [Fact]
+    [Trait("Requirement", "BR-017")]
     public void EmptiedWithoutAResult_AppliesTheRefusedLeave()
     {
         SetAssignment(keptAfterResult: false);

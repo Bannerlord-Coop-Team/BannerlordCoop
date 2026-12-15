@@ -195,13 +195,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Server.Call(() => Assert.True(Server.ObjectManager.TryGetObject<MapEvent>(mapEventId, out _),
             "the leader's finalize is refused while its ally hosts the mission"));
 
-        Server.Call(() =>
-        {
-            var missionManager = Server.Resolve<IMissionManager>();
-            Assert.True(missionManager.TryLeaveMission(ally.NetPeer, GuestControllerId, mapEventId, out var departure));
-            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
-                GuestControllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
-        }, disabled);
+        RetreatsOnServer(ally, GuestControllerId, mapEventId, disabled);
 
         AssertMapEventRemoved(Server, mapEventId);
         foreach (var client in Clients)
@@ -232,13 +226,7 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         Assert.Single(Server.InternalMessages.GetMessages<NetworkMapEventFinalizeAttempted>(),
             finalize => finalize.MapEventId == mapEventId);
 
-        Server.Call(() =>
-        {
-            var missionManager = Server.Resolve<IMissionManager>();
-            Assert.True(missionManager.TryLeaveMission(host.NetPeer, HostControllerId, mapEventId, out var departure));
-            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
-                HostControllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
-        }, disabled);
+        RetreatsOnServer(host, HostControllerId, mapEventId, disabled);
 
         Server.Call(() =>
         {
@@ -347,6 +335,19 @@ public class AuthoritativeCompletionTests : MapEventTestBase
         => MapEventDisabledMethods
             .Append(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.ExitToLast)))
             .ToList();
+
+    // Retreats a member from the server's mission and tells the server's handlers, as the membership handler does.
+    private void RetreatsOnServer(EnvironmentInstance client, string controllerId, string mapEventId,
+        IReadOnlyList<MethodBase> disabled)
+    {
+        Server.Call(() =>
+        {
+            var missionManager = Server.Resolve<IMissionManager>();
+            Assert.True(missionManager.TryLeaveMission(client.NetPeer, controllerId, mapEventId, out var departure));
+            Server.Resolve<IMessageBroker>().Publish(this, new MissionMemberDeparted(
+                controllerId, mapEventId, wasRetreat: true, departure.IsInstanceEmpty, withdraws: true));
+        }, disabled);
+    }
 
     /// <summary>The BattleConcludesWithVictory boundary: the world-dependent loot/result/capture/finalize steps
     /// need a live campaign scene, so disable them; the victory still applies, broadcasts the result, and
