@@ -119,7 +119,11 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         var opposingHeroId = TestEnvironment.CreateRegisteredObject<Hero>();
         var kingdomId = TestEnvironment.CreateRegisteredObject<Kingdom>();
         // Vanilla only credits influence to a clan that has a kingdom.
-        Server.Call(() => Server.GetRegisteredObject<Hero>(opposingHeroId).Clan.Kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId));
+        Server.Call(() =>
+        {
+            var opposingHero = Server.GetRegisteredObject<Hero>(opposingHeroId);
+            opposingHero.Clan.Kingdom = Server.GetRegisteredObject<Kingdom>(kingdomId);
+        });
         float influenceBefore = ClanInfluence(opposingHeroId);
 
         PlayAgainstLord(client, opposingHeroId, AIDifficulty.Hard, BoardGameState.Win, b => b._influenceGained = true);
@@ -218,31 +222,20 @@ public sealed class BoardGameRewardTests : MapEventTestBase
         => Assert.Single(client.NetworkSentMessages.GetMessages<NetworkBoardGameLordResult>());
 
     private float StewardXp(string heroId)
-    {
-        float xp = 0;
-        Server.Call(() => xp = Server.GetRegisteredObject<Hero>(heroId).HeroDeveloper.GetSkillXp(DefaultSkills.Steward));
-        return xp;
-    }
+        => ReadServerHero(heroId, h => h.HeroDeveloper.GetSkillXp(DefaultSkills.Steward));
 
     private int Relation(string heroId, string otherHeroId)
-    {
-        int relation = 0;
-        Server.Call(() => relation = Server.GetRegisteredObject<Hero>(heroId).GetRelation(Server.GetRegisteredObject<Hero>(otherHeroId)));
-        return relation;
-    }
+        => ReadServerHero(heroId, h => h.GetRelation(Server.GetRegisteredObject<Hero>(otherHeroId)));
 
-    private float ClanInfluence(string heroId)
-    {
-        float influence = 0;
-        Server.Call(() => influence = Server.GetRegisteredObject<Hero>(heroId).Clan.Influence);
-        return influence;
-    }
+    private float ClanInfluence(string heroId) => ReadServerHero(heroId, h => h.Clan.Influence);
 
-    private float ClanRenown(string heroId)
+    private float ClanRenown(string heroId) => ReadServerHero(heroId, h => h.Clan.Renown);
+
+    private T ReadServerHero<T>(string heroId, Func<Hero, T> read)
     {
-        float renown = 0;
-        Server.Call(() => renown = Server.GetRegisteredObject<Hero>(heroId).Clan.Renown);
-        return renown;
+        T value = default!;
+        Server.Call(() => value = read(Server.GetRegisteredObject<Hero>(heroId)));
+        return value;
     }
 
     private void AssertGoldEverywhere(string heroId, int expected)
