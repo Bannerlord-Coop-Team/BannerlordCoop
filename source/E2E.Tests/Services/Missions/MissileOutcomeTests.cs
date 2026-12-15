@@ -632,9 +632,42 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
         });
     }
 
-    private void RunWinningPickup(Action<Client, NativeFixture, NetworkWeaponDropped, NetworkWeaponPickedup> act)
+    [Fact]
+    public void ReplicatedDeathDrop_LargeBagSwapForFullQuiver_KeepsOnlyTheOldQuiverOnGround()
     {
-        RunDeathDrop(WeaponClass.OneHandedSword, (client, owner, native, drop) =>
+        ItemModifier largeBag;
+        using (new AllowedThread()) largeBag = new ItemModifier { StringId = "large_bag_arrows" };
+        AccessTools.Property(typeof(ItemModifier), nameof(ItemModifier.StackCount)).SetValue(largeBag, (short)5);
+        RunWinningPickup((client, native, drop, pickup) =>
+        {
+            SpawnedItemEntity? copy = null;
+            MissionWeapon fullQuiver = default;
+            client.Instance.Call(() =>
+            {
+                copy = native.DropWeapon(client, drop.EquipmentIndex);
+                fullQuiver = new MissionWeapon(copy.WeaponCopy.Item, null, null);
+                Assert.Equal(fullQuiver.ModifiedMaxAmount, fullQuiver.Amount);
+                Assert.True(copy.WeaponCopy.Amount > fullQuiver.Amount);
+                client.Shooter.Equipment[drop.EquipmentIndex] = fullQuiver;
+                TakeDrop(client, client.Shooter, copy, native);
+            });
+            client.Receive(pickup);
+            client.Receive(drop);
+            client.Instance.Call(() =>
+            {
+                var replaced = Assert.Single(client.Items.GetAll()).Value;
+                Assert.Null(replaced.WeaponCopy.ItemModifier);
+                Assert.Equal(fullQuiver.Amount, replaced.WeaponCopy.Amount);
+                Assert.True(new WeaponDropWorldItemSpawner().IsPresent(replaced));
+                Assert.False(new WeaponDropWorldItemSpawner().IsPresent(copy));
+            });
+        }, WeaponClass.Arrow, largeBag);
+    }
+
+    private void RunWinningPickup(Action<Client, NativeFixture, NetworkWeaponDropped, NetworkWeaponPickedup> act,
+        WeaponClass kind = WeaponClass.OneHandedSword, ItemModifier? modifier = null)
+    {
+        RunDeathDrop(kind, (client, owner, native, drop) =>
         {
             Guid pickerId = Guid.NewGuid();
             NetworkWeaponPickedup? pickup = null;
@@ -661,7 +694,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 Assert.Empty(client.Network.NetworkSentMessages.GetMessages<NetworkWeaponPickedup>());
                 Assert.True(client.Shooter.Equipment[drop.EquipmentIndex].IsEmpty);
             });
-        });
+        }, modifier: modifier);
     }
 
     [Fact]
@@ -698,7 +731,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
     }
 
     private void RunDeathDrop(WeaponClass kind, Action<Client, Client, NativeFixture, NetworkWeaponDropped> test,
-        bool bufferVictim = false)
+        bool bufferVictim = false, ItemModifier? modifier = null)
     {
         BattleSpawnGate.BeginBattle("missile-outcome-test");
         try
@@ -714,7 +747,7 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
                 };
                 var item = MissileShotReplayTests.CreateItem("enemy_drop", kind, flags, false);
                 if (kind == WeaponClass.Arrow) item.PrimaryWeapon.MaxDataValue = 24;
-                var weapon = new MissionWeapon(item, null, null);
+                var weapon = new MissionWeapon(item, modifier, null);
                 var slot = kind == WeaponClass.Banner ? EquipmentIndex.ExtraWeaponSlot : EquipmentIndex.Weapon0;
                 NetworkWeaponDropped? drop = null;
                 owner.Instance.Call(() =>
@@ -770,7 +803,9 @@ public partial class MissileOutcomeTests : MissionTestEnvironment
 
     private static void Arm(Client client, ItemObject item, EquipmentIndex slot, MissionWeapon weapon)
     {
-        Assert.True(client.Instance.Resolve<IObjectManager>().AddExisting(item.StringId, item));
+        var objects = client.Instance.Resolve<IObjectManager>();
+        Assert.True(objects.AddExisting(item.StringId, item));
+        if (weapon.ItemModifier != null) Assert.True(objects.AddExisting(weapon.ItemModifier.StringId, weapon.ItemModifier));
         client.Victim.Equipment[slot] = weapon;
     }
 
